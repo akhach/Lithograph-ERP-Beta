@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Lithograph.Application\Lithograph.Application.csproj" />
+    <ProjectReference Include="..\Lithograph.Domain\Lithograph.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

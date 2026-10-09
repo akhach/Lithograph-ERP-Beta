@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <UserSecretsId>lithograph-beta-api</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Lithograph.Application\Lithograph.Application.csproj" />
+    <ProjectReference Include="..\Lithograph.Infrastructure\Lithograph.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

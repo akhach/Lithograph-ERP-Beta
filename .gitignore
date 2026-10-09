@@ -1,0 +1,29 @@
+# .NET build output and local state
+bin/
+obj/
+TestResults/
+.vs/
+*.user
+*.suo
+
+# Node build output and dependencies
+node_modules/
+dist/
+*.tsbuildinfo
+*.local
+
+# Secrets and machine-local configuration (connection strings live in user secrets or environment variables)
+.env
+.env.*
+!.env.example
+appsettings.*.local.json
+*.pfx
+*.pem
+*.key
+
+# Editors and OS
+.idea/
+.vscode/
+Thumbs.db
+Desktop.ini
+.DS_Store

@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Lithograph.Api/Lithograph.Api.csproj" />
+    <Project Path="src/Lithograph.Application/Lithograph.Application.csproj" />
+    <Project Path="src/Lithograph.Domain/Lithograph.Domain.csproj" />
+    <Project Path="src/Lithograph.Infrastructure/Lithograph.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj" />
+    <Project Path="tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj" />
+  </Folder>
+</Solution>
