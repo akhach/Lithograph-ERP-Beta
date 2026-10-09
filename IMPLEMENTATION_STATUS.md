@@ -24,7 +24,7 @@ F0 (specification baseline) remains a draft under review. The F1 task corrected 
 | Architecture dependency rules | Passed — 10 tests; demonstrated failing with a temporary forbidden `Npgsql` reference in Application, then reverted (diff against staged state empty) |
 | Standard error shape (404, 500 without exception detail, 400 validation) | Passed — integration tests and live 404 |
 | **Readiness healthy against the beta database** | **Not run — no database or credentials configured (PR-01)** |
-| Fresh clone builds | See the F1 report; re-run after any change |
+| Fresh clone builds | Passed — clone of commit `9deb80d` into a temporary folder: locked restore, build (0 warnings), tests (25 / 23 + 1 skipped), `npm ci`, type-check, lint, build |
 
 Test totals at last run: UnitTests 25 passed; IntegrationTests 23 passed, 1 skipped (`DatabaseReadinessTests`, not configured).
 
