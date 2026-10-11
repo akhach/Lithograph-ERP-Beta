@@ -29,6 +29,24 @@ public sealed class StartupConfigurationTests
         Assert.DoesNotContain(PasswordSentinel, messages, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void UnwritableStorage_PreventsStartup()
+    {
+        var blocked = Path.Combine(Path.GetTempPath(), "lithograph-beta-files", Guid.NewGuid().ToString("N") + ".blocked");
+        Directory.CreateDirectory(Path.GetDirectoryName(blocked)!);
+        File.WriteAllText(blocked, "x");
+        try
+        {
+            using var factory = new LithographApiFactory(LithographApiFactory.UnreachableDatabase, storagePath: blocked);
+            var exception = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+            Assert.Contains("unavailable or not writable", AllMessages(exception), StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(blocked);
+        }
+    }
+
     private static string AllMessages(Exception exception)
     {
         var messages = new List<string>();

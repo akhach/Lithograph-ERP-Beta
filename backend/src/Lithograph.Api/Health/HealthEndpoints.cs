@@ -15,13 +15,13 @@ public static class HealthEndpoints
         {
             Predicate = _ => false,
             ResponseWriter = WriteReportAsync,
-        });
+        }).AllowAnonymous();
 
         endpoints.MapHealthChecks(ReadinessPath, new HealthCheckOptions
         {
             Predicate = registration => registration.Tags.Contains(HealthCheckTags.Readiness),
             ResponseWriter = WriteReportAsync,
-        });
+        }).AllowAnonymous();
 
         return endpoints;
     }

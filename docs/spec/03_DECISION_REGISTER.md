@@ -1,6 +1,6 @@
 # 03 — Decision register
 
-Status: Draft for user review, revision 2.1 — 9 October 2026
+Status: Draft for user review, revision 2.5 — 11 October 2026
 
 This register is the **authoritative home** of every approved beta business rule (§A), every engineering default awaiting confirmation (§B) and every unresolved question (§C). Other documents cite rules by ID.
 
@@ -8,6 +8,11 @@ Source abbreviations:
 - **Task** — the user's Task 1 prompt (9 October 2026), rank 1.
 - **Task 2** — the user's architecture review (9 October 2026), rank 1. It approved the tenancy decision and required the properties recorded as A-TEC-06…08, A-PRC, A-SET, A-PUR-09 and A-CAL-06. The designs that satisfy them are proposals (P-24…P-34).
 - **F1 task** — the user's F1 instruction (9 October 2026), rank 1. It restated the dashboard rule in A-ORD-13 and corrected P-18, P-25…P-27 and P-32. It authorized the F1 scaffold only; it did not approve other proposals.
+- **F6 task** — the user's F6 instruction (10 October 2026), rank 1. It resolved Q-22 as A-FIL-01…05. It did not approve other open questions or other proposals.
+- **W3 task** — the user's W3 instruction (11 October 2026), rank 1. It resolved the precedence part of Q-08 (A-ORD-14, A-ORD-15) and Q-35 (A-ORD-16), and confirmed P-02 and P-33. Drag-and-drop date targets in Q-08 stay open. It did not approve other open questions or other proposals.
+- **W7 task** — the user's W7 instruction (11 October 2026), rank 1. It resolved Q-02 (A-NEW-05). It did not approve other open questions or other proposals.
+- **W8 task** — the user's W8 instruction (11 October 2026), rank 1. It resolved the drag-target part of Q-08 (A-ORD-20, A-ORD-21). It did not approve other open questions or other proposals.
+- **W9 task** — the user's W9 instruction (11 October 2026), rank 1. It resolved Q-03 (A-PRJ-05, A-PRJ-06). It did not approve other open questions or other proposals. Q-10 and Q-11 stay open.
 - **BP00…BP07** — `docs/beta-blueprint/00_…` to `07_…`, rank 2–3. **BP06** is the screenshot register.
 
 Slice IDs (for example `W3`, `M4`) refer to `04_IMPLEMENTATION_PLAN.md`.
@@ -34,6 +39,7 @@ When a module specification is written for a slice, the detailed rule moves ther
 | A-GEN-10 | No mandatory built-in cost/profit report templates. | BP00 |
 | A-GEN-11 | Loans/funding, salary arrears and refunds must be representable; detailed contractual scheduling is not an approved module. | BP00 |
 | A-GEN-12 | No production data migration or deletion without a reviewed plan. | BP04 |
+| A-GEN-13 | No automatic import of previous-version business data. Any future import requires its own reviewed plan. Data already entered into the beta is preserved. (Resolves Q-27.) | W1 task |
 
 ### A-TEC — Technology and architecture constraints
 
@@ -76,7 +82,7 @@ When a module specification is written for a slice, the detailed rule moves ther
 |---|---|---|
 | A-ORD-01 | **The user rejected simplification of Orders and New order.** Full gallery/list behavior, grouping and filters are preserved. | Task, BP01 |
 | A-ORD-02 | Gallery is the default view. List view shows more text and no previews. | BP01 |
-| A-ORD-03 | Controls: search text; **In progress** toggle (default on); **Assigned to me** toggle (default off) meaning the current user's linked employee is the order's assignee. | BP01 |
+| A-ORD-03 | Controls: search text; **In progress** toggle (default on); **Assigned to me** toggle (default off) meaning the current user's linked employee is the order's assignee. Grouped project entries use the project assignee (A-ORD-18). | BP01, W3 task |
 | A-ORD-04 | Search and filters are preserved when changing view or grouping. Search covers all matching records, not only the loaded page. Page size is 50 or 100. | BP01 |
 | A-ORD-05 | In progress OFF: ungrouped gallery/table of all orders, including completed and cancelled; grouping controls hidden; preview and name visibility maximized. | BP01 |
 | A-ORD-06 | In progress ON: grouping by **Deadline** or **Status**; list view uses the same groups vertically. | BP01 |
@@ -87,6 +93,14 @@ When a module specification is written for a slice, the detailed rule moves ther
 | A-ORD-11 | Default deadline time is 18:00, Asia/Yerevan. Today is ordered by time. Next 7 days includes tomorrow. | BP01 |
 | A-ORD-12 | Finished-but-unpaid work is not presented as production-overdue. | BP01 |
 | A-ORD-13 | Status grouping: **Needs clarification, Pricing, In production, On hold, Awaiting payment**. Standalone orders appear in Awaiting payment after their work is finished and while unpaid. **Unpaid projects appear in Awaiting payment regardless of whether their child orders have finished.** Project completion and Awaiting payment eligibility are separate rules. Cancelled records remain outside active production; refund obligations are tracked separately. Completed records appear only in the ungrouped all-orders mode. | BP01, F1 task |
+| A-ORD-14 | **Deadline precedence** (resolves the precedence part of Q-08). Urgent wins over overdue. Each order appears in exactly one group. A finished standalone order that is not settled is classified before its urgency and deadline: in Deadline mode it appears only under No deadline, in the subsection "Work finished · Payment pending". Grouping does not rewrite the stored deadline, and that old deadline or urgency does not place the order among active production. A deadline is overdue only when the server clock is later than the deadline instant; at exact equality it has not passed. Buckets use the company time zone. Drag targets are A-ORD-20 and A-ORD-21. | W3 task |
+| A-ORD-15 | **Next 7 days** (confirms P-02). Tomorrow through the company-local date seven days ahead, inclusive. Today is ordered by deadline time. The boundaries exercised in tests are local midnight, the following local midnight, local date +7, and local date +8. | W3 task |
+| A-ORD-16 | **Awaiting payment projects** (resolves Q-35, option b; confirms P-33). Every non-cancelled project whose settlement is not `settled` appears in Awaiting payment, including `unavailable` and `not_priced`, with the label in A-ORD-17. Whether its child orders are finished does not decide that. A settled project leaves the column even when a child is unfinished. A finished project child leaves In progress and has no payment status of its own. Cancelled orders and projects stay out of the active groups. | W3 task |
+| A-ORD-17 | **Dashboard settlement labels.** `unavailable` shows "Payment tracking unavailable". `not_priced` shows "Price not set". `outstanding` shows "Payment outstanding". `settled` shows "Settled". `not_applicable` shows no payment label. The labels are not amounts and do not claim that a payment was recorded. `unavailable` and `not_priced` never show Paid or Completed. Finance is not implemented; the reader still returns `unavailable` for standalone orders and projects. | W3 task |
+| A-ORD-18 | **Grouped entries.** Each entry is a record type (`order` or `project`) plus its id. Assigned to me matches the order's assignee for an order entry and the project's assignee for a project entry. Search of a project entry uses that project's title, reference number, and client. In progress off remains the ungrouped list of orders and does not add project entries. | W3 task |
+| A-ORD-19 | **Grouped pages.** Authorization, search, and the active filters run before classification and before the page slice. With In progress on, every group is returned, including empty groups. The same page index and page size (50 or 100) slice each group. A group's total is every match in that group; its items are only the current page. The page count follows the largest group total. Deadline columns that have a time sort by that time ascending, then id ascending. Urgent orders with no deadline follow urgent orders that have one. No deadline lists unfinished orders first, newest first, then the payment-pending subsection, newest first. Status groups are newest first. The id is the stable tie-breaker (ascending with an ascending time, descending with newest-first). In progress off ignores grouping and keeps one newest-first page (`created_at` descending, then id descending). Group totals and each group's page are calculated in PostgreSQL; only that page is read into the application. A requested page past the last page is returned as the last page. | W3 task |
+| A-ORD-20 | **Deadline drag targets** (resolves the target part of Q-08). A move uses the company time zone and the server clock. Urgent turns urgency on and preserves the deadline. Today sets today's company-local date, preserving the existing time of day, or the company default deadline time when the order has no deadline, and clears urgency. If that time has already passed, the user must choose a remaining time today; cancelling that choice changes nothing. Next 7 days asks for a date from tomorrow through the local date seven days ahead, inclusive, and clears urgency only after that choice is confirmed. Later asks for the local date eight days ahead or later, and clears urgency only after confirmation. No deadline clears both the deadline and urgency. Past deadline asks for a date and time strictly before now, and clears urgency only after confirmation. Equality with now has not passed (A-ORD-14). Cancelling any picker changes nothing. A choice that would no longer land in the chosen group, including after midnight or after the chosen time has passed, is rejected and the order stays where it is. Deadline-mode moves do not change work status. | W8 task |
+| A-ORD-21 | **Status drag targets and who may move** (resolves the remaining part of Q-08). Needs clarification, Pricing, In production, and On hold change only the stored work status. Awaiting payment is not a drop target. Status-mode moves do not change the deadline or urgency. Only an authorized editor may move an unfinished, non-cancelled order. Project cards, finished orders, and cancelled orders cannot be moved. The "Work finished · Payment pending" subsection is never a drop target. A dashboard move cannot finish, reopen, cancel, pay, or complete work. A drop into the group that already contains the order changes nothing and does not reorder that group. The same rules apply to a keyboard Move action and to a direct API request. | W8 task |
 
 ### A-CMP — Completion, payment state, cancellation
 
@@ -98,6 +112,7 @@ When a module specification is written for a slice, the detailed rule moves ther
 | A-CMP-04 | Only explicit details actions finish work or record payment. Checklist completion never records payment. | BP01 |
 | A-CMP-05 | Cancellation removes the order from active production, retains history and the cancellation reason, and may create a separately tracked refund obligation. It never claims a refund was paid. | BP01, BP03 |
 | A-CMP-06 | Payment status is derived from valid allocations and adjustments; there is no editable Paid checkbox. | BP01 |
+| A-CMP-07 | Work is marked Finished by an explicit action on its details. A standalone order is Completed only when its work is finished and its payment is settled. A project child finishes independently of payment. Authorized reopening requires a reason and preserves payment history. Reopening an order sets its stored work state to In production and records that activity; that target state is the approved choice for Q-09. A project does not store the four production states: reopening it clears the finished timestamp, and the activity records the return to In production. (Resolves Q-09.) | W1 task |
 
 ### A-SET — Settlement state
 
@@ -138,14 +153,25 @@ When a module specification is written for a slice, the detailed rule moves ther
 | A-NEW-02 | New order supports standalone vs project order, client selection, quick client creation without draft loss, type/calculator, quantity, team, deadline/urgent, description, previews and folders as applicable. | BP01 |
 | A-NEW-03 | A project order takes its client from the project. Changing standalone/project membership must not silently move financial history (rules: Q-11). | BP01 |
 | A-NEW-04 | The invented background behind the quick-client modal reference is not reused. | BP01, BP06 |
+| A-NEW-05 | **New order reuses the full Order details layout** (resolves Q-02). A fixed compact header holds the standalone or project choice, the client or project, the title, the order type, the quantity, the work status, the deadline, and urgency. The left column is the compact team, image upload and paste, folder links, and a growing description. The middle column is an optional manual nested checklist. The right column keeps the calculator space unavailable until its later slice. The actions are Create order and Cancel. After a successful create, the saved order's details open. The compact drawer stays rejected (A-NEW-01). | W7 task |
 
 ### A-PRJ — Projects
 
 | ID | Decision | Source |
 |---|---|---|
-| A-PRJ-01 | Projects collect related orders. Project details use the same three-column family: team/preview/folders/description; center child-order gallery/list with search and New order; right project pricing, shared payments and costs. (Full vs simplified layout: Q-03.) | BP01 |
+| A-PRJ-01 | Projects collect related orders. Project details use the same three-column family: team/preview/folders/description; center child-order gallery/list with search and New order; right project pricing, shared payments and costs. The layout is A-PRJ-05. | BP01, W9 task |
 | A-PRJ-02 | Child-order cards show work state and assignee, not an independent customer payment status. | BP01 |
 | A-PRJ-03 | Project actual costs = child-order allocations + direct project allocations, each counted once. | BP01, BP02 |
+| A-PRJ-04 | A new project order copies the project's Owner, Assignee, Participants, and Observers as its starting team. An authorized user may then edit that order's team. A later change to the project team does not overwrite existing order teams. (Resolves Q-13.) | W1 task |
+| A-PRJ-05 | **Project details keep the full three-column workspace** (resolves Q-03). The header stays fixed. Each column scrolls on its own. The simplified conditional layout is not used. The header shows the client prominently, the title smaller, the reference as secondary text, the deadline and urgency at the right, and Save plus the permitted finish, reopen, and cancel actions. | W9 task |
+| A-PRJ-06 | A project shows unfinished, finished, and cancelled child orders as three separate counts. A percentage, when shown, is finished non-cancelled children divided by non-cancelled children (finished plus unfinished). Cancelled children are outside that fraction. That percentage is work progress only. It is not payment and it is not project completion (A-CMP-03). Cancelled-child completion remains Q-10. | W9 task |
+
+### A-NUM — Reference numbers (resolves Q-28)
+
+| ID | Decision | Source |
+|---|---|---|
+| A-NUM-01 | Order numbers are `ORD-YYYY-NNNNNN` and project numbers are `PRJ-YYYY-NNNNNN`. `YYYY` is the year in the operating company's configured time zone. Order and project sequences are separate, restart at `000001` each year, and never share a counter. A committed number is immutable and unique. Gaps are allowed. A committed number is never reused. | W1 task |
+| A-NUM-02 | Identifiers and reference numbers stay secondary in the interface (A-UI-05). No visible partner numbering is required. | W1 task |
 
 ### A-FLD — Folder links
 
@@ -245,6 +271,16 @@ When a module specification is written for a slice, the detailed rule moves ther
 | A-ACC-08 | Authorization is backend-enforced for actions, rows and fields, and covers API responses, reports and exports. Hiding a component is not authorization. Actions such as post, correct, export and design may need distinct permissions. | BP02, BP04 |
 | A-ACC-09 | Order team membership does not grant finance access. Being an account's responsible person does not grant account permissions. | BP04 |
 
+### A-FIL — Image files (resolves Q-22)
+
+| ID | Decision | Source |
+|---|---|---|
+| A-FIL-01 | Image files are stored in a dedicated directory configured for that installation. The directory is outside the public web root and outside Git. | F6 task |
+| A-FIL-02 | The only accepted image formats are JPEG, PNG and WebP. The format is the file content, not its name or the type the browser sends. | F6 task |
+| A-FIL-03 | One image is at most 10,485,760 bytes (10 × 1024 × 1024). | F6 task |
+| A-FIL-04 | The same image may be uploaded again. Each upload is its own file record. | F6 task |
+| A-FIL-05 | A backup of an installation includes the database and the image directory from the same moment. Restoring only one of them is not a consistent restore. | F6 task |
+
 ---
 
 ## B. Proposed defaults (engineering proposals awaiting confirmation)
@@ -254,7 +290,7 @@ Each default is reversible unless stated. "Confirm by" is the slice before which
 | ID | Proposal | Confirm by |
 |---|---|---|
 | P-01 | UI tokens: avatar 28 px, standard controls 36 px, body text 14 px (blueprint-proposed, adjustable). | F2 |
-| P-02 | "Next 7 days" = tomorrow through local date + 7 inclusive, Asia/Yerevan; fixed in tests with a controlled clock. | W3 |
+| P-02 | "Next 7 days" = tomorrow through local date + 7 inclusive, in the company time zone; fixed in tests with a controlled clock. Confirmed by the W3 task (A-ORD-15). | W3 |
 | P-03 | In progress OFF ordering: newest first. | W2 |
 | P-04 | Architecture as in `02_ARCHITECTURE_PROPOSAL.md` (revision 2): four backend projects with module folders, one EF Core `DbContext`, one PostgreSQL schema per module plus `platform`, module ranks defining dependency direction. | F1 |
 | P-05 | Reuse the prerelease session model (random token in an HttpOnly cookie, only a hash stored server-side) and add an explicit CSRF defense review. | F3 |
@@ -264,8 +300,8 @@ Each default is reversible unless stated. "Confirm by" is the slice before which
 | P-09 | Optimistic concurrency token on every editable aggregate (order, project, template draft, report template, agreed price); stale writes return 409 with a stable error code. Balance-sensitive checks additionally take row locks in the P-26 order. | W1 |
 | P-10 | *Superseded by P-27* (idempotency design). | — |
 | P-11 | History is kept in module-owned records (order/project activity entries, financial reversal links, template version history, role/permission change entries). No generic event store or audit-log framework. | W4 |
-| P-12 | Until payment recording exists (before M4), the settlement state of every standalone order and project is `unavailable`. A finished standalone order is placed in Awaiting payment labeled "Payment tracking not available yet"; it never becomes Completed and never shows Paid. | W1 |
-| P-13 | Stored order lifecycle = work state (Needs clarification, Pricing, In production, On hold), `work_finished_at`, cancellation. "Awaiting payment" and "Completed" are **derived** from work finished + settlement state (P-30). Reopening behavior remains Q-09. | W1 |
+| P-12 | Until payment recording exists (before M4), the settlement state of every standalone order and project is `unavailable`. A finished standalone order is placed in Awaiting payment and never becomes Completed or shows Paid. Confirmed for that behavior by the W3 task. The visible label is A-ORD-17. | W1 |
+| P-13 | Stored order lifecycle = work state (Needs clarification, Pricing, In production, On hold), `work_finished_at`, cancellation. "Awaiting payment" and "Completed" are **derived** from work finished + settlement state (P-30). Reopening is A-CMP-07: an order returns to In production. | W1 |
 | P-14 | Until Q-11 is answered, moving an order between standalone and project is rejected when the order has any agreed price, customer payment, cost allocation or calculation result. | W1 |
 | P-15 | Project totals (costs, payments, progress) are derived by query; no stored rollup columns. | W9 |
 | P-16 | Report runner: forbidden fields are removed from results and exports with a visible notice; filters, sorts and groupings on forbidden fields are rejected (prevents inference). | R1 |
@@ -273,7 +309,7 @@ Each default is reversible unless stated. "Confirm by" is the slice before which
 | P-18 | Separate beta databases `lithograph_beta_dev` and `lithograph_beta_test` on the local PostgreSQL server, created by the user; connection strings only in user secrets or environment variables, never in tracked files. Any destructive test reset requires all of: explicit `Testing` host environment; a separately configured test connection setting (not the application's development setting); database name exactly `lithograph_beta_test`; target different from the development database. A name suffix alone is insufficient. | F1 |
 | P-19 | Initialize a Git repository in the beta workspace at F1; no remote until the user chooses one. | F1 |
 | P-20 | Test stack: xUnit with real-PostgreSQL integration tests and a controllable clock (prerelease pattern); Vitest + React Testing Library for components; Playwright for browser evidence. Adding each package needs the dependency approval in PR-02. | F1 |
-| P-21 | File storage for images and the logo: files in a configured server directory outside the web root, metadata in the database, served only through an authorized endpoint, with size/type limits. Subject to Q-22. | F6 |
+| P-21 | *Superseded by A-FIL-01…05.* | — |
 | P-22 | Money columns `numeric(18,2)` with a per-currency precision table; display rounding per currency. Subject to Q-32. | M1 |
 | P-23 | Cash accounts cannot go negative (blueprint-proposed). Bank overdraft remains Q-20. | M1 |
 | P-24 | **Coordination layer and command runner** (`02` §4, §5.1): workflows in `Application/Coordination` call module operation interfaces in ascending module rank; modules never call workflows; the command runner is the only code that begins or commits a transaction; module operations receive a `CommandContext`, flush within it, and never commit. Coordinated commands: record purchase, correct purchase amount, agree/accept/change order price, agree project price, cancel order or project. | F3 |
@@ -285,7 +321,7 @@ Each default is reversible unless stated. "Confirm by" is the slice before which
 | P-30 | **Settlement state values**: `unavailable`, `not_applicable`, `not_priced`, `outstanding`, `settled`, derived as in `02` §9.1. Only `settled` (with work finished) yields Completed. | W1 |
 | P-31 | The settlement state value (not amounts) is visible to anyone who may view the order, because dashboard grouping depends on it; amounts and payment history require `customer_money`. | M4 |
 | P-32 | **Calculator security** (`02` §10.3): server-only evaluation including live feedback; sensitivity classes are independent permissions; a derived field requires the union of its dependencies' classes, except explicitly authorized released outputs (such as the proposed selling price), validated at publish; design permission alone never exposes restricted rate values or stored defaults; runtime DTOs, errors, reports and logs never carry restricted elements. Details in C5. | C5 |
-| P-33 | A finished project child order leaves In progress immediately (its settlement state is `not_applicable`); the project carries Awaiting payment. | W3 |
+| P-33 | A finished project child order leaves In progress immediately (its settlement state is `not_applicable`); the project carries Awaiting payment. Confirmed by the W3 task (A-ORD-16). | W3 |
 | P-34 | Users without supplier-price access can calculate when the template binds default rate sources; otherwise the result is "awaiting price selection" by an authorized user, without revealing the missing price. Subject to Q-26. | C7 |
 
 ---
@@ -299,10 +335,19 @@ Questions are not reasons to stop unrelated work. Each must be answered before i
 | ID | Question | Resolution |
 |---|---|---|
 | Q-01 | Tenancy: one company per deployment or several sharing one deployment? | **Resolved by Task 2**: one company per installation with its own database and file storage (A-TEN-01…04). |
+| Q-09 | Status vs production completion: automatic full-completion trigger after settlement; reopening a finished or completed order. | **Resolved by the W1 task** (A-CMP-07): Finished is an explicit action. Standalone Completed requires finished work and settled payment. Project children finish independently of payment. Reopening requires a reason, preserves payment history, returns an order to In production, and records activity. There is no editable Paid checkbox. |
+| Q-13 | Owner/assignee inheritance from project to child orders, and who may override. | **Resolved by the W1 task** (A-PRJ-04): a new project order copies Owner, Assignee, Participants, and Observers. The order team can then be edited. Later project-team changes do not overwrite it. |
+| Q-22 | Attachment storage location, size/type limits, duplicate handling, backup coverage of files. | **Resolved by the F6 task**: dedicated configurable directory outside the web root and Git; JPEG, PNG and WebP only; maximum 10,485,760 bytes; duplicate uploads kept as separate records; backups include the database and the stored files (A-FIL-01…05). |
+| Q-27 | Will any prerelease data ever be imported into the beta? | **Resolved by the W1 task** (A-GEN-13): no automatic import. A future import needs its own reviewed plan. Data already entered into the beta stays. |
+| Q-28 | Human-facing number formats for orders, projects and partners. | **Resolved by the W1 task** (A-NUM-01…02): `ORD-YYYY-NNNNNN` and `PRJ-YYYY-NNNNNN`, year from the company time zone, separate yearly sequences from `000001`, immutable, gaps allowed, committed numbers never reused. Identifiers stay secondary. No visible partner numbering. |
+| Q-08 precedence | Where do urgent, overdue, and finished-unpaid orders sit when more than one deadline group could apply? | **Resolved by the W3 task** (A-ORD-14, A-ORD-15): urgent wins over overdue; each order is in one group; a finished unsettled standalone order sits under No deadline in "Work finished · Payment pending" and keeps its stored deadline. Drag targets were later resolved by the W8 task (A-ORD-20, A-ORD-21). |
+| Q-08 | Deadline drag targets for broad buckets, and removing urgency by drag. | **Resolved by the W8 task** (A-ORD-20, A-ORD-21). |
+| Q-03 | Does the Orders rollback also apply to Project details? Full layout (`03-project-full`) vs simplified conditional (`04-project-simplified-conditional`). | **Resolved by the W9 task** (A-PRJ-05, A-PRJ-06): keep the full three-column workspace, a fixed header, and an independent scrollbar in each column. The simplified layout is not used. |
+| Q-35 | Does a project whose settlement state is `unavailable` or `not_priced` count as unpaid for Awaiting payment? | **Resolved by the W3 task** (A-ORD-16, option b): every non-settled, non-cancelled project appears, with the label in A-ORD-17. A settled project leaves that column even if a child order is unfinished. |
 
 ### C1. Blocking the first implementation stage (Stage F)
 
-Only F1 has no unresolved business question. Within Stage F, F6 still needs **Q-22** (attachment storage); other Stage F slices need the proposals listed in their prerequisites. Prerequisites (actions, not business decisions):
+Only F1 has no unresolved business question. Q-22 is resolved (A-FIL-01…05). Other Stage F slices need the proposals listed in their prerequisites. Prerequisites (actions, not business decisions):
 
 | ID | Prerequisite | Needed by |
 |---|---|---|
@@ -315,18 +360,16 @@ Stage F also needs P-04 and P-18…P-20 (F1) and P-24…P-26 (F3) accepted or am
 
 | ID | Question | Required before |
 |---|---|---|
-| Q-02 | Final full New order layout. The compact drawer is rejected and the quick-client background is invalid; no reliable final screenshot exists. Written behavior (A-NEW-02) stands; the layout needs confirmation. | W7 |
-| Q-03 | Does the Orders rollback also apply to Project details? Full layout (`03-project-full`) vs simplified conditional (`04-project-simplified-conditional`). | W9 |
+| Q-02 | Final full New order layout. The compact drawer is rejected and the quick-client background is invalid; no reliable final screenshot exists. Written behavior (A-NEW-02) stands; the layout needs confirmation. | **Resolved by the W7 task** (A-NEW-05): New order reuses the full Order details layout. The header holds standalone or project choice, client or project, title, type, quantity, status, deadline, and urgency. The columns are team, images, folders, and description; an optional nested checklist; and the calculator space, which stays unavailable until its later slice. Create order and Cancel are the actions. Success opens the saved order. |
+| Q-03 | Does the Orders rollback also apply to Project details? Full layout (`03-project-full`) vs simplified conditional (`04-project-simplified-conditional`). | **Resolved by the W9 task** (A-PRJ-05, A-PRJ-06). |
 | Q-04 | Money record model: operational sub-ledger (typed movements, obligations and allocations) vs a double-entry foundation. Determines how obligations, adjustments, allocations and reversals are represented. Now needed earlier because the receivable (S1) and supplier payable (B1) are created before payment recording. | S1 |
 | Q-05 | **Tax treatment**: behavior of included/excluded/unknown tax on supplier prices and purchases, whether recoverable tax is part of cost, and whether agreed customer prices and receivables are stated with or without tax. Do not infer Armenian statutory rules from mockup amounts. | C3 (field semantics), S1 (customer price), B1 (cost and payable amounts) |
 | Q-06 | **Currency conversion**: reporting currency, conversion source and effective date, FX differences, rounding. Until answered, every total stays per currency and cross-currency allocation is rejected. | First feature that needs a cross-currency total or allocation (M4, R1) |
 | Q-07 | **Project-price authority** (A-PRC-05). Options, none chosen (detail and consequences in `02` §8.5): **A** child-price sum — each child has an agreed price, the project price is their total; **B** separately agreed project total — children have no customer price; **C1** child-price sum plus project-level adjustment lines with reasons; **C2** agreed project total with informational child shares that must sum to it. Also decide how cancelling a child changes the project price. | S2 (and the W9 pricing card) |
-| Q-08 | Deadline drag targets for broad buckets (what date/time a drop into "Next 7 days" or "Later" sets), removing urgency by drag, and group precedence for urgent/overdue finished-unpaid orders in deadline mode. | W3 (precedence), W8 (drag) |
-| Q-09 | Status vs production completion: automatic full-completion trigger after settlement; reopening a finished or completed order. (P-13 proposes the stored/derived split.) | W1 |
+| Q-08 | Deadline drag targets for broad buckets (what date/time a drop into "Next 7 days" or "Later" sets) and removing urgency by drag. Precedence is resolved (A-ORD-14). | **Resolved by the W8 task** (A-ORD-20, A-ORD-21). |
 | Q-10 | Cancelled child orders and project completion; cancellation charges; what happens to the receivable on cancellation (written down to zero, kept at a cancellation charge, or left for manual decision); who authorizes refunds. | M6, project completion in M4 |
-| Q-11 | Standalone/project reassignment when agreed prices, payments, costs or calculations exist. (P-14 rejects it meanwhile.) | Lifting P-14 |
+| Q-11 | Standalone/project reassignment when agreed prices, payments, costs or calculations exist. (P-14 rejects it meanwhile. W1 does not implement a move.) | Lifting P-14 |
 | Q-12 | Changing order type on an order with saved calculation results: earlier results stay as history (P-28); remaining question is how the old calculation is presented and whether the agreed price prompts review. | C7 |
-| Q-13 | Owner/assignee inheritance from project to child orders, and who may override. | W1 (team model) |
 | Q-14 | Supplier quotation validity, quantity-break matching and price-basis conversions. | C3 (validity fields), C7 (price selection) |
 | Q-15 | Beta formula function catalog, safe expression syntax, tables/conditionals, maximum complexity, behavior when a referenced parameter changes. | C4 |
 | Q-16 | Report print-layout depth, supported cross-source relationships, aggregation rules. | R1 |
@@ -335,17 +378,13 @@ Stage F also needs P-04 and P-18…P-20 (F1) and P-24…P-26 (F3) accepted or am
 | Q-19 | Salary cost allocation to jobs (without duplicating estimates or expenses), advance timing, closed periods, retroactive corrections. | M8 |
 | Q-20 | Bank overdraft policy, in-transit transfers, reconciliation granularity. | M1, M2, M9 |
 | Q-21 | Funding/loan/lease principal and interest recording vs schedules. | M10 |
-| Q-22 | Attachment storage location, size/type limits, duplicate handling, backup coverage of files. | F6 |
 | Q-23 | Windows Explorer integration: an explicitly installed protocol handler/helper, or path-copy only. | W10 |
 | Q-24 | Backup/deployment ownership, supported browsers and window sizes, performance targets. | Z1 (browsers/sizes: F2 uses P-17 meanwhile) |
 | Q-25 | Exact finance, purchasing, salary and administration permissions for each current employee (default: unassigned). | M1 and later |
 | Q-26 | Does "calculate" (A-ACC-06) include seeing estimated-cost fields inside the calculator, or only inputs and the selling price? May users without supplier-price access rely on template default rate sources, or must an authorized user select prices (P-34)? | C7 |
-| Q-27 | Will any prerelease data ever be imported into the beta? Affects business-ID continuity and whether mapping columns are needed. | W1 |
-| Q-28 | Human-facing number formats for orders, projects and partners (prerelease used `CL-000001`, `PRJ-2026-000001`, `ORD-2026-000001`; the reference shows `#2026-0148`). | W1, P1 |
 | Q-32 | Currency display/rounding precision for AMD and any other currencies in use. | M1 |
 | Q-33 | **Price reduced below the amount already paid** (A-PRC-04): which treatments are allowed for the excess — client credit (unapplied advance), refund due, or both with a choice at the time — and who decides. Until answered, such reductions are rejected with a clear message (`02` §8.4). | M4 |
 | Q-34 | Who may agree and change customer prices (`sales.agree_price`)? Viewing prices and calculating (A-ACC-06) do not imply it. Default: unassigned, granted explicitly by the director. | S1 |
-| Q-35 | Does a project whose settlement state is `unavailable` (before payment recording exists) or `not_priced` count as "unpaid" for the Awaiting payment column (`02` §9.2)? Options: (a) only `outstanding` projects appear; (b) every non-settled, non-cancelled project appears, with a label. | W3 |
 
 ### C3. Can wait — not tied to an early slice
 

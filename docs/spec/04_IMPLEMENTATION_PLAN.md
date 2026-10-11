@@ -84,10 +84,10 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 - **Evidence:** integration tests; screenshot of the directory with four employees.
 
 ### F6 — File storage foundation
-- **Prerequisites:** F4; **Q-22 answered**; P-21.
-- **Scope:** Files schema; upload endpoint with size/type limits and content sniffing; authorized download; ordering per owner; storage directory configuration; backup note for files.
+- **Prerequisites:** F4; **Q-22 answered** (A-FIL-01…05).
+- **Scope:** Files schema; upload endpoint with size/type limits and content sniffing; authorized download; attachment order stays with the owning module; storage directory configuration; backup note for files.
 - **Exclusions:** image UI (W5), logo UI (F7).
-- **Acceptance:** disallowed type or oversize is rejected; an unauthenticated download returns 401; a file cannot be fetched through a path-traversal name; deleting an owner reference does not orphan silently (defined behavior tested).
+- **Acceptance:** disallowed type or oversize is rejected; an unauthenticated download returns 401; a file cannot be fetched through a path-traversal name; deleting an owner reference does not orphan silently (defined behavior tested). Detach requires the current owner's authorization, keeps the bytes, and does not restore uploader access. A never-attached file expires from its upload time; a detached file expires from its detach time. An attached file is not deleted by cleanup.
 - **Evidence:** integration tests.
 
 ### F7 — Company settings
@@ -102,9 +102,9 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 ## Stage P — Business partners (minimum needed by Orders)
 
 ### P1 — Companies and contacts core
-- **Prerequisites:** F5; Q-28 (partner number format, if any); P-27.
+- **Prerequisites:** F5; P-27. Q-28 stays open. P1 stores no partner display number and does not choose a format. Order and project numbering still wait for Q-28.
 - **Scope:** idempotency store in the `platform` schema and its runner integration (`02` §6), first used by partner creation; Partners schema; companies and contacts as separate lists; contact optionally linked to a company with a representative flag; client/supplier roles; Potential/Established stage; active state; search; list and details panels using shared tables (references `19`, `20`, current rules override older labels).
-- **Exclusions:** order history views (P3); merge tooling.
+- **Exclusions:** order history views (P3); merge tooling. The seven-day idempotency expiry implemented for partner creation is not a default for financial postings. Those postings are not in this slice; their duplicate protection must stay durable and must not reuse that expiry.
 - **Acceptance:** a representative is not a personal client unless explicitly given the client role; roles, stage and active state change independently; supplier-only partners do not appear in client pickers. Idempotency: a retry with the same key and body returns the same company without a duplicate; the same key with a different body returns 422; two concurrent requests with one key create one company and both receive it; another user's key is not visible; a replay after the caller lost the permission returns 403.
 - **Evidence:** tests; screenshots.
 
@@ -169,14 +169,14 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 - **Evidence:** browser walkthrough screenshots; tests.
 
 ### W8 — Drag-and-drop on the dashboard
-- **Prerequisites:** W3; **Q-08 (drag targets) answered**.
+- **Prerequisites:** W3; **Q-08 (drag targets) answered** (A-ORD-20, A-ORD-21).
 - **Scope:** drag between status groups and deadline groups for permitted intermediate values only, through the same API as details edits.
 - **Exclusions:** dropping into finished/paid/completed states; dragging project entries in Awaiting payment.
 - **Acceptance:** each forbidden drop is rejected by the API as well as the UI; a permitted drop sets the value defined by Q-08 and logs activity; keyboard alternative exists.
 - **Evidence:** API tests for forbidden transitions; browser check.
 
 ### W9 — Projects workspace
-- **Prerequisites:** W4–W6; **Q-03 answered**; P-15.
+- **Prerequisites:** W4–W6; **Q-03 answered** (A-PRJ-05, A-PRJ-06); P-15.
 - **Scope:** project list; project details in the three-column family: team/images/folders/description; center child-order gallery/list with search and New order; right column with an explicit "Project pricing not available yet" state until S2, progress, costs and payments placeholders until B2/M4; child cards show work state and assignee only.
 - **Exclusions:** project customer payments (M4).
 - **Acceptance:** child cards never show their own payment status; new order from a project inherits the client; project work progress counts children correctly (cancelled-child treatment per Q-10 or shown as undecided).

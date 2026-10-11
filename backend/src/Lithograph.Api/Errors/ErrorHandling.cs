@@ -1,4 +1,5 @@
 using Lithograph.Application.Errors;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Lithograph.Api.Errors;
@@ -22,11 +23,24 @@ public static class ErrorHandling
 
     public static WebApplication UseLithographErrorHandling(this WebApplication app)
     {
-        // The middleware logs the exception and sets status 500; exception text never reaches the client.
-        app.UseExceptionHandler(errorApp => errorApp.Run(context =>
-            context.Response.WriteAsJsonAsync(
+        // Expected request failures keep their status and code. Anything else is a generic 500 with no exception text.
+        app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
+        {
+            var exception = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+            if (exception is RequestException request)
+            {
+                context.Response.StatusCode = request.StatusCode;
+                await context.Response.WriteAsJsonAsync(
+                    new ApiError(request.Code, request.Message, request.Errors),
+                    context.RequestAborted);
+                return;
+            }
+
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            await context.Response.WriteAsJsonAsync(
                 new ApiError(ErrorCodes.InternalError, "An unexpected error occurred."),
-                context.RequestAborted)));
+                context.RequestAborted);
+        }));
         app.UseStatusCodePages(context => WriteStatusCodeErrorAsync(context.HttpContext));
         return app;
     }

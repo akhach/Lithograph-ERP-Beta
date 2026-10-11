@@ -1,0 +1,196 @@
+using System.Reflection;
+using Lithograph.Api.Authentication;
+using Lithograph.Application.Errors;
+using Lithograph.Application.Platform;
+using Lithograph.Domain.Modules;
+using Lithograph.Domain.Modules.Access;
+using Lithograph.Domain.Modules.Company;
+using Lithograph.Domain.Modules.Files;
+using Lithograph.Domain.Modules.Partners;
+using Lithograph.Domain.Modules.People;
+using Lithograph.Domain.Modules.Platform;
+using Lithograph.Domain.Modules.Work;
+using Lithograph.Infrastructure.Persistence;
+using Lithograph.Infrastructure.Platform;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Npgsql;
+
+namespace Lithograph.UnitTests.Access;
+
+public sealed class PasswordAndUsernameTests
+{
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("short")]
+    [InlineData("        ")]
+    public void UnacceptablePasswords_AreRejected(string? password) =>
+        Assert.False(PasswordRules.IsAcceptable(password));
+
+    [Fact]
+    public void AcceptablePassword_KeepsItsCharacters() =>
+        Assert.True(PasswordRules.IsAcceptable("Test-Director-1"));
+
+    [Theory]
+    [InlineData("director", "DIRECTOR")]
+    [InlineData(" Director ", "DIRECTOR")]
+    [InlineData("DiReCtOr", "DIRECTOR")]
+    public void Usernames_NormalizeByTrimAndInvariantUppercase(string value, string expected) =>
+        Assert.Equal(expected, Usernames.Normalize(value));
+}
+
+public sealed class CookieSecurityTests
+{
+    [Theory]
+    [InlineData("Production", false, true)]
+    [InlineData("Production", true, true)]
+    [InlineData("Staging", false, true)]
+    [InlineData("Development", false, false)]
+    [InlineData("Development", true, true)]
+    [InlineData("development", false, false)]
+    [InlineData("Testing", false, false)]
+    [InlineData("Testing", true, true)]
+    public void SessionCookie_IsSecureOutsideLocalHttp(string environment, bool https, bool secure) =>
+        Assert.Equal(secure, CookieSecurity.SecureSessionCookie(environment, https));
+
+    [Fact]
+    public void AntiforgeryCookie_IsAlwaysSecureOutsideLocalHosts()
+    {
+        Assert.Equal(CookieSecurePolicy.Always, CookieSecurity.AntiforgeryPolicy("Production"));
+        Assert.Equal(CookieSecurePolicy.SameAsRequest, CookieSecurity.AntiforgeryPolicy("Development"));
+        Assert.Equal(CookieSecurePolicy.SameAsRequest, CookieSecurity.AntiforgeryPolicy("Testing"));
+    }
+}
+
+public sealed class LockPlanTests
+{
+    [Fact]
+    public void LaterHigherLock_IsAccepted()
+    {
+        var plan = new LockPlan();
+
+        Assert.True(plan.TryRecord(new LockPosition(ModuleRank.Access, AccessEntityOrder.Director), out _));
+        Assert.True(plan.TryRecord(new LockPosition(ModuleRank.Company, 1), out _));
+    }
+
+    [Fact]
+    public void LaterLowerLock_IsReportedWithoutLoweringTheRecordedPosition()
+    {
+        var plan = new LockPlan();
+        Assert.True(plan.TryRecord(new LockPosition(ModuleRank.Company, 1), out _));
+
+        var accepted = plan.TryRecord(new LockPosition(ModuleRank.Access, AccessEntityOrder.Director), out var disorder);
+
+        Assert.False(accepted);
+        Assert.Contains("1:1", disorder, StringComparison.Ordinal);
+        Assert.Equal(new LockPosition(ModuleRank.Company, 1), plan.Highest);
+    }
+}
+
+public sealed class ConflictMappingTests
+{
+    [Theory]
+    [InlineData(PostgresErrorCodes.DeadlockDetected)]
+    [InlineData(PostgresErrorCodes.LockNotAvailable)]
+    public void DeadlockAndLockTimeout_MapToRetryableConflict(string sqlState)
+    {
+        var postgres = new PostgresException("driver-detail-sentinel", "ERROR", "ERROR", sqlState);
+        var mapped = CommandRunner.MapConflict(postgres);
+
+        var request = Assert.IsType<RequestException>(mapped);
+        Assert.Equal(ErrorCodes.ConflictRetry, request.Code);
+        Assert.Equal(409, request.StatusCode);
+        Assert.Equal("The request conflicted with another change. Try again.", request.Message);
+        Assert.DoesNotContain("driver-detail-sentinel", request.Message, StringComparison.Ordinal);
+    }
+}
+
+public sealed class AccessModelTests
+{
+    [Fact]
+    public void CrossModuleForeignKeys_StayRestrictAndHaveNoNavigations()
+    {
+        var options = new DbContextOptionsBuilder<LithographDbContext>();
+        options.UseLithographNpgsql("Host=model-only.invalid;Database=model_only;Username=model");
+        using var db = new LithographDbContext(options.Options, Options.Create(new PersistenceOptions()));
+
+        var foreignKeys = db.Model.GetEntityTypes().SelectMany(entity => entity.GetForeignKeys()).ToArray();
+        var cross = foreignKeys.Where(foreignKey => foreignKey.PrincipalEntityType.GetSchema() != foreignKey.DeclaringEntityType.GetSchema()).ToArray();
+        var described = cross
+            .Select(foreignKey => $"{foreignKey.DeclaringEntityType.GetSchema()}.{foreignKey.DeclaringEntityType.GetTableName()}.{foreignKey.Properties.Single().Name}->{foreignKey.PrincipalEntityType.GetSchema()}.{foreignKey.PrincipalEntityType.GetTableName()}")
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(
+            new[]
+            {
+                $"company.profile.{nameof(CompanyProfile.LogoFileId)}->files.stored_files",
+                $"files.stored_files.{nameof(StoredFile.UploadedByUserId)}->access.users",
+                $"people.employees.{nameof(Employee.UserId)}->access.users",
+                $"platform.idempotency_records.{nameof(IdempotencyRecord.ActorUserId)}->access.users",
+                $"work.activity.{nameof(ActivityEntry.ActorUserId)}->access.users",
+                $"work.checklist_assignments.{nameof(ChecklistAssignment.EmployeeId)}->people.employees",
+                $"work.image_attachments.{nameof(ImageAttachment.FileId)}->files.stored_files",
+                $"work.orders.{nameof(WorkOrder.CreatedByUserId)}->access.users",
+                $"work.orders.{nameof(WorkOrder.CustomerCompanyId)}->partners.companies",
+                $"work.orders.{nameof(WorkOrder.CustomerContactId)}->partners.contacts",
+                $"work.orders.{nameof(WorkOrder.RepresentativeContactId)}->partners.contacts",
+                $"work.projects.{nameof(Project.CreatedByUserId)}->access.users",
+                $"work.projects.{nameof(Project.CustomerCompanyId)}->partners.companies",
+                $"work.projects.{nameof(Project.CustomerContactId)}->partners.contacts",
+                $"work.projects.{nameof(Project.RepresentativeContactId)}->partners.contacts",
+                $"work.team_assignments.{nameof(TeamAssignment.EmployeeId)}->people.employees",
+            },
+            described);
+        Assert.All(cross, foreignKey => Assert.Equal(DeleteBehavior.Restrict, foreignKey.DeleteBehavior));
+        Assert.DoesNotContain(typeof(Employee).GetProperties(), property => property.PropertyType == typeof(UserAccount));
+        Assert.DoesNotContain(typeof(StoredFile).GetProperties(), property => property.PropertyType == typeof(UserAccount));
+        Assert.DoesNotContain(typeof(CompanyProfile).GetProperties(), property => property.PropertyType == typeof(StoredFile));
+        Assert.DoesNotContain(typeof(IdempotencyRecord).GetProperties(), property => property.PropertyType == typeof(UserAccount));
+        Assert.DoesNotContain(typeof(Project).GetProperties(), property => property.PropertyType == typeof(PartnerCompany) || property.PropertyType == typeof(Contact) || property.PropertyType == typeof(UserAccount));
+        Assert.DoesNotContain(typeof(WorkOrder).GetProperties(), property => property.PropertyType == typeof(PartnerCompany) || property.PropertyType == typeof(Contact) || property.PropertyType == typeof(UserAccount));
+        Assert.DoesNotContain(typeof(TeamAssignment).GetProperties(), property => property.PropertyType == typeof(Employee));
+        Assert.DoesNotContain(typeof(ActivityEntry).GetProperties(), property => property.PropertyType == typeof(UserAccount));
+        Assert.DoesNotContain(typeof(ImageAttachment).GetProperties(), property => property.PropertyType == typeof(StoredFile) || property.PropertyType == typeof(WorkOrder) || property.PropertyType == typeof(Project));
+        Assert.DoesNotContain(typeof(ChecklistAssignment).GetProperties(), property => property.PropertyType == typeof(Employee) || property.PropertyType == typeof(ChecklistItem));
+        Assert.DoesNotContain(typeof(ChecklistItem).GetProperties(), property => property.PropertyType == typeof(WorkOrder) || property.PropertyType == typeof(ChecklistItem));
+    }
+
+    [Fact]
+    public void Entities_DoNotNavigateToAnotherModule()
+    {
+        var failures = new List<string>();
+        foreach (var type in typeof(UserAccount).Assembly.GetTypes().Where(type => ModuleIdentity.Of(type) is not null))
+        {
+            var module = ModuleIdentity.Of(type);
+            foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                var target = NavigatedEntity(property.PropertyType);
+                var targetModule = target is null ? null : ModuleIdentity.Of(target);
+                if (targetModule is not null && !string.Equals(targetModule, module, StringComparison.Ordinal))
+                {
+                    failures.Add($"{type.Name}.{property.Name}");
+                }
+            }
+        }
+
+        Assert.Empty(failures);
+    }
+
+    private static Type? NavigatedEntity(Type type)
+    {
+        if (ModuleIdentity.Of(type) is not null)
+        {
+            return type;
+        }
+
+        if (!type.IsGenericType)
+        {
+            return null;
+        }
+
+        var argument = type.GetGenericArguments().FirstOrDefault(candidate => ModuleIdentity.Of(candidate) is not null);
+        return argument;
+    }
+}

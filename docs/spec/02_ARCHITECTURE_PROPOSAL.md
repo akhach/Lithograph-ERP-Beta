@@ -1,6 +1,6 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2 — 9 October 2026. Nothing here is implemented.
+Status: **Proposed**, revision 2.1 — 9 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. That does not approve the rest of this document.
 
 Binding constraints come from `03_DECISION_REGISTER.md` §A: A-TEC-01…08, A-TEN-01…04, A-PRC-01…06, A-SET-01, A-CAL-06, A-PUR-09. Everything else is an engineering proposal (P-IDs in §B of the register) and may be revised with a recorded reason. Unresolved business choices are shown as options, not decisions.
 
@@ -73,7 +73,7 @@ Each module owns its schema and is the only writer of its tables (enforced per �
 | 1 | **Access** | `access` | User, Session, Role, Permission, role/permission links, access-change history |
 | 2 | **Company** | `company` | The single operating company's profile, branding (logo file reference, two colors), operational defaults — one row (A-TEN-02) |
 | 3 | **People** | `people` | Employee (name, initials, avatar color, active, optional UserId) |
-| 4 | **Files** | `files` | Stored-file metadata (owner reference, type, size, checksum, order) |
+| 4 | **Files** | `files` | Stored-file metadata (owner reference, type, size, checksum). Attachment order stays with the owning module (A-FIL; F6 task) |
 | 5 | **Partners** | `partners` | Partner companies (clients/suppliers — not tenants, A-TEN-04), contacts, links, roles, stage |
 | 6 | **Catalog** | `catalog` | Parameter categories, versioned field definitions, material/service items and values |
 | 7 | **Work** | `work` | Order types, projects, orders, teams, checklist tree, folder links, image ordering, activity, deadlines, work state, cancellation, **agreed customer prices and their history** (§8) |
@@ -415,9 +415,9 @@ Scenario B: 240,000 child allocations + 20,000 direct ⇒ 260,000.
 
 | Record | Appears in Awaiting payment when |
 |---|---|
-| Standalone order | work is finished **and** state ≠ `settled`. With `unavailable` the card shows "Payment tracking not available yet"; with `not_priced` it shows "No agreed price" |
-| Project | the project is **unpaid** — regardless of whether its child orders have finished. `outstanding` is unpaid. Whether a project with `unavailable` or `not_priced` also appears is open (Q-35) |
-| Project child order | never; its state is always `not_applicable` and the project carries payment (P-33) |
+| Standalone order | work is finished **and** state ≠ `settled`. The card label is A-ORD-17 |
+| Project | A-ORD-16: non-cancelled and not `settled`, including `unavailable` and `not_priced`, regardless of child orders. A settled project leaves the column |
+| Project child order | never; its state is always `not_applicable` and the project carries payment (A-ORD-16) |
 
 **Completion** (shown only in the ungrouped all-orders mode, A-ORD-13):
 
@@ -427,7 +427,7 @@ Scenario B: 240,000 child allocations + 20,000 direct ⇒ 260,000.
 | Project | all non-cancelled child orders finished (cancelled-child rule Q-10) **and** state = `settled` (A-CMP-03) |
 | Project child order | work finished |
 
-`unavailable`, `not_priced` and `outstanding` can never produce Completed and never show a "Paid" or "Settled" label.
+A-ORD-17: `unavailable`, `not_priced` and `outstanding` never produce Completed and never show Paid.
 
 **Cancelled** orders and projects are outside active production and outside Awaiting payment. Any refund obligation is tracked separately in Finance (A-CMP-05) and does not return the record to the dashboard groups.
 
@@ -499,7 +499,7 @@ Restricted values (supplier prices, internal rates, cost fields) are often neede
 
 ## 12. Files and folder opening
 
-- Images and the logo use the Files module: authorized download, size and type checks, content sniffing, ordering per owner. Storage is the installation's own directory (A-TEN-01; details Q-22, P-21).
+- Images and the logo use the Files module: authorized download, size and type checks, content sniffing. Storage is the installation's own directory (A-TEN-01, A-FIL-01…05). Attachment order stays with the owning module.
 - Clipboard paste uploads through the same endpoint.
 - Folder paths and filenames are text. "Open folder" requires an explicitly installed, allow-listed helper (Q-23); without it the button copies the path and says so (A-FLD-01).
 

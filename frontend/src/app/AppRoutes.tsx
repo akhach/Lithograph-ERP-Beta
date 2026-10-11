@@ -1,0 +1,72 @@
+import { useMemo } from 'react';
+import { Route, Routes } from 'react-router';
+import CssBaseline from '@mui/material/CssBaseline';
+import { ThemeProvider } from '@mui/material/styles';
+import type { CurrentUser } from './api/client';
+import { UsersPermissionsPage } from './access/UsersPermissionsPage';
+import { CompanyPage } from './company/CompanyPage';
+import { defaultBranding, type Branding } from './company/companyClient';
+import { PartnersPage } from './partners/PartnersPage';
+import { EmployeesPage } from './people/EmployeesPage';
+import { SettingsFrame } from './settings/SettingsFrame';
+import { ComponentGalleryPage } from './gallery/ComponentGalleryPage';
+import { PlaceholderPage } from './pages/PlaceholderPage';
+import { NewOrderPage } from './work/NewOrderPage';
+import { NewProjectPage } from './work/NewProjectPage';
+import { OrderDetailsPage } from './work/OrderDetailsPage';
+import { OrderTypesPage } from './work/OrderTypesPage';
+import { OrdersPage } from './work/OrdersPage';
+import { ProjectDetailsPage } from './work/ProjectDetailsPage';
+import { ProjectsPage } from './work/ProjectsPage';
+import { AppShell } from './shell/AppShell';
+import { createAppTheme } from '../theme/theme';
+
+type AppRoutesProps = {
+  user: CurrentUser;
+  branding?: Branding;
+  onLogout: () => Promise<void>;
+  onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  onAccessChanged?: () => Promise<void>;
+  onBrandingChange?: (branding: Branding) => void;
+};
+
+export function AppRoutes({
+  user,
+  branding = defaultBranding,
+  onLogout,
+  onChangePassword,
+  onAccessChanged,
+  onBrandingChange,
+}: AppRoutesProps) {
+  const shellTheme = useMemo(
+    () => createAppTheme(branding.primaryColor, branding.accentColor),
+    [branding.primaryColor, branding.accentColor],
+  );
+  return (
+    <ThemeProvider theme={shellTheme}>
+      <CssBaseline />
+      <Routes>
+      <Route element={<AppShell user={user} branding={branding} onLogout={onLogout} onChangePassword={onChangePassword} />}>
+        <Route index element={<OrdersPage user={user} />} />
+        <Route path="orders/new" element={<NewOrderPage user={user} />} />
+        <Route path="orders/:orderId" element={<OrderDetailsPage user={user} />} />
+        <Route path="projects/new" element={<NewProjectPage user={user} />} />
+        <Route path="projects/:projectId" element={<ProjectDetailsPage user={user} />} />
+        <Route path="projects" element={<ProjectsPage user={user} />} />
+        <Route path="partners" element={<PartnersPage user={user} />} />
+        <Route path="purchasing" element={<PlaceholderPage title="Purchasing" />} />
+        <Route path="cash" element={<PlaceholderPage title="Cash & Bank" />} />
+        <Route path="reports" element={<PlaceholderPage title="Reports" />} />
+        <Route path="settings" element={<SettingsFrame />}>
+          <Route index element={<UsersPermissionsPage user={user} onAccessChanged={onAccessChanged} />} />
+          <Route path="employees" element={<EmployeesPage user={user} onAccessChanged={onAccessChanged} />} />
+          <Route path="company" element={<CompanyPage user={user} onSaved={onBrandingChange} />} />
+          <Route path="order-types" element={<OrderTypesPage user={user} />} />
+        </Route>
+        {import.meta.env.DEV ? <Route path="dev/components" element={<ComponentGalleryPage />} /> : null}
+        <Route path="*" element={<PlaceholderPage title="Not found" message="This address is not part of the application." />} />
+      </Route>
+      </Routes>
+    </ThemeProvider>
+  );
+}

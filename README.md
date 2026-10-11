@@ -4,7 +4,7 @@ Internal browser-based ERP for Lithograph (printing, design, fabrication; Armeni
 
 ## Current stage
 
-**F1 — Repository scaffold: implemented; acceptance incomplete** until the database readiness check passes against the beta databases (see "Local database setup"). There are no business tables, migrations, authentication or application features. See `IMPLEMENTATION_STATUS.md` for the exact state.
+**W2 — Orders dashboard: complete.** The signed-in home page lists orders in a gallery or a list, with search, filters, and server-side pages. Grouping, New order, and order details are not built. See `IMPLEMENTATION_STATUS.md` for the exact state.
 
 ## Folder map
 
@@ -57,6 +57,7 @@ Frontend, from `frontend\` (use `npm.cmd` in PowerShell):
 npm.cmd ci
 npm.cmd run typecheck
 npm.cmd run lint
+npm.cmd test
 npm.cmd run build
 npm.cmd run dev        # http://localhost:5173, proxies /api and /health to the backend
 ```
@@ -111,6 +112,20 @@ Do this yourself; do not paste passwords into chat or documents.
    Invoke-WebRequest http://localhost:5180/health/ready -UseBasicParsing   # expect 200
    ```
 
+## File storage and backups
+
+Development image storage is `D:\LithographBetaFiles\dev`, set by `Files:StoragePath` in `appsettings.Development.json` (A-FIL-01). That directory is outside this repository and outside the web root. It is not created by Git. The API creates it on startup and refuses to start if it cannot write a probe file there. Automated tests use a different directory under the system temporary folder and cannot erase the development directory.
+
+Accepted images are JPEG, PNG, and WebP, judged from the file content (A-FIL-02). One image is at most 10,485,760 bytes (A-FIL-03). Uploading the same bytes again creates another file record (A-FIL-04). A file that has never been attached is removed 24 hours after it was uploaded. Detach keeps the bytes and does not give the uploader access again; that file is removed 24 hours after detachment. Cleanup reads a bounded set of database rows when an upload starts. It does not scan the image directory.
+
+Cleanup of files that already have a database row is retryable. A crash that leaves a file in the directory with no metadata row is not found by that cleanup. Those files need a separate reconciliation procedure, which has not been added. A consistent backup is the database and the image directory from the same moment (A-FIL-05). Stop the API, then dump `lithograph_beta_dev` and copy `D:\LithographBetaFiles\dev`. Restore both together, with the API still stopped, before starting it again. Restoring only the dump or only the directory is not a consistent restore. No scheduled backup is installed. A restore drill has not been run.
+
+```powershell
+# Stop the API first. Do not put the database password in the command line.
+& "C:\Program Files\PostgreSQL\18\bin\pg_dump.exe" -h localhost -U lithograph_beta_dev_owner -d lithograph_beta_dev -F c -f C:\Backups\lithograph_beta_dev.dump
+Copy-Item -Recurse D:\LithographBetaFiles\dev C:\Backups\files-dev
+```
+
 ## Next task
 
-Finish the F1 database checks above. After F1 is complete, the next slice is **F2 — Shared UI foundation** (`docs/spec/04_IMPLEMENTATION_PLAN.md`), which needs P-01 and P-17 confirmed. F3 (platform transaction infrastructure and authentication) needs P-05, P-06 and P-24…P-26 accepted or amended.
+W9 is complete. Projects have a searchable list, a full creation workspace, and the full three-column project details workspace (A-PRJ-05, A-PRJ-06). Q-03 is resolved. Q-08's drag targets, Q-09, Q-13, Q-27, Q-28, and Q-35 are resolved. Q-10 and Q-11 stay open. P-27 stays a proposal; the seven-day idempotency expiry covers partner creation and work creation, not financial postings. W8's normal-mouse drag check is still pending. **P3 — Partner details and history** is next in the plan and was not started. W10 still waits on Q-23.

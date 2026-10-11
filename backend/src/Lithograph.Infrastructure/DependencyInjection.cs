@@ -1,5 +1,21 @@
+using Lithograph.Application.Coordination;
+using Lithograph.Application.Modules.Access;
+using Lithograph.Application.Modules.Company;
+using Lithograph.Application.Modules.Files;
+using Lithograph.Application.Modules.Partners;
+using Lithograph.Application.Modules.People;
+using Lithograph.Application.Modules.Work;
+using Lithograph.Application.Platform;
 using Lithograph.Infrastructure.Health;
+using Lithograph.Infrastructure.Modules.Access;
+using Lithograph.Infrastructure.Modules.Company;
+using Lithograph.Infrastructure.Modules.Files;
+using Lithograph.Infrastructure.Modules.Partners;
+using Lithograph.Infrastructure.Modules.People;
+using Lithograph.Infrastructure.Modules.Work;
 using Lithograph.Infrastructure.Persistence;
+using Lithograph.Infrastructure.Platform;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -12,12 +28,72 @@ public static class DependencyInjection
     public static IServiceCollection AddLithographInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddSingleton<IValidateOptions<DatabaseOptions>, DatabaseOptionsValidator>();
+        services.AddSingleton<IValidateOptions<FileStorageOptions>, FileStorageOptionsValidator>();
+        services.AddOptions<FileStorageOptions>()
+            .Bind(configuration.GetSection(FileStorageOptions.SectionName))
+            .ValidateOnStart();
         services.AddOptions<DatabaseOptions>()
             .Configure(options => options.ConnectionString = configuration[DatabaseOptions.ConnectionStringKey])
             .ValidateOnStart();
 
         services.AddSingleton(provider =>
             NpgsqlDataSource.Create(provider.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString!));
+
+        services.AddSingleton(TimeProvider.System);
+        services.Configure<PersistenceOptions>(configuration.GetSection(PersistenceOptions.SectionName));
+        services.AddOptions<WorkLimitOptions>()
+            .Bind(configuration.GetSection(WorkLimitOptions.SectionName))
+            .Validate(options => options.MaxImages is >= 1 and <= 500, "Work:MaxImages must be from 1 to 500.")
+            .ValidateOnStart();
+        services.AddScoped<CommandGate>();
+        services.AddScoped<TrackedWriteInterceptor>();
+        services.AddScoped<LockHelper>();
+        services.AddScoped<ICommandRunner, CommandRunner>();
+
+        services.AddDbContext<LithographDbContext>((provider, builder) =>
+        {
+            builder.UseLithographNpgsql(provider.GetRequiredService<NpgsqlDataSource>());
+            builder.AddInterceptors(provider.GetRequiredService<TrackedWriteInterceptor>());
+        });
+
+        services.AddSingleton<IValidateOptions<AuthenticationOptions>, AuthenticationOptionsValidator>();
+        services.AddOptions<AuthenticationOptions>()
+            .Bind(configuration.GetSection(AuthenticationOptions.SectionName))
+            .ValidateOnStart();
+        services.AddOptions<AccessStartupOptions>().Bind(configuration.GetSection(AccessStartupOptions.SectionName));
+
+        services.AddSingleton<PasswordHashing>();
+        services.AddScoped<SessionActivity>();
+        services.AddScoped<IAccessSetupFault, NoAccessSetupFault>();
+        services.AddScoped<AccessCatalog>();
+        services.AddScoped<IAccessCatalog>(provider => provider.GetRequiredService<AccessCatalog>());
+        services.AddScoped<AccessService>();
+        services.AddScoped<IAccessService>(provider => provider.GetRequiredService<AccessService>());
+        services.AddScoped<ICallerAccess, CallerAccess>();
+        services.AddScoped<IAccessAdministration, AccessAdministration>();
+        services.AddScoped<IEmployeeAdministration, EmployeeAdministration>();
+        services.AddSingleton<IQuickClientFault, NoQuickClientFault>();
+        services.AddScoped<IPartnerAdministration, PartnerAdministration>();
+        services.AddSingleton<ISettlementStateReader, UnavailableSettlementReader>();
+        services.AddScoped<IWorkAdministration, WorkAdministration>();
+        services.AddScoped<IWorkImageFiles, WorkImageFiles>();
+        services.AddScoped<SaveWorkDetailsWorkflow>();
+        services.AddScoped<CreateOrderWorkflow>();
+        services.AddScoped<CreateProjectWorkflow>();
+        services.AddScoped<IEmployeeIdentity, EmployeeIdentity>();
+        services.AddSingleton<ImageFileStore>();
+        services.AddSingleton<IStoredFileFault, NoStoredFileFault>();
+        services.AddScoped<StoredFileAdministration>();
+        services.AddScoped<IStoredFileAdministration>(provider => provider.GetRequiredService<StoredFileAdministration>());
+        services.AddScoped<ICompanyLogoFiles>(provider => provider.GetRequiredService<StoredFileAdministration>());
+        services.AddScoped<ICompanyProfile, CompanyProfileService>();
+        services.AddScoped<IFileOwnerPolicy, CompanyFileOwnerPolicy>();
+        services.AddScoped<IFileOwnerPolicy, OrderImageOwnerPolicy>();
+        services.AddScoped<IFileOwnerPolicy, ProjectImageOwnerPolicy>();
+        services.AddScoped<SaveCompanySettingsWorkflow>();
+        services.AddScoped<ISessionValidator>(provider => provider.GetRequiredService<AccessService>());
+        services.AddHostedService<AccessCatalogHostedService>();
+        services.AddHostedService<CompanyProfileHostedService>();
 
         services.AddHealthChecks()
             .AddCheck<DatabaseReadinessCheck>(DatabaseReadinessCheck.Name, tags: [HealthCheckTags.Readiness]);

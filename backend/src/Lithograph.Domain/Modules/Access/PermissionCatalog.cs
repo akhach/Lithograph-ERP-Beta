@@ -1,0 +1,330 @@
+namespace Lithograph.Domain.Modules.Access;
+
+/// <summary>
+/// Beta permission catalog from architecture §10.
+/// <see cref="PermissionDefinition.Enforced"/> is false when no endpoint uses the code yet.
+/// </summary>
+public static class PermissionCatalog
+{
+    public static readonly PermissionDefinition ViewSellingPrice = new(
+        "sales.view_selling_price",
+        "View selling prices",
+        "sales",
+        "selling_price",
+        false,
+        "Awaiting the selling-price screens. Not enforced yet.");
+
+    public static readonly PermissionDefinition ViewEstimatedCost = new(
+        "costs.view_estimated",
+        "View estimated costs",
+        "costs",
+        "estimated_cost",
+        false,
+        "Not used by a screen yet.");
+
+    public static readonly PermissionDefinition ViewActualCost = new(
+        "costs.view_actual",
+        "View actual costs",
+        "costs",
+        "actual_cost",
+        false,
+        "Not used by a screen yet.");
+
+    public static readonly PermissionDefinition ViewSupplierPrices = new(
+        "purchasing.view_supplier_prices",
+        "View supplier prices",
+        "purchasing",
+        "supplier_price",
+        false,
+        "Not used by a screen yet.");
+
+    public static readonly PermissionDefinition ViewCustomerMoney = new(
+        "finance.view_customer_money",
+        "View customer money",
+        "finance",
+        "customer_money",
+        false,
+        "Not used by a screen yet.");
+
+    public static readonly PermissionDefinition ViewAccounts = new(
+        "finance.view_accounts",
+        "View accounts",
+        "finance",
+        "account_money",
+        false,
+        "Not used by a screen yet.");
+
+    public static readonly PermissionDefinition ViewEmployeeMoney = new(
+        "finance.view_employee_money",
+        "View employee money",
+        "finance",
+        "employee_money",
+        false,
+        "Not used by a screen yet.");
+
+    public static readonly PermissionDefinition UseCalculator = new(
+        "calculation.use",
+        "Use the calculator",
+        "calculation",
+        null,
+        false,
+        "Awaiting the calculator. Not enforced yet.");
+
+    public static readonly PermissionDefinition AgreePrice = new(
+        "sales.agree_price",
+        "Agree customer prices",
+        "sales",
+        null,
+        false,
+        "Not used by a screen yet.");
+
+    public static readonly PermissionDefinition ExportReports = new(
+        "reports.export",
+        "Export reports",
+        "reports",
+        null,
+        false,
+        "Not used by a screen yet.");
+
+    public static readonly PermissionDefinition AdministerUsers = new(
+        "access.administer_users",
+        "Administer users",
+        "access",
+        null,
+        true,
+        "Create accounts, assign roles, activate or deactivate, and reset passwords.");
+
+    public static readonly PermissionDefinition AdministerRoles = new(
+        "access.administer_roles",
+        "Administer roles",
+        "access",
+        null,
+        true,
+        "Create roles and choose which permissions they grant.");
+
+    public static readonly PermissionDefinition ViewEmployees = new(
+        "people.view_employees",
+        "View employees",
+        "people",
+        null,
+        true,
+        "See the employee directory.");
+
+    public static readonly PermissionDefinition CreateEmployees = new(
+        "people.create_employees",
+        "Create employees",
+        "people",
+        null,
+        true,
+        "Add an employee record. This does not create a login account.");
+
+    public static readonly PermissionDefinition EditEmployees = new(
+        "people.edit_employees",
+        "Edit employees",
+        "people",
+        null,
+        true,
+        "Edit the name, initials, and avatar color.");
+
+    public static readonly PermissionDefinition DeactivateEmployees = new(
+        "people.deactivate_employees",
+        "Deactivate employees",
+        "people",
+        null,
+        true,
+        "Change whether an employee is active. This does not change the login account.");
+
+    public static readonly PermissionDefinition LinkLogin = new(
+        "people.link_login",
+        "Link login accounts",
+        "people",
+        null,
+        true,
+        "Choose the optional login account for an employee. This does not grant user administration.");
+
+    public const string ViewCompanySettingsCode = "company.view_settings";
+
+    public static readonly PermissionDefinition ViewCompanySettings = new(
+        ViewCompanySettingsCode,
+        "View company settings",
+        "company",
+        null,
+        true,
+        "See the operating company's name, logo, colors, time zone, and default deadline.");
+
+    public const string EditCompanySettingsCode = "company.edit_settings";
+
+    public static readonly PermissionDefinition EditCompanySettings = new(
+        EditCompanySettingsCode,
+        "Edit company settings",
+        "company",
+        null,
+        true,
+        "Change the operating company's name, logo, colors, time zone, and default deadline.");
+
+    public const string ViewPartnersCode = "partners.view_partners";
+
+    public static readonly PermissionDefinition ViewPartners = new(
+        ViewPartnersCode,
+        "View business partners",
+        "partners",
+        null,
+        true,
+        "See companies and contacts.");
+
+    public const string CreatePartnersCode = "partners.create_partners";
+
+    public static readonly PermissionDefinition CreatePartners = new(
+        CreatePartnersCode,
+        "Create business partners",
+        "partners",
+        null,
+        true,
+        "Add a company or a contact.");
+
+    public const string EditPartnersCode = "partners.edit_partners";
+
+    public static readonly PermissionDefinition EditPartners = new(
+        EditPartnersCode,
+        "Edit business partners",
+        "partners",
+        null,
+        true,
+        "Change a company or contact, except whether it is active.");
+
+    public const string DeactivatePartnersCode = "partners.deactivate_partners";
+
+    public static readonly PermissionDefinition DeactivatePartners = new(
+        DeactivatePartnersCode,
+        "Deactivate business partners",
+        "partners",
+        null,
+        true,
+        "Change whether a company or contact is active. Linked contacts stay linked.");
+
+    public const string ViewWorkCode = "work.view_work";
+
+    public static readonly PermissionDefinition ViewWork = new(
+        ViewWorkCode,
+        "View work",
+        "work",
+        null,
+        true,
+        "See projects, orders, order types, and their activity.");
+
+    public const string CreateWorkCode = "work.create_work";
+
+    public static readonly PermissionDefinition CreateWork = new(
+        CreateWorkCode,
+        "Create work",
+        "work",
+        null,
+        true,
+        "Create a project or an order.");
+
+    public const string EditWorkCode = "work.edit_work";
+
+    public static readonly PermissionDefinition EditWork = new(
+        EditWorkCode,
+        "Edit work",
+        "work",
+        null,
+        true,
+        "Change a project or an order while it is open. This does not finish, reopen, or cancel it.");
+
+    public const string FinishWorkCode = "work.finish_work";
+
+    public static readonly PermissionDefinition FinishWork = new(
+        FinishWorkCode,
+        "Finish work",
+        "work",
+        null,
+        true,
+        "Mark a project or an order finished. This does not record payment.");
+
+    public const string ReopenWorkCode = "work.reopen_work";
+
+    public static readonly PermissionDefinition ReopenWork = new(
+        ReopenWorkCode,
+        "Reopen work",
+        "work",
+        null,
+        true,
+        "Reopen finished work. The stored target state is In production.");
+
+    public const string CancelWorkCode = "work.cancel_work";
+
+    public static readonly PermissionDefinition CancelWork = new(
+        CancelWorkCode,
+        "Cancel work",
+        "work",
+        null,
+        true,
+        "Cancel a project or an order and keep the reason. This does not record a refund.");
+
+    public const string ManageOrderTypesCode = "work.manage_order_types";
+
+    public static readonly PermissionDefinition ManageOrderTypes = new(
+        ManageOrderTypesCode,
+        "Manage order types",
+        "work",
+        null,
+        true,
+        "Add an order type and change its name or active state. Calculator binding is not included.");
+
+    public const string UploadFilesCode = "files.upload";
+
+    public static readonly PermissionDefinition UploadFiles = new(
+        UploadFilesCode,
+        "Upload images",
+        "files",
+        null,
+        true,
+        "Upload JPEG, PNG, and WebP images. An unattached image can be downloaded only by the user who uploaded it.");
+
+    public static IReadOnlyList<PermissionDefinition> All { get; } =
+    [
+        ViewSellingPrice,
+        ViewEstimatedCost,
+        ViewActualCost,
+        ViewSupplierPrices,
+        ViewCustomerMoney,
+        ViewAccounts,
+        ViewEmployeeMoney,
+        UseCalculator,
+        AgreePrice,
+        ExportReports,
+        AdministerUsers,
+        AdministerRoles,
+        ViewEmployees,
+        CreateEmployees,
+        EditEmployees,
+        DeactivateEmployees,
+        LinkLogin,
+        ViewCompanySettings,
+        EditCompanySettings,
+        ViewPartners,
+        CreatePartners,
+        EditPartners,
+        DeactivatePartners,
+        ViewWork,
+        CreateWork,
+        EditWork,
+        FinishWork,
+        ReopenWork,
+        CancelWork,
+        ManageOrderTypes,
+        UploadFiles,
+    ];
+
+    public static string? ViewPermissionFor(string sensitivityClass) =>
+        All.FirstOrDefault(definition => definition.SensitivityClass == sensitivityClass)?.Code;
+}
+
+public sealed record PermissionDefinition(
+    string Code,
+    string Name,
+    string Module,
+    string? SensitivityClass,
+    bool Enforced,
+    string Description);

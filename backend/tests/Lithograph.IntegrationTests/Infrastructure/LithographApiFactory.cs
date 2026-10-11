@@ -1,29 +1,223 @@
+using Lithograph.Application.Modules.Access;
+using Lithograph.Application.Modules.Files;
+using Lithograph.Application.Modules.Partners;
+using Lithograph.Infrastructure.Modules.Files;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace Lithograph.IntegrationTests.Infrastructure;
 
 /// <summary>Hosts the API in the Testing environment with an explicitly supplied connection setting.</summary>
-public sealed class LithographApiFactory(string? connectionString, bool includeErrorProbe = false) : WebApplicationFactory<Program>
+public sealed class LithographApiFactory(
+    string? connectionString,
+    bool includeErrorProbe = false,
+    bool synchronizeCatalog = false,
+    bool includeBoundaryProbe = false,
+    bool enableSetupFault = false,
+    int? loginPermitLimit = null,
+    int? loginWindowSeconds = null,
+    string? storagePath = null) : WebApplicationFactory<Program>
 {
     /// <summary>A closed local port and no password: lets tests run the host without any database.</summary>
     public const string UnreachableDatabase =
         "Host=127.0.0.1;Port=1;Database=lithograph_beta_test;Username=unreachable_probe;Timeout=2;Pooling=false";
 
+    public LogCapture Logs { get; } = new();
+
+    public SetupFaultGate? SetupFault { get; } = enableSetupFault ? new SetupFaultGate() : null;
+
+    public StoredFileFaultGate FileFault { get; } = new();
+
+    public QuickClientFaultGate QuickClientFault { get; } = new();
+
+    public MutableClock Clock { get; } = new();
+
+    public TestFileOwners TestOwners { get; } = new();
+
+    public string StoragePath { get; } = string.IsNullOrWhiteSpace(storagePath)
+        ? Path.Combine(Path.GetTempPath(), "lithograph-beta-files", Guid.NewGuid().ToString("N"))
+        : storagePath;
+
+    public bool OwnsStorage { get; } = string.IsNullOrWhiteSpace(storagePath);
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(TestDatabaseGuard.TestingEnvironment);
 
-        builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
-            new Dictionary<string, string?> { [TestSettings.ApplicationConnectionKey] = connectionString ?? string.Empty }));
-
-        if (includeErrorProbe)
+        var settings = new Dictionary<string, string?>
         {
-            builder.ConfigureTestServices(services =>
-                services.AddControllers().AddApplicationPart(typeof(ErrorProbeController).Assembly));
+            [TestSettings.ApplicationConnectionKey] = connectionString ?? string.Empty,
+            ["Access:SynchronizeOnStartup"] = synchronizeCatalog ? "true" : "false",
+            ["Persistence:IncludeBoundaryProbe"] = includeBoundaryProbe ? "true" : "false",
+            ["Files:StoragePath"] = StoragePath,
+        };
+        if (loginPermitLimit is int permit)
+        {
+            settings["Authentication:LoginPermitLimit"] = permit.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
+
+        if (loginWindowSeconds is int window)
+        {
+            settings["Authentication:LoginWindowSeconds"] = window.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(settings));
+
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<ILoggerProvider>(Logs);
+            if (includeErrorProbe)
+            {
+                services.AddControllers().AddApplicationPart(typeof(ErrorProbeController).Assembly);
+            }
+
+            if (SetupFault is not null)
+            {
+                services.AddSingleton(SetupFault);
+                services.Replace(ServiceDescriptor.Singleton<IAccessSetupFault>(SetupFault));
+            }
+
+            services.AddSingleton(TestOwners);
+            services.AddSingleton<IFileOwnerPolicy>(TestOwners);
+            services.AddSingleton(FileFault);
+            services.Replace(ServiceDescriptor.Singleton<IStoredFileFault>(FileFault));
+            services.AddSingleton(QuickClientFault);
+            services.Replace(ServiceDescriptor.Singleton<IQuickClientFault>(QuickClientFault));
+            services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
+        });
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && OwnsStorage)
+        {
+            TestStorageCleanup.DeleteTree(StoragePath);
+        }
+
+        base.Dispose(disposing);
+    }
+}
+
+public sealed class LogCapture : ILoggerProvider
+{
+    public List<string> Messages { get; } = [];
+
+    public void Clear()
+    {
+        lock (Messages)
+        {
+            Messages.Clear();
+        }
+    }
+
+    public string[] Snapshot()
+    {
+        lock (Messages)
+        {
+            return [.. Messages];
+        }
+    }
+
+    public ILogger CreateLogger(string categoryName) => new CaptureLogger(Messages);
+
+    public void Dispose()
+    {
+    }
+
+    private sealed class CaptureLogger(List<string> messages) : ILogger
+    {
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => NullScope.Instance;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (messages)
+            {
+                messages.Add(formatter(state, exception));
+                if (exception is not null)
+                {
+                    messages.Add(exception.GetType().Name);
+                }
+            }
+        }
+    }
+
+    private sealed class NullScope : IDisposable
+    {
+        public static readonly NullScope Instance = new();
+
+        public void Dispose()
+        {
+        }
+    }
+}
+
+/// <summary>Test clock. Unset calls follow the system clock so other tests are unchanged.</summary>
+public sealed class MutableClock : TimeProvider
+{
+    private readonly Lock gate = new();
+
+    private DateTimeOffset? utc;
+
+    public void SetUtc(DateTimeOffset utc)
+    {
+        lock (gate)
+        {
+            this.utc = utc.ToUniversalTime();
+        }
+    }
+
+    public void Reset()
+    {
+        lock (gate)
+        {
+            utc = null;
+        }
+    }
+
+    public override DateTimeOffset GetUtcNow()
+    {
+        lock (gate)
+        {
+            return utc ?? TimeProvider.System.GetUtcNow();
+        }
+    }
+}
+
+public sealed class QuickClientFaultGate : IQuickClientFault
+{
+    public int Remaining { get; set; }
+
+    public void ThrowIfArmed()
+    {
+        if (Remaining <= 0)
+        {
+            return;
+        }
+
+        Remaining--;
+        throw new InvalidOperationException("Injected quick-client failure.");
+    }
+}
+
+public sealed class SetupFaultGate : IAccessSetupFault
+{
+    public int Remaining { get; set; }
+
+    public void AfterDirectorPersisted()
+    {
+        if (Remaining <= 0)
+        {
+            return;
+        }
+
+        Remaining--;
+        throw new InvalidOperationException("Injected setup failure.");
     }
 }
