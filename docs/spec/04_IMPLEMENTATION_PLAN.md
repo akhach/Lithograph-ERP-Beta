@@ -1,6 +1,28 @@
 # 04 — Implementation plan
 
-Status: **Proposed**, revision 2.1 — 9 October 2026. F1 authorized; no other slice has started.
+Status: **Proposed**, revision 2.12 — 13 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented; browser screenshots and several browser flows are not evidenced. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). The C3 portions of Q-05, Q-14, and Q-32 are resolved (A-PUR-10…17). Q-15 and Q-38 are resolved. P-32 and P-39…P-43 are confirmed. Q-39, Q-40, Q-41, and Q-43 are resolved (A-CAL-15…18). Q-42(a) is resolved (A-CAL-19). C7 is not started. Q-42(b) stays open (current state: `IMPLEMENTATION_STATUS.md`).
+
+Revision 2.12: C6 implements the calculator designer and the explicit test action (A-CAL-19). Full-resolution screenshots were not captured. C7 is not started. Q-42(b) and Q-44 stay open.
+
+Revision 2.11: Q-42(a) is resolved (A-CAL-19). Q-42(b) and Q-44 stay open.
+
+Revision 2.10: C5 is complete. Calculator templates follow `modules/calculation.md` §9, §10, and §13. Q-44 stays open.
+
+Revision 2.9: C4 is complete. The formula engine follows `modules/calculation.md` §3–§8. Calculator input decimal places are 0–8.
+
+Revision 2.8: C3a is complete. Supplier quotation quantities follow A-PUR-18.
+
+Revision 2.7 (calculator review): C3a added for fractional supplier quantities (A-PUR-18). C4–C7 rewritten against A-CAL-07…14 and `modules/calculation.md`. C6 no longer has a preview (A-CAL-14) or specification matching (Q-14). C7 accepts a calculation as an agreed price only for standalone orders (A-PRC-19).
+
+Revision 2.6: C3 is complete. Supplier quotations and internal rates follow A-PUR-10…17. Recoverable-tax cost treatment stays open for B1. Quantity-break matching and price-basis conversion stay open for C7. Display rounding for currencies other than AMD stays open.
+
+Revision 2.5: C2 is complete. Items store category-specific values (A-CAT-02, A-CAT-03). The Materials & services tab filters by category and links Add parameter to Settings → Parameters. Supplier prices remain C3.
+
+Revision 2.4: C1 is complete. Categories and field definitions follow A-CAT-01 and A-CAT-03. Item values and the Materials & services tab remain C2. Formula dependency checks remain C5.
+
+Revision 2.3: S2 is complete. Its acceptance follows A-PRC-10 and A-PRC-19: an amount change adds one linked adjustment, and a tax-only change adds none.
+
+Revision 2.2 (finance review): S1 prerequisites, scope and acceptance aligned with A-PRC-07…14; S1 now waits only on the AMD part of Q-32, Q-36, Q-37 and confirmation of P-35 and P-36. B1 and M1 prerequisites updated. "First coordination workflow in S1" corrected: earlier slices already use coordination workflows; S1 adds the first Work-to-Finance one.
 
 Revision 2.1: F1 prerequisites and acceptance aligned with the F1 task; F3 enforcement simplified (no SQL parsing); F5 tests permission assignment only; C5 uses permission sets; W3 needs Q-35.
 
@@ -33,7 +55,7 @@ M4, C7, B1 ─ R1 ─ R2 ─ R3
 all ─ Z1
 ```
 
-Cross-module infrastructure is introduced once, where it is first needed: command runner, tracked-write validation and lock helper in F3 (first transactional writes); idempotency store in P1 (first create command that can be retried); first coordination workflow in S1.
+Cross-module infrastructure is introduced once, where it is first needed: command runner, tracked-write validation and lock helper in F3 (first transactional writes); idempotency store in P1 (first create command that can be retried); first Work-to-Finance coordination workflow and the financial idempotency class in S1.
 
 Shared UI foundations (F2) and the full Orders experience (W1–W9) come immediately after the minimum identity, people and partner slices they depend on. Calculator and finance slices later fill Order-details column 3, which until then shows explicit "not available yet" states — never fake values.
 
@@ -191,7 +213,7 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 
 ### P3 — Partner details and history
 - **Prerequisites:** W1, W9.
-- **Scope:** company details with company order/project history; contact details with filters for company history, handled-by-contact history and personal orders; phone-call view (name, quantity, specifications, unit/total price for permitted users, status; expandable project children).
+- **Scope:** company details with company order/project history; contact details with filters for company history, handled-by-contact history and personal orders; phone-call view (name, quantity, specifications, unit/total price for permitted users, status; expandable project children). Prices became available in S1 as the agreed total only; a unit price is never derived from it (P-36).
 - **Exclusions:** repeat-order with prices (needs C7).
 - **Acceptance:** an order for a company handled by a contact never appears as that contact's personal order; prices hidden without permission at API level.
 - **Evidence:** tests; screenshots.
@@ -201,18 +223,38 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 ## Stage S — Agreed prices and customer receivables
 
 ### S1 — Manual agreed order price and receivable foundation
-- **Prerequisites:** W4, P1; **Q-04, Q-05 (customer price tax basis), Q-34 answered**; P-28, P-29 confirmed.
-- **Scope:** Work `AgreedPriceVersion` for standalone orders (manual source only); Finance schema foundation with customer receivable obligations and linked adjustments (representation per Q-04); first coordination workflows: *Agree order price* and *Cancel order* (`02` §4.4); `sales.agree_price` permission; AgreedPriceCard in Order details column 3 (current price, version history with reasons) and agreed price on dashboard cards for `selling_price` viewers. Settlement state stays `unavailable` (P-12) — receivables exist but payments are not recordable yet.
-- **Cancellation until Q-10:** the workflow leaves the receivable amount unchanged and records it as "cancellation treatment pending", visible later in M4/M6; nothing is written down automatically.
-- **Exclusions:** calculation-sourced prices (C7), project prices (S2), payments (M4), reductions below paid (M4), receivable UI in Cash & Bank.
-- **Acceptance:** an order can be priced with no calculator template; the first price creates exactly one receivable equal to it; a change requires a reason and adds one adjustment equal to the delta in the same transaction; a project child order cannot receive a price under S1; a fault injected after the Work write leaves neither version nor adjustment; retried agree with the same key creates one version; stale version returns 409; a user without `sales.agree_price` gets 403; settlement state remains `unavailable` and the order never shows Completed.
-- **Evidence:** integration tests incl. fault injection and idempotency; screenshots of the price card.
+- **Prerequisites:** W4, P1, P3. Approved: A-PRC-07…18 (Q-04, the customer part of Q-05, Q-34, the AMD part of Q-32, Q-36, and Q-37). P-28, P-29, the financial part of P-27, P-35, and P-36 are confirmed. P-37 is the concurrency and lock rule. Design: `02` §8.8.
+- **Scope:**
+  - Work: immutable `AgreedPriceVersion` for standalone orders, manual source only (A-PRC-11), AMD only (A-PRC-13), explicit tax treatment (A-PRC-08, Q-36).
+  - Finance: schema foundation with customer receivable obligations and immutable linked adjustments (A-PRC-07, A-PRC-10), and the cancellation-pending marker (A-PRC-14).
+  - Coordination: *Agree order price* and *Cancel order* (`02` §4.4, §8.8). Cancel replaces the current Work-only cancel for every order.
+  - Platform: the `financial` idempotency class with no expiry (A-PRC-12, `02` §6) and a read-only lookup of a committed approval by key.
+  - Access: Director-only approval (A-PRC-09, P-35), including the role-administration rejection. No permission is granted to staff.
+  - UI: AgreedPriceCard in Order details column 3 (current price, tax treatment, version history with reasons, cancellation-pending marker); the approval form only for Director-role holders; the agreed total on dashboard cards and in partner history for `selling_price` holders (P-36). Projects and project children keep their current "pricing not available" states.
+  - Settlement stays `unavailable` (P-12): receivables exist, but no payment can be recorded and nothing shows Paid or Completed because of a price.
+- **Exclusions:** calculation-sourced prices (C7); project prices (S2); payments and allocations (M4); reductions below paid (M4, Q-33); receivable write-down or refund-due on cancellation (M6, Q-10); receivable screens in Cash & Bank; currencies other than AMD; tax calculation; unit-price derivation; any change to development business data or seeded prices.
+- **Acceptance (executed tests; real PostgreSQL test database through the P-18 guard):**
+  1. A Director prices an order whose type has no calculator template. Exactly one version (sequence 1) and one receivable exist; the receivable has one adjustment equal to the amount, linked to the version; both store `AMD`.
+  2. A change with a reason creates sequence 2 and exactly one adjustment equal to new − old, in the same transaction; the receivable equals the latest price. A change without a reason is rejected and writes nothing. A reduction to a smaller allowed amount works. Changing only the tax treatment creates a version and no adjustment. Resubmitting the current amount and treatment is rejected as no change.
+  3. Amount, currency and tax validation follow the answers to Q-32 and Q-36: a non-AMD currency, a missing tax treatment, and each amount the answers exclude are rejected with 400 and write nothing.
+  4. A project child order cannot be priced; nothing is written.
+  5. A fault injected after the Work write, and one after the Finance write, each leave no version, receivable, adjustment, activity entry or idempotency record.
+  6. The same key and payload sent twice, and concurrently, create one version and one adjustment; the second response replays the same version id. The same key with a different amount returns 422 `IDEMPOTENCY_KEY_REUSED` and writes nothing. A financial idempotency record has class `financial` and no expiry; with the clock advanced past eight days, the same key still replays and never runs again. The unique (actor, key) indexes on versions and adjustments reject a direct duplicate insert.
+  7. An uncertain response is recoverable: the lookup by key returns the committed version for the same actor, 404 for another actor, and 403 when the caller is no longer a Director.
+  8. Two approvals sent concurrently with the same expected sequence: one succeeds and the other returns 409 `CONCURRENCY_CONFLICT`; one version and one adjustment exist. A stale expected sequence returns 409.
+  9. Approve and cancel sent concurrently on the same priced or unpriced order: the end state is one of the two serial outcomes only; never a receivable on a cancelled order without the pending marker, and never a version created after the cancel committed (subject to Q-37).
+  10. Cancelling a priced order keeps the receivable amount and adjustments unchanged and marks cancellation treatment pending; cancelling an unpriced order writes nothing in Finance; a cancelled child order never touches Finance.
+  11. Authorization: 401 unauthenticated. 403 for a user holding every catalog permission except the Director role, including a reusable role that already holds `sales.agree_price`. Adding `sales.agree_price` to a non-system role through role administration is rejected. A replay by a user who has since lost the Director role returns 403. The Director role keeps `sales.agree_price` after catalog synchronization.
+  12. Field projection: without `selling_price`, order details, dashboard cards and partner history omit the agreed price, versions, reasons and tax treatment; without `customer_money`, no receivable amount or adjustment is returned; the pending marker has no amount. Sorting or filtering by price is not offered and is rejected if requested.
+  13. Settlement: standalone orders and projects still report `unavailable` after pricing; a priced, finished standalone order is Awaiting payment and never Completed or Paid; dashboard grouping is unchanged by pricing.
+  14. Existing Work, Partner history, Access and idempotency tests still pass; frontend typecheck, lint, tests and build pass.
+- **Evidence:** the tests above; the migration reviewed before it is applied to the beta test and development databases; screenshots at the P-17 viewports of the price card for a Director, for a `selling_price` holder without approval, and for a user without `selling_price`, plus a cancelled priced order showing the pending marker.
 
 ### S2 — Project agreed pricing
-- **Prerequisites:** S1, W9; **Q-07 answered**.
-- **Scope:** the chosen project pricing option from `02` §8.5 (A, B, C1 or C2): project-level price history, the project receivable with linked adjustments, *Agree project price* workflow, project pricing card in W9's right column; child-order prices only if the option uses them.
+- **Prerequisites:** S1, W9; **Q-07 answered** (A-PRC-19, option B).
+- **Scope:** option B from `02` §8.5: project-level price history, the project receivable with linked adjustments, *Agree project price* workflow, project pricing card in W9's right column. Child orders have no agreed customer price.
 - **Exclusions:** project payments (M4).
-- **Acceptance:** scenario B pricing part per the chosen option; project child orders never get a receivable; each change to the authoritative project price adds exactly one linked adjustment; the option's child-cancellation rule is tested.
+- **Acceptance:** scenario B pricing part per A-PRC-19; project child orders never get a receivable; an amount change adds one linked adjustment and a tax-only change adds none (A-PRC-10); child changes do not move the project total or receivable.
 - **Evidence:** integration tests; screenshot of the project pricing card.
 
 ---
@@ -234,38 +276,49 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 - **Evidence:** tests; screenshot.
 
 ### C3 — Supplier prices and internal rates
+- **Status:** complete. The C3 portions of Q-05, Q-14, and Q-32 are A-PUR-10…17. Reading supplier prices and recording them are separate permissions. Recoverable-tax treatment, quantity-break matching, basis conversion, and non-AMD display rounding stay open. Fractional supplier quantities were approved later (A-PUR-18) and are slice C3a.
 - **Prerequisites:** C2, P1; **Q-05 (field semantics) answered**; Q-14 (validity fields).
 - **Scope:** manual supplier price records with all A-PUR-02 attributes; history list per item/supplier; internal machine/labor rates; Supplier prices tab (reference `10`).
 - **Exclusions:** automatic best-price comparison; purchase-sourced prices (B1 adds the link).
 - **Acceptance:** editing a price creates a new history entry and keeps the old one; 5,000 and 10,000 batch prices are shown as different bases, not ranked as equivalent; currency is shown on every amount.
 - **Evidence:** tests; screenshot.
 
+### C3a — Fractional supplier quantities
+- **Status:** complete (A-PUR-18).
+- **Prerequisites:** C3; A-PUR-18 (approved).
+- **Scope:** accept quoted batch quantity and range bounds per A-PUR-18 in the domain rule, request parsing, response formatting, and three database check constraints (new migration; the applied C3 migration is not edited); keep the range-order check; update the supplier-price tests and display tests.
+- **Exclusions:** work-order quantities; quantity-break matching and basis conversion (Q-14); calculator use.
+- **Acceptance:** `2.5`, `0.000001`, `999999999999`, and `0.5` are stored and returned without change; `0.0000001`, `2.5000000`, `0`, `-1`, `1e3`, `1,000`, and `999999999999.000001` are rejected with the field error and nothing is stored; existing whole quantities read back unchanged; a range end below a fractional start is rejected; a direct SQL insert with seven decimal places is rejected by the check; `2.5` per sheet displays as `2.5 sheets`; work-order quantity validation is unchanged.
+- **Evidence:** tests; migration file.
+
 ### C4 — Formula engine for the beta
-- **Prerequisites:** **Q-15 answered**.
-- **Scope:** port R-01 into the Application layer with the approved function catalog, explicit rounding, units policy, missing-input states, cycle detection, complexity limits.
-- **Exclusions:** UI; persistence.
-- **Acceptance:** cycle rejected with the cycle path; division by zero and missing input produce typed errors, not zero; ported tests plus new tests for each catalog function and rounding mode pass.
-- **Evidence:** unit test results.
+- **Status:** complete. Not production-ready. No persistence, API, permissions, or UI.
+- **Prerequisites:** A-CAL-07…14 (approved); Q-38 answered; P-39…P-43 confirmed with the C4 amendments.
+- **Scope:** a pure engine in `Lithograph.Application/Modules/Calculation/Engine` per `modules/calculation.md` §2–§8: ASCII tokenizer, depth-limited parser, key and `{fieldId}` binding, kind and unit checks, deterministic dependency analysis with cycle paths, compiled programs, typed field states, fixed-message errors, the 17-name catalog, the P-39 limits, memoized evaluation, and engine version 2.0. Port R-01 with the changes listed in §2.
+- **Exclusions:** persistence; migrations; endpoints; UI; permissions and sensitivity classes; catalog, purchasing, or work reads; template element types beyond input and calculated fields.
+- **Acceptance:** the 16 checks in `modules/calculation.md` §14 pass as unit tests.
+- **Evidence:** calculation unit tests (39 passed) and architecture unit tests (11 passed); semantic changes from R-01 are listed in `IMPLEMENTATION_STATUS.md`.
 
 ### C5 — Calculator templates and versions
-- **Prerequisites:** C4, C1, W1; P-32.
-- **Scope:** templates, versions (Draft/Published/Retired), immutability trigger, one draft per template, publish validation including catalog field-version references and archived-field checks; field sensitivity classes as independent permissions, required-permission sets propagated as the union of dependencies, explicitly authorized releases validated at publish, designer DTOs that withhold restricted rate values and stored defaults from designers lacking those classes; order type ↔ template link (R-02, R-03).
-- **Exclusions:** designer UI (C6); order calculations (C7).
-- **Acceptance:** published version cannot be updated or deleted even by direct SQL (trigger); publishing a template that references an archived incompatible field fails with a clear error; previous published version becomes Retired; a field computed from a supplier rate and an estimated cost requires both `supplier_price` and `estimated_cost`; publishing fails when such a field is shown to `selling_price` users without an authorized release; a designer without `supplier_price` sees the rate source but not its value or stored default.
-- **Evidence:** tests.
+- **Status:** complete. Evidence is in `IMPLEMENTATION_STATUS.md`.
+- **Prerequisites:** C4, C1, W1; P-32 confirmed; Q-39, Q-40, Q-41, and Q-43 answered (A-CAL-15…18).
+- **Scope:** per `modules/calculation.md` §9, §10, §13: templates and versions (Draft/Published/Retired), immutability trigger, one draft per template, draft version token, publish under the template lock; server-assigned field ids and `{fieldId}` storage; element roles (input, constant, calculated, catalog value, rate slot); catalog bindings pinned to field-definition versions with review on type or unit changes; unit vocabulary (A-CAL-16); input decimal places 0–8; sensitivity requirement sets over every branch; releases (A-CAL-17); publish validation under engine 2.0, including currency-graph checks (A-CAL-18) and customer-price rounding (A-CAL-15); designer DTOs that withhold restricted constants, defaults, and pinned values; template permissions `calculation.design_templates` and `calculation.publish_templates`, synced to the Director role only; order type ↔ template link.
+- **Exclusions:** designer UI (C6); order calculations (C7); unit conversion factors; live preview (A-CAL-14).
+- **Acceptance:** published and retired versions cannot be updated or deleted even by direct SQL, except the published-to-retired transition; a stale draft save returns 409; renaming a key leaves stored formulas unchanged; a catalog field whose unit changed blocks publication until it is rebound; an archived field cannot be newly bound; publishing retires the previous version; a field computed from a supplier rate and an estimated cost requires both `supplier_price` and `estimated_cost`, including when the rate is read only in one IF branch; publishing fails when such a field is shown to `selling_price` holders without a release; a designer without `supplier_price` sees the rate slot but not its value or default; compile errors returned to such a designer contain no restricted key or label.
 
 ### C6 — Calculator designer UI
-- **Prerequisites:** C5, C3.
-- **Scope:** three-pane designer (components left, form center, selected-field settings right) with per-column scrolling; formula editor with field insertion and validation feedback; rate source configuration (supplier price / internal rate, match specifications, quantity basis, manual price selection); preview with example values; publish (reference `11`, corrected logo/scrolling).
-- **Exclusions:** unrestricted Excel features.
-- **Acceptance:** invalid formula is shown inline and blocks publish; preview never writes to orders; draft edits do not affect any order.
-- **Evidence:** component tests; screenshots.
+- **Status:** implemented. Not production-ready. Automated checks passed. Browser screenshots and several browser flows are not evidenced. See `IMPLEMENTATION_STATUS.md`. C7 is not started.
+- **Prerequisites:** C5, C3. Q-42(a) is answered (A-CAL-19).
+- **Scope:** three-pane designer (components left, form center, selected-field settings right) with per-column scrolling; formula editor showing keys, with field insertion and server validation on save or on an explicit check; rate-slot configuration (supplier quotation or internal rate, unit rate or batch, units); publish (reference `11`, corrected logo and scrolling). An explicit Test calculation button (A-CAL-19): one server evaluation on request, nothing written, the same restricted-value projection, and no customer-price approval.
+- **Exclusions:** live preview and example-values panel (A-CAL-14); automatic specification or quantity matching (Q-14); unrestricted Excel features.
+- **Acceptance:** an invalid formula is shown inline and blocks publish; the designer has no live preview; draft edits do not affect any order; renaming a key updates the displayed formulas; a designer without `supplier_price` sees no rate values; no designer action writes an order or a calculation result.
+- **Evidence:** component tests. Full-resolution screenshots were not captured.
 
 ### C7 — Order calculation in Order details
-- **Prerequisites:** C5, C6, W4, S1; **Q-12, Q-26 answered**; Q-14 for price matching; P-32, P-34.
-- **Scope:** column 3 calculator for the order's type; server-side evaluate endpoint for live feedback (writes nothing); inputs; explicit price selection with review; immutable calculation results (version, inputs, outputs, selected-price snapshots); *Accept calculation as agreed price* workflow reusing S1's price and receivable path; "calculation differs from agreed price" indicator; estimated cost per Q-26; order-type change keeps earlier results as history (Q-12 for presentation); New order calculator area enabled.
-- **Exclusions:** automatic recalculation on template or price change; any write to the agreed price from saving a calculation.
-- **Acceptance:** scenario G (template and price changes leave prior results unchanged until explicit reviewed recalculation); saving a new calculation leaves the agreed price and receivable unchanged; accepting a result creates a price version with source = that result and one receivable adjustment; user with "Order pricing" role can calculate and sees the released selling price; leakage tests for a user without cost/supplier classes: runtime DTO, validation errors, evaluate responses and template endpoints contain no restricted field key, label, value or formula; submitting a restricted input key is rejected; cost fields follow Q-26 at API level.
+- **Prerequisites:** C5, C6, W4, S1; **Q-12, Q-26, Q-44 answered**; Q-14 for any matching beyond manual selection; Q-42(b) confirmed; P-32, P-34.
+- **Scope:** per `modules/calculation.md` §11–§13: column 3 calculator for the order's type; server evaluate (writes nothing); inputs as decimal strings; explicit price selection with confirmation of the quantity unit (A-PUR-11); immutable results with template version, engine version, inputs and provenance, rate snapshots with version ids, and output states; *Accept calculation as agreed price* for standalone orders through the S1 workflow; "calculation differs from agreed price" indicator; estimated cost per Q-26; order-type change keeps earlier results (Q-12); New order calculator area enabled.
+- **Exclusions:** automatic recalculation on template or price change; any write to the agreed price from saving a calculation; accepting a calculation on a project child or as a project total (A-PRC-19); currency conversion (Q-06, A-CAL-18); tax arithmetic (Q-44).
+- **Acceptance:** scenario G (template and price changes leave prior results unchanged until explicit reviewed recalculation); a saved result re-evaluates to the same outputs under the same engine major; saving a calculation leaves the agreed price and receivable unchanged; accepting a whole-AMD result creates a price version with source = that result and one receivable adjustment, and a non-whole or non-AMD result is rejected without rounding; accepting on a project child is rejected; a stale save returns 409; a user with the "Order pricing" role can calculate and sees the released selling price; leakage tests for a user without cost or supplier classes: runtime DTOs, states, validation errors, evaluate responses, and template endpoints contain no restricted key, label, value, or formula, including when a restricted input is missing; submitting a restricted input key is rejected; cost fields follow Q-26 at API level.
 - **Evidence:** integration and leakage tests; screenshot vs reference `01` column 3.
 
 ---
@@ -273,7 +326,7 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 ## Stage B — Purchasing and actual costs
 
 ### B1 — Purchases and cost allocations
-- **Prerequisites:** C2, C3, W1, P1, S1 (Finance obligation foundation); **Q-04, Q-05 (cost and payable basis) answered**.
+- **Prerequisites:** C2, C3, W1, P1, S1 (Finance obligation foundation); **Q-05 (supplier cost and payable basis) answered**. Q-04 is resolved (A-PRC-07).
 - **Scope:** purchases with lines, supplier, date, currency, explicit unit/price basis; *Record purchase* workflow creating the purchase and its supplier payable atomically (A-PUR-09); *Correct purchase amount* workflow with a linked payable adjustment; allocations to order, project or overhead, remainder unallocated; optional "save as supplier price from purchase"; Purchases tab and purchase panel **without** Paid now (reference `08`).
 - **Exclusions:** payments and Paid now (M5); stock; OCR/import.
 - **Acceptance:** every saved purchase has exactly one payable equal to its total, including with no payment; a fault injected after the purchase insert leaves neither purchase nor payable; Σ allocations > line total is rejected under concurrent requests; allocating the same amount to a project and its child is impossible by construction; scenario B cost part (240,000 + 20,000 = 260,000); retried save with the same idempotency key creates one purchase and one payable.
@@ -291,7 +344,7 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 ## Stage M — Cash & Bank (split deliberately; no single "build finance" task)
 
 ### M1 — Money model, accounts and manual movements
-- **Prerequisites:** B1, F4; **Q-20 (overdraft), Q-25, Q-32 answered** (Q-04 already answered for S1); P-22, P-23, P-27.
+- **Prerequisites:** B1, F4; **Q-20 (overdraft), Q-25, Q-32 (remaining currencies) answered** (Q-04 resolved: A-PRC-07; the AMD part of Q-32 is answered for S1); P-22, P-23, P-27.
 - **Scope:** accounts (cash/bank, currency, opening amount and date, responsible employee informational); manual incoming/outgoing movements with purpose, party, business date, recorded-at/by; Transactions and Accounts tabs; adaptive transaction panel (basic fields, "More options"); account local history; same-currency totals only.
 - **Exclusions:** transfers, allocations, corrections.
 - **Acceptance:** double-submit with one idempotency key yields one movement; cash account cannot go negative (P-23 confirmed or replaced); totals never mix currencies; cash account shows a cash icon.

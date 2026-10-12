@@ -231,6 +231,7 @@ public sealed partial class AccessAdministration(
             var roleId = await runner.RunAsync(async (context, token) =>
             {
                 var permissions = await LoadPermissionsAsync(permissionIds, token);
+                RejectDirectorOnlyPermission(permissions);
                 RequireCanGrant(actor, permissions.Select(permission => permission.Code));
                 var role = new Role
                 {
@@ -306,6 +307,7 @@ public sealed partial class AccessAdministration(
                 }
                 else
                 {
+                    RejectDirectorOnlyPermission(permissions);
                     var currentCodes = await db.RolePermissions.AsNoTracking()
                         .Where(assignment => assignment.RoleId == role.Id)
                         .Select(assignment => assignment.Permission.Code)
@@ -578,6 +580,14 @@ public sealed partial class AccessAdministration(
         return role is null
             ? null
             : new RoleDetailResponse(role.Id, role.Name, role.Description, role.IsSystem, role.UserCount, role.PermissionIds);
+    }
+
+    private static void RejectDirectorOnlyPermission(IReadOnlyList<PermissionRow> permissions)
+    {
+        if (permissions.Any(permission => permission.Code == PermissionCatalog.AgreePrice.Code))
+        {
+            throw RequestException.Validation("permissionIds", "Agreeing a customer price stays on the Director role.");
+        }
     }
 
     private static void RequireCanGrant(Caller actor, IEnumerable<string> permissionCodes)

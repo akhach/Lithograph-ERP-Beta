@@ -11,6 +11,7 @@ import { indicatorColors, tokens } from '../../theme/tokens';
 import { avatarColor } from '../people/avatarColors';
 import { orderStatusId } from './orderStatus';
 import { settlementLabel } from './settlementLabel';
+import { formatAgreedAmount } from './agreedPrice';
 import { entryKey, type OrderListItem } from './workClient';
 
 export function OrderCard({
@@ -90,6 +91,7 @@ export function OrderCard({
         <Typography sx={{ fontSize: tokens.size.body, overflowWrap: 'break-word' }}>{order.clientName}</Typography>
         <OrderStatus status={order.derivedStatus} />
         <SettlementLine state={order.settlementState} />
+        <AgreedTotalLine total={order.agreedTotal} currency={order.agreedCurrency} />
         <DeadlineLine order={order} />
         {action ? <Box sx={{ position: 'relative', zIndex: 2 }}>{action}</Box> : null}
         <Typography
@@ -187,6 +189,17 @@ export function OrderStatus({ status }: { status: string }) {
   return <StatusChip status={id} />;
 }
 
+export function AgreedTotalLine({ total, currency }: { total?: number | null; currency?: string | null }) {
+  if (total == null || !currency) {
+    return null;
+  }
+  return (
+    <Typography sx={{ fontSize: tokens.size.body, overflowWrap: 'break-word' }}>
+      {formatAgreedAmount(total, currency)}
+    </Typography>
+  );
+}
+
 export function SettlementLine({ state }: { state: string }) {
   const label = settlementLabel(state);
   if (!label) {
@@ -225,6 +238,7 @@ const listColumns: DataColumn<OrderListItem>[] = [
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, alignItems: 'flex-start' }}>
         <OrderStatus status={row.derivedStatus} />
         <SettlementLine state={row.settlementState} />
+        <AgreedTotalLine total={row.agreedTotal} currency={row.agreedCurrency} />
       </Box>
     ),
   },

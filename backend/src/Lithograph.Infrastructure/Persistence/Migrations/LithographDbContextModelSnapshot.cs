@@ -310,6 +310,733 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                     b.ToTable("sessions", "access");
                 });
 
+            modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.CalculatorTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("templates", "calculation", t =>
+                        {
+                            t.HasCheckConstraint("calculation_templates_name_ck", "char_length(name) BETWEEN 1 AND 200");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.CalculatorTemplateVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<int>("EngineMajor")
+                        .HasColumnType("integer")
+                        .HasColumnName("engine_major");
+
+                    b.Property<int>("EngineMinor")
+                        .HasColumnType("integer")
+                        .HasColumnName("engine_minor");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_at");
+
+                    b.Property<Guid?>("PublishedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("published_by_user_id");
+
+                    b.Property<DateTimeOffset?>("RetiredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retired_at");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TemplateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_id");
+
+                    b.Property<int>("Token")
+                        .HasColumnType("integer")
+                        .HasColumnName("token");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("PublishedByUserId");
+
+                    b.HasIndex("TemplateId")
+                        .IsUnique()
+                        .HasDatabaseName("calculation_versions_one_published_uq")
+                        .HasFilter("status = 'published'");
+
+                    b.HasIndex("TemplateId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("calculation_versions_sequence_uq");
+
+                    b.HasIndex("TemplateId", "Status")
+                        .IsUnique()
+                        .HasDatabaseName("calculation_versions_one_draft_uq")
+                        .HasFilter("status = 'draft'");
+
+                    b.ToTable("template_versions", "calculation", t =>
+                        {
+                            t.HasTrigger("calculation_template_versions_seal");
+
+                            t.HasCheckConstraint("calculation_versions_engine_ck", "engine_major > 0 AND engine_minor >= 0");
+
+                            t.HasCheckConstraint("calculation_versions_sequence_ck", "sequence > 0");
+
+                            t.HasCheckConstraint("calculation_versions_status_ck", "status IN ('draft', 'published', 'retired')");
+
+                            t.HasCheckConstraint("calculation_versions_token_ck", "token > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.ReleaseAuthorization", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("AuthorizedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("authorized_at");
+
+                    b.Property<Guid>("AuthorizedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("authorized_by_user_id");
+
+                    b.Property<string>("ConfigurationHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("configuration_hash");
+
+                    b.Property<string>("FieldId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("field_id");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorizedByUserId");
+
+                    b.HasIndex("VersionId", "FieldId")
+                        .IsUnique()
+                        .HasDatabaseName("calculation_releases_field_uq");
+
+                    b.ToTable("release_authorizations", "calculation", t =>
+                        {
+                            t.HasTrigger("calculation_release_authorizations_seal");
+
+                            t.HasCheckConstraint("calculation_releases_field_ck", "char_length(field_id) BETWEEN 1 AND 64");
+
+                            t.HasCheckConstraint("calculation_releases_hash_ck", "char_length(configuration_hash) = 64");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.TemplateElement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("BindingReviewed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("binding_reviewed");
+
+                    b.Property<Guid?>("CatalogFieldId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("catalog_field_id");
+
+                    b.Property<Guid?>("CatalogVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("catalog_version_id");
+
+                    b.Property<bool?>("ConstantBoolean")
+                        .HasColumnType("boolean")
+                        .HasColumnName("constant_boolean");
+
+                    b.Property<decimal?>("ConstantNumber")
+                        .HasColumnType("numeric")
+                        .HasColumnName("constant_number");
+
+                    b.Property<bool?>("DefaultBoolean")
+                        .HasColumnType("boolean")
+                        .HasColumnName("default_boolean");
+
+                    b.Property<decimal?>("DefaultNumber")
+                        .HasColumnType("numeric")
+                        .HasColumnName("default_number");
+
+                    b.Property<string>("FieldId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("field_id");
+
+                    b.Property<bool>("ForCustomerPrice")
+                        .HasColumnType("boolean")
+                        .HasColumnName("for_customer_price");
+
+                    b.Property<string>("Formula")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("formula");
+
+                    b.Property<int?>("InputDecimalPlaces")
+                        .HasColumnType("integer")
+                        .HasColumnName("input_decimal_places");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("label");
+
+                    b.Property<string>("ParentFieldId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("parent_field_id");
+
+                    b.Property<decimal?>("PinnedNumber")
+                        .HasColumnType("numeric")
+                        .HasColumnName("pinned_number");
+
+                    b.Property<string>("RateBasis")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("rate_basis");
+
+                    b.Property<string>("RateSourceKind")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("rate_source_kind");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("role");
+
+                    b.Property<int?>("RoundingDigits")
+                        .HasColumnType("integer")
+                        .HasColumnName("rounding_digits");
+
+                    b.Property<string>("RoundingMode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("rounding_mode");
+
+                    b.Property<string>("SensitivityClass")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("sensitivity_class");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("Unit")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("unit");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CatalogFieldId");
+
+                    b.HasIndex("CatalogVersionId");
+
+                    b.HasIndex("VersionId", "FieldId")
+                        .IsUnique()
+                        .HasDatabaseName("calculation_elements_field_uq");
+
+                    b.HasIndex("VersionId", "Key")
+                        .IsUnique()
+                        .HasDatabaseName("calculation_elements_key_uq")
+                        .HasFilter("key IS NOT NULL");
+
+                    b.ToTable("template_elements", "calculation", t =>
+                        {
+                            t.HasTrigger("calculation_template_elements_seal");
+
+                            t.HasCheckConstraint("calculation_elements_catalog_ck", "(catalog_field_id IS NULL AND catalog_version_id IS NULL) OR (catalog_field_id IS NOT NULL AND catalog_version_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("calculation_elements_class_ck", "sensitivity_class IS NULL OR sensitivity_class IN ('selling_price', 'estimated_cost', 'supplier_price')");
+
+                            t.HasCheckConstraint("calculation_elements_field_ck", "char_length(field_id) BETWEEN 1 AND 64");
+
+                            t.HasCheckConstraint("calculation_elements_formula_ck", "formula IS NULL OR char_length(formula) <= 4000");
+
+                            t.HasCheckConstraint("calculation_elements_key_ck", "key IS NULL OR char_length(key) BETWEEN 1 AND 64");
+
+                            t.HasCheckConstraint("calculation_elements_kind_ck", "kind IS NULL OR kind IN ('number', 'boolean')");
+
+                            t.HasCheckConstraint("calculation_elements_label_ck", "char_length(label) BETWEEN 1 AND 200");
+
+                            t.HasCheckConstraint("calculation_elements_places_ck", "input_decimal_places IS NULL OR input_decimal_places BETWEEN 0 AND 8");
+
+                            t.HasCheckConstraint("calculation_elements_rate_ck", "(rate_source_kind IS NULL AND rate_basis IS NULL) OR (rate_source_kind IN ('supplier_quotation', 'internal_rate') AND rate_basis IN ('unit', 'batch'))");
+
+                            t.HasCheckConstraint("calculation_elements_role_ck", "role IN ('input', 'constant', 'calculated', 'catalog_value', 'rate_value', 'label', 'section', 'table', 'table_column')");
+
+                            t.HasCheckConstraint("calculation_elements_rounding_ck", "(rounding_mode IS NULL AND rounding_digits IS NULL) OR (rounding_mode IN ('midpoint_away_from_zero', 'away_from_zero', 'toward_zero') AND rounding_digits BETWEEN -28 AND 28)");
+
+                            t.HasCheckConstraint("calculation_elements_sort_ck", "sort_order >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.UnitCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("label");
+
+                    b.Property<DateTimeOffset?>("RetiredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retired_at");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("calculation_unit_codes_code_uq");
+
+                    b.ToTable("unit_codes", "calculation", t =>
+                        {
+                            t.HasTrigger("calculation_unit_codes_no_delete");
+
+                            t.HasCheckConstraint("calculation_unit_codes_code_ck", "char_length(code) BETWEEN 1 AND 32");
+
+                            t.HasCheckConstraint("calculation_unit_codes_label_ck", "char_length(label) BETWEEN 1 AND 80");
+
+                            t.HasCheckConstraint("calculation_unit_codes_version_ck", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Catalog.CatalogItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("category_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId", "Name", "Id")
+                        .HasDatabaseName("catalog_items_category_name_ix");
+
+                    b.ToTable("catalog_items", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("catalog_items_name_ck", "char_length(name) BETWEEN 1 AND 200");
+
+                            t.HasCheckConstraint("catalog_items_version_ck", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Catalog.FieldChoice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("label");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VersionId");
+
+                    b.ToTable("field_choices", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("catalog_field_choices_label_ck", "char_length(label) BETWEEN 1 AND 200");
+
+                            t.HasCheckConstraint("catalog_field_choices_sort_ck", "sort_order >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Catalog.FieldDefinition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("category_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool?>("DefaultBoolean")
+                        .HasColumnType("boolean")
+                        .HasColumnName("default_boolean");
+
+                    b.Property<Guid?>("DefaultChoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("default_choice_id");
+
+                    b.Property<decimal?>("DefaultHeight")
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("default_height");
+
+                    b.Property<decimal?>("DefaultNumber")
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("default_number");
+
+                    b.Property<string>("DefaultText")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("default_text");
+
+                    b.Property<decimal?>("DefaultWidth")
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("default_width");
+
+                    b.Property<bool>("IsRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_required");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("label");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DefaultChoiceId");
+
+                    b.HasIndex("CategoryId", "SortOrder")
+                        .HasDatabaseName("catalog_fields_category_sort_ix");
+
+                    b.ToTable("field_definitions", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("catalog_fields_default_number_ck", "default_number IS NULL OR (default_number > -1000000000000 AND default_number < 1000000000000)");
+
+                            t.HasCheckConstraint("catalog_fields_default_size_ck", "(default_width IS NULL AND default_height IS NULL) OR (default_width > 0 AND default_height > 0 AND default_width < 1000000000000 AND default_height < 1000000000000)");
+
+                            t.HasCheckConstraint("catalog_fields_default_text_ck", "default_text IS NULL OR char_length(default_text) BETWEEN 1 AND 2000");
+
+                            t.HasCheckConstraint("catalog_fields_label_ck", "char_length(label) BETWEEN 1 AND 200");
+
+                            t.HasCheckConstraint("catalog_fields_sort_ck", "sort_order >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Catalog.FieldDefinitionVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("FieldId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("field_id");
+
+                    b.Property<string>("FieldType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("field_type");
+
+                    b.Property<bool>("IsCurrent")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_current");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.Property<string>("Unit")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("unit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FieldId")
+                        .IsUnique()
+                        .HasDatabaseName("catalog_field_versions_current_uq")
+                        .HasFilter("is_current");
+
+                    b.HasIndex("FieldId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("catalog_field_versions_sequence_uq");
+
+                    b.ToTable("field_definition_versions", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("catalog_field_versions_sequence_ck", "sequence > 0");
+
+                            t.HasCheckConstraint("catalog_field_versions_type_ck", "field_type IN ('text', 'number', 'choice', 'dimensions', 'yes_no')");
+
+                            t.HasCheckConstraint("catalog_field_versions_unit_ck", "(field_type IN ('number', 'dimensions') AND char_length(unit) BETWEEN 1 AND 40) OR (field_type NOT IN ('number', 'dimensions') AND unit IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Catalog.FieldValue", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool?>("BooleanValue")
+                        .HasColumnType("boolean")
+                        .HasColumnName("boolean_value");
+
+                    b.Property<Guid?>("ChoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("choice_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<decimal?>("HeightValue")
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("height_value");
+
+                    b.Property<Guid?>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<decimal?>("NumberValue")
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("number_value");
+
+                    b.Property<string>("TextValue")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("text_value");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.Property<decimal?>("WidthValue")
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("width_value");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChoiceId");
+
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("catalog_field_values_item_ix");
+
+                    b.HasIndex("VersionId");
+
+                    b.HasIndex("ItemId", "VersionId")
+                        .IsUnique()
+                        .HasDatabaseName("catalog_field_values_item_version_uq")
+                        .HasFilter("item_id IS NOT NULL");
+
+                    b.ToTable("field_values", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("catalog_field_values_number_ck", "number_value IS NULL OR (number_value > -1000000000000 AND number_value < 1000000000000)");
+
+                            t.HasCheckConstraint("catalog_field_values_shape_ck", "(CASE WHEN text_value IS NOT NULL THEN 1 ELSE 0 END)\n+ (CASE WHEN number_value IS NOT NULL THEN 1 ELSE 0 END)\n+ (CASE WHEN boolean_value IS NOT NULL THEN 1 ELSE 0 END)\n+ (CASE WHEN width_value IS NOT NULL AND height_value IS NOT NULL THEN 1 ELSE 0 END)\n+ (CASE WHEN choice_id IS NOT NULL THEN 1 ELSE 0 END) = 1");
+
+                            t.HasCheckConstraint("catalog_field_values_size_ck", "(width_value IS NULL AND height_value IS NULL) OR (width_value > 0 AND height_value > 0 AND width_value < 1000000000000 AND height_value < 1000000000000)");
+
+                            t.HasCheckConstraint("catalog_field_values_text_ck", "text_value IS NULL OR char_length(text_value) BETWEEN 1 AND 2000");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Catalog.ParameterCategory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("normalized_name");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Kind", "NormalizedName")
+                        .IsUnique()
+                        .HasDatabaseName("catalog_categories_kind_name_uq")
+                        .HasFilter("archived_at IS NULL");
+
+                    b.ToTable("parameter_categories", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("catalog_categories_kind_ck", "kind IN ('material', 'service')");
+
+                            t.HasCheckConstraint("catalog_categories_name_ck", "char_length(name) BETWEEN 1 AND 200");
+
+                            t.HasCheckConstraint("catalog_categories_normalized_ck", "char_length(normalized_name) BETWEEN 1 AND 200");
+
+                            t.HasCheckConstraint("catalog_categories_sort_ck", "sort_order >= 0");
+
+                            t.HasCheckConstraint("catalog_categories_version_ck", "version > 0");
+                        });
+                });
+
             modelBuilder.Entity("Lithograph.Domain.Modules.Company.CompanyProfile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -498,6 +1225,115 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("stored_files_pixels_ck", "width > 0 AND height > 0 AND width <= 8192 AND height <= 8192 AND width::bigint * height::bigint <= 8388608");
 
                             t.HasCheckConstraint("stored_files_storage_name_ck", "storage_name ~ '^[0-9a-f]{32}\\.(jpg|png|webp)$'");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.Obligation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("CancellationMarkedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancellation_marked_at");
+
+                    b.Property<string>("CancellationTreatment")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("cancellation_treatment");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Kind", "OwnerId")
+                        .IsUnique()
+                        .HasDatabaseName("finance_obligations_kind_owner_uq");
+
+                    b.ToTable("obligations", "finance", t =>
+                        {
+                            t.HasCheckConstraint("finance_obligations_cancellation_ck", "(cancellation_treatment = 'none' AND cancellation_marked_at IS NULL) OR (cancellation_treatment = 'pending' AND cancellation_marked_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("finance_obligations_currency_ck", "currency = 'AMD'");
+
+                            t.HasCheckConstraint("finance_obligations_kind_ck", "kind = 'customer_receivable'");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.ObligationAdjustment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<DateTimeOffset>("AdjustedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("adjusted_at");
+
+                    b.Property<decimal>("Delta")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("delta");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<Guid>("ObligationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("obligation_id");
+
+                    b.Property<Guid?>("PriceVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("price_version_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ObligationId");
+
+                    b.HasIndex("PriceVersionId")
+                        .IsUnique()
+                        .HasDatabaseName("finance_obligation_adjustments_price_version_uq")
+                        .HasFilter("price_version_id IS NOT NULL");
+
+                    b.HasIndex("ActorUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("finance_obligation_adjustments_actor_key_uq");
+
+                    b.ToTable("obligation_adjustments", "finance", t =>
+                        {
+                            t.HasCheckConstraint("finance_obligation_adjustments_delta_ck", "delta <> 0 AND delta = trunc(delta) AND delta BETWEEN -999999999999 AND 999999999999");
+
+                            t.HasCheckConstraint("finance_obligation_adjustments_reason_ck", "char_length(reason) BETWEEN 1 AND 500");
                         });
                 });
 
@@ -784,6 +1620,279 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.InternalRate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("internal_rates", "purchasing", t =>
+                        {
+                            t.HasCheckConstraint("purchasing_internal_rates_kind_ck", "kind IN ('machine', 'labor')");
+
+                            t.HasCheckConstraint("purchasing_internal_rates_version_ck", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.InternalRateVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("text")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("PriceBasis")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("price_basis");
+
+                    b.Property<Guid>("RateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rate_id");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<DateOnly>("RecordedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("recorded_on");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.Property<DateOnly?>("ValidFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_from");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_to");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RateId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("purchasing_internal_rate_versions_sequence_uq");
+
+                    b.ToTable("internal_rate_versions", "purchasing", t =>
+                        {
+                            t.HasCheckConstraint("purchasing_internal_rate_versions_amount_ck", "amount > 0 AND amount <= 999999999999.999999 AND scale(amount) <= 6");
+
+                            t.HasCheckConstraint("purchasing_internal_rate_versions_basis_ck", "char_length(price_basis) BETWEEN 1 AND 80");
+
+                            t.HasCheckConstraint("purchasing_internal_rate_versions_currency_ck", "currency IN ('AMD', 'USD', 'EUR', 'RUB', 'GBP', 'CNY')");
+
+                            t.HasCheckConstraint("purchasing_internal_rate_versions_name_ck", "char_length(name) BETWEEN 1 AND 200");
+
+                            t.HasCheckConstraint("purchasing_internal_rate_versions_notes_ck", "notes IS NULL OR char_length(notes) BETWEEN 1 AND 2000");
+
+                            t.HasCheckConstraint("purchasing_internal_rate_versions_sequence_ck", "sequence > 0");
+
+                            t.HasCheckConstraint("purchasing_internal_rate_versions_validity_ck", "valid_from IS NULL OR valid_to IS NULL OR valid_to >= valid_from");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.SupplierQuotation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("CatalogItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("catalog_item_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("SupplierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CatalogItemId");
+
+                    b.HasIndex("SupplierId", "CatalogItemId")
+                        .HasDatabaseName("purchasing_supplier_quotations_supplier_item_ix");
+
+                    b.ToTable("supplier_quotations", "purchasing", t =>
+                        {
+                            t.HasCheckConstraint("purchasing_supplier_quotations_version_ck", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.SupplierQuotationVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("Exclusions")
+                        .HasColumnType("text")
+                        .HasColumnName("exclusions");
+
+                    b.Property<string>("Inclusions")
+                        .HasColumnType("text")
+                        .HasColumnName("inclusions");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("text")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("PriceBasis")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("price_basis");
+
+                    b.Property<decimal?>("QuantityFrom")
+                        .HasColumnType("numeric")
+                        .HasColumnName("quantity_from");
+
+                    b.Property<decimal?>("QuantityTo")
+                        .HasColumnType("numeric")
+                        .HasColumnName("quantity_to");
+
+                    b.Property<Guid>("QuotationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quotation_id");
+
+                    b.Property<decimal?>("QuotedBatchQuantity")
+                        .HasColumnType("numeric")
+                        .HasColumnName("quoted_batch_quantity");
+
+                    b.Property<DateOnly>("QuotedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("quoted_on");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.Property<string>("SourceKind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source_kind");
+
+                    b.Property<string>("Specifications")
+                        .HasColumnType("text")
+                        .HasColumnName("specifications");
+
+                    b.Property<string>("TaxTreatment")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tax_treatment");
+
+                    b.Property<DateOnly?>("ValidFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_from");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_to");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuotationId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("purchasing_supplier_quotation_versions_sequence_uq");
+
+                    b.ToTable("supplier_quotation_versions", "purchasing", t =>
+                        {
+                            t.HasCheckConstraint("purchasing_supplier_quotation_versions_amount_ck", "amount > 0 AND amount <= 999999999999.999999 AND scale(amount) <= 6");
+
+                            t.HasCheckConstraint("purchasing_supplier_quotation_versions_basis_ck", "char_length(price_basis) BETWEEN 1 AND 80");
+
+                            t.HasCheckConstraint("purchasing_supplier_quotation_versions_batch_ck", "quoted_batch_quantity IS NULL OR (quoted_batch_quantity >= 0.000001 AND quoted_batch_quantity <= 999999999999 AND scale(quoted_batch_quantity) <= 6)");
+
+                            t.HasCheckConstraint("purchasing_supplier_quotation_versions_currency_ck", "currency IN ('AMD', 'USD', 'EUR', 'RUB', 'GBP', 'CNY')");
+
+                            t.HasCheckConstraint("purchasing_supplier_quotation_versions_range_from_ck", "quantity_from IS NULL OR (quantity_from >= 0.000001 AND quantity_from <= 999999999999 AND scale(quantity_from) <= 6)");
+
+                            t.HasCheckConstraint("purchasing_supplier_quotation_versions_range_order_ck", "quantity_from IS NULL OR quantity_to IS NULL OR quantity_to >= quantity_from");
+
+                            t.HasCheckConstraint("purchasing_supplier_quotation_versions_range_to_ck", "quantity_to IS NULL OR (quantity_to >= 0.000001 AND quantity_to <= 999999999999 AND scale(quantity_to) <= 6)");
+
+                            t.HasCheckConstraint("purchasing_supplier_quotation_versions_sequence_ck", "sequence > 0");
+
+                            t.HasCheckConstraint("purchasing_supplier_quotation_versions_source_ck", "source_kind = 'quotation'");
+
+                            t.HasCheckConstraint("purchasing_supplier_quotation_versions_tax_ck", "tax_treatment IN ('included', 'excluded', 'unknown')");
+
+                            t.HasCheckConstraint("purchasing_supplier_quotation_versions_text_ck", "(specifications IS NULL OR char_length(specifications) BETWEEN 1 AND 2000) AND (inclusions IS NULL OR char_length(inclusions) BETWEEN 1 AND 2000) AND (exclusions IS NULL OR char_length(exclusions) BETWEEN 1 AND 2000) AND (notes IS NULL OR char_length(notes) BETWEEN 1 AND 2000)");
+
+                            t.HasCheckConstraint("purchasing_supplier_quotation_versions_validity_ck", "valid_from IS NULL OR valid_to IS NULL OR valid_to >= valid_from");
+                        });
+                });
+
             modelBuilder.Entity("Lithograph.Domain.Modules.Work.ActivityEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -830,11 +1939,102 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                     b.ToTable("activity", "work", t =>
                         {
-                            t.HasCheckConstraint("work_activity_action_ck", "action IN ('created', 'updated', 'finished', 'reopened', 'cancelled')");
+                            t.HasCheckConstraint("work_activity_action_ck", "action IN ('created', 'updated', 'finished', 'reopened', 'cancelled', 'price_approved')");
 
                             t.HasCheckConstraint("work_activity_summary_ck", "char_length(summary) BETWEEN 1 AND 500");
 
                             t.HasCheckConstraint("work_activity_target_ck", "(project_id IS NOT NULL AND order_id IS NULL) OR (project_id IS NULL AND order_id IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Work.AgreedPriceVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<DateTimeOffset>("AgreedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("agreed_at");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.Property<string>("SourceKind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source_kind");
+
+                    b.Property<string>("TaxTreatment")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("tax_treatment");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("work_agreed_price_versions_actor_key_uq");
+
+                    b.HasIndex("OrderId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("work_agreed_price_versions_order_sequence_uq")
+                        .HasFilter("order_id IS NOT NULL");
+
+                    b.HasIndex("ProjectId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("work_agreed_price_versions_project_sequence_uq")
+                        .HasFilter("project_id IS NOT NULL");
+
+                    b.ToTable("agreed_price_versions", "work", t =>
+                        {
+                            t.HasCheckConstraint("work_agreed_price_versions_amount_ck", "amount >= 1 AND amount <= 999999999999 AND amount = trunc(amount)");
+
+                            t.HasCheckConstraint("work_agreed_price_versions_currency_ck", "currency = 'AMD'");
+
+                            t.HasCheckConstraint("work_agreed_price_versions_owner_ck", "(order_id IS NOT NULL AND project_id IS NULL) OR (order_id IS NULL AND project_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("work_agreed_price_versions_reason_ck", "(sequence = 1 AND (reason IS NULL OR char_length(reason) BETWEEN 1 AND 500)) OR (sequence > 1 AND char_length(reason) BETWEEN 1 AND 500)");
+
+                            t.HasCheckConstraint("work_agreed_price_versions_sequence_ck", "sequence > 0");
+
+                            t.HasCheckConstraint("work_agreed_price_versions_source_ck", "source_kind = 'manual'");
+
+                            t.HasCheckConstraint("work_agreed_price_versions_tax_ck", "tax_treatment IN ('includes_tax', 'no_tax', 'not_recorded')");
                         });
                 });
 
@@ -1063,13 +2263,13 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CalculatorTemplateId");
+
                     b.HasIndex("Name")
                         .HasDatabaseName("work_order_types_name_idx");
 
                     b.ToTable("order_types", "work", t =>
                         {
-                            t.HasCheckConstraint("work_order_types_calculator_ck", "calculator_template_id IS NULL");
-
                             t.HasCheckConstraint("work_order_types_name_ck", "char_length(name) BETWEEN 1 AND 80");
 
                             t.HasCheckConstraint("work_order_types_version_ck", "version > 0");
@@ -1462,6 +2662,136 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.CalculatorTemplateVersion", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("calculation_versions_created_by_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("PublishedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("calculation_versions_published_by_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Calculation.CalculatorTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("TemplateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("calculation_versions_template_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.ReleaseAuthorization", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorizedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("calculation_releases_authorized_by_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Calculation.CalculatorTemplateVersion", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("calculation_releases_version_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.TemplateElement", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Catalog.FieldDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("CatalogFieldId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("calculation_elements_catalog_field_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Catalog.FieldDefinitionVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CatalogVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("calculation_elements_catalog_version_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Calculation.CalculatorTemplateVersion", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("calculation_elements_version_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Catalog.CatalogItem", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Catalog.ParameterCategory", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("catalog_items_category_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Catalog.FieldChoice", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Catalog.FieldDefinitionVersion", null)
+                        .WithMany("Choices")
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("catalog_field_choices_version_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Catalog.FieldDefinition", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Catalog.ParameterCategory", null)
+                        .WithMany("Fields")
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("catalog_fields_category_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Catalog.FieldChoice", null)
+                        .WithMany()
+                        .HasForeignKey("DefaultChoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("catalog_fields_default_choice_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Catalog.FieldDefinitionVersion", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Catalog.FieldDefinition", null)
+                        .WithMany("Versions")
+                        .HasForeignKey("FieldId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("catalog_field_versions_field_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Catalog.FieldValue", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Catalog.FieldChoice", null)
+                        .WithMany()
+                        .HasForeignKey("ChoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("catalog_field_values_choice_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Catalog.CatalogItem", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("catalog_field_values_item_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Catalog.FieldDefinitionVersion", null)
+                        .WithMany("Values")
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("catalog_field_values_version_id_fkey");
+                });
+
             modelBuilder.Entity("Lithograph.Domain.Modules.Company.CompanyProfile", b =>
                 {
                     b.HasOne("Lithograph.Domain.Modules.Files.StoredFile", null)
@@ -1479,6 +2809,29 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("stored_files_uploaded_by_user_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.ObligationAdjustment", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_obligation_adjustments_actor_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.Obligation", null)
+                        .WithMany()
+                        .HasForeignKey("ObligationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_obligation_adjustments_obligation_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Work.AgreedPriceVersion", null)
+                        .WithMany()
+                        .HasForeignKey("PriceVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("finance_obligation_adjustments_price_version_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Partners.Contact", b =>
@@ -1509,6 +2862,42 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasConstraintName("idempotency_records_actor_user_id_fkey");
                 });
 
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.InternalRateVersion", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Purchasing.InternalRate", null)
+                        .WithMany()
+                        .HasForeignKey("RateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_internal_rate_versions_rate_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.SupplierQuotation", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Catalog.CatalogItem", null)
+                        .WithMany()
+                        .HasForeignKey("CatalogItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("purchasing_supplier_quotations_catalog_item_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Partners.PartnerCompany", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_supplier_quotations_supplier_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.SupplierQuotationVersion", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Purchasing.SupplierQuotation", null)
+                        .WithMany()
+                        .HasForeignKey("QuotationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_supplier_quotation_versions_quotation_id_fkey");
+                });
+
             modelBuilder.Entity("Lithograph.Domain.Modules.Work.ActivityEntry", b =>
                 {
                     b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
@@ -1527,6 +2916,28 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Work.AgreedPriceVersion", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("work_agreed_price_versions_actor_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Work.WorkOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("work_agreed_price_versions_order_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Work.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("work_agreed_price_versions_project_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Work.ChecklistAssignment", b =>
@@ -1590,6 +3001,15 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Work.OrderType", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Calculation.CalculatorTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("CalculatorTemplateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("work_order_types_calculator_template_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Work.Project", b =>
@@ -1696,6 +3116,23 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                     b.Navigation("RoleAssignments");
 
                     b.Navigation("Sessions");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Catalog.FieldDefinition", b =>
+                {
+                    b.Navigation("Versions");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Catalog.FieldDefinitionVersion", b =>
+                {
+                    b.Navigation("Choices");
+
+                    b.Navigation("Values");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Catalog.ParameterCategory", b =>
+                {
+                    b.Navigation("Fields");
                 });
 #pragma warning restore 612, 618
         }

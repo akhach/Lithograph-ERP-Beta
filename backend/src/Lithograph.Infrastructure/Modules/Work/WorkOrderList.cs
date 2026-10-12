@@ -12,6 +12,7 @@ public sealed partial class WorkAdministration
     public async Task<OrderListPageResponse> ListOrdersAsync(Caller actor, OrderListQuery query, CancellationToken cancellationToken = default)
     {
         Require(actor, PermissionCatalog.ViewWork.Code);
+        var includePrice = FieldProjection.CanSee(actor.Permissions, PermissionCatalog.ViewSellingPrice.SensitivityClass!);
         if (query.Page < 1)
         {
             throw RequestException.Validation("page", "Page must be 1 or greater.");
@@ -45,30 +46,32 @@ public sealed partial class WorkAdministration
                 return new OrderListPageResponse([], 1, query.PageSize, 0, OrderListAssignment.Unlinked, groupBy, groupBy is null ? null : EmptyGroups(groupBy), unlinked.Now, unlinked.TimeZone, unlinked.DefaultDeadlineTime);
             }
 
-            return await ReadOrderPageAsync(query, employeeId.Value, groupBy, cancellationToken);
+            return await ReadOrderPageAsync(query, employeeId.Value, groupBy, includePrice, cancellationToken);
         }
 
-        return await ReadOrderPageAsync(query, null, groupBy, cancellationToken);
+        return await ReadOrderPageAsync(query, null, groupBy, includePrice, cancellationToken);
     }
 
     private async Task<OrderListPageResponse> ReadOrderPageAsync(
         OrderListQuery query,
         Guid? assigneeId,
         string? groupBy,
+        bool includePrice,
         CancellationToken cancellationToken)
     {
         if (groupBy is null)
         {
-            return await ReadFlatPageAsync(query, assigneeId, cancellationToken);
+            return await ReadFlatPageAsync(query, assigneeId, includePrice, cancellationToken);
         }
 
-        return await ReadGroupedPageAsync(query, assigneeId, groupBy, cancellationToken);
+        return await ReadGroupedPageAsync(query, assigneeId, groupBy, includePrice, cancellationToken);
     }
 
     private async Task<OrderListPageResponse> ReadGroupedPageAsync(
         OrderListQuery query,
         Guid? assigneeId,
         string groupBy,
+        bool includePrice,
         CancellationToken cancellationToken)
     {
         var dashboardClock = await DashboardClockAsync(cancellationToken);
@@ -120,14 +123,14 @@ public sealed partial class WorkAdministration
             }
 
             var rows = await Sorted(source, column).Skip(skip).Take(query.PageSize).ToListAsync(cancellationToken);
-            var items = rows.Select(row => ToItem(row, SettlementFor(row, standalone, child, projectSettlement), now)).ToArray();
+            var items = rows.Select(row => ToItem(row, SettlementFor(row, standalone, child, projectSettlement), now, includePrice)).ToArray();
             groups[index] = new OrderListGroupResponse(column, total, items);
         }
 
         return new OrderListPageResponse([], page, query.PageSize, totals.Values.Sum(), OrderListAssignment.Ready, groupBy, groups, dashboardClock.Now, dashboardClock.TimeZone, dashboardClock.DefaultDeadlineTime);
     }
 
-    private async Task<OrderListPageResponse> ReadFlatPageAsync(OrderListQuery query, Guid? assigneeId, CancellationToken cancellationToken)
+    private async Task<OrderListPageResponse> ReadFlatPageAsync(OrderListQuery query, Guid? assigneeId, bool includePrice, CancellationToken cancellationToken)
     {
         var standaloneSettlement = settlement.ForStandaloneOrder();
         var childSettlement = settlement.ForProjectChild();
@@ -137,7 +140,7 @@ public sealed partial class WorkAdministration
         var total = await ordered.CountAsync(cancellationToken);
         var page = VisiblePage(query.Page, total, query.PageSize);
         var pageRows = await ordered.Skip((page - 1) * query.PageSize).Take(query.PageSize).ToListAsync(cancellationToken);
-        var items = pageRows.Select(row => ToItem(row, SettlementOf(row, standaloneSettlement, childSettlement), now)).ToArray();
+        var items = pageRows.Select(row => ToItem(row, SettlementOf(row, standaloneSettlement, childSettlement), now, includePrice)).ToArray();
         return new OrderListPageResponse(items, page, query.PageSize, total, OrderListAssignment.Ready, null, null, flatClock.Now, flatClock.TimeZone, flatClock.DefaultDeadlineTime);
     }
 
@@ -179,6 +182,7 @@ public sealed partial class WorkAdministration
             ProjectReferenceNumber = row.ProjectReferenceNumber,
             PreviewFileId = row.PreviewFileId,
             Version = row.Version,
+            AgreedAmount = row.AgreedAmount,
             Column = row.WorkFinishedAt != null && !row.ProjectChild && paymentPending
                 ? byStatus ? DerivedWorkStatus.AwaitingPayment : OrderGrouping.NoDeadline
                 : byStatus
@@ -219,6 +223,7 @@ public sealed partial class WorkAdministration
             ProjectReferenceNumber = row.ProjectReferenceNumber,
             PreviewFileId = null,
             Version = row.Version,
+            AgreedAmount = row.AgreedAmount,
             Column = DerivedWorkStatus.AwaitingPayment,
         });
 
@@ -315,6 +320,11 @@ public sealed partial class WorkAdministration
                     .ThenBy(image => image.Id)
                     .Select(image => (Guid?)image.FileId)
                     .FirstOrDefault(),
+                AgreedAmount = db.AgreedPriceVersions
+                    .Where(price => price.OrderId == order.Id && order.Kind == WorkKinds.Standalone)
+                    .OrderByDescending(price => price.Sequence)
+                    .Select(price => (decimal?)price.Amount)
+                    .FirstOrDefault(),
             };
         return ApplySearch(rows, query.Search);
     }
@@ -360,6 +370,11 @@ public sealed partial class WorkAdministration
                 ProjectReferenceNumber = null,
                 PreviewFileId = null,
                 Version = project.Version,
+                AgreedAmount = db.AgreedPriceVersions
+                    .Where(price => price.ProjectId == project.Id)
+                    .OrderByDescending(price => price.Sequence)
+                    .Select(price => (decimal?)price.Amount)
+                    .FirstOrDefault(),
             };
         return ApplySearch(rows, query.Search);
     }
@@ -396,7 +411,7 @@ public sealed partial class WorkAdministration
         row.WorkState,
         settlement);
 
-    private static OrderListItemResponse ToItem(DashboardRow row, string settlement, DateTimeOffset now)
+    private static OrderListItemResponse ToItem(DashboardRow row, string settlement, DateTimeOffset now, bool includePrice)
     {
         var listed = ToListed(row, settlement);
         OrderAssigneeResponse? assignee = row.AssigneeName is null
@@ -418,7 +433,9 @@ public sealed partial class WorkAdministration
             OrderGrouping.Subsection(listed),
             OrderGrouping.IsProductionOverdue(listed.Finished, listed.Cancelled, row.Deadline, now),
             row.RecordType == OrderGrouping.Order ? row.PreviewFileId : null,
-            row.Version);
+            row.Version,
+            includePrice ? row.AgreedAmount : null,
+            includePrice && row.AgreedAmount is not null ? AgreedPriceRules.Amd : null);
     }
 
     private static OrderListGroupResponse[] EmptyGroups(string groupBy)
@@ -479,6 +496,8 @@ public sealed partial class WorkAdministration
         public Guid? PreviewFileId { get; set; }
 
         public int Version { get; set; }
+
+        public decimal? AgreedAmount { get; set; }
 
         public string Column { get; set; } = string.Empty;
     }

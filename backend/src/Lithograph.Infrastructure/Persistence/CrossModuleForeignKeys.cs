@@ -1,9 +1,12 @@
 using Lithograph.Domain.Modules.Access;
+using Lithograph.Domain.Modules.Catalog;
 using Lithograph.Domain.Modules.Company;
 using Lithograph.Domain.Modules.Files;
+using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Partners;
 using Lithograph.Domain.Modules.People;
 using Lithograph.Domain.Modules.Platform;
+using Lithograph.Domain.Modules.Calculation;
 using Lithograph.Domain.Modules.Work;
 using Microsoft.EntityFrameworkCore;
 
@@ -125,5 +128,63 @@ public static class CrossModuleForeignKeys
             .HasForeignKey(entry => entry.ActorUserId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("activity_actor_user_id_fkey");
+
+        modelBuilder.Entity<AgreedPriceVersion>()
+            .HasOne<UserAccount>()
+            .WithMany()
+            .HasForeignKey(version => version.ActorUserId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("work_agreed_price_versions_actor_user_id_fkey");
+
+        // The obligation owner is an order in S1 and a project from S2, so it is not a foreign key (§3.2).
+        modelBuilder.Entity<ObligationAdjustment>()
+            .HasOne<AgreedPriceVersion>()
+            .WithMany()
+            .HasForeignKey(adjustment => adjustment.PriceVersionId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_obligation_adjustments_price_version_id_fkey");
+        modelBuilder.Entity<ObligationAdjustment>()
+            .HasOne<UserAccount>()
+            .WithMany()
+            .HasForeignKey(adjustment => adjustment.ActorUserId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_obligation_adjustments_actor_user_id_fkey");
+
+        modelBuilder.Entity<CalculatorTemplateVersion>()
+            .HasOne<UserAccount>()
+            .WithMany()
+            .HasForeignKey(version => version.CreatedByUserId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("calculation_versions_created_by_user_id_fkey");
+        modelBuilder.Entity<CalculatorTemplateVersion>()
+            .HasOne<UserAccount>()
+            .WithMany()
+            .HasForeignKey(version => version.PublishedByUserId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("calculation_versions_published_by_user_id_fkey");
+        modelBuilder.Entity<ReleaseAuthorization>()
+            .HasOne<UserAccount>()
+            .WithMany()
+            .HasForeignKey(release => release.AuthorizedByUserId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("calculation_releases_authorized_by_user_id_fkey");
+        modelBuilder.Entity<TemplateElement>()
+            .HasOne<FieldDefinition>()
+            .WithMany()
+            .HasForeignKey(element => element.CatalogFieldId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("calculation_elements_catalog_field_id_fkey");
+        modelBuilder.Entity<TemplateElement>()
+            .HasOne<FieldDefinitionVersion>()
+            .WithMany()
+            .HasForeignKey(element => element.CatalogVersionId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("calculation_elements_catalog_version_id_fkey");
+        modelBuilder.Entity<OrderType>()
+            .HasOne<CalculatorTemplate>()
+            .WithMany()
+            .HasForeignKey(orderType => orderType.CalculatorTemplateId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("work_order_types_calculator_template_id_fkey");
     }
 }

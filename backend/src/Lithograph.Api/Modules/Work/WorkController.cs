@@ -11,7 +11,17 @@ namespace Lithograph.Api.Modules.Work;
 
 [ApiController]
 [Route("api/work")]
-public sealed class WorkController(IWorkAdministration work, SaveWorkDetailsWorkflow details, CreateOrderWorkflow creates, CreateProjectWorkflow projectCreates, ICallerAccess callers) : ControllerBase
+public sealed class WorkController(
+    IWorkAdministration work,
+    SaveWorkDetailsWorkflow details,
+    CreateOrderWorkflow creates,
+    CreateProjectWorkflow projectCreates,
+    OrderPriceWorkflow prices,
+    ProjectPriceWorkflow projectPrices,
+    OrderTypeTemplateWorkflow templates,
+    OrderView views,
+    ProjectView projectViews,
+    ICallerAccess callers) : ControllerBase
 {
     [HttpGet("order-types")]
     [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
@@ -30,6 +40,11 @@ public sealed class WorkController(IWorkAdministration work, SaveWorkDetailsWork
     [Authorize(Policy = PermissionCatalog.ManageOrderTypesCode)]
     public async Task<OrderTypeResponse> UpdateOrderType(Guid orderTypeId, [FromBody] OrderTypeBody request, CancellationToken cancellationToken) =>
         await work.UpdateOrderTypeAsync(await RequireCallerAsync(cancellationToken), orderTypeId, request.ToWrite(), cancellationToken);
+
+    [HttpPut("order-types/{orderTypeId:guid}/calculator-template")]
+    [Authorize(Policy = PermissionCatalog.DesignTemplatesCode)]
+    public async Task<OrderTypeResponse> AssignCalculatorTemplate(Guid orderTypeId, [FromBody] CalculatorTemplateLinkBody request, CancellationToken cancellationToken) =>
+        await templates.AssignAsync(await RequireCallerAsync(cancellationToken), orderTypeId, request.Version, request.TemplateId, cancellationToken);
 
     [HttpGet("creation-clock")]
     [Authorize(Policy = PermissionCatalog.CreateWorkCode)]
@@ -55,6 +70,38 @@ public sealed class WorkController(IWorkAdministration work, SaveWorkDetailsWork
         CancellationToken cancellationToken = default) =>
         await work.SearchEligibleProjectsAsync(await RequireCallerAsync(cancellationToken), search, page, pageSize, cancellationToken);
 
+    [HttpGet("partner-history")]
+    public async Task<PartnerHistoryPageResponse> PartnerHistory(
+        [FromQuery] string? subject,
+        [FromQuery] Guid? id,
+        [FromQuery] string? view,
+        [FromQuery] string? search,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default) =>
+        await work.ListPartnerHistoryAsync(await RequireCallerAsync(cancellationToken), subject, id, view, search, page, pageSize, cancellationToken);
+
+    [HttpGet("partner-history/projects/{projectId:guid}/orders")]
+    public async Task<PartnerHistoryChildPageResponse> PartnerHistoryChildren(
+        Guid projectId,
+        [FromQuery] string? subject,
+        [FromQuery] Guid? id,
+        [FromQuery] string? view,
+        [FromQuery] string? search,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default) =>
+        await work.ListPartnerHistoryChildrenAsync(
+            await RequireCallerAsync(cancellationToken),
+            projectId,
+            subject,
+            id,
+            view,
+            search,
+            page,
+            pageSize,
+            cancellationToken);
+
     [HttpGet("projects")]
     [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
     public async Task<ProjectListPageResponse> ListProjects(
@@ -73,8 +120,9 @@ public sealed class WorkController(IWorkAdministration work, SaveWorkDetailsWork
     [Authorize(Policy = PermissionCatalog.CreateWorkCode)]
     public async Task<ActionResult<ProjectResponse>> CreateProject([FromBody] ProjectBody request, CancellationToken cancellationToken)
     {
-        var created = await projectCreates.CreateAsync(await RequireCallerAsync(cancellationToken), request.ToWrite(), RequireKey(), cancellationToken);
-        return Created($"/api/work/projects/{created.Id}", created);
+        var caller = await RequireCallerAsync(cancellationToken);
+        var created = await projectCreates.CreateAsync(caller, request.ToWrite(), RequireKey(), cancellationToken);
+        return Created($"/api/work/projects/{created.Id}", await projectViews.ReadAsync(caller, created.Id, cancellationToken));
     }
 
     [HttpGet("projects/{projectId:guid}/orders")]
@@ -90,27 +138,53 @@ public sealed class WorkController(IWorkAdministration work, SaveWorkDetailsWork
     [HttpGet("projects/{projectId:guid}")]
     [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
     public async Task<ProjectResponse> GetProject(Guid projectId, CancellationToken cancellationToken) =>
-        await work.GetProjectAsync(projectId, cancellationToken);
+        await projectViews.ReadAsync(await RequireCallerAsync(cancellationToken), projectId, cancellationToken);
 
     [HttpPut("projects/{projectId:guid}")]
     [Authorize(Policy = PermissionCatalog.EditWorkCode)]
-    public async Task<ProjectResponse> UpdateProject(Guid projectId, [FromBody] ProjectBody request, CancellationToken cancellationToken) =>
-        await details.SaveProjectAsync(await RequireCallerAsync(cancellationToken), projectId, request.ToWrite(), cancellationToken);
+    public async Task<ProjectResponse> UpdateProject(Guid projectId, [FromBody] ProjectBody request, CancellationToken cancellationToken)
+    {
+        var caller = await RequireCallerAsync(cancellationToken);
+        await details.SaveProjectAsync(caller, projectId, request.ToWrite(), cancellationToken);
+        return await projectViews.ReadAsync(caller, projectId, cancellationToken);
+    }
 
     [HttpPost("projects/{projectId:guid}/finish")]
     [Authorize(Policy = PermissionCatalog.FinishWorkCode)]
-    public async Task<ProjectResponse> FinishProject(Guid projectId, [FromBody] ReasonBody request, CancellationToken cancellationToken) =>
-        await work.FinishProjectAsync(await RequireCallerAsync(cancellationToken), projectId, request.ToWrite(), cancellationToken);
+    public async Task<ProjectResponse> FinishProject(Guid projectId, [FromBody] ReasonBody request, CancellationToken cancellationToken)
+    {
+        var caller = await RequireCallerAsync(cancellationToken);
+        await work.FinishProjectAsync(caller, projectId, request.ToWrite(), cancellationToken);
+        return await projectViews.ReadAsync(caller, projectId, cancellationToken);
+    }
 
     [HttpPost("projects/{projectId:guid}/reopen")]
     [Authorize(Policy = PermissionCatalog.ReopenWorkCode)]
-    public async Task<ProjectResponse> ReopenProject(Guid projectId, [FromBody] ReasonBody request, CancellationToken cancellationToken) =>
-        await work.ReopenProjectAsync(await RequireCallerAsync(cancellationToken), projectId, request.ToWrite(), cancellationToken);
+    public async Task<ProjectResponse> ReopenProject(Guid projectId, [FromBody] ReasonBody request, CancellationToken cancellationToken)
+    {
+        var caller = await RequireCallerAsync(cancellationToken);
+        await work.ReopenProjectAsync(caller, projectId, request.ToWrite(), cancellationToken);
+        return await projectViews.ReadAsync(caller, projectId, cancellationToken);
+    }
 
     [HttpPost("projects/{projectId:guid}/cancel")]
     [Authorize(Policy = PermissionCatalog.CancelWorkCode)]
     public async Task<ProjectResponse> CancelProject(Guid projectId, [FromBody] ReasonBody request, CancellationToken cancellationToken) =>
-        await work.CancelProjectAsync(await RequireCallerAsync(cancellationToken), projectId, request.ToWrite(), cancellationToken);
+        await projectPrices.CancelAsync(await RequireCallerAsync(cancellationToken), projectId, request.ToWrite(), cancellationToken);
+
+    [HttpPost("projects/{projectId:guid}/agreed-price")]
+    public async Task<ProjectResponse> AgreeProjectPrice(Guid projectId, [FromBody] ProjectAgreedPriceBody request, CancellationToken cancellationToken) =>
+        await projectPrices.AgreeAsync(
+            await RequireCallerAsync(cancellationToken),
+            projectId,
+            request.ExpectedSequence,
+            request.ExpectedProjectVersion,
+            request.Amount,
+            request.Currency,
+            request.TaxTreatment,
+            request.Reason,
+            RequireKey(),
+            cancellationToken);
 
     [HttpGet("assignment-candidates")]
     [Authorize(Policy = WorkPolicies.AssignTeam)]
@@ -126,11 +200,22 @@ public sealed class WorkController(IWorkAdministration work, SaveWorkDetailsWork
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
         [FromQuery] string? groupBy = null,
-        CancellationToken cancellationToken = default) =>
-        await work.ListOrdersAsync(
-            await RequireCallerAsync(cancellationToken),
+        [FromQuery] string? sort = null,
+        [FromQuery] string? price = null,
+        CancellationToken cancellationToken = default)
+    {
+        var caller = await RequireCallerAsync(cancellationToken);
+        if (!string.IsNullOrWhiteSpace(sort) || price is not null)
+        {
+            FieldQueryGuard.RejectHidden(caller.Permissions, "price", PermissionCatalog.ViewSellingPrice.SensitivityClass!);
+            throw RequestException.Validation("price", "Prices cannot be used to sort or filter this list.");
+        }
+
+        return await work.ListOrdersAsync(
+            caller,
             new OrderListQuery(search, inProgress ?? true, assignedToMe ?? false, page, pageSize, groupBy),
             cancellationToken);
+    }
 
     [HttpGet("order-creations/{idempotencyKey:guid}")]
     [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
@@ -148,7 +233,7 @@ public sealed class WorkController(IWorkAdministration work, SaveWorkDetailsWork
     [HttpGet("orders/{orderId:guid}")]
     [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
     public async Task<OrderResponse> GetOrder(Guid orderId, CancellationToken cancellationToken) =>
-        await work.GetOrderAsync(orderId, cancellationToken);
+        await views.ReadAsync(await RequireCallerAsync(cancellationToken), orderId, cancellationToken);
 
     [HttpPut("orders/{orderId:guid}")]
     [Authorize(Policy = PermissionCatalog.EditWorkCode)]
@@ -169,18 +254,54 @@ public sealed class WorkController(IWorkAdministration work, SaveWorkDetailsWork
 
     [HttpPost("orders/{orderId:guid}/finish")]
     [Authorize(Policy = PermissionCatalog.FinishWorkCode)]
-    public async Task<OrderResponse> FinishOrder(Guid orderId, [FromBody] ReasonBody request, CancellationToken cancellationToken) =>
-        await work.FinishOrderAsync(await RequireCallerAsync(cancellationToken), orderId, request.ToWrite(), cancellationToken);
+    public async Task<OrderResponse> FinishOrder(Guid orderId, [FromBody] ReasonBody request, CancellationToken cancellationToken)
+    {
+        var caller = await RequireCallerAsync(cancellationToken);
+        await work.FinishOrderAsync(caller, orderId, request.ToWrite(), cancellationToken);
+        return await views.ReadAsync(caller, orderId, cancellationToken);
+    }
 
     [HttpPost("orders/{orderId:guid}/reopen")]
     [Authorize(Policy = PermissionCatalog.ReopenWorkCode)]
-    public async Task<OrderResponse> ReopenOrder(Guid orderId, [FromBody] ReasonBody request, CancellationToken cancellationToken) =>
-        await work.ReopenOrderAsync(await RequireCallerAsync(cancellationToken), orderId, request.ToWrite(), cancellationToken);
+    public async Task<OrderResponse> ReopenOrder(Guid orderId, [FromBody] ReasonBody request, CancellationToken cancellationToken)
+    {
+        var caller = await RequireCallerAsync(cancellationToken);
+        await work.ReopenOrderAsync(caller, orderId, request.ToWrite(), cancellationToken);
+        return await views.ReadAsync(caller, orderId, cancellationToken);
+    }
 
     [HttpPost("orders/{orderId:guid}/cancel")]
     [Authorize(Policy = PermissionCatalog.CancelWorkCode)]
     public async Task<OrderResponse> CancelOrder(Guid orderId, [FromBody] ReasonBody request, CancellationToken cancellationToken) =>
-        await work.CancelOrderAsync(await RequireCallerAsync(cancellationToken), orderId, request.ToWrite(), cancellationToken);
+        await prices.CancelAsync(await RequireCallerAsync(cancellationToken), orderId, request.ToWrite(), cancellationToken);
+
+    [HttpPost("orders/{orderId:guid}/agreed-price")]
+    public async Task<OrderResponse> AgreePrice(Guid orderId, [FromBody] AgreedPriceBody request, CancellationToken cancellationToken) =>
+        await prices.AgreeAsync(
+            await RequireCallerAsync(cancellationToken),
+            orderId,
+            request.ExpectedSequence,
+            request.ExpectedOrderVersion,
+            request.Amount,
+            request.Currency,
+            request.TaxTreatment,
+            request.Reason,
+            RequireKey(),
+            cancellationToken);
+
+    [HttpGet("price-approvals/{idempotencyKey:guid}")]
+    public async Task<AgreedPriceCommit> ResolvePriceApproval(Guid idempotencyKey, CancellationToken cancellationToken)
+    {
+        var caller = await RequireCallerAsync(cancellationToken);
+        try
+        {
+            return await prices.ResolveAsync(caller, idempotencyKey, cancellationToken);
+        }
+        catch (RequestException exception) when (exception.StatusCode == StatusCodes.Status404NotFound)
+        {
+            return await projectPrices.ResolveAsync(caller, idempotencyKey, cancellationToken);
+        }
+    }
 
     private async Task<Caller> RequireCallerAsync(CancellationToken cancellationToken) =>
         await callers.GetAsync(cancellationToken)
@@ -210,6 +331,13 @@ public sealed class WorkController(IWorkAdministration work, SaveWorkDetailsWork
         public Guid? CalculatorTemplateId { get; set; }
 
         public OrderTypeWrite ToWrite() => new(Name, IsActive, Version, CalculatorTemplateId);
+    }
+
+    public sealed class CalculatorTemplateLinkBody
+    {
+        public int Version { get; set; }
+
+        public Guid? TemplateId { get; set; }
     }
 
     public sealed class TeamMemberBody
@@ -363,6 +491,36 @@ public sealed class WorkController(IWorkAdministration work, SaveWorkDetailsWork
     public sealed class ImageBody
     {
         public Guid FileId { get; set; }
+    }
+
+    public sealed class AgreedPriceBody
+    {
+        public int ExpectedSequence { get; set; }
+
+        public int ExpectedOrderVersion { get; set; }
+
+        public decimal Amount { get; set; }
+
+        public string? Currency { get; set; }
+
+        public string? TaxTreatment { get; set; }
+
+        public string? Reason { get; set; }
+    }
+
+    public sealed class ProjectAgreedPriceBody
+    {
+        public int ExpectedSequence { get; set; }
+
+        public int ExpectedProjectVersion { get; set; }
+
+        public decimal Amount { get; set; }
+
+        public string? Currency { get; set; }
+
+        public string? TaxTreatment { get; set; }
+
+        public string? Reason { get; set; }
     }
 
     public sealed class ReasonBody

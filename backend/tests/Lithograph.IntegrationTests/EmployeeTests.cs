@@ -154,7 +154,7 @@ public sealed class EmployeeTests(AccessDatabaseFixture fixture)
             [PermissionCatalog.UseCalculator.Code, PermissionCatalog.ViewSellingPrice.Code],
             user.EffectivePermissions);
         var permissions = await director.GetFromJsonAsync<PermissionBody[]>("/api/access/permissions", TestContext.Current.CancellationToken);
-        Assert.Contains(permissions!, permission => permission.Code == PermissionCatalog.ViewSellingPrice.Code && !permission.Enforced && permission.Description!.Contains("Awaiting", StringComparison.Ordinal));
+        Assert.Contains(permissions!, permission => permission.Code == PermissionCatalog.ViewSellingPrice.Code && !permission.Enforced && permission.Description == "Shows agreed customer prices. It does not approve a price.");
         Assert.Contains(permissions!, permission => permission.Code == PermissionCatalog.UseCalculator.Code && !permission.Enforced && permission.Description!.Contains("Awaiting", StringComparison.Ordinal));
     }
 

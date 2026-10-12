@@ -4,7 +4,7 @@ Internal browser-based ERP for Lithograph (printing, design, fabrication; Armeni
 
 ## Current stage
 
-**W2 — Orders dashboard: complete.** The signed-in home page lists orders in a gallery or a list, with search, filters, and server-side pages. Grouping, New order, and order details are not built. See `IMPLEMENTATION_STATUS.md` for the exact state.
+**C4 — Formula engine: complete as a pure library.** Templates, the designer, and order calculations are not built. See `IMPLEMENTATION_STATUS.md` for the exact state.
 
 ## Folder map
 
@@ -128,4 +128,6 @@ Copy-Item -Recurse D:\LithographBetaFiles\dev C:\Backups\files-dev
 
 ## Next task
 
-W9 is complete. Projects have a searchable list, a full creation workspace, and the full three-column project details workspace (A-PRJ-05, A-PRJ-06). Q-03 is resolved. Q-08's drag targets, Q-09, Q-13, Q-27, Q-28, and Q-35 are resolved. Q-10 and Q-11 stay open. P-27 stays a proposal; the seven-day idempotency expiry covers partner creation and work creation, not financial postings. W8's normal-mouse drag check is still pending. **P3 — Partner details and history** is next in the plan and was not started. W10 still waits on Q-23.
+C3 is complete. Supplier quotations and internal rates are on Purchasing → Supplier prices (A-PUR-02, A-PUR-10…17). Reading them uses `purchasing.view_supplier_prices`. Creating and revising them uses `purchasing.manage_supplier_prices`. A quotation is not a cost or a payable. The C3 portions of Q-05, Q-14, and Q-32 are recorded. Recoverable-tax cost treatment stays open for B1. Quantity-break matching and price-basis conversion stay open for C7. Display rounding for currencies other than AMD stays open. Customer agreed prices stay AMD-only (A-PRC-15). Q-10, Q-11, and Q-33 stay open. W8's normal-mouse drag check is still pending. W10 still waits on Q-23.
+
+The calculator review recorded fractional supplier quantities (A-PUR-18) and the calculator rules A-CAL-07…14, which resolve Q-15. The C4–C7 design is in `docs/spec/modules/calculation.md`. **C3a — Fractional supplier quantities** is complete (A-PUR-18). **C4 — Formula engine** is complete as a pure library, engine version 2.0 (A-CAL-07…13, P-39…P-43). **C5 — Calculator templates** is complete as a backend foundation (P-32, A-CAL-15…18). It is not production-ready and has no designer UI. **C6 — Calculator designer** waits on Q-42(a). Q-42, Q-44, Q-06, Q-12, Q-14 matching, and Q-26 stay open.

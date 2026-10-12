@@ -12,7 +12,7 @@ public static class PermissionCatalog
         "sales",
         "selling_price",
         false,
-        "Awaiting the selling-price screens. Not enforced yet.");
+        "Shows agreed customer prices. It does not approve a price.");
 
     public static readonly PermissionDefinition ViewEstimatedCost = new(
         "costs.view_estimated",
@@ -30,13 +30,25 @@ public static class PermissionCatalog
         false,
         "Not used by a screen yet.");
 
+    public const string ViewSupplierPricesCode = "purchasing.view_supplier_prices";
+
     public static readonly PermissionDefinition ViewSupplierPrices = new(
-        "purchasing.view_supplier_prices",
+        ViewSupplierPricesCode,
         "View supplier prices",
         "purchasing",
         "supplier_price",
-        false,
-        "Not used by a screen yet.");
+        true,
+        "See supplier quotations, internal rates, and their history. This does not record a purchase, a payable, or a calculation cost.");
+
+    public const string ManageSupplierPricesCode = "purchasing.manage_supplier_prices";
+
+    public static readonly PermissionDefinition ManageSupplierPrices = new(
+        ManageSupplierPricesCode,
+        "Manage supplier prices",
+        "purchasing",
+        null,
+        true,
+        "Create and revise supplier quotations and internal rates. This does not record a purchase, a payable, or a calculation cost.");
 
     public static readonly PermissionDefinition ViewCustomerMoney = new(
         "finance.view_customer_money",
@@ -70,13 +82,33 @@ public static class PermissionCatalog
         false,
         "Awaiting the calculator. Not enforced yet.");
 
+    public const string DesignTemplatesCode = "calculation.design_templates";
+
+    public static readonly PermissionDefinition DesignTemplates = new(
+        DesignTemplatesCode,
+        "Design calculator templates",
+        "calculation",
+        null,
+        true,
+        "Edit calculator template drafts and choose an order type's template. This does not publish a template, authorize a released output, calculate an order, or approve a customer price.");
+
+    public const string PublishTemplatesCode = "calculation.publish_templates";
+
+    public static readonly PermissionDefinition PublishTemplates = new(
+        PublishTemplatesCode,
+        "Publish calculator templates",
+        "calculation",
+        null,
+        true,
+        "Publish a calculator template. This does not authorize a released output, calculate an order, or approve a customer price.");
+
     public static readonly PermissionDefinition AgreePrice = new(
         "sales.agree_price",
         "Agree customer prices",
         "sales",
         null,
         false,
-        "Not used by a screen yet.");
+        "Director role only. Other roles cannot hold this permission.");
 
     public static readonly PermissionDefinition ExportReports = new(
         "reports.export",
@@ -272,6 +304,26 @@ public static class PermissionCatalog
         true,
         "Add an order type and change its name or active state. Calculator binding is not included.");
 
+    public const string ViewParametersCode = "catalog.view_parameters";
+
+    public static readonly PermissionDefinition ViewParameters = new(
+        ViewParametersCode,
+        "View parameters",
+        "catalog",
+        null,
+        true,
+        "See material and service categories, their field definitions, and stored field values.");
+
+    public const string ManageParametersCode = "catalog.manage_parameters";
+
+    public static readonly PermissionDefinition ManageParameters = new(
+        ManageParametersCode,
+        "Manage parameters",
+        "catalog",
+        null,
+        true,
+        "Add, rename, reorder, and retire parameter categories and field definitions.");
+
     public const string UploadFilesCode = "files.upload";
 
     public static readonly PermissionDefinition UploadFiles = new(
@@ -288,10 +340,13 @@ public static class PermissionCatalog
         ViewEstimatedCost,
         ViewActualCost,
         ViewSupplierPrices,
+        ManageSupplierPrices,
         ViewCustomerMoney,
         ViewAccounts,
         ViewEmployeeMoney,
         UseCalculator,
+        DesignTemplates,
+        PublishTemplates,
         AgreePrice,
         ExportReports,
         AdministerUsers,
@@ -314,6 +369,8 @@ public static class PermissionCatalog
         ReopenWork,
         CancelWork,
         ManageOrderTypes,
+        ViewParameters,
+        ManageParameters,
         UploadFiles,
     ];
 

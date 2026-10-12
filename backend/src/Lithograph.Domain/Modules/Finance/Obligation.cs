@@ -1,0 +1,52 @@
+using Lithograph.Domain.Modules;
+
+namespace Lithograph.Domain.Modules.Finance;
+
+public static class FinanceRules
+{
+    public const string CustomerReceivable = "customer_receivable";
+
+    public const string CancellationNone = "none";
+
+    public const string CancellationPending = "pending";
+
+    public const string OpeningReason = "Opening agreed price";
+}
+
+/// <summary>A customer receivable for one standalone order. Later kinds reuse this row (A-PRC-07).</summary>
+public sealed class Obligation
+{
+    public Guid Id { get; set; }
+
+    public string Kind { get; set; } = string.Empty;
+
+    public Guid OwnerId { get; set; }
+
+    public string Currency { get; set; } = string.Empty;
+
+    public string CancellationTreatment { get; set; } = FinanceRules.CancellationNone;
+
+    public DateTimeOffset? CancellationMarkedAt { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>One immutable change to an obligation. The obligation amount is the sum of these rows.</summary>
+public sealed class ObligationAdjustment : IImmutablePosting
+{
+    public Guid Id { get; set; }
+
+    public Guid ObligationId { get; set; }
+
+    public decimal Delta { get; set; }
+
+    public string Reason { get; set; } = string.Empty;
+
+    public Guid? PriceVersionId { get; set; }
+
+    public Guid ActorUserId { get; set; }
+
+    public DateTimeOffset AdjustedAt { get; set; }
+
+    public Guid IdempotencyKey { get; set; }
+}

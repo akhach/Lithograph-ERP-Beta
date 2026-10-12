@@ -1,3 +1,5 @@
+using Lithograph.Domain.Modules.Platform;
+
 namespace Lithograph.Application.Platform;
 
 public interface ICommandContext
@@ -44,7 +46,12 @@ public interface ICommandRunner
 public readonly record struct CommittedResource(string ResourceType, Guid ResourceId);
 
 /// <summary>One caller's key for one command. The fingerprint is the exact bound payload.</summary>
-public sealed record IdempotencyScope(Guid ActorUserId, string CommandType, Guid Key, string Fingerprint);
+public sealed record IdempotencyScope(
+    Guid ActorUserId,
+    string CommandType,
+    Guid Key,
+    string Fingerprint,
+    string CommandClass = IdempotencyRecord.Other);
 
 /// <summary>The resource a committed create should be read back from. No response body is stored.</summary>
 public readonly record struct IdempotencyOutcome(string ResourceType, Guid ResourceId);
@@ -66,6 +73,33 @@ public static class ModuleRank
     public const int Purchasing = 9;
     public const int Finance = 10;
     public const int Reporting = 11;
+}
+
+public static class CatalogEntityOrder
+{
+    public const int Category = 1;
+}
+
+public static class PurchasingEntityOrder
+{
+    public const int Quotation = 1;
+
+    public const int InternalRate = 2;
+}
+
+public static class PurchasingAdvisoryLocks
+{
+    /// <summary>One lock for supplier quotations. Keys 1009/1 stay in the Purchasing rank.</summary>
+    public static AdvisoryLock Quotations { get; } = new(ModuleRank.Purchasing, PurchasingEntityOrder.Quotation, 1009, 1);
+
+    /// <summary>One lock for internal rates. Keys 1009/2 stay in the Purchasing rank.</summary>
+    public static AdvisoryLock InternalRates { get; } = new(ModuleRank.Purchasing, PurchasingEntityOrder.InternalRate, 1009, 2);
+}
+
+public static class CatalogAdvisoryLocks
+{
+    /// <summary>One lock for parameter categories and their fields. Keys 1006/1 stay in the Catalog rank.</summary>
+    public static AdvisoryLock Categories { get; } = new(ModuleRank.Catalog, CatalogEntityOrder.Category, 1006, 1);
 }
 
 public static class AccessEntityOrder
@@ -112,6 +146,52 @@ public static class WorkEntityOrder
     public const int Reference = 1;
 
     public const int Project = 2;
+
+    public const int Order = 3;
+
+    public const int OrderType = 4;
+}
+
+public static class FinanceEntityOrder
+{
+    public const int Account = 1;
+
+    public const int Obligation = 2;
+}
+
+/// <summary>
+/// Advisory-lock key pairs. The first key is the entity namespace.
+/// The second mixes every byte of the id. A hash collision only adds waiting.
+/// </summary>
+public static class AdvisoryLockKeys
+{
+    public const int WorkProject = 1_700_002;
+
+    public const int WorkOrder = 1_700_003;
+
+    public const int WorkOrderType = 1_700_004;
+
+    public const int CalculationTemplate = 1_800_001;
+
+    public const int FinanceObligation = 2_000_002;
+
+    public static (int Key1, int Key2) For(int entityNamespace, Guid id)
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        if (!id.TryWriteBytes(bytes))
+        {
+            throw new InvalidOperationException("Could not read the id.");
+        }
+
+        uint hash = 2166136261;
+        for (var index = 0; index < bytes.Length; index++)
+        {
+            hash ^= bytes[index];
+            hash *= 16777619;
+        }
+
+        return (entityNamespace, unchecked((int)hash));
+    }
 }
 
 public static class WorkAdvisoryLocks
@@ -126,17 +206,48 @@ public static class WorkAdvisoryLocks
     /// <summary>One lock per project so finish, reopen, cancel, and child creation agree on that project's finished mark.</summary>
     public static AdvisoryLock Project(Guid projectId)
     {
-        Span<byte> bytes = stackalloc byte[16];
-        if (!projectId.TryWriteBytes(bytes))
-        {
-            throw new InvalidOperationException("Could not read the project id.");
-        }
+        var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.WorkProject, projectId);
+        return new AdvisoryLock(ModuleRank.Work, WorkEntityOrder.Project, keys.Key1, keys.Key2);
+    }
 
-        return new AdvisoryLock(
-            ModuleRank.Work,
-            WorkEntityOrder.Project,
-            BitConverter.ToInt32(bytes[..4]),
-            BitConverter.ToInt32(bytes[4..8]));
+    public static AdvisoryLock Order(Guid orderId)
+    {
+        var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.WorkOrder, orderId);
+        return new AdvisoryLock(ModuleRank.Work, WorkEntityOrder.Order, keys.Key1, keys.Key2);
+    }
+
+    public static AdvisoryLock OrderType(Guid orderTypeId)
+    {
+        var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.WorkOrderType, orderTypeId);
+        return new AdvisoryLock(ModuleRank.Work, WorkEntityOrder.OrderType, keys.Key1, keys.Key2);
+    }
+}
+
+public static class CalculationEntityOrder
+{
+    public const int Template = 1;
+
+    public const int UnitCode = 2;
+}
+
+public static class CalculationAdvisoryLocks
+{
+    public static AdvisoryLock Template(Guid templateId)
+    {
+        var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.CalculationTemplate, templateId);
+        return new AdvisoryLock(ModuleRank.Calculation, CalculationEntityOrder.Template, keys.Key1, keys.Key2);
+    }
+
+    /// <summary>One lock for the unit vocabulary. Keys 1800/1 stay in the Calculation rank.</summary>
+    public static AdvisoryLock Units { get; } = new(ModuleRank.Calculation, CalculationEntityOrder.UnitCode, 1800, 1);
+}
+
+public static class FinanceAdvisoryLocks
+{
+    public static AdvisoryLock Receivable(Guid orderId)
+    {
+        var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.FinanceObligation, orderId);
+        return new AdvisoryLock(ModuleRank.Finance, FinanceEntityOrder.Obligation, keys.Key1, keys.Key2);
     }
 }
 

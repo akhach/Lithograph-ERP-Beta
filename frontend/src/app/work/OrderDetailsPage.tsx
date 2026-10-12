@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -14,6 +14,7 @@ import { StatusChip } from '../../shared/status/StatusChip';
 import { ErrorState, LoadingState } from '../../shared/states/AsyncStates';
 import { UrgentFlame, UrgentIndicator } from '../../shared/urgency/UrgentFlame';
 import { tokens } from '../../theme/tokens';
+import { AgreedPriceCard } from './AgreedPriceCard';
 import { ContactPerson } from './ContactPerson';
 import { OrderColumns } from './OrderColumns';
 import { takeCreateNotice } from './orderCreateRecovery';
@@ -23,6 +24,7 @@ import { orderContent } from './orderPayload';
 import { checklistPeople, teamPeople } from './orderPeople';
 import { formatWall } from './orderDeadline';
 import { orderStatusId } from './orderStatus';
+import { safeHistoryReturn } from '../partners/historyReturn';
 import { safeProjectReturn } from './projectReturn';
 import { ordersReturnPath } from './ordersReturn';
 import { useLeaveGuard } from './useLeaveGuard';
@@ -37,6 +39,7 @@ import {
   type OrderDetail,
   type OrderDetailsClient,
   type OrderTypeOption,
+  type AgreedPriceInput,
   type OrderUpdate,
 } from './workClient';
 
@@ -56,6 +59,7 @@ export function OrderDetailsPage({ user, client = workClient }: OrderDetailsPage
   const orderId = useParams().orderId ?? '';
   const [searchParams] = useSearchParams();
   const projectReturn = safeProjectReturn(searchParams.get('projectReturn'));
+  const historyReturn = safeHistoryReturn(searchParams.get('historyReturn'));
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [draft, setDraft] = useState<OrderDraft | null>(null);
   const [baseVersion, setBaseVersion] = useState(0);
@@ -64,18 +68,42 @@ export function OrderDetailsPage({ user, client = workClient }: OrderDetailsPage
   const [loadError, setLoadError] = useState<string | null>(orderId ? null : 'This order was not found.');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
+  const [saveUnconfirmed, setSaveUnconfirmed] = useState(false);
   const [loading, setLoading] = useState(orderId.length > 0);
   const [busy, setBusy] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [reasonAction, setReasonAction] = useState<'reopen' | 'cancel' | null>(null);
   const [reason, setReason] = useState('');
   const [recoveryNote, setRecoveryNote] = useState<string | null>(null);
+  const priceKey = useRef(crypto.randomUUID());
   const clean = order ? draftFromOrder(order) : null;
   const dirty = Boolean(order && draft && clean && (!sameDraft(draft, clean) || baseVersion !== order.version));
+  const priceChangesPending = dirty || conflict || saveUnconfirmed;
   const guard = useLeaveGuard(dirty);
   const canEdit = user.permissions.includes(editWorkPermission);
   const open = Boolean(order && !order.workFinishedAt && !order.cancelledAt);
   const editable = canEdit && open;
+
+  async function approvePrice(input: AgreedPriceInput) {
+    if (!order || !client.agreePrice || priceChangesPending || input.expectedOrderVersion !== order.version) {
+      return;
+    }
+    try {
+      const saved = await client.agreePrice(order.id, input, priceKey.current);
+      priceKey.current = crypto.randomUUID();
+      setOrder(saved);
+      if (saved.version !== order.version) {
+        setDraft(draftFromOrder(saved));
+        setBaseVersion(saved.version);
+        setConflict(false);
+      }
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 422) {
+        priceKey.current = crypto.randomUUID();
+      }
+      throw error;
+    }
+  }
 
   useEffect(() => {
     if (!orderId) {
@@ -91,6 +119,7 @@ export function OrderDetailsPage({ user, client = workClient }: OrderDetailsPage
         const held = readHeldDraft(orderId);
         const restored = held ? heldDraftFor(loaded, held.draft) : next;
         setOrder(loaded);
+        setSaveUnconfirmed(false);
         if (held && !sameDraft(restored, next)) {
           setDraft(restored);
           setBaseVersion(held.version);
@@ -188,6 +217,7 @@ export function OrderDetailsPage({ user, client = workClient }: OrderDetailsPage
     try {
       applySaved(await client.updateOrder(order.id, body));
     } catch (error) {
+      setSaveUnconfirmed(true);
       noteFailure(error);
     } finally {
       setBusy(false);
@@ -195,7 +225,7 @@ export function OrderDetailsPage({ user, client = workClient }: OrderDetailsPage
   }
 
   function discard() {
-    if (conflict) {
+    if (conflict || saveUnconfirmed) {
       clearHeldDraft(orderId);
       setLoading(true);
       setReloadToken((value) => value + 1);
@@ -254,6 +284,7 @@ export function OrderDetailsPage({ user, client = workClient }: OrderDetailsPage
     setDraft(draftFromOrder(saved));
     setBaseVersion(saved.version);
     setConflict(false);
+    setSaveUnconfirmed(false);
     setSaveError(null);
     clearHeldDraft(saved.id);
   }
@@ -300,7 +331,7 @@ export function OrderDetailsPage({ user, client = workClient }: OrderDetailsPage
         sx={{ flex: '0 0 auto', px: 1, py: 0.75, borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper', minWidth: 0 }}
       >
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', minWidth: 0 }}>
-          <Button component={Link} to={projectReturn ?? ordersReturnPath()}>{projectReturn ? 'Project' : 'Orders'}</Button>
+          <Button component={Link} to={projectReturn ?? historyReturn ?? ordersReturnPath()}>{projectReturn ? 'Project' : historyReturn ? 'History' : 'Orders'}</Button>
           <Typography component="h1" sx={{ fontSize: 20, fontWeight: 700, m: 0, overflowWrap: 'anywhere' }}>{order.customer.name}</Typography>
           <ContactPerson
             customer={order.customer}
@@ -340,7 +371,7 @@ export function OrderDetailsPage({ user, client = workClient }: OrderDetailsPage
           <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{order.referenceNumber}</Typography>
           <Box sx={{ flex: '1 1 8px' }} />
           {editable ? <Button variant="contained" disabled={!dirty || busy} onClick={() => void save()}>Save</Button> : null}
-          {dirty ? <Button variant="outlined" disabled={busy} onClick={discard}>Discard</Button> : null}
+          {dirty || saveUnconfirmed ? <Button variant="outlined" disabled={busy} onClick={discard}>Discard</Button> : null}
           {canFinish ? <Button variant="outlined" disabled={blocked} onClick={() => void finish()}>Finish work</Button> : null}
           {canReopen ? <Button variant="outlined" disabled={blocked} onClick={() => setReasonAction('reopen')}>Reopen work</Button> : null}
           {canCancel ? <Button variant="outlined" color="error" disabled={blocked} onClick={() => setReasonAction('cancel')}>Cancel order</Button> : null}
@@ -407,6 +438,9 @@ export function OrderDetailsPage({ user, client = workClient }: OrderDetailsPage
         upload={client.uploadImage}
         onChange={setDraft}
         projectOrder={order.kind === 'project'}
+        pricing={order.kind === 'standalone' && (order.agreedPrice || order.canApprovePrice) ? (
+          <AgreedPriceCard subject={order} busy={busy} changesPending={priceChangesPending} onApprove={approvePrice} />
+        ) : null}
         activity={(
           <Box component="section" aria-label="Activity">
             <Typography component="h2" sx={{ fontSize: tokens.size.body, fontWeight: 700, m: 0, mb: 1 }}>Activity</Typography>

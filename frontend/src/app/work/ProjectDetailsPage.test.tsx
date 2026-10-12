@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@mui/material/styles';
 import { ApiRequestError, type CurrentUser } from '../api/client';
 import { theme } from '../../theme/theme';
@@ -84,11 +84,16 @@ const orders: ProjectOrderPage = {
   cancelledCount: 1,
 };
 
-function renderProject(client: Partial<ProjectClient> = {}) {
+function renderProject(
+  client: Partial<ProjectClient> = {},
+  detail: ProjectDetail = project,
+  page: ProjectOrderPage = orders,
+  entry = '/projects/project-1?view=gallery&q=cover&page=2',
+) {
   const api = {
     listProjects: vi.fn(),
-    getProject: vi.fn(async () => project),
-    listProjectOrders: vi.fn(async () => orders),
+    getProject: vi.fn(async () => detail),
+    listProjectOrders: vi.fn(async () => page),
     createProject: vi.fn(),
     resolveProjectCreation: vi.fn(),
     updateProject: vi.fn(),
@@ -103,7 +108,7 @@ function renderProject(client: Partial<ProjectClient> = {}) {
   };
   render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={['/projects/project-1?view=gallery&q=cover&page=2']}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/projects/:projectId" element={<ProjectDetailsPage user={director} client={api} />} />
         </Routes>
@@ -114,6 +119,10 @@ function renderProject(client: Partial<ProjectClient> = {}) {
 }
 
 describe('Project details', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
   it('keeps the full workspace, child return state, and separate progress counts', async () => {
     const user = userEvent.setup();
     const api = renderProject();
@@ -127,10 +136,33 @@ describe('Project details', () => {
     expect(screen.getByText('1 unfinished, 1 finished, 1 cancelled')).toBeInTheDocument();
     expect(screen.getByText('1 of 2 non-cancelled orders finished (50%). Cancelled orders are not in this percentage.')).toBeInTheDocument();
     expect(screen.getByText('Work progress is not payment or full completion.')).toBeInTheDocument();
+    expect(screen.getByText('Cannot finish: this project has unfinished and cancelled orders.')).toBeInTheDocument();
+    expect(screen.queryByText('This project has cancelled orders. Finishing it waits until cancelled-order completion is decided.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Finish the open orders in this project before finishing the project.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Cancelling this project does not cancel its orders. Finishing it does not finish them.')).not.toBeInTheDocument();
+    const details = screen.getByRole('button', { name: 'Details' });
+    expect(details).toHaveAttribute('aria-expanded', 'false');
+    details.focus();
+    await user.keyboard('{Enter}');
+    expect(details).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('region', { name: 'Project action details' })).toBeInTheDocument();
     expect(screen.getByText('This project has cancelled orders. Finishing it waits until cancelled-order completion is decided.')).toBeInTheDocument();
     expect(screen.getByText('Finish the open orders in this project before finishing the project.')).toBeInTheDocument();
+    expect(screen.getByText('Cancelling this project does not cancel its orders. Finishing it does not finish them.')).toBeInTheDocument();
+    await user.keyboard(' ');
+    expect(details).toHaveAttribute('aria-expanded', 'false');
+
+    const search = screen.getByRole('textbox', { name: 'Search project orders' });
+    expect(search).toHaveAttribute('placeholder', 'Search project orders…');
+    expect(search).toHaveValue('cover');
 
     const cover = screen.getByRole('article', { name: 'Cover' });
+    expect(within(cover).queryByText('Ben Assignee')).not.toBeInTheDocument();
+    const assignee = within(cover).getByRole('img', { name: 'Ben Assignee' });
+    await user.hover(assignee);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Ben Assignee');
+    assignee.focus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Ben Assignee');
     expect(within(cover).getByRole('img', { name: 'First saved preview' })).toHaveAttribute('src', '/api/files/file-1/content');
     expect(within(cover).queryByText(/paid|payment/i)).not.toBeInTheDocument();
     expect(within(cover).getByRole('link', { name: 'Cover' })).toHaveAttribute(
@@ -143,7 +175,9 @@ describe('Project details', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'List' }));
-    expect(within(screen.getByRole('article', { name: 'Cover' })).queryByRole('img', { name: 'First saved preview' })).not.toBeInTheDocument();
+    const listed = screen.getByRole('article', { name: 'Cover' });
+    expect(within(listed).queryByRole('img', { name: 'First saved preview' })).not.toBeInTheDocument();
+    expect(within(listed).getByText('Ben Assignee')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Next page' }));
     expect(api.listProjectOrders).toHaveBeenCalledWith('project-1', 'cover', 3, 20);
   });
@@ -169,5 +203,102 @@ describe('Project details', () => {
     await user.click(screen.getByRole('button', { name: 'Finish work' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Finish the open orders in this project before finishing the project.');
     expect(api.finishProject).toHaveBeenCalledWith('project-1', 3);
+  });
+
+  it('names only the unfinished-order blocker and omits the cancelled explanation', async () => {
+    const user = userEvent.setup();
+    renderProject(
+      {},
+      { ...project, finishedChildCount: 0, unfinishedChildCount: 2, cancelledChildCount: 0 },
+      { ...orders, finishedCount: 0, unfinishedCount: 2, cancelledCount: 0 },
+    );
+    expect(await screen.findByText('Cannot finish: this project has unfinished orders.')).toBeInTheDocument();
+    await user.keyboard('{Tab}');
+    const details = screen.getByRole('button', { name: 'Details' });
+    details.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('Finish the open orders in this project before finishing the project.')).toBeInTheDocument();
+    expect(screen.queryByText('This project has cancelled orders. Finishing it waits until cancelled-order completion is decided.')).not.toBeInTheDocument();
+    expect(screen.getByText('Cancelling this project does not cancel its orders. Finishing it does not finish them.')).toBeInTheDocument();
+  });
+
+  it('blocks project price approval until a separate approval after save', async () => {
+    const user = userEvent.setup();
+    const note = 'Save or discard project changes before approving a price.';
+    const approvable = { ...project, canApprovePrice: true };
+    const saved = { ...approvable, title: 'Lobby signs', version: 7 };
+    const agreeProjectPrice = vi.fn(async () => saved);
+    const updateProject = vi.fn(async () => saved);
+    renderProject({ agreeProjectPrice, updateProject }, approvable);
+    const title = await screen.findByRole('textbox', { name: 'Project title' });
+    await user.clear(title);
+    await user.type(title, 'Lobby signs');
+    expect(screen.getByRole('button', { name: 'Approve price' })).toBeDisabled();
+    expect(screen.getByText(note)).toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: 'Agreed amount' }), '180000');
+    await user.click(screen.getByRole('combobox', { name: 'Tax treatment' }));
+    await user.click(screen.getByRole('option', { name: 'Includes tax' }));
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'Install included');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(agreeProjectPrice).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Agreed amount' })).toHaveValue('180000');
+    expect(screen.getByRole('button', { name: 'Approve price' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Approve price' }));
+    expect(agreeProjectPrice).toHaveBeenCalledWith('project-1', expect.objectContaining({
+      expectedSequence: 0,
+      expectedProjectVersion: 7,
+      amount: 180000,
+      currency: 'AMD',
+      taxTreatment: 'includes_tax',
+      reason: 'Install included',
+    }), expect.any(String));
+  });
+
+  it('does not approve a project price after a failed save until the project is loaded again', async () => {
+    const user = userEvent.setup();
+    const note = 'Save or discard project changes before approving a price.';
+    const approvable = { ...project, canApprovePrice: true };
+    const agreeProjectPrice = vi.fn();
+    const updateProject = vi.fn(async () => {
+      throw new ApiRequestError(500, 'INTERNAL_ERROR', 'The save could not be confirmed.');
+    });
+    const api = renderProject({
+      agreeProjectPrice,
+      updateProject,
+      getProject: vi.fn()
+        .mockResolvedValueOnce(approvable)
+        .mockResolvedValueOnce({ ...approvable, version: 6 }),
+    }, approvable);
+    const title = await screen.findByRole('textbox', { name: 'Project title' });
+    await user.clear(title);
+    await user.type(title, 'Lobby signs');
+    await user.type(screen.getByRole('textbox', { name: 'Agreed amount' }), '180000');
+    await user.click(screen.getByRole('combobox', { name: 'Tax treatment' }));
+    await user.click(screen.getByRole('option', { name: 'No tax charged' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The save could not be confirmed.');
+    expect(screen.queryByText('Someone else saved this record. Your changes were not applied.')).not.toBeInTheDocument();
+    await user.clear(title);
+    await user.type(title, 'Lobby refresh');
+    expect(screen.getByRole('button', { name: 'Approve price' })).toBeDisabled();
+    expect(screen.getByText(note)).toBeInTheDocument();
+    expect(agreeProjectPrice).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByDisplayValue('Lobby refresh')).toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: 'Agreed amount' }), '90000');
+    await user.click(screen.getByRole('combobox', { name: 'Tax treatment' }));
+    await user.click(screen.getByRole('option', { name: 'No tax charged' }));
+    await user.click(screen.getByRole('button', { name: 'Approve price' }));
+    expect(agreeProjectPrice).toHaveBeenCalledWith('project-1', expect.objectContaining({
+      expectedProjectVersion: 6,
+      amount: 90000,
+    }), expect.any(String));
+    expect(api.getProject).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns to the partner history that opened the project', async () => {
+    const back = '/partners/companies/company-1?q=lobby&page=2&expanded=project-1';
+    renderProject({}, project, orders, `/projects/project-1?historyReturn=${encodeURIComponent(back)}`);
+    expect(await screen.findByRole('link', { name: 'History' })).toHaveAttribute('href', back);
   });
 });

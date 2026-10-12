@@ -32,7 +32,15 @@ public static class ModuleNames
 
     public const string Partners = "Partners";
 
+    public const string Catalog = "Catalog";
+
     public const string Work = "Work";
+
+    public const string Finance = "Finance";
+
+    public const string Purchasing = "Purchasing";
+
+    public const string Calculation = "Calculation";
 
     public const string Platform = "Platform";
 }

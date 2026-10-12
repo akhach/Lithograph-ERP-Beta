@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -7,6 +7,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import TextField from '@mui/material/TextField';
+import Tooltip from '@mui/material/Tooltip';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
@@ -16,8 +17,10 @@ import { ConflictBanner } from '../../shared/conflict/ConflictBanner';
 import { ErrorState, LoadingState } from '../../shared/states/AsyncStates';
 import { UrgentFlame, UrgentIndicator } from '../../shared/urgency/UrgentFlame';
 import { tokens } from '../../theme/tokens';
+import { safeHistoryReturn } from '../partners/historyReturn';
 import { avatarColor } from '../people/avatarColors';
 import { ContactPerson } from './ContactPerson';
+import { AgreedPriceCard } from './AgreedPriceCard';
 import { DeadlineField, ProjectColumns } from './ProjectColumns';
 import { projectFieldSx } from './projectFieldSx';
 import { takeProjectNotice } from './projectCreateRecovery';
@@ -47,6 +50,7 @@ import {
   workClient,
   type AssignmentCandidate,
   type ProjectClient,
+  type AgreedPriceInput,
   type ProjectDetail,
   type ProjectOrderPage,
 } from './workClient';
@@ -54,6 +58,20 @@ import {
 const childPageSize = 20;
 const finishOpenChildren = 'Finish the open orders in this project before finishing the project.';
 const finishCancelledChildren = 'This project has cancelled orders. Finishing it waits until cancelled-order completion is decided.';
+const projectActionGuidance = 'Cancelling this project does not cancel its orders. Finishing it does not finish them.';
+
+function finishBlockerSummary(unfinished: number, cancelled: number): string | null {
+  if (unfinished > 0 && cancelled > 0) {
+    return 'Cannot finish: this project has unfinished and cancelled orders.';
+  }
+  if (unfinished > 0) {
+    return 'Cannot finish: this project has unfinished orders.';
+  }
+  if (cancelled > 0) {
+    return 'Cannot finish: this project has cancelled orders.';
+  }
+  return null;
+}
 
 type ProjectDetailsPageProps = {
   user: CurrentUser;
@@ -64,6 +82,7 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
   const projectId = useParams().projectId ?? '';
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const historyReturn = safeHistoryReturn(searchParams.get('historyReturn'));
   const view = searchParams.get('view') === 'list' ? 'list' : 'gallery';
   const childSearch = searchParams.get('q') ?? '';
   const childPage = Math.max(1, Number(searchParams.get('page') ?? '1') || 1);
@@ -76,19 +95,52 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
   const [orderError, setOrderError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
+  const [saveUnconfirmed, setSaveUnconfirmed] = useState(false);
   const [loading, setLoading] = useState(projectId.length > 0);
   const [busy, setBusy] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [reasonAction, setReasonAction] = useState<'reopen' | 'cancel' | null>(null);
   const [reason, setReason] = useState('');
+  const [actionDetailsFor, setActionDetailsFor] = useState<string | null>(null);
+  const actionDetailsOpen = actionDetailsFor === projectId;
   const [recoveryNote, setRecoveryNote] = useState<string | null>(null);
+  const priceKey = useRef(crypto.randomUUID());
   const clean = project && draft ? draftFromProject(project) : null;
   const dirty = Boolean(project && draft && clean && (!sameProjectDraft(draft, clean) || baseVersion !== project.version));
+  const priceChangesPending = dirty || conflict || saveUnconfirmed;
   const guard = useLeaveGuard(dirty);
   const canView = user.permissions.includes(viewWorkPermission);
   const canEdit = user.permissions.includes(editWorkPermission);
   const open = Boolean(project && !project.workFinishedAt && !project.cancelledAt);
   const editable = canEdit && open;
+
+  async function approvePrice(input: AgreedPriceInput) {
+    if (!project || !client.agreeProjectPrice || priceChangesPending || input.expectedOrderVersion !== project.version) {
+      return;
+    }
+    try {
+      const saved = await client.agreeProjectPrice(project.id, {
+        expectedSequence: input.expectedSequence,
+        expectedProjectVersion: input.expectedOrderVersion,
+        amount: input.amount,
+        currency: input.currency,
+        taxTreatment: input.taxTreatment,
+        reason: input.reason,
+      }, priceKey.current);
+      priceKey.current = crypto.randomUUID();
+      setProject(saved);
+      if (saved.version !== project.version) {
+        setDraft(draftFromProject(saved));
+        setBaseVersion(saved.version);
+        setConflict(false);
+      }
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 422) {
+        priceKey.current = crypto.randomUUID();
+      }
+      throw error;
+    }
+  }
 
   useEffect(() => {
     if (!projectId || !canView) {
@@ -104,6 +156,7 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
         const held = readProjectHold(projectId);
         const restored = held ? heldProjectDraft(loaded, held.draft) : next;
         setProject(loaded);
+        setSaveUnconfirmed(false);
         if (held && !sameProjectDraft(restored, next)) {
           setDraft(restored);
           setBaseVersion(held.version);
@@ -210,8 +263,10 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
       setDraft(draftFromProject(saved));
       setBaseVersion(saved.version);
       setConflict(false);
+      setSaveUnconfirmed(false);
       clearProjectHold(saved.id);
     } catch (error) {
+      setSaveUnconfirmed(true);
       if (error instanceof ApiRequestError && error.status === 409) {
         setConflict(true);
         return;
@@ -263,13 +318,19 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
   }
 
   function discard() {
+    if (conflict || saveUnconfirmed) {
+      clearProjectHold(projectId);
+      setLoading(true);
+      setReloadToken((value) => value + 1);
+      return;
+    }
     if (!project) {
       return;
     }
-    clearProjectHold(project.id);
-    setReloadToken((value) => value + 1);
+    setDraft(draftFromProject(project));
+    setBaseVersion(project.version);
     setSaveError(null);
-    setConflict(false);
+    clearProjectHold(project.id);
   }
 
   function changeDate(value: string) {
@@ -318,7 +379,7 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
     <Box sx={{ height: 'calc(100vh - 52px)', minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <Box component="header" data-header="project" sx={{ flex: '0 0 auto', px: 1, py: 0.75, borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper', minWidth: 0 }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', minWidth: 0 }}>
-          <Button component={Link} to="/projects">Projects</Button>
+          <Button component={Link} to={historyReturn ?? '/projects'}>{historyReturn ? 'History' : 'Projects'}</Button>
           <Typography component="h1" sx={{ fontSize: 20, fontWeight: 700, m: 0, overflowWrap: 'anywhere' }}>{project.customer.name}</Typography>
           {editable ? (
             <Box
@@ -334,7 +395,7 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
           <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{project.referenceNumber}</Typography>
           <Box sx={{ flex: '1 1 8px' }} />
           {editable ? <Button variant="contained" disabled={!dirty || busy} onClick={() => void save()}>Save</Button> : null}
-          {dirty ? <Button variant="outlined" disabled={busy} onClick={discard}>Discard</Button> : null}
+          {dirty || saveUnconfirmed ? <Button variant="outlined" disabled={busy} onClick={discard}>Discard</Button> : null}
           {canFinish ? <Button variant="outlined" disabled={blocked} onClick={() => void finish()}>Finish work</Button> : null}
           {canReopen ? <Button variant="outlined" disabled={blocked} onClick={() => setReasonAction('reopen')}>Reopen work</Button> : null}
           {canCancel ? <Button variant="outlined" color="error" disabled={blocked} onClick={() => setReasonAction('cancel')}>Cancel project</Button> : null}
@@ -386,11 +447,12 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
             Save or discard changes before finishing, reopening, cancelling, or opening another page.
           </Typography>
         ) : null}
-        {unfinished > 0 ? <Typography sx={{ mt: 0.75, fontSize: tokens.size.body }}>{finishOpenChildren}</Typography> : null}
-        {cancelledChildren > 0 ? <Typography sx={{ mt: 0.75, fontSize: tokens.size.body }}>{finishCancelledChildren}</Typography> : null}
-        <Typography sx={{ mt: 0.5, fontSize: 12, color: 'text.secondary' }}>
-          Cancelling this project does not cancel its orders. Finishing it does not finish them.
-        </Typography>
+        <ProjectActionDetails
+          unfinished={unfinished}
+          cancelled={cancelledChildren}
+          open={actionDetailsOpen}
+          onToggle={() => setActionDetailsFor((current) => current === projectId ? null : projectId)}
+        />
         {recoveryNote ? <Typography role="status" sx={{ mt: 0.75, fontSize: tokens.size.body }}>{recoveryNote}</Typography> : null}
         {saveError ? <Typography role="alert" sx={{ mt: 0.75, fontSize: tokens.size.body }}>{saveError}</Typography> : null}
         {conflict ? <Box sx={{ mt: 0.75 }}><ConflictBanner reloadLabel="Discard and reload" onReload={discard} /></Box> : null}
@@ -402,6 +464,15 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
         canUpload={user.permissions.includes(uploadFilesPermission)}
         upload={client.uploadImage}
         onChange={setDraft}
+        pricing={project.agreedPrice || project.canApprovePrice ? (
+          <AgreedPriceCard
+            subject={project}
+            busy={busy}
+            changesPending={priceChangesPending}
+            changesSentence="Save or discard project changes before approving a price."
+            onApprove={approvePrice}
+          />
+        ) : undefined}
         orders={(
           <Box sx={{ minWidth: 0 }}>
             <Typography component="h2" sx={{ fontSize: tokens.size.body, fontWeight: 700, m: 0 }}>Work progress</Typography>
@@ -427,7 +498,8 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
               </ToggleButtonGroup>
               <Box
                 component="input"
-                aria-label="Search orders"
+                aria-label="Search project orders"
+                placeholder="Search project orders…"
                 value={childSearch}
                 onChange={(event) => replaceChildQuery({ q: event.target.value, page: 1 })}
                 sx={{ ...projectFieldSx, flex: '1 1 140px' }}
@@ -442,11 +514,11 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
             ) : null}
             {view === 'gallery' ? (
               <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 1 }}>
-                {orders?.items.map((child) => <ChildCard key={child.id} child={child} returnTo={childReturn} showImage />)}
+                {orders?.items.map((child) => <ChildCard key={child.id} child={child} returnTo={childReturn} showImage showAssigneeName={false} />)}
               </Box>
             ) : (
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-                {orders?.items.map((child) => <ChildCard key={child.id} child={child} returnTo={childReturn} showImage={false} />)}
+                {orders?.items.map((child) => <ChildCard key={child.id} child={child} returnTo={childReturn} showImage={false} showAssigneeName />)}
               </Box>
             )}
             {orders && orders.total > orders.pageSize ? (
@@ -492,14 +564,54 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
   );
 }
 
+function ProjectActionDetails({
+  unfinished,
+  cancelled,
+  open,
+  onToggle,
+}: {
+  unfinished: number;
+  cancelled: number;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const summary = finishBlockerSummary(unfinished, cancelled);
+  return (
+    <Box sx={{ mt: 0.75, minWidth: 0 }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5 }}>
+        {summary ? <Typography sx={{ fontSize: tokens.size.body }}>{summary}</Typography> : null}
+        <Button
+          size="small"
+          variant="text"
+          aria-expanded={open}
+          aria-controls="project-action-details"
+          onClick={onToggle}
+          sx={{ minWidth: 0, px: 0.75 }}
+        >
+          Details
+        </Button>
+      </Box>
+      {open ? (
+        <Box id="project-action-details" role="region" aria-label="Project action details" sx={{ mt: 0.5 }}>
+          {unfinished > 0 ? <Typography sx={{ fontSize: tokens.size.body }}>{finishOpenChildren}</Typography> : null}
+          {cancelled > 0 ? <Typography sx={{ fontSize: tokens.size.body }}>{finishCancelledChildren}</Typography> : null}
+          <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{projectActionGuidance}</Typography>
+        </Box>
+      ) : null}
+    </Box>
+  );
+}
+
 function ChildCard({
   child,
   returnTo,
   showImage,
+  showAssigneeName,
 }: {
   child: ProjectOrderPage['items'][number];
   returnTo: string;
   showImage: boolean;
+  showAssigneeName: boolean;
 }) {
   return (
     <Box component="article" aria-label={child.title} sx={{ minWidth: 0, p: 1, border: 1, borderColor: 'divider', borderRadius: 1 }}>
@@ -508,16 +620,56 @@ function ChildCard({
         {child.title}
       </Box>
       <Box sx={{ mt: 0.5 }}><OrderStatus status={child.derivedStatus} /></Box>
-      {child.assigneeInitials ? (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
-          <InitialsAvatar initials={child.assigneeInitials} color={avatarColor(child.assigneeColor ?? '')} label={child.assigneeName ?? child.assigneeInitials} />
-          <Typography sx={{ fontSize: tokens.size.body, overflowWrap: 'anywhere' }}>{child.assigneeName}</Typography>
-        </Box>
-      ) : (
-        <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>No assignee</Typography>
-      )}
+      <ChildAssignee child={child} showName={showAssigneeName} />
       <Typography sx={{ fontSize: 12, color: 'text.secondary', overflowWrap: 'anywhere' }}>{child.referenceNumber}</Typography>
     </Box>
+  );
+}
+
+function ChildAssignee({
+  child,
+  showName,
+}: {
+  child: ProjectOrderPage['items'][number];
+  showName: boolean;
+}) {
+  if (!child.assigneeInitials) {
+    return <Typography sx={{ mt: 0.5, fontSize: tokens.size.body, color: 'text.secondary' }}>No assignee</Typography>;
+  }
+  const name = child.assigneeName ?? child.assigneeInitials;
+  const avatar = (
+    <InitialsAvatar
+      initials={child.assigneeInitials}
+      color={avatarColor(child.assigneeColor ?? '')}
+      label={name}
+      decorative={!showName}
+    />
+  );
+  if (showName) {
+    return (
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5, minWidth: 0 }}>
+        {avatar}
+        <Typography sx={{ fontSize: tokens.size.body, overflowWrap: 'anywhere' }}>{name}</Typography>
+      </Box>
+    );
+  }
+  return (
+    <Tooltip title={name}>
+      <Box
+        component="span"
+        tabIndex={0}
+        role="img"
+        aria-label={name}
+        sx={{
+          mt: 0.5,
+          display: 'inline-flex',
+          borderRadius: '50%',
+          '&:focus-visible': { outline: tokens.focus, outlineOffset: 2 },
+        }}
+      >
+        {avatar}
+      </Box>
+    </Tooltip>
   );
 }
 

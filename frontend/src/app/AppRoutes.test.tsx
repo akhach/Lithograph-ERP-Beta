@@ -50,6 +50,8 @@ describe('application shell', () => {
         expect(screen.getByRole('link', { name: 'Users & permissions' })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Employees' })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Company' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Order types' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Parameters' })).toBeInTheDocument();
         expect(screen.getByText('You do not have permission to administer users or roles.')).toBeInTheDocument();
         expect(screen.queryByText('Not built yet.')).not.toBeInTheDocument();
         expect(screen.queryByText(/preview/i)).not.toBeInTheDocument();
@@ -71,6 +73,12 @@ describe('application shell', () => {
         expect(screen.getByText('You do not have permission to view projects.')).toBeInTheDocument();
         expect(screen.queryByText('Not built yet.')).not.toBeInTheDocument();
         expect(screen.queryByRole('link', { name: 'New project' })).not.toBeInTheDocument();
+      } else if (item.to === '/purchasing') {
+        expect(screen.getByRole('heading', { name: 'Purchasing' })).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: 'Materials & services' })).toBeInTheDocument();
+        expect(screen.getByText('You do not have permission to view materials and services.')).toBeInTheDocument();
+        expect(screen.queryByText('Not built yet.')).not.toBeInTheDocument();
+        expect(screen.queryByText(/preview/i)).not.toBeInTheDocument();
       } else {
         expect(screen.getByText('Not built yet.')).toBeInTheDocument();
       }

@@ -9,6 +9,7 @@ import { InitialsAvatar } from './avatar/InitialsAvatar';
 import { ConflictBanner } from './conflict/ConflictBanner';
 import { DeadlineDisplay } from './deadline/DeadlineDisplay';
 import { LabeledTextField } from './form/LabeledTextField';
+import { formatStoredDecimal } from './money/formatStoredDecimal';
 import { MoneyDisplay } from './money/MoneyDisplay';
 import { StatusChip } from './status/StatusChip';
 import { statusColors } from '../theme/statusColors';
@@ -91,6 +92,14 @@ describe('shared primitives', () => {
     const time = screen.getByText(/18:00/);
     expect(time).toHaveTextContent('10 Oct 2026');
     expect(time).toHaveAttribute('dateTime', '2026-10-10T14:00:00.000Z');
+  });
+
+  it('drops trailing zeros in a stored decimal without rounding other digits', () => {
+    expect(formatStoredDecimal('4.500000')).toBe('4.5');
+    expect(formatStoredDecimal('1.123456')).toBe('1.123456');
+    expect(formatStoredDecimal('0.000100')).toBe('0.0001');
+    expect(formatStoredDecimal('70000')).toBe('70,000');
+    expect(formatStoredDecimal('10.0')).toBe('10');
   });
 
   it('hides a money amount without removing the need for a real permission check', () => {

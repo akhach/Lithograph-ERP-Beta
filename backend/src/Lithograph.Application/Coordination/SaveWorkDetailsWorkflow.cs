@@ -17,7 +17,8 @@ public sealed class SaveWorkDetailsWorkflow(
     ICommandRunner runner,
     IWorkAdministration work,
     IWorkImageFiles imageFiles,
-    IStoredFileFault faults)
+    IStoredFileFault faults,
+    OrderView views)
 {
     public async Task<OrderResponse> SaveOrderAsync(Caller caller, Guid orderId, OrderWrite request, CancellationToken cancellationToken = default)
     {
@@ -37,7 +38,7 @@ public sealed class SaveWorkDetailsWorkflow(
             await imageFiles.ApplyAsync(context, caller, WorkImageOwners.Order, orderId, commit.Removed, commit.Added, token);
             faults.BeforeLifecycleCommit();
         }, cancellationToken);
-        return await work.GetOrderAsync(orderId, cancellationToken);
+        return await views.ReadAsync(caller, orderId, cancellationToken);
     }
 
     public async Task<ProjectResponse> SaveProjectAsync(Caller caller, Guid projectId, ProjectWrite request, CancellationToken cancellationToken = default)

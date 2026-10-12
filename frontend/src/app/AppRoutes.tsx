@@ -6,8 +6,12 @@ import type { CurrentUser } from './api/client';
 import { UsersPermissionsPage } from './access/UsersPermissionsPage';
 import { CompanyPage } from './company/CompanyPage';
 import { defaultBranding, type Branding } from './company/companyClient';
+import { PartnerHistoryPage } from './partners/PartnerHistoryPage';
 import { PartnersPage } from './partners/PartnersPage';
 import { EmployeesPage } from './people/EmployeesPage';
+import { ParametersPage } from './catalog/ParametersPage';
+import { CalculatorDesignerPage } from './calculation/CalculatorDesignerPage';
+import { PurchasingPage } from './catalog/MaterialsPage';
 import { SettingsFrame } from './settings/SettingsFrame';
 import { ComponentGalleryPage } from './gallery/ComponentGalleryPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
@@ -53,8 +57,10 @@ export function AppRoutes({
         <Route path="projects/new" element={<NewProjectPage user={user} />} />
         <Route path="projects/:projectId" element={<ProjectDetailsPage user={user} />} />
         <Route path="projects" element={<ProjectsPage user={user} />} />
+        <Route path="partners/companies/:companyId" element={<PartnerHistoryPage user={user} subject="company" />} />
+        <Route path="partners/contacts/:contactId" element={<PartnerHistoryPage user={user} subject="contact" />} />
         <Route path="partners" element={<PartnersPage user={user} />} />
-        <Route path="purchasing" element={<PlaceholderPage title="Purchasing" />} />
+        <Route path="purchasing" element={<PurchasingPage user={user} />} />
         <Route path="cash" element={<PlaceholderPage title="Cash & Bank" />} />
         <Route path="reports" element={<PlaceholderPage title="Reports" />} />
         <Route path="settings" element={<SettingsFrame />}>
@@ -62,6 +68,8 @@ export function AppRoutes({
           <Route path="employees" element={<EmployeesPage user={user} onAccessChanged={onAccessChanged} />} />
           <Route path="company" element={<CompanyPage user={user} onSaved={onBrandingChange} />} />
           <Route path="order-types" element={<OrderTypesPage user={user} />} />
+          <Route path="parameters" element={<ParametersPage user={user} />} />
+          <Route path="calculator" element={<CalculatorDesignerPage user={user} />} />
         </Route>
         {import.meta.env.DEV ? <Route path="dev/components" element={<ComponentGalleryPage />} /> : null}
         <Route path="*" element={<PlaceholderPage title="Not found" message="This address is not part of the application." />} />

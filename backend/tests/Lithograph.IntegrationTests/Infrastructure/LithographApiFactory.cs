@@ -1,3 +1,4 @@
+using Lithograph.Application.Coordination;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Files;
 using Lithograph.Application.Modules.Partners;
@@ -32,6 +33,8 @@ public sealed class LithographApiFactory(
     public SetupFaultGate? SetupFault { get; } = enableSetupFault ? new SetupFaultGate() : null;
 
     public StoredFileFaultGate FileFault { get; } = new();
+
+    public AgreedPriceFaultGate PriceFault { get; } = new();
 
     public QuickClientFaultGate QuickClientFault { get; } = new();
 
@@ -86,6 +89,8 @@ public sealed class LithographApiFactory(
             services.AddSingleton<IFileOwnerPolicy>(TestOwners);
             services.AddSingleton(FileFault);
             services.Replace(ServiceDescriptor.Singleton<IStoredFileFault>(FileFault));
+            services.AddSingleton(PriceFault);
+            services.Replace(ServiceDescriptor.Singleton<IAgreedPriceFault>(PriceFault));
             services.AddSingleton(QuickClientFault);
             services.Replace(ServiceDescriptor.Singleton<IQuickClientFault>(QuickClientFault));
             services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
@@ -187,6 +192,65 @@ public sealed class MutableClock : TimeProvider
         {
             return utc ?? TimeProvider.System.GetUtcNow();
         }
+    }
+}
+
+public sealed class AgreedPriceFaultGate : IAgreedPriceFault
+{
+    private TaskCompletionSource? pendingEntry;
+
+    private Task? release;
+
+    public int AfterVersion { get; set; }
+
+    public int AfterReceivable { get; set; }
+
+    public void ArmLock(TaskCompletionSource entered, Task releaseLock)
+    {
+        release = releaseLock;
+        pendingEntry = entered;
+    }
+
+    public void Clear()
+    {
+        AfterVersion = 0;
+        AfterReceivable = 0;
+        release = null;
+        Interlocked.Exchange(ref pendingEntry, null);
+    }
+
+    public void AfterPriceVersion()
+    {
+        if (AfterVersion <= 0)
+        {
+            return;
+        }
+
+        AfterVersion--;
+        throw new InvalidOperationException("Injected price failure.");
+    }
+
+    public void AfterReceivableWrite()
+    {
+        if (AfterReceivable <= 0)
+        {
+            return;
+        }
+
+        AfterReceivable--;
+        throw new InvalidOperationException("Injected receivable failure.");
+    }
+
+    public async Task AfterOrderLockedAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref pendingEntry, null);
+        if (entered is null || release is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await release.WaitAsync(cancellationToken);
     }
 }
 

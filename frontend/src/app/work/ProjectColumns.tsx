@@ -18,6 +18,7 @@ export function ProjectColumns({
   upload,
   onChange,
   orders,
+  pricing,
 }: {
   draft: OrderDraft;
   people: readonly TeamPerson[];
@@ -26,6 +27,7 @@ export function ProjectColumns({
   upload: (file: File) => Promise<UploadedImage>;
   onChange: (draft: OrderDraft) => void;
   orders: ReactNode;
+  pricing?: ReactNode;
 }) {
   return (
     <Box
@@ -59,7 +61,7 @@ export function ProjectColumns({
       </Column>
       <Column label="Orders">{orders}</Column>
       <Column label="Project pricing, payments, and costs">
-        <Reserved title="Project pricing" message="Project pricing not available yet" />
+        {pricing ?? <Reserved title="Project pricing" message="Project pricing not available yet" />}
         <Reserved title="Customer payments" message="Shared customer payments not available yet" />
         <Reserved title="Actual costs" message="Project costs not available yet" />
         <Reserved title="Supplier payments" message="Project costs not available yet" />

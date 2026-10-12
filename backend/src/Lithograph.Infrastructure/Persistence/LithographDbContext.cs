@@ -1,7 +1,11 @@
 using Lithograph.Domain.Modules.Access;
+using Lithograph.Domain.Modules.Catalog;
 using Lithograph.Domain.Modules.Company;
 using Lithograph.Domain.Modules.Files;
+using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Partners;
+using Lithograph.Domain.Modules.Purchasing;
+using Lithograph.Domain.Modules.Calculation;
 using Lithograph.Domain.Modules.People;
 using Lithograph.Domain.Modules.Platform;
 using Lithograph.Domain.Modules.Work;
@@ -42,6 +46,26 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
 
     public DbSet<Contact> Contacts => Set<Contact>();
 
+    public DbSet<ParameterCategory> ParameterCategories => Set<ParameterCategory>();
+
+    public DbSet<FieldDefinition> FieldDefinitions => Set<FieldDefinition>();
+
+    public DbSet<FieldDefinitionVersion> FieldDefinitionVersions => Set<FieldDefinitionVersion>();
+
+    public DbSet<FieldChoice> FieldChoices => Set<FieldChoice>();
+
+    public DbSet<FieldValue> FieldValues => Set<FieldValue>();
+
+    public DbSet<CatalogItem> CatalogItems => Set<CatalogItem>();
+
+    public DbSet<SupplierQuotation> SupplierQuotations => Set<SupplierQuotation>();
+
+    public DbSet<SupplierQuotationVersion> SupplierQuotationVersions => Set<SupplierQuotationVersion>();
+
+    public DbSet<InternalRate> InternalRates => Set<InternalRate>();
+
+    public DbSet<InternalRateVersion> InternalRateVersions => Set<InternalRateVersion>();
+
     public DbSet<OrderType> OrderTypes => Set<OrderType>();
 
     public DbSet<Project> Projects => Set<Project>();
@@ -61,6 +85,22 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
     public DbSet<ChecklistAssignment> ChecklistAssignments => Set<ChecklistAssignment>();
 
     public DbSet<ReferenceCounter> ReferenceCounters => Set<ReferenceCounter>();
+
+    public DbSet<AgreedPriceVersion> AgreedPriceVersions => Set<AgreedPriceVersion>();
+
+    public DbSet<Obligation> Obligations => Set<Obligation>();
+
+    public DbSet<ObligationAdjustment> ObligationAdjustments => Set<ObligationAdjustment>();
+
+    public DbSet<UnitCode> UnitCodes => Set<UnitCode>();
+
+    public DbSet<CalculatorTemplate> CalculatorTemplates => Set<CalculatorTemplate>();
+
+    public DbSet<CalculatorTemplateVersion> CalculatorTemplateVersions => Set<CalculatorTemplateVersion>();
+
+    public DbSet<TemplateElement> TemplateElements => Set<TemplateElement>();
+
+    public DbSet<ReleaseAuthorization> ReleaseAuthorizations => Set<ReleaseAuthorization>();
 
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
 

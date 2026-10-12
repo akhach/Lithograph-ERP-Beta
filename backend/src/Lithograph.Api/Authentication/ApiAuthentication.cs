@@ -47,6 +47,12 @@ public static class ApiAuthentication
                 policy.Requirements.Add(new PermissionRequirement(PermissionCatalog.ViewPartners.Code));
                 policy.Requirements.Add(new PermissionRequirement(PermissionCatalog.CreatePartners.Code));
             });
+            options.AddPolicy(PurchasingPolicies.ReadPrices, policy => policy.Requirements.Add(new AnyPermissionRequirement(
+                PermissionCatalog.ViewSupplierPricesCode,
+                PermissionCatalog.ManageSupplierPricesCode)));
+            options.AddPolicy(CalculationPolicies.ReadTemplates, policy => policy.Requirements.Add(new AnyPermissionRequirement(
+                PermissionCatalog.DesignTemplatesCode,
+                PermissionCatalog.PublishTemplatesCode)));
         });
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, AccessAuthorizationResultHandler>();

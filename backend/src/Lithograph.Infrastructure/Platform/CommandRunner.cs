@@ -296,13 +296,22 @@ public sealed partial class CommandRunner(
             command.Parameters.Add(new NpgsqlParameter("actor_user_id", NpgsqlDbType.Uuid) { Value = scope.ActorUserId });
             command.Parameters.Add(new NpgsqlParameter("command_type", NpgsqlDbType.Text) { Value = scope.CommandType });
             command.Parameters.Add(new NpgsqlParameter("idempotency_key", NpgsqlDbType.Uuid) { Value = scope.Key });
+            var financial = scope.CommandClass == IdempotencyRecord.Financial;
+            if (!financial && scope.CommandClass != IdempotencyRecord.Other)
+            {
+                throw new InvalidOperationException("The idempotency command class is not supported.");
+            }
+
             command.Parameters.Add(new NpgsqlParameter("fingerprint", NpgsqlDbType.Text) { Value = scope.Fingerprint });
-            command.Parameters.Add(new NpgsqlParameter("command_class", NpgsqlDbType.Text) { Value = IdempotencyRecord.Other });
+            command.Parameters.Add(new NpgsqlParameter("command_class", NpgsqlDbType.Text) { Value = scope.CommandClass });
             command.Parameters.Add(new NpgsqlParameter("resource_type", NpgsqlDbType.Text) { Value = PendingResource });
             command.Parameters.Add(new NpgsqlParameter("resource_id", NpgsqlDbType.Uuid) { Value = claimId });
             command.Parameters.Add(new NpgsqlParameter("status_code", NpgsqlDbType.Integer) { Value = StatusCodes.Status201Created });
             command.Parameters.Add(new NpgsqlParameter("created_at", NpgsqlDbType.TimestampTz) { Value = created });
-            command.Parameters.Add(new NpgsqlParameter("expires_at", NpgsqlDbType.TimestampTz) { Value = created.Add(PartnerCreationLifetime) });
+            command.Parameters.Add(new NpgsqlParameter("expires_at", NpgsqlDbType.TimestampTz)
+            {
+                Value = financial ? DBNull.Value : created.Add(PartnerCreationLifetime),
+            });
             var scalar = await command.ExecuteScalarAsync(cancellationToken);
             return scalar is Guid;
         }
@@ -359,6 +368,11 @@ public sealed partial class CommandRunner(
         if (!string.Equals(row.Fingerprint.Trim(), scope.Fingerprint, StringComparison.Ordinal))
         {
             throw Reused();
+        }
+
+        if (row.CommandClass == IdempotencyRecord.Financial)
+        {
+            return new CommittedIdempotency(false, row.ResourceId);
         }
 
         if (row.ExpiresAt is DateTimeOffset expires && expires <= clock.GetUtcNow())

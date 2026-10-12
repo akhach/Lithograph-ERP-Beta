@@ -1,6 +1,6 @@
 namespace Lithograph.Domain.Modules.Work;
 
-/// <summary>A named order type. <see cref="CalculatorTemplateId"/> is a placeholder with no calculator table yet.</summary>
+/// <summary>A named order type. <see cref="CalculatorTemplateId"/> selects one calculator template (A-CAL-01).</summary>
 public sealed class OrderType
 {
     public Guid Id { get; set; }

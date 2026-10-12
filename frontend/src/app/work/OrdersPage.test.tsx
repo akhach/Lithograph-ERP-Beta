@@ -349,12 +349,13 @@ describe('Orders dashboard', () => {
         groupBy: 'status' as const,
         groups: [
           ...emptyGroups(['needs_clarification', 'pricing', 'in_production', 'on_hold']),
-          { id: 'awaiting_payment', total: 2, items: [project, priced] },
+          { id: 'awaiting_payment', total: 2, items: [{ ...project, agreedTotal: 260000, agreedCurrency: 'AMD' }, priced] },
         ],
       };
     });
     renderOrders(viewer, { listOrders });
-    expect(await screen.findByRole('article', { name: 'Project Spring catalog' })).toBeInTheDocument();
+    const projectCard = await screen.findByRole('article', { name: 'Project Spring catalog' });
+    expect(within(projectCard).getByText('260,000 AMD')).toBeInTheDocument();
     expect(screen.getAllByText('Price not set').length).toBeGreaterThan(0);
     expect(screen.getByText('Open')).toBeInTheDocument();
     expect(screen.queryByText('Paid')).not.toBeInTheDocument();

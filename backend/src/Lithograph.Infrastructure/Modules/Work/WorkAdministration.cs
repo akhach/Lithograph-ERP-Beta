@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lithograph.Application.Coordination;
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Work;
@@ -21,7 +22,8 @@ public sealed partial class WorkAdministration(
     ICommandRunner runner,
     ISettlementStateReader settlement,
     TimeProvider clock,
-    IOptions<WorkLimitOptions> limits) : IWorkAdministration
+    IOptions<WorkLimitOptions> limits,
+    IAgreedPriceFault priceFaults) : IWorkAdministration
 {
     public async Task<OrderTypeResponse> CreateOrderTypeAsync(Caller actor, OrderTypeWrite request, CancellationToken cancellationToken = default)
     {
@@ -61,6 +63,7 @@ public sealed partial class WorkAdministration(
         var version = request.Version ?? throw RequestException.Validation("version", "Reload this record before saving.");
         await SaveAsync(async (context, token) =>
         {
+            await context.AcquireAsync(WorkAdvisoryLocks.OrderType(orderTypeId), token);
             var orderType = await db.OrderTypes.SingleOrDefaultAsync(candidate => candidate.Id == orderTypeId, token) ?? throw NotFound("order type");
             if (orderType.Version != version)
             {
@@ -79,6 +82,38 @@ public sealed partial class WorkAdministration(
             await context.FlushAsync(ModuleNames.Work, token);
         }, cancellationToken);
         return await GetOrderTypeAsync(orderTypeId, cancellationToken);
+    }
+
+    public async Task<OrderTypeResponse> AssignCalculatorTemplateAsync(
+        ICommandContext context,
+        Caller actor,
+        Guid orderTypeId,
+        int expectedVersion,
+        Guid? templateId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!actor.Permissions.Contains(PermissionCatalog.DesignTemplatesCode))
+        {
+            throw new RequestException(ErrorCodes.Forbidden, "You do not have permission for this action.", StatusCodes.Status403Forbidden);
+        }
+
+        await context.AcquireAsync(WorkAdvisoryLocks.OrderType(orderTypeId), cancellationToken);
+        var orderType = await db.OrderTypes.SingleOrDefaultAsync(candidate => candidate.Id == orderTypeId, cancellationToken) ?? throw NotFound("order type");
+        if (orderType.Version != expectedVersion)
+        {
+            throw Conflict();
+        }
+
+        if (orderType.CalculatorTemplateId == templateId)
+        {
+            return ToOrderType(orderType);
+        }
+
+        orderType.CalculatorTemplateId = templateId;
+        orderType.Version += 1;
+        orderType.UpdatedAt = context.UtcNow;
+        await context.FlushAsync(ModuleNames.Work, cancellationToken);
+        return ToOrderType(orderType);
     }
 
     public string FingerprintProjectCreate(ProjectWrite request) => ProjectFingerprint(request);
@@ -151,6 +186,7 @@ public sealed partial class WorkAdministration(
             }
 
             var project = await db.Projects.SingleOrDefaultAsync(candidate => candidate.Id == projectId, cancellationToken) ?? throw NotFound("project");
+            await LockTrackedProjectAsync(context, project, cancellationToken);
             if (project.Version != version)
             {
                 throw Conflict();
@@ -224,8 +260,8 @@ public sealed partial class WorkAdministration(
         Require(actor, PermissionCatalog.FinishWork.Code);
         await SaveAsync(async (context, token) =>
         {
-            await context.AcquireAsync(WorkAdvisoryLocks.Project(projectId), token);
             var project = await db.Projects.SingleOrDefaultAsync(candidate => candidate.Id == projectId, token) ?? throw NotFound("project");
+            await LockTrackedProjectAsync(context, project, token);
             if (project.Version != request.Version)
             {
                 throw Conflict();
@@ -281,19 +317,6 @@ public sealed partial class WorkAdministration(
             return (WorkActions.Reopened, $"Reopened the work to In production. {reason}");
         }, cancellationToken);
 
-    public Task<ProjectResponse> CancelProjectAsync(Caller actor, Guid projectId, ReasonWrite request, CancellationToken cancellationToken = default) =>
-        ChangeProjectAsync(actor, projectId, request, PermissionCatalog.CancelWork.Code, true, static (project, reason, now, _) =>
-        {
-            if (project.CancelledAt is not null)
-            {
-                throw RequestException.Validation("projectId", "This work is already cancelled.");
-            }
-
-            project.CancelledAt = now;
-            project.CancellationReason = reason;
-            return (WorkActions.Cancelled, $"Cancelled the work. {reason}");
-        }, cancellationToken);
-
     public string FingerprintOrderCreate(OrderWrite request) => OrderFingerprint(request);
 
     public async Task<StagedOrderCreate> StageOrderCreateAsync(
@@ -340,8 +363,7 @@ public sealed partial class WorkAdministration(
         var referenceNumber = await NextReferenceAsync(context, ReferenceKind.Order, cancellationToken);
         if (parent is not null)
         {
-            await context.AcquireAsync(WorkAdvisoryLocks.Project(parent.Id), cancellationToken);
-            await db.Entry(parent).ReloadAsync(cancellationToken);
+            await LockTrackedProjectAsync(context, parent, cancellationToken);
             if (parent.CancelledAt is not null)
             {
                 throw RequestException.Validation("projectId", "Choose an open project.");
@@ -402,8 +424,43 @@ public sealed partial class WorkAdministration(
         return new StagedOrderCreate(order.Id, images);
     }
 
-    public Task<OrderResponse> GetOrderAsync(Guid orderId, CancellationToken cancellationToken = default) =>
-        ReadOrderAsync(orderId, cancellationToken);
+    public async Task<OrderResponse> GetOrderAsync(Caller actor, Guid orderId, CancellationToken cancellationToken = default)
+    {
+        var order = await ReadOrderAsync(orderId, cancellationToken);
+        if (!FieldProjection.CanSee(actor.Permissions, PermissionCatalog.ViewSellingPrice.SensitivityClass!))
+        {
+            return order;
+        }
+
+        var history = await db.AgreedPriceVersions.AsNoTracking()
+            .Where(version => version.OrderId == orderId)
+            .OrderBy(version => version.Sequence)
+            .Select(version => new AgreedPriceVersionResponse(
+                version.Id,
+                version.Sequence,
+                version.Amount,
+                version.Currency,
+                version.TaxTreatment,
+                version.Reason,
+                version.AgreedAt))
+            .ToArrayAsync(cancellationToken);
+        if (history.Length == 0)
+        {
+            return order;
+        }
+
+        var current = history[^1];
+        return order with
+        {
+            AgreedPrice = new AgreedPriceResponse(
+                current.Sequence,
+                current.Amount,
+                current.Currency,
+                current.TaxTreatment,
+                false,
+                history),
+        };
+    }
 
     public async Task<AssignmentCandidateResponse[]> ListAssignmentCandidatesAsync(Caller actor, CancellationToken cancellationToken = default)
     {
@@ -439,6 +496,7 @@ public sealed partial class WorkAdministration(
             }
 
             var order = await db.WorkOrders.SingleOrDefaultAsync(candidate => candidate.Id == orderId, cancellationToken) ?? throw NotFound("order");
+            await LockTrackedOrderAsync(context, order, cancellationToken);
             if (order.Version != version)
             {
                 throw Conflict();
@@ -566,19 +624,6 @@ public sealed partial class WorkAdministration(
             return (WorkActions.Reopened, $"Reopened the work to In production. {reason}");
         }, guardProject: true, cancellationToken: cancellationToken);
 
-    public Task<OrderResponse> CancelOrderAsync(Caller actor, Guid orderId, ReasonWrite request, CancellationToken cancellationToken = default) =>
-        ChangeOrderAsync(actor, orderId, request, PermissionCatalog.CancelWork.Code, true, static (order, reason, now) =>
-        {
-            if (order.CancelledAt is not null)
-            {
-                throw RequestException.Validation("orderId", "This work is already cancelled.");
-            }
-
-            order.CancelledAt = now;
-            order.CancellationReason = reason;
-            return (WorkActions.Cancelled, $"Cancelled the work. {reason}");
-        }, guardProject: true, cancellationToken: cancellationToken);
-
     private async Task<ProjectResponse> ChangeProjectAsync(
         Caller actor,
         Guid projectId,
@@ -593,6 +638,7 @@ public sealed partial class WorkAdministration(
         await SaveAsync(async (context, token) =>
         {
             var project = await db.Projects.SingleOrDefaultAsync(candidate => candidate.Id == projectId, token) ?? throw NotFound("project");
+            await LockTrackedProjectAsync(context, project, token);
             if (project.Version != request.Version)
             {
                 throw Conflict();
@@ -622,14 +668,10 @@ public sealed partial class WorkAdministration(
         await SaveAsync(async (context, token) =>
         {
             var order = await db.WorkOrders.SingleOrDefaultAsync(candidate => candidate.Id == orderId, token) ?? throw NotFound("order");
+            await LockTrackedOrderAsync(context, order, token);
             if (order.Version != request.Version)
             {
                 throw Conflict();
-            }
-
-            if (guardProject && order.ProjectId is Guid projectId)
-            {
-                await context.AcquireAsync(WorkAdvisoryLocks.Project(projectId), token);
             }
 
             var (action, summary) = change(order, reason, context.UtcNow);
@@ -660,7 +702,6 @@ public sealed partial class WorkAdministration(
         string summary,
         CancellationToken cancellationToken)
     {
-        await context.AcquireAsync(WorkAdvisoryLocks.Project(projectId), cancellationToken);
         var project = await db.Projects.SingleAsync(candidate => candidate.Id == projectId, cancellationToken);
         if (project.CancelledAt is not null || project.WorkFinishedAt is null)
         {
@@ -1597,7 +1638,8 @@ public sealed partial class WorkAdministration(
             ? null
             : string.Join('|', folders.Select(folder => $"{folder.Label}\u001f{folder.FolderPath}\u001f{folder.FileName}"));
 
-    private static OrderTypeResponse ToOrderType(OrderType type) => new(type.Id, type.Name, type.IsActive, type.Version);
+    private static OrderTypeResponse ToOrderType(OrderType type) =>
+        new(type.Id, type.Name, type.IsActive, type.Version, type.CalculatorTemplateId);
 
     private static void Require(Caller actor, string permission)
     {

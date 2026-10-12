@@ -1,6 +1,18 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.1 — 9 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.7 — 12 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. That does not approve the rest of this document.
+
+Revision 2.7: Q-42(a) is resolved (A-CAL-19). The designer test action is explicit and writes nothing. Order-calculator feedback remains Q-42(b).
+
+Revision 2.6: P-32 is confirmed. Evaluation stays on the server. The designer has no live preview (A-CAL-14). Release authority is A-CAL-17.
+
+Revision 2.5 (C4 task): the validation row in §10.3 matches P-42. "Awaiting price selection" is only for a Missing state whose hidden ids are rate inputs the caller may know about. Q-26 stays open.
+
+Revision 2.4 (calculator review): §7 Calculation entities and §10.3 align with A-CAL-07…14 and P-39…P-43. The calculator mechanisms are detailed in `modules/calculation.md`.
+
+Revision 2.3 (S1): §5.4 and §8.8 record P-37. Agreed-price amounts, tax values, and approval limits cite A-PRC-15…18. The business rules A-PRC-07…14 are unchanged.
+
+Revision 2.2 (finance review): §4.4, §5.4, §6, §7, §8, §9, §10 and §11 aligned with A-PRC-07…14. New §8.8 describes the S1 design. Decisions approved there are cited by ID; the mechanisms described here remain proposals.
 
 Binding constraints come from `03_DECISION_REGISTER.md` §A: A-TEC-01…08, A-TEN-01…04, A-PRC-01…06, A-SET-01, A-CAL-06, A-PUR-09. Everything else is an engineering proposal (P-IDs in §B of the register) and may be revised with a recorded reason. Unresolved business choices are shown as options, not decisions.
 
@@ -176,10 +188,10 @@ The order below is the business write sequence. It usually follows ascending mod
 |---|---|---|
 | **Record purchase** | Purchasing.CreatePurchase → Finance.EstablishSupplierPayable → *(optional)* Finance.RecordSupplierPayment / ApplySupplierAdvance / SettleFromExpenseAdvance | The payable is always created with the purchase, even without payment (A-PUR-09). Paid now is part of the same transaction (A-PUR-07) |
 | **Correct purchase amount** | Purchasing.CorrectPurchase → Finance.AdjustSupplierPayable | Adjustment cannot leave settled amount above the payable unless an explicit supplier-credit treatment is chosen |
-| **Agree order price** (manual) | Work.RecordAgreedPrice → Finance.EstablishOrAdjustReceivable → *(if reduced below allocated)* Finance excess treatment (§8.4) | Standalone orders only |
+| **Agree order price** (manual) | Work.RecordAgreedPrice → Finance.EstablishOrAdjustReceivable → *(from M4, if reduced below allocated)* Finance excess treatment (§8.4) | Standalone orders only. Director only (A-PRC-09). Lock plan and checks: §8.8 |
 | **Accept calculation as agreed price** | Calculation query (read result, no write) → Work.RecordAgreedPrice (source = result id) → Finance.EstablishOrAdjustReceivable | The calculation result is not modified |
 | **Agree project price** | Work.RecordProjectAgreedPrice → Finance.EstablishOrAdjustReceivable (project) | Exact rule depends on Q-07 (§8.5) |
-| **Cancel order or project** | Work.Cancel → Finance.ApplyCancellationToReceivable → *(optional)* Finance.CreateRefundDue | Amounts per Q-10; never records a refund movement (A-CMP-05) |
+| **Cancel order or project** | Work.Cancel → Finance.MarkCancellationPending *(S1)*; from M6 Finance.ApplyCancellationToReceivable → *(optional)* Finance.CreateRefundDue | Until Q-10 is answered the receivable amount is unchanged and only marked pending (A-PRC-14); no adjustment, write-down or refund-due is created. Never records a refund movement (A-CMP-05). An order without a receivable makes no Finance write |
 
 Everything else is a **single-module command** and stays simple: one module service, one `runner.RunAsync` call. Examples: create/edit order, finish work, checklist edits, save a calculation result (Calculation only — it no longer writes the order's price), record customer payment (Finance, reading Work for validation), transfers, corrections, salary steps, balance checks, report template edits.
 
@@ -236,16 +248,20 @@ Introduced with the first real writes (F3), not in the F1 scaffold.
 
 ### 5.4 Deterministic lock acquisition
 
-Lock-acquisition order is separate from business-operation order. A command first builds a **lock plan** — every row it will lock, from each operation's read-only planning step — and acquires all of it through the lock helper **before its first write**. It then performs its writes in whatever sequence the business rules need (§4.4). The helper sorts IDs ascending and issues one `SELECT … WHERE id = ANY(@ids) ORDER BY id FOR UPDATE` per resource. Global order:
+Lock-acquisition order is separate from business-operation order (P-37). A command acquires its whole lock plan through the lock helper **before its first write**. It then performs its writes in whatever sequence the business rules need (§4.4). The helper takes a transaction-scoped PostgreSQL advisory lock. It does not lock table rows. Global order:
 
 1. **Module rank ascending** (Access → … → Work → Calculation → Purchasing → Finance).
 2. **Within a module**, the documented entity order:
    - Access: director advisory lock (transaction-scoped).
-   - Work: project → orders.
+   - Work: reference sequence → project → order.
    - Calculation: template → version (publish only).
    - Purchasing: purchase → purchase lines.
    - Finance: accounts → obligations → advances.
 3. **Within an entity type**, ID ascending. A transfer locks both accounts in ID order regardless of direction.
+
+S1 uses one plan for every workflow that touches an order or its receivable: a child order locks its project and then the order; a standalone order locks the order; an approval or cancellation then locks the Finance receivable. Finish, reopen, move, and save take the Work locks as well, because those commands increment the order version. Taking the order lock only inside approval would not wait for a save that never takes it.
+
+Advisory-lock keys for a project, an order, and a receivable are a fixed entity namespace in the first key and a hash of all 16 bytes of the id in the second. The same id under two namespaces is two locks. A hash collision only makes two different ids wait on each other. The reference-sequence lock and the stored-file lock keep their existing keys. The project lock uses this namespaced hash from S1 onward; advisory keys are not stored.
 
 The runner records the highest (rank, entity order) already locked in the transaction. In Development and Testing it throws if a later request asks for a lock lower in the order; in Production it logs an error. "Create if absent" races use a transaction-scoped advisory lock keyed deterministically from (resource type, natural key).
 
@@ -253,7 +269,7 @@ Deadlocks remain possible even with this order and are handled, not ruled out: f
 
 ### 5.5 Optimistic concurrency
 
-Editable aggregates (order, project, template draft, report template, agreed price on an order/project) carry a row version. A stale write returns 409 `CONCURRENCY_CONFLICT` and changes nothing. Row locks (§5.4) are additionally used where a remaining amount or balance is checked.
+Editable aggregates (order, project, template draft, report template) carry a row version. A stale write returns 409 `CONCURRENCY_CONFLICT` and changes nothing. An agreed price is a chain of immutable versions: the concurrency check is the expected sequence plus the expected order version (P-37). Approval does not increment the order version. A mismatch returns the same 409 and writes nothing.
 
 ---
 
@@ -275,8 +291,9 @@ Applies to every command that would otherwise create a duplicate: money and purc
 | Failures | Validation and business-rule failures roll back, so no record remains and a retry re-validates. Only committed successes are replayable |
 | Replay authorization | The replaying request is authenticated and passes the same endpoint permission check before the lookup. The response is **rebuilt** by re-reading the referenced resources with the caller's **current** field permissions; stored response bodies are never returned. If access was revoked, 403 |
 | Expiry — other commands | Records for non-financial creates (partners, orders, projects) expire after a proposed 7 days. Clients never reuse keys across intents, so expiry only bounds storage |
-| Expiry — financial commands | Records for money postings, purchases, agreed-price changes and obligation adjustments **never expire**, so an old key is never silently executed again |
+| Expiry — financial commands | Records for money postings, purchases, agreed-price approvals and changes, and obligation adjustments **never expire**, so an old key is never silently executed again (A-PRC-12). They are stored with command class `financial` and no expiry; the existing database check already requires that pairing. As implemented through P3, the runner always records class `other` with a seven-day expiry and deletes an expired record before executing again; S1 must add the financial path before its first financial command, and that path must never delete or re-claim a financial record |
 | Durable duplicate protection | Each financial posting row (movement, allocation, purchase, agreed-price version, obligation adjustment) also stores its idempotency key, with a unique index on (actor, key) in the owning module's table. A duplicate posting is rejected by the database even if a `platform` record were missing |
+| Uncertain response | When a financial request times out or the connection drops, the client keeps the same key and the same payload and retries; the committed result replays, or the command runs once if nothing committed. A changed payload needs a new key, after the client has re-read the current state. A read-only lookup by key (the W7 order-creation pattern) lets the client find a committed result for that actor, under the same authorization as a replay |
 
 Commands that are naturally idempotent (set flag, replace a value with a version check) do not need keys.
 
@@ -299,15 +316,15 @@ Names are conceptual.
 - Project (customer party, title, description, deadline instant, urgent, team, folders, images, activity, row version).
 - Order (kind standalone | project child; ProjectId for children; customer party for standalone only; title; description; quantity; type; work state; `work_finished_at`; cancellation reason/at; deadline instant; urgent; row version).
 - TeamAssignment, ChecklistItem (tree), FolderLink (path + separate filename), ImageAttachment (order), ActivityEntry.
-- **AgreedPriceVersion** (owner: standalone order or project; sequence number; amount; currency; tax treatment per Q-05; source kind `manual` | `calculation` with the result id (foreign key into `calc`, §3.2); reason — required for every version after the first; actor; agreed at). The current agreed price is the latest version. Project child orders: see §8.5.
+- **AgreedPriceVersion** — immutable once written (A-PRC-11): owner (standalone order; project from S2); sequence number, unique per owner; amount, the final total payable (A-PRC-08); currency, stored explicitly, AMD only in S1 (A-PRC-13); tax treatment, required, values per Q-36; source kind `manual` (S1) or `calculation` with the result id (from C7, foreign key into `calc`, §3.2); reason — required for every version after the first; approving actor; approved at; idempotency key, unique per actor (§6). The current agreed price is the highest sequence. Project child orders: see §8.5.
 
 **Catalog** — ParameterCategory, FieldDefinition (versioned, archivable), CatalogItem, ItemValue.
 
-**Calculation** — CalculatorTemplate; TemplateVersion (Draft/Published/Retired, immutable once published, field classes and declassification marks, referenced field-definition versions); **CalculationResult** (order, template version, inputs, outputs, selected price and rate snapshots with source ids, engine/schema version, calculated at/by — immutable; an order may have many, one marked current for display).
+**Calculation** — CalculatorTemplate; TemplateVersion (Draft/Published/Retired, immutable once published, stable field ids, formulas stored with `{fieldId}` references, field classes and releases, pinned field-definition versions, the engine major it was validated with); **CalculationResult** (order, sequence, template version, engine version, inputs with provenance, output states, selected quotation-version or internal-rate-version snapshots, calculated at/by — immutable; an order may have many, and the current one is the highest sequence). Details: `modules/calculation.md`.
 
 **Purchasing** — SupplierPrice, InternalRate, Purchase (supplier, date, currency, total, row version), PurchaseLine, CostAllocation (exactly one target: order | project | overhead).
 
-**Finance** (representation subject to Q-04) — MoneyAccount; Movement; TransferLink; **Obligation** (kind: customer receivable for a standalone order or a project, supplier payable for a purchase, refund due, salary due, reimbursement due, expense advance outstanding, salary advance unapplied; currency; owner reference); **ObligationAdjustment** (obligation, delta, reason, source reference — e.g. agreed-price version, purchase correction, cancellation — actor, time; the obligation amount is the sum of its adjustments); Allocation; Advance; CorrectionLink; BalanceCheck; SalaryPeriod.
+**Finance** (operational sub-ledger, A-PRC-07) — MoneyAccount; Movement; TransferLink; **Obligation** (kind: customer receivable for a standalone order or a project, supplier payable for a purchase, refund due, salary due, reimbursement due, expense advance outstanding, salary advance unapplied; currency; owner reference, unique per kind and owner; cancellation treatment — `none` or `pending` with the time it was marked (A-PRC-14), resolved from M6 by adjustments); **ObligationAdjustment** (immutable; obligation, signed delta, reason, source reference — e.g. agreed-price version, purchase correction, cancellation — actor, time, idempotency key unique per actor; the obligation amount is the sum of its adjustments, and the first adjustment of a receivable is its opening amount); Allocation; Advance; CorrectionLink; BalanceCheck; SalaryPeriod. Corrections are new entries, never edits or deletions of posted ones. Supplier payables (B1), refunds due (M6), and employee balances (M7, M8) reuse Obligation and ObligationAdjustment with their own kinds.
 
 **Reporting** — ReportTemplate (source, fields, labels, filters, runtime filters, grouping, sorting, totals, layout, access, version).
 
@@ -323,7 +340,7 @@ Names are conceptual.
 |---|---|---|---|---|
 | **Calculation result** (proposed price, estimated cost) | Calculation | Saving a calculation | Nothing — a recalculation creates a new result | Template edits, supplier price edits, agreed-price changes |
 | **Agreed customer price** | Work (`AgreedPriceVersion`) | Explicit "agree price" — manual or by accepting a calculation result | A new version with reason | Recalculation, payments, costs (A-PRC-03) |
-| **Customer receivable** | Finance (`Obligation` + adjustments) | First agreed price (P-29) | Adjustment entries linked to their cause | Recalculation; payments (payments are allocations against it) |
+| **Customer receivable** | Finance (`Obligation` + adjustments) | First agreed price (A-PRC-10) | Adjustment entries linked to their cause | Recalculation; payments (payments are allocations against it) |
 | **Actual cost** | Purchasing (allocations) | Recording a purchase | Allocation corrections | Supplier payments (A-FIN-13) |
 | **Supplier payable** | Finance | Recording the purchase, same transaction (A-PUR-09) | Purchase corrections (adjustments) | Cost allocation edits |
 
@@ -336,22 +353,22 @@ stateDiagram-v2
   [*] --> NotPriced
   NotPriced --> Agreed: Agree price (manual or accept result)
   Agreed --> Agreed: Change agreed price (new version, reason)
-  Agreed --> Cancelled: Cancel order (receivable per Q-10)
+  Agreed --> Cancelled: Cancel order (receivable kept, treatment pending until Q-10)
   NotPriced --> Cancelled: Cancel order
 ```
+
+Whether a price may be approved on a cancelled or finished order is Q-37.
 
 - **Calculate** → new CalculationResult. If an agreed price exists, the UI shows "calculation differs from agreed price by X" to users who may see both; nothing else changes.
 - **Agree price, manual** → workflow *Agree order price*: Work writes `AgreedPriceVersion` (source manual) → Finance establishes the receivable (first version) or adds an adjustment equal to the delta. Works with no calculator at all (A-PRC-02).
 - **Accept calculation as agreed price** → the same workflow with source = result id. The workflow verifies the result belongs to the order and the caller may see its selling-price output.
 - **Change agreed price** → new version with mandatory reason (A-CAL-05) + receivable adjustment with the delta, linked to the version, in one transaction.
-- Agreeing and changing prices is a separate permission `sales.agree_price` (Q-34); viewing and calculating (A-ACC-06) do not include it.
+- Only the Director approves or changes a price (A-PRC-09); viewing and calculating (A-ACC-06) never include it. Enforcement is proposed in P-35.
 - Project child orders do not get a receivable (A-CMP-02); whether they get agreed prices depends on Q-07.
 
 ### 8.3 When the receivable is created
 
-Proposed (P-29): when the **first agreed price** is recorded for a standalone order or a project. Before that the order is `not_priced` and any money received is an unapplied client advance (A-FIN-09). Rationale: the obligation exists from the moment a price is agreed; Awaiting payment still depends on work being finished (A-ORD-13), so creating it early does not put in-production work into the payment column.
-
-Alternative for the user to consider instead: create it when work is finished. This keeps receivables reports to finished work but makes pre-payments harder to apply. Recorded in the register as a proposal to confirm, not a decision.
+Approved (A-PRC-10): when the **first agreed price** is recorded for a standalone order or a project, in the same transaction. The receivable is not cash received and not revenue recognition. From M4, before the first price the settlement state is `not_priced` and money received is an unapplied client advance (A-FIN-09); before M4 the state stays `unavailable` (P-12). Awaiting payment still depends on work being finished (A-ORD-13), so creating the receivable early does not put in-production work into the payment column.
 
 ### 8.4 Price reductions below amounts already paid
 
@@ -364,9 +381,9 @@ Example: agreed 150,000, received and allocated 120,000, new agreed price 100,00
    - **Refund due**: create a refund-due obligation of 20,000 (A-FIN-11); the refund movement is recorded later.
 4. Until Q-33 is decided, the operation is rejected when the new price is below the allocated amount, with a clear message. Reductions that stay at or above the allocated amount work normally.
 
-### 8.5 Project-level agreed pricing — unresolved (Q-07)
+### 8.5 Project-level agreed pricing — option B selected (A-PRC-19)
 
-Approved: customer payments and the receivable belong to the project, not its child orders (A-CMP-02); project pricing has a history (A-PRC-05). Which number is authoritative is **not decided**. The architecture supports each option; none is selected.
+Approved: customer payments and the receivable belong to the project, not its child orders (A-CMP-02); project pricing has a history (A-PRC-05). The S2 task selected option B. The rule is A-PRC-19.
 
 | Option | Authoritative project price | Child orders | Price history | Receivable changes when |
 |---|---|---|---|---|
@@ -391,9 +408,38 @@ Consequences to weigh: per-order revenue reporting (A, C1, C2 have it; B does no
 3. A shared purchase line split between a child and the project is two rows with sum ≤ line total; each counted once.
 4. "Direct project cost" is only for costs belonging to no single child; rollup is never done by allocating again (A-PUR-06).
 5. Reports use the allocation as the fact grain and join outward (allocation → order → project → customer), never project → children + allocations (A-RPT-05).
-6. Customer receipts are allocated to the project receivable only (scenario B, A-PRJ-02).
+6. Customer receipts are allocated to the project receivable only (A-PRJ-02).
 
-Scenario B: 240,000 child allocations + 20,000 direct ⇒ 260,000.
+Acceptance scenario B (a project with child orders, used in B1, S2 and M4): 240,000 child allocations + 20,000 direct ⇒ 260,000. "Scenario B" is a test scenario name. It is unrelated to option B of Q-07 and does not choose a project-price authority.
+
+### 8.8 S1 design — manual order price (proposal)
+
+Approved rules: A-PRC-07…18. Enforcement and visibility: P-35, P-36. Concurrency and locks: P-37.
+
+**Operations.** Work: `RecordAgreedPrice` (writes one version and one activity entry) and `Cancel`. Finance: `EstablishOrAdjustReceivable` and `MarkCancellationPending`. Each receives the `CommandContext`, flushes its own module, and never commits (§4.3). Both workflows live in `Application/Coordination`.
+
+**Agree or change a price** — one `RunIdempotentAsync` call with command class `financial` (§6):
+
+1. Before the runner, and again before any replay: the caller is an active Director-role holder (P-35, A-PRC-17), otherwise 403. Request validation runs outside the transaction: amount per A-PRC-15, currency exactly `AMD` (A-PRC-13), tax treatment per A-PRC-16, and a reason when the expected sequence is greater than zero (A-PRC-18).
+2. Claim the key. The fingerprint covers the order id, the expected price sequence (0 for the first price), the expected order version, the amount in canonical form, the currency, the tax treatment, and the reason exactly as sent.
+3. Read the order. A project child order is rejected (A-CMP-02; project pricing is S2). The order kind and customer cannot change after creation.
+4. Lock plan, before any write: the Work order advisory lock, then the Finance receivable lock (§5.4, P-37). Save, finish, reopen, move, and cancel take that same order lock.
+5. Under the locks, re-read the order and the current sequence. If the order version or the sequence differs from the values the Director sent, return 409 `CONCURRENCY_CONFLICT`. A cancelled order is rejected (A-PRC-17). Finished work may be priced. The same amount and tax treatment as the current version is rejected as no change.
+6. Work inserts the next version and an activity entry that does not contain the amount, and flushes. It does not increment the order's row version, so an open edit of the order's other fields is not made stale (P-37).
+7. Finance creates the receivable with an opening adjustment equal to the amount (first version), or adds one adjustment equal to new amount − previous amount when that difference is not zero, linked to the version. A version that only changes the tax treatment adds no adjustment (A-PRC-18). Finance flushes.
+8. The outcome resource is the new version id. Replay re-reads that version and the order with the caller's current field permissions.
+
+A failure at any step rolls back the version, the receivable and the adjustment together. Tests prove this with a test-only fault seam after the Work write, following the existing `IStoredFileFault` pattern.
+
+**Cancel an order** becomes a coordinated command. Lock plan: the project lock first for a project child (as today), then the Work order lock, then the Finance receivable lock. Work applies the existing cancellation with its row-version check. When the order has a receivable, Finance marks its cancellation treatment pending (A-PRC-14); the amount and adjustments are unchanged. A project child never has a receivable.
+
+**Races.** Approve, cancel, and an ordinary order edit serialize on the Work order lock (P-37). If cancel commits first, the approval sees a cancelled order (A-PRC-17). If the edit commits first, the approval's expected order version is stale and returns 409. If the approval commits first, the order version is unchanged, so the edit still applies, and a cancel marks the new receivable pending. Two approvals with the same expected sequence: the second returns 409 and creates nothing. The same key retried concurrently waits on the claim and then replays (§6).
+
+**Database guarantees.** Agreed-price versions: unique (order, sequence); unique (approving actor, idempotency key); reason required when sequence > 1; tax treatment and currency limited by check constraints; amount limits per A-PRC-15. Obligations: unique (kind, owner). The owner id is opaque because a later receivable can belong to a project (S2) as well as an order (§3.2). Adjustments: unique (actor, idempotency key); at most one adjustment per agreed-price version; non-zero delta. Versions and adjustments have no update or delete path; tracked-write validation rejects Modified or Deleted entries for those two entity types. The adjustment's price-version id is a cross-schema foreign key from Finance to Work (§3.2).
+
+**Unchanged in S1.** `ISettlementStateReader` keeps returning `unavailable` (P-12). Nothing reads the receivable to derive a status. No payment, allocation, refund, or Cash & Bank screen exists.
+
+**Later slices reuse this.** C7 calls the same workflow with source `calculation`. S2 uses a project owner and the project lock. M4 adds allocations against the same obligation; remaining = Σ adjustments − Σ allocations; a reduction below the allocated amount is rejected until Q-33. B1 creates supplier payables as another obligation kind. M6 resolves pending cancellation treatment with adjustments and refund-due obligations per Q-10. Employee balances (M7, M8) are further obligation kinds and never net against each other (A-FIN-14). Lifting the AMD-only check is a reviewed migration plus Q-06 for any cross-currency total.
 
 ---
 
@@ -403,11 +449,11 @@ Scenario B: 240,000 child allocations + 20,000 direct ⇒ 260,000.
 
 | State | Meaning | When |
 |---|---|---|
-| `unavailable` | Payment tracking is not available | Before payment recording is enabled (slice M4), or if Finance cannot answer. **Never treated as settled** (A-SET-01) |
+| `unavailable` | Payment tracking is not available | Before payment recording is enabled (slice M4) — including after S1 creates receivables (P-12) — or if Finance cannot answer. **Never treated as settled** (A-SET-01) |
 | `not_applicable` | This record has no customer payments by design | Project child orders (A-CMP-02) |
 | `not_priced` | No agreed price yet, so no receivable | Standalone order or project before its first agreed price |
 | `outstanding` | Receivable remaining > 0, or a refund due / excess treatment is still open | Normal unpaid case |
-| `settled` | Receivable established, remaining = 0, no open refund due | Fully paid (including an explicitly agreed price of 0) |
+| `settled` | Receivable established, remaining = 0, no open refund due | Fully paid. An agreed price of zero is rejected (A-PRC-15) |
 
 ### 9.2 Awaiting payment eligibility and completion — two separate rules
 
@@ -435,6 +481,8 @@ A-ORD-17: `unavailable`, `not_priced` and `outstanding` never produce Completed 
 
 Proposed (P-31): the state value (not amounts) is visible to anyone who can view the order, because dashboard grouping depends on it (A-ORD-13). Amounts, payment history and balances need the `customer_money` class.
 
+Agreed price versus receivable (P-36): the agreed price is a `selling_price` field and the receivable is a `customer_money` field, even while they are equal in S1. A response never derives one from the other for a caller who lacks its class.
+
 ---
 
 ## 10. Permissions and calculator security
@@ -455,7 +503,7 @@ Proposed (P-31): the state value (not amounts) is visible to anyone who can view
 | `account_money` | Account balances, movements | `finance.view_accounts` |
 | `employee_money` | Salaries, advances, reimbursements | `finance.view_employee_money` |
 
-"Calculate" (A-ACC-06) is the action permission `calculation.use`. Agreeing a price is `sales.agree_price` (Q-34).
+"Calculate" (A-ACC-06) is the action permission `calculation.use`. Creating or revising a supplier quotation or internal rate is the action permission `purchasing.manage_supplier_prices`. It does not replace the `supplier_price` view class, and catalog synchronization adds it only to the Director role. Approving or changing a price is Director-only (A-PRC-09). It is checked as membership of the protected Director role, not as a reusable-role permission; `sales.agree_price` is a Director-only catalog code that role administration refuses to add to other roles (P-35).
 
 ### 10.2 Enforcement points
 
@@ -474,14 +522,14 @@ Restricted values (supplier prices, internal rates, cost fields) are often neede
 
 | Channel | Rule |
 |---|---|
-| **Evaluation location** | Server only (P-32). The browser never receives template formulas or runs order calculations. Live feedback while typing uses a debounced server `evaluate` endpoint that returns only permitted outputs and writes nothing |
-| **Required permissions of a field** | Sensitivity classes are **independent** permissions, not an ordered scale. A field's requirement is a **set**: the union of its own class and the classes of every field it depends on, transitively. A caller sees the field only when holding every class in the set. A field computed from a supplier rate and an estimated cost requires both `supplier_price` and `estimated_cost`, even if labeled "subtotal" |
-| **Released outputs** | The only exception: an explicitly authorized **release** replaces an output's requirement set with `{selling_price}` (for example the proposed selling price). Authorizing a release is recorded on the published version; publication is rejected when a field shown to `selling_price` users depends on other classes without a release. This keeps the approved selling-price calculation available to authorized users without exposing its inputs. Who may authorize a release, and safeguards against releasing a near-copy of a restricted value, are specified in the calculator slices (C5) |
+| **Evaluation location** | Server only (P-32, confirmed). Design permission exposes formulas and structure, not restricted values or defaults. The designer has no live preview (A-CAL-14). Order-calculator feedback remains Q-42(b); C5 does not add an evaluate endpoint |
+| **Required permissions of a field** | Sensitivity classes are **independent** permissions, not an ordered scale. A field's requirement is a **set**: the union of its own class and the classes of every field it depends on, transitively, over every IF branch (A-CAL-09). A caller sees the field only when holding every class in the set. A field computed from a supplier rate and an estimated cost requires both `supplier_price` and `estimated_cost`, even if labeled "subtotal" |
+| **Released outputs** | The only exception: an explicitly authorized **release** replaces an output's requirement set with `{selling_price}` (for example the proposed selling price). Only an active Director may authorize it, and the authorization matches the exact dependency configuration (A-CAL-17). Publication is rejected when a field shown to `selling_price` users depends on other classes without a current release. Release does not approve a customer price (A-PRC-09) |
 | **Runtime DTO** | Contains only fields (definition, label, value) whose requirement set — or release — the caller satisfies. Restricted elements are omitted entirely, including their labels and keys |
 | **Template / designer DTO** | Design permission exposes template structure and formulas, but **not** restricted rate values, stored defaults or snapshot values: those are returned only when the designer also holds their classes; otherwise they appear as restricted references without values |
 | **Inputs** | The caller may submit values only for input fields it can see and edit; any other key is rejected (prerelease `RejectsManipulatedFields` test). Restricted inputs are filled server-side from the template's configured rate sources or from a price selection made by an authorized user |
 | **Price selection** | Choosing a specific supplier price needs `supplier_price` view. Users without it can calculate when the template binds default rate sources (P-34, subject to Q-26); otherwise the result is "awaiting price selection" without revealing which price is missing |
-| **Validation and calculation errors** | Errors on restricted fields are replaced by a generic code and message with no field key, label, value or formula fragment (prerelease `VisibleErrors` pattern) |
+| **Validation and calculation errors** | Engine messages never contain keys, labels, values, or formula text (P-42). A state whose origin or missing inputs include a field the caller cannot see is replaced by a generic unavailable state. "Awaiting price selection" is used only when the state is Missing and every hidden id is a rate input the caller may know about (P-42). A hidden rate the caller may not know about, a mixed hidden dependency, or an error whose origin is hidden does not use that phrase. The prerelease `VisibleErrors` filter is not enough: it checks only the failing field, so a visible field could carry a restricted key in its message. Q-26 stays open |
 | **Stored results** | Full inputs, outputs and snapshots are stored; every read projects by the caller's classes |
 | **Reports and exports** | Calculator fields enter the report field catalog with their requirement set or release; intermediates stay restricted |
 | **Logs** | No restricted input, output or snapshot value is logged |
@@ -491,7 +539,7 @@ Restricted values (supplier prices, internal rates, cost fields) are often neede
 ## 11. Time, money and identifiers
 
 - Instants in UTC `timestamptz`; deadlines displayed and grouped in Asia/Yerevan with default 18:00 (A-ORD-11, P-08); server-side bucketing from a controllable clock.
-- Money as decimal with currency; per-currency precision; no cross-currency arithmetic without a basis (A-FIN-06, Q-06).
+- Money as decimal with currency; per-currency precision; no cross-currency arithmetic without a basis (A-FIN-06, Q-06). S1 is AMD only with the currency stored (A-PRC-13); AMD scale, accepted input, rounding and limits are Q-32. Tax is stored as a treatment, never calculated (A-PRC-08).
 - UUID keys; human-facing numbers backend-generated, immutable, never reused, gaps allowed, year taken in Asia/Yerevan (format Q-28). Technical IDs hidden in UI (A-UI-05).
 - Error shape `{ code, message, errors }` with stable codes.
 

@@ -33,6 +33,7 @@ public sealed partial class WorkAdministration
         await SaveAsync(async (context, token) =>
         {
             var order = await db.WorkOrders.SingleOrDefaultAsync(candidate => candidate.Id == orderId, token) ?? throw NotFound("order");
+            await LockTrackedOrderAsync(context, order, token);
             if (order.Version != version)
             {
                 throw Conflict();

@@ -59,6 +59,7 @@ V1 rules that the beta **re-adopts** are listed with reasons in `01_V1_TO_BETA_R
 | `02_ARCHITECTURE_PROPOSAL.md` | Modules, ownership, dependency direction, transactions, conceptual entities, money semantics, permission enforcement | Proposal (binding once approved) |
 | `03_DECISION_REGISTER.md` | Approved decisions (authoritative statement of each approved business rule), proposed defaults, unresolved questions | Yes |
 | `04_IMPLEMENTATION_PLAN.md` | Dependency-ordered vertical slices with prerequisites, scope, exclusions, acceptance, evidence | Proposal (binding once approved) |
+| `modules/calculation.md` | Calculator engine, template, and order-calculation mechanisms for C4–C7 | C4 engine mechanisms are approved (P-39…P-43). C5–C7 mechanisms stay proposals where they depend on open questions. Business rules stay in `03` |
 
 ### 2.3 Blueprint (`docs/beta-blueprint/`) — overview and reference material
 

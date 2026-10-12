@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -7,6 +7,12 @@ import { ThemeProvider } from '@mui/material/styles';
 import { ApiRequestError, type CurrentUser } from '../api/client';
 import { theme } from '../../theme/theme';
 import { OrderDetailsPage } from './OrderDetailsPage';
+
+// The default delay of 0 still queues one timer per character. If the long
+// approval test is stopped at the suite limit, those timers type into the next test.
+function setupUser() {
+  return userEvent.setup({ delay: null });
+}
 import {
   cancelWorkPermission,
   editWorkPermission,
@@ -91,16 +97,42 @@ function detailsClient(overrides: Partial<OrderDetailsClient> = {}): OrderDetail
       { id: 'emp-4', fullName: 'Eva Observer', initials: 'EO', avatarColor: 'blue' },
     ]),
     uploadImage: vi.fn(async () => ({ id: 'file-1', mediaType: 'image/png', width: 8, height: 4 })),
+    agreePrice: vi.fn(),
     searchCompanyContacts: vi.fn(async () => ({ items: [{ id: 'contact-1', name: 'Nareh Desk' }], page: 1, pageSize: 20, total: 1 })),
     ...overrides,
   };
 }
 
-function renderDetails(user: CurrentUser, client: OrderDetailsClient) {
+const priceNote = 'Save or discard order changes before approving a price.';
+
+function approvable(overrides: Partial<OrderDetail> = {}): OrderDetail {
+  return {
+    ...order,
+    kind: 'standalone',
+    projectId: null,
+    projectReferenceNumber: null,
+    settlementState: 'unavailable',
+    canApprovePrice: true,
+    ...overrides,
+  };
+}
+
+async function chooseTax(user: ReturnType<typeof userEvent.setup>, label: string) {
+  await user.click(screen.getByRole('combobox', { name: 'Tax treatment' }));
+  await user.click(screen.getByRole('option', { name: label }));
+}
+
+async function enterPrice(user: ReturnType<typeof userEvent.setup>, reason = 'Cover reprint') {
+  await user.type(screen.getByRole('textbox', { name: 'Agreed amount' }), '150000');
+  await chooseTax(user, 'Includes tax');
+  await user.type(screen.getByRole('textbox', { name: 'Reason' }), reason);
+}
+
+function renderDetails(user: CurrentUser, client: OrderDetailsClient, entry = `/orders/${order.id}`) {
   return render(
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <MemoryRouter initialEntries={[`/orders/${order.id}`]}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="orders/:orderId" element={<OrderDetailsPage user={user} client={client} />} />
           <Route path="/" element={<div>Orders home</div>} />
@@ -116,7 +148,7 @@ describe('Order details workspace', () => {
   });
 
   it('shows the full workspace without prices, checklist items, or images', async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     const client = detailsClient();
@@ -206,6 +238,219 @@ describe('Order details workspace', () => {
     expect(screen.getAllByText('Financial information not available yet')).toHaveLength(3);
     expect(screen.queryByText('Payments are managed on the project.')).not.toBeInTheDocument();
     expect(screen.queryByText(/Record payment|0\.00|Paid/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Agreed price' })).not.toBeInTheDocument();
+  });
+
+  it('blocks price approval while the title, quantity, or description is unsaved', async () => {
+    const user = setupUser();
+    const agreePrice = vi.fn();
+    renderDetails(editor, detailsClient({ getOrder: vi.fn(async () => approvable()), agreePrice }));
+    expect(await screen.findByRole('button', { name: 'Approve price' })).toBeEnabled();
+    expect(screen.getByRole('combobox', { name: 'Tax treatment' })).toHaveTextContent('Choose tax treatment');
+    expect(screen.queryByText(priceNote)).not.toBeInTheDocument();
+
+    const title = screen.getByRole('textbox', { name: 'Order title' });
+    await user.type(title, ' extra');
+    expect(screen.getByRole('button', { name: 'Approve price' })).toBeDisabled();
+    expect(screen.getByText(priceNote)).toBeInTheDocument();
+    expect(agreePrice).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.getByRole('button', { name: 'Approve price' })).toBeEnabled();
+    expect(screen.queryByText(priceNote)).not.toBeInTheDocument();
+
+    const quantity = screen.getByRole('textbox', { name: 'Quantity' });
+    await user.clear(quantity);
+    await user.type(quantity, '9');
+    expect(screen.getByRole('button', { name: 'Approve price' })).toBeDisabled();
+    expect(screen.getByText(priceNote)).toBeInTheDocument();
+    expect(agreePrice).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(quantity).toHaveValue('4');
+    expect(screen.getByRole('button', { name: 'Approve price' })).toBeEnabled();
+
+    const descriptionBox = screen.getByRole('textbox', { name: 'Description' });
+    await user.type(descriptionBox, ' more');
+    expect(screen.getByRole('button', { name: 'Approve price' })).toBeDisabled();
+    expect(screen.getByText(priceNote)).toBeInTheDocument();
+    expect(agreePrice).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(descriptionBox).toHaveValue(description);
+    expect(screen.getByRole('button', { name: 'Approve price' })).toBeEnabled();
+    expect(screen.queryByText(priceNote)).not.toBeInTheDocument();
+  });
+
+  it('keeps the entered price through a save and approves the returned order version', async () => {
+    const user = setupUser();
+    const standalone = approvable();
+    const saved = approvable({ quantity: 9, version: 7 });
+    const approved: OrderDetail = {
+      ...saved,
+      agreedPrice: {
+        sequence: 1,
+        amount: 150000,
+        currency: 'AMD',
+        taxTreatment: 'includes_tax',
+        cancellationTreatmentPending: false,
+        history: [{
+          id: 'price-1',
+          sequence: 1,
+          amount: 150000,
+          currency: 'AMD',
+          taxTreatment: 'includes_tax',
+          reason: 'Cover reprint',
+          agreedAt: '2026-10-11T12:00:00.000Z',
+        }],
+      },
+    };
+    const updateOrder = vi.fn(async () => saved);
+    const agreePrice = vi.fn(async () => approved);
+    renderDetails(editor, detailsClient({
+      getOrder: vi.fn(async () => standalone),
+      updateOrder,
+      agreePrice,
+    }));
+    const quantity = await screen.findByRole('textbox', { name: 'Quantity' });
+    await user.clear(quantity);
+    await user.type(quantity, '9');
+    await enterPrice(user);
+    expect(screen.getByRole('button', { name: 'Approve price' })).toBeDisabled();
+    expect(screen.getByText(priceNote)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve price' })).toBeEnabled());
+    expect(updateOrder).toHaveBeenCalledWith(orderId, expect.objectContaining({ quantity: 9, version: 3 }));
+    expect(agreePrice).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Agreed amount' })).toHaveValue('150000');
+    expect(screen.getByRole('combobox', { name: 'Tax treatment' })).toHaveTextContent('Includes tax');
+    expect(screen.getByRole('textbox', { name: 'Reason' })).toHaveValue('Cover reprint');
+    expect(screen.getByRole('textbox', { name: 'Quantity' })).toHaveValue('9');
+    expect(screen.queryByText(priceNote)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Approve price' }));
+    expect(await screen.findByText('150,000 AMD')).toBeInTheDocument();
+    expect(agreePrice).toHaveBeenCalledTimes(1);
+    expect(agreePrice).toHaveBeenCalledWith(orderId, expect.objectContaining({
+      expectedSequence: 0,
+      expectedOrderVersion: 7,
+      amount: 150000,
+      currency: 'AMD',
+      taxTreatment: 'includes_tax',
+      reason: 'Cover reprint',
+    }), expect.any(String));
+    expect(screen.getAllByText('Financial information not available yet')).toHaveLength(3);
+  });
+
+  it('does not approve after a failed or conflicting save until the order is loaded again', async () => {
+    const user = setupUser();
+    const failedAgree = vi.fn(async () => approvable({ version: 6 }));
+    const failed = renderDetails(editor, detailsClient({
+      getOrder: vi.fn()
+        .mockResolvedValueOnce(approvable())
+        .mockResolvedValueOnce(approvable({ version: 6 })),
+      updateOrder: vi.fn(async () => {
+        throw new ApiRequestError(500, 'UNAVAILABLE', 'The order could not be saved.');
+      }),
+      agreePrice: failedAgree,
+    }));
+    const quantity = await screen.findByRole('textbox', { name: 'Quantity' });
+    await user.clear(quantity);
+    await user.type(quantity, '9');
+    await enterPrice(user, 'Held during the failed save');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('The order could not be saved.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve price' })).toBeDisabled();
+    expect(screen.getByText(priceNote)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Agreed amount' })).toHaveValue('150000');
+    expect(screen.getByRole('combobox', { name: 'Tax treatment' })).toHaveTextContent('Includes tax');
+    expect(screen.getByRole('textbox', { name: 'Reason' })).toHaveValue('Held during the failed save');
+    expect(failedAgree).not.toHaveBeenCalled();
+    fireEvent.change(quantity, { target: { value: '4' } });
+    expect(screen.getByRole('button', { name: 'Approve price' })).toBeDisabled();
+    expect(screen.getByText(priceNote)).toBeInTheDocument();
+    expect(failedAgree).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByRole('textbox', { name: 'Agreed amount' })).toHaveValue('');
+    await enterPrice(user, 'After the failed save');
+    await user.click(screen.getByRole('button', { name: 'Approve price' }));
+    await waitFor(() => expect(failedAgree).toHaveBeenCalledTimes(1));
+    expect(failedAgree).toHaveBeenCalledWith(orderId, expect.objectContaining({
+      expectedOrderVersion: 6,
+      amount: 150000,
+      taxTreatment: 'includes_tax',
+      reason: 'After the failed save',
+    }), expect.any(String));
+    failed.unmount();
+    sessionStorage.clear();
+
+    const agreePrice = vi.fn(async () => approvable({ version: 8 }));
+    const updateOrder = vi.fn(async () => {
+      throw new ApiRequestError(409, 'CONCURRENCY_CONFLICT', 'This record was changed by someone else. Reload and try again.');
+    });
+    renderDetails(editor, detailsClient({
+      getOrder: vi.fn()
+        .mockResolvedValueOnce(approvable())
+        .mockResolvedValueOnce(approvable({ version: 8 })),
+      updateOrder,
+      agreePrice,
+    }));
+    const nextQuantity = await screen.findByRole('textbox', { name: 'Quantity' });
+    await user.clear(nextQuantity);
+    await user.type(nextQuantity, '9');
+    await enterPrice(user, 'Held during the conflict');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('button', { name: 'Discard and reload' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve price' })).toBeDisabled();
+    expect(screen.getByText(priceNote)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Agreed amount' })).toHaveValue('150000');
+    expect(screen.getByRole('combobox', { name: 'Tax treatment' })).toHaveTextContent('Includes tax');
+    expect(screen.getByRole('textbox', { name: 'Reason' })).toHaveValue('Held during the conflict');
+    expect(agreePrice).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Quantity' }), { target: { value: '4' } });
+    expect(screen.getByRole('button', { name: 'Approve price' })).toBeDisabled();
+    expect(updateOrder).toHaveBeenCalledWith(orderId, expect.objectContaining({ version: 3 }));
+    await user.click(screen.getByRole('button', { name: 'Discard and reload' }));
+    expect(await screen.findByRole('textbox', { name: 'Agreed amount' })).toHaveValue('');
+    await enterPrice(user, 'After the conflict');
+    await user.click(screen.getByRole('button', { name: 'Approve price' }));
+    await waitFor(() => expect(agreePrice).toHaveBeenCalledTimes(1));
+    expect(agreePrice).toHaveBeenCalledWith(orderId, expect.objectContaining({
+      expectedOrderVersion: 8,
+      amount: 150000,
+      taxTreatment: 'includes_tax',
+      reason: 'After the conflict',
+    }), expect.any(String));
+  });
+
+  it('shows a priced order without an approval form when the caller cannot approve', async () => {
+    const standalone: OrderDetail = {
+      ...order,
+      kind: 'standalone',
+      projectId: null,
+      projectReferenceNumber: null,
+      settlementState: 'unavailable',
+      canApprovePrice: false,
+      agreedPrice: {
+        sequence: 2,
+        amount: 80000,
+        currency: 'AMD',
+        taxTreatment: 'no_tax',
+        cancellationTreatmentPending: true,
+        history: [{
+          id: 'price-2',
+          sequence: 2,
+          amount: 80000,
+          currency: 'AMD',
+          taxTreatment: 'no_tax',
+          reason: 'Corrected after review',
+          agreedAt: '2026-10-11T12:00:00.000Z',
+        }],
+      },
+    };
+    renderDetails(reader, detailsClient({ getOrder: vi.fn(async () => standalone) }));
+    expect(await screen.findByText('80,000 AMD')).toBeInTheDocument();
+    expect(screen.getByText('No tax charged')).toBeInTheDocument();
+    expect(screen.getByText('Corrected after review')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Cancellation treatment is pending.' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve price' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Record payment|Paid/)).not.toBeInTheDocument();
   });
 
   it('uses the company default deadline time and clears the deadline', async () => {
@@ -218,7 +463,7 @@ describe('Order details workspace', () => {
   });
 
   it('requires save or discard before work completion and before leaving', async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     const client = detailsClient();
     renderDetails(editor, client);
     const title = await screen.findByRole('textbox', { name: 'Order title' });
@@ -237,7 +482,7 @@ describe('Order details workspace', () => {
   });
 
   it('keeps the draft when a save is stale and after the page is opened again', async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     const updateOrder = vi.fn(async () => {
       throw new ApiRequestError(409, 'CONCURRENCY_CONFLICT', 'This record was changed by someone else. Reload and try again.');
     });
@@ -284,7 +529,7 @@ describe('Order details workspace', () => {
   });
 
   it('keeps an inactive contact visible and saves a new company contact', async () => {
-    const user = userEvent.setup();
+    const user = setupUser();
     const inactive = {
       ...order,
       representative: { kind: 'contact', id: 'contact-old', name: 'Old Desk', isActive: false, linkedToCustomer: true },
@@ -301,5 +546,12 @@ describe('Order details workspace', () => {
     await user.click(await screen.findByRole('button', { name: 'Select Nareh Desk' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(updateOrder).toHaveBeenCalledWith(order.id, expect.objectContaining({ representativeContactId: 'contact-1' }));
+  });
+
+  it('returns to the partner history that opened the order', async () => {
+    const back = '/partners/contacts/contact-1?view=personal&q=card&page=2';
+    renderDetails(reader, detailsClient(), `/orders/${order.id}?historyReturn=${encodeURIComponent(back)}`);
+    expect(await screen.findByRole('link', { name: 'History' })).toHaveAttribute('href', back);
+    expect(screen.queryByRole('link', { name: 'Orders' })).not.toBeInTheDocument();
   });
 });

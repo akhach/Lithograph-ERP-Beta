@@ -12,7 +12,6 @@ public sealed class OrderTypeConfiguration : IEntityTypeConfiguration<OrderType>
         {
             table.HasCheckConstraint("work_order_types_name_ck", "char_length(name) BETWEEN 1 AND 80");
             table.HasCheckConstraint("work_order_types_version_ck", "version > 0");
-            table.HasCheckConstraint("work_order_types_calculator_ck", "calculator_template_id IS NULL");
         });
         entity.HasKey(type => type.Id);
         entity.Property(type => type.Id).HasColumnName("id").ValueGeneratedNever();
@@ -157,7 +156,7 @@ public sealed class ActivityEntryConfiguration : IEntityTypeConfiguration<Activi
             table.HasCheckConstraint("work_activity_summary_ck", "char_length(summary) BETWEEN 1 AND 500");
             table.HasCheckConstraint(
                 "work_activity_action_ck",
-                "action IN ('created', 'updated', 'finished', 'reopened', 'cancelled')");
+                "action IN ('created', 'updated', 'finished', 'reopened', 'cancelled', 'price_approved')");
         });
         entity.HasKey(entry => entry.Id);
         entity.Property(entry => entry.Id).HasColumnName("id").ValueGeneratedNever();

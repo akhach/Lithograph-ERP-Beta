@@ -55,6 +55,40 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         await using var scope = Factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IAccessCatalog>().SynchronizeAsync();
         var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.supplier_quotation_versions");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.supplier_quotations");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.internal_rate_versions");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.internal_rates");
+        await db.Database.ExecuteSqlRawAsync("UPDATE work.order_types SET calculator_template_id = NULL");
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            DO $$
+            BEGIN
+                ALTER TABLE calculation.template_versions DISABLE TRIGGER USER;
+                ALTER TABLE calculation.template_elements DISABLE TRIGGER USER;
+                ALTER TABLE calculation.release_authorizations DISABLE TRIGGER USER;
+                ALTER TABLE calculation.unit_codes DISABLE TRIGGER USER;
+                DELETE FROM calculation.release_authorizations;
+                DELETE FROM calculation.template_elements;
+                DELETE FROM calculation.template_versions;
+                DELETE FROM calculation.templates;
+                DELETE FROM calculation.unit_codes;
+                ALTER TABLE calculation.template_versions ENABLE TRIGGER USER;
+                ALTER TABLE calculation.template_elements ENABLE TRIGGER USER;
+                ALTER TABLE calculation.release_authorizations ENABLE TRIGGER USER;
+                ALTER TABLE calculation.unit_codes ENABLE TRIGGER USER;
+            END $$;
+            """);
+        await db.Database.ExecuteSqlRawAsync("UPDATE catalog.field_definitions SET default_choice_id = NULL");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM catalog.field_values");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM catalog.catalog_items");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM catalog.field_choices");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM catalog.field_definition_versions");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM catalog.field_definitions");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM catalog.parameter_categories");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligation_adjustments");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligations");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM work.agreed_price_versions");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.checklist_assignments");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.checklist_items");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.image_attachments");
@@ -74,6 +108,7 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         TestStorageCleanup.EraseManagedFiles(Factory.StoragePath);
         Factory.TestOwners.Clear();
         Factory.FileFault.Clear();
+        Factory.PriceFault.Clear();
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.changes");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.sessions");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.user_roles");
@@ -146,6 +181,9 @@ public sealed class AccessAuthenticationTests(AccessDatabaseFixture fixture)
         var again = await AuthClient.PostAsync(first, "/api/auth/setup", new { password = ReplacementPassword });
         await AuthClient.AssertErrorAsync(again, HttpStatusCode.Conflict, "SETUP_ALREADY_COMPLETED");
 
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligation_adjustments", TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligations", TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM work.agreed_price_versions", TestContext.Current.CancellationToken);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.checklist_assignments", TestContext.Current.CancellationToken);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.checklist_items", TestContext.Current.CancellationToken);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.image_attachments", TestContext.Current.CancellationToken);

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Platform;
 
@@ -8,6 +9,10 @@ public static class WorkCommands
     public const string CreateProject = "work.create_project";
 
     public const string CreateOrder = "work.create_order";
+
+    public const string AgreeOrderPrice = "work.agree_order_price";
+
+    public const string AgreeProjectPrice = "work.agree_project_price";
 }
 
 public static class WorkResources
@@ -15,6 +20,8 @@ public static class WorkResources
     public const string Project = "project";
 
     public const string Order = "order";
+
+    public const string AgreedPriceVersion = "agreed_price_version";
 }
 
 public sealed record OrderCreationMatch(Guid Id, string ReferenceNumber, int Version);
@@ -30,6 +37,8 @@ public static class WorkActions
     public const string Reopened = "reopened";
 
     public const string Cancelled = "cancelled";
+
+    public const string PriceApproved = "price_approved";
 }
 
 public sealed record TeamMemberWrite(string? Role, Guid EmployeeId);
@@ -170,7 +179,10 @@ public sealed record ProjectResponse(
     string DefaultDeadlineTime,
     int FinishedChildCount,
     int UnfinishedChildCount,
-    int CancelledChildCount);
+    int CancelledChildCount,
+    bool CanApprovePrice = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AgreedPriceResponse? AgreedPrice = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReceivableResponse? Receivable = null);
 
 public sealed record ProjectListItemResponse(
     Guid Id,
@@ -242,7 +254,10 @@ public sealed record OrderResponse(
     string TimeZone,
     string DefaultDeadlineTime,
     ImageAttachmentResponse[] Images,
-    ChecklistItemResponse[] Checklist);
+    ChecklistItemResponse[] Checklist,
+    bool CanApprovePrice = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AgreedPriceResponse? AgreedPrice = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReceivableResponse? Receivable = null);
 
 public sealed record ChecklistAssigneeResponse(
     Guid EmployeeId,
@@ -262,7 +277,7 @@ public sealed record ChecklistItemResponse(
     string? FileName,
     ChecklistAssigneeResponse[] Assignees);
 
-public sealed record OrderTypeResponse(Guid Id, string Name, bool IsActive, int Version);
+public sealed record OrderTypeResponse(Guid Id, string Name, bool IsActive, int Version, Guid? CalculatorTemplateId = null);
 
 public static class OrderListAssignment
 {
@@ -292,7 +307,9 @@ public sealed record OrderListItemResponse(
     string? Subsection,
     bool Overdue,
     Guid? PreviewFileId,
-    int Version);
+    int Version,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? AgreedTotal = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AgreedCurrency = null);
 
 public sealed record OrderListGroupResponse(string Id, int Total, IReadOnlyList<OrderListItemResponse> Items);
 
@@ -312,6 +329,118 @@ public sealed record OrderListPageResponse(
     string TimeZone,
     string DefaultDeadlineTime);
 
+public static class PartnerHistorySubjects
+{
+    public const string Company = "company";
+
+    public const string Contact = "contact";
+}
+
+public static class PartnerHistoryViews
+{
+    public const string Company = "company";
+
+    public const string Handled = "handled";
+
+    public const string Personal = "personal";
+}
+
+public static class PartnerHistoryKinds
+{
+    public const string Project = "project";
+
+    public const string Standalone = "standalone";
+
+    public const string ProjectOrder = "project-order";
+}
+
+public sealed record AgreedPriceVersionResponse(
+    Guid Id,
+    int Sequence,
+    decimal Amount,
+    string Currency,
+    string TaxTreatment,
+    string? Reason,
+    DateTimeOffset AgreedAt);
+
+public sealed record AgreedPriceResponse(
+    int Sequence,
+    decimal Amount,
+    string Currency,
+    string TaxTreatment,
+    bool CancellationTreatmentPending,
+    AgreedPriceVersionResponse[] History);
+
+public sealed record ReceivableAdjustmentResponse(Guid Id, decimal Delta, string Reason, Guid? PriceVersionId);
+
+public sealed record ReceivableResponse(
+    decimal Amount,
+    string Currency,
+    string CancellationTreatment,
+    ReceivableAdjustmentResponse[] Adjustments);
+
+public sealed record AgreedPriceCommit(Guid VersionId, Guid? OrderId, Guid? ProjectId, int Sequence);
+
+public sealed record PriceVersionLocation(Guid? OrderId, Guid? ProjectId, int Sequence);
+
+public sealed record AgreedPriceCommand(
+    int ExpectedSequence,
+    int ExpectedOrderVersion,
+    decimal Amount,
+    string Currency,
+    string TaxTreatment,
+    string? Reason,
+    string? RawReason);
+
+public sealed record RecordedAgreedPrice(
+    Guid VersionId,
+    Guid OwnerId,
+    int Sequence,
+    decimal Amount,
+    decimal? PreviousAmount,
+    string? Reason);
+
+public sealed record PartnerHistoryItemResponse(
+    string Kind,
+    Guid Id,
+    string Title,
+    string ReferenceNumber,
+    int? Quantity,
+    string? Description,
+    string? OrderTypeName,
+    string DerivedStatus,
+    DateTimeOffset RecordedAt,
+    DateTimeOffset? Deadline,
+    Guid? ProjectId,
+    string? ProjectTitle,
+    string? ProjectReferenceNumber,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? AgreedTotal = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AgreedCurrency = null);
+
+public sealed record PartnerHistoryPageResponse(
+    string SubjectKind,
+    Guid SubjectId,
+    string SubjectName,
+    bool SubjectActive,
+    string View,
+    Guid? CompanyId,
+    string? CompanyName,
+    bool CompanyHistoryAvailable,
+    string CompanyHistoryNote,
+    IReadOnlyList<PartnerHistoryItemResponse> Items,
+    int Page,
+    int PageSize,
+    int Total,
+    string TimeZone,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PricingNote);
+
+public sealed record PartnerHistoryChildPageResponse(
+    Guid ProjectId,
+    IReadOnlyList<PartnerHistoryItemResponse> Items,
+    int Page,
+    int PageSize,
+    int Total);
+
 public sealed record OrderMoveResponse(
     Guid Id,
     int Version,
@@ -328,6 +457,14 @@ public interface IWorkAdministration
 
     Task<OrderTypeResponse> UpdateOrderTypeAsync(Caller actor, Guid orderTypeId, OrderTypeWrite request, CancellationToken cancellationToken = default);
 
+    Task<OrderTypeResponse> AssignCalculatorTemplateAsync(
+        ICommandContext context,
+        Caller actor,
+        Guid orderTypeId,
+        int expectedVersion,
+        Guid? templateId,
+        CancellationToken cancellationToken = default);
+
     string FingerprintProjectCreate(ProjectWrite request);
 
     Task<StagedProjectCreate> StageProjectCreateAsync(ICommandContext context, Caller actor, ProjectWrite request, CancellationToken cancellationToken = default);
@@ -335,6 +472,27 @@ public interface IWorkAdministration
     Task<ProjectResponse> GetProjectAsync(Guid projectId, CancellationToken cancellationToken = default);
 
     Task<ProjectListPageResponse> ListProjectsAsync(Caller actor, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
+
+    Task<PartnerHistoryPageResponse> ListPartnerHistoryAsync(
+        Caller actor,
+        string? subjectKind,
+        Guid? subjectId,
+        string? view,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    Task<PartnerHistoryChildPageResponse> ListPartnerHistoryChildrenAsync(
+        Caller actor,
+        Guid projectId,
+        string? subjectKind,
+        Guid? subjectId,
+        string? view,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default);
 
     Task<ProjectOrderPageResponse> ListProjectOrdersAsync(Caller actor, Guid projectId, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 
@@ -344,13 +502,46 @@ public interface IWorkAdministration
 
     Task<ProjectResponse> ReopenProjectAsync(Caller actor, Guid projectId, ReasonWrite request, CancellationToken cancellationToken = default);
 
-    Task<ProjectResponse> CancelProjectAsync(Caller actor, Guid projectId, ReasonWrite request, CancellationToken cancellationToken = default);
 
     string FingerprintOrderCreate(OrderWrite request);
 
     Task<StagedOrderCreate> StageOrderCreateAsync(ICommandContext context, Caller actor, OrderWrite request, CancellationToken cancellationToken = default);
 
-    Task<OrderResponse> GetOrderAsync(Guid orderId, CancellationToken cancellationToken = default);
+    Task<OrderResponse> GetOrderAsync(Caller actor, Guid orderId, CancellationToken cancellationToken = default);
+
+    Task<RecordedAgreedPrice> RecordAgreedPriceAsync(
+        ICommandContext context,
+        Caller actor,
+        Guid orderId,
+        AgreedPriceCommand command,
+        Guid idempotencyKey,
+        CancellationToken cancellationToken = default);
+
+    Task<RecordedAgreedPrice> RecordProjectAgreedPriceAsync(
+        ICommandContext context,
+        Caller actor,
+        Guid projectId,
+        AgreedPriceCommand command,
+        Guid idempotencyKey,
+        CancellationToken cancellationToken = default);
+
+    Task<AgreedPriceResponse?> ReadProjectPriceAsync(Caller actor, Guid projectId, CancellationToken cancellationToken = default);
+
+    Task<PriceVersionLocation> ReadPriceVersionAsync(Guid versionId, CancellationToken cancellationToken = default);
+
+    Task ApplyProjectCancellationAsync(
+        ICommandContext context,
+        Caller actor,
+        Guid projectId,
+        ReasonWrite request,
+        CancellationToken cancellationToken = default);
+
+    Task<string> ApplyOrderCancellationAsync(
+        ICommandContext context,
+        Caller actor,
+        Guid orderId,
+        ReasonWrite request,
+        CancellationToken cancellationToken = default);
 
     Task<EligibleProjectPageResponse> SearchEligibleProjectsAsync(Caller actor, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 
@@ -367,8 +558,6 @@ public interface IWorkAdministration
     Task<OrderResponse> FinishOrderAsync(Caller actor, Guid orderId, ReasonWrite request, CancellationToken cancellationToken = default);
 
     Task<OrderResponse> ReopenOrderAsync(Caller actor, Guid orderId, ReasonWrite request, CancellationToken cancellationToken = default);
-
-    Task<OrderResponse> CancelOrderAsync(Caller actor, Guid orderId, ReasonWrite request, CancellationToken cancellationToken = default);
 
     Task<OrderMoveResponse> MoveOrderAsync(
         Caller actor,

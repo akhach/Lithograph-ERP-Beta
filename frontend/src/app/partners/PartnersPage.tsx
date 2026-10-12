@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
@@ -262,8 +263,11 @@ function companyColumns(open: (company: PartnerCompany) => void): DataColumn<Par
       header: 'Company',
       render: (row) => (
         <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
-          <Button variant="text" aria-label={`Edit ${row.name}`} onClick={() => open(row)} sx={{ p: 0, minWidth: 0, textTransform: 'none' }}>
+          <Box component={Link} to={`/partners/companies/${row.id}`} aria-label={`Open ${row.name}`} sx={{ fontWeight: 700, color: 'inherit', overflowWrap: 'anywhere' }}>
             {row.name}
+          </Box>
+          <Button variant="text" aria-label={`Edit ${row.name}`} onClick={() => open(row)} sx={{ p: 0, minWidth: 0, textTransform: 'none' }}>
+            Edit
           </Button>
           {row.isActive ? null : <InactiveMark />}
         </Box>
@@ -284,8 +288,11 @@ function contactColumns(open: (contact: PartnerContact) => void): DataColumn<Par
       header: 'Contact',
       render: (row) => (
         <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
-          <Button variant="text" aria-label={`Edit ${row.name}`} onClick={() => open(row)} sx={{ p: 0, minWidth: 0, textTransform: 'none' }}>
+          <Box component={Link} to={`/partners/contacts/${row.id}`} aria-label={`Open ${row.name}`} sx={{ fontWeight: 700, color: 'inherit', overflowWrap: 'anywhere' }}>
             {row.name}
+          </Box>
+          <Button variant="text" aria-label={`Edit ${row.name}`} onClick={() => open(row)} sx={{ p: 0, minWidth: 0, textTransform: 'none' }}>
+            Edit
           </Button>
           {row.isActive ? null : <InactiveMark />}
         </Box>

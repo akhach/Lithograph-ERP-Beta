@@ -45,6 +45,8 @@ export type OrderListItem = {
   overdue: boolean;
   previewFileId: string | null;
   version: number;
+  agreedTotal?: number | null;
+  agreedCurrency?: string | null;
 };
 
 export type OrderListGroup = {
@@ -201,6 +203,45 @@ export type OrderDetail = {
   defaultDeadlineTime: string;
   images: OrderImage[];
   checklist: ChecklistItem[];
+  canApprovePrice?: boolean;
+  agreedPrice?: AgreedPrice | null;
+};
+
+export type AgreedPriceVersion = {
+  id: string;
+  sequence: number;
+  amount: number;
+  currency: string;
+  taxTreatment: string;
+  reason: string | null;
+  agreedAt: string;
+};
+
+export type AgreedPrice = {
+  sequence: number;
+  amount: number;
+  currency: string;
+  taxTreatment: string;
+  cancellationTreatmentPending: boolean;
+  history: AgreedPriceVersion[];
+};
+
+export type AgreedPriceInput = {
+  expectedSequence: number;
+  expectedOrderVersion: number;
+  amount: number;
+  currency: string;
+  taxTreatment: string;
+  reason: string | null;
+};
+
+export type ProjectAgreedPriceInput = {
+  expectedSequence: number;
+  expectedProjectVersion: number;
+  amount: number;
+  currency: string;
+  taxTreatment: string;
+  reason: string | null;
 };
 
 export type OrderCreate = {
@@ -273,6 +314,7 @@ export type OrderTypeOption = {
   name: string;
   isActive: boolean;
   version: number;
+  calculatorTemplateId?: string | null;
 };
 
 export type AssignmentCandidate = {
@@ -288,6 +330,7 @@ export type OrderDetailsClient = {
   finishOrder: (orderId: string, version: number) => Promise<OrderDetail>;
   reopenOrder: (orderId: string, version: number, reason: string) => Promise<OrderDetail>;
   cancelOrder: (orderId: string, version: number, reason: string) => Promise<OrderDetail>;
+  agreePrice?: (orderId: string, body: AgreedPriceInput, idempotencyKey: string) => Promise<OrderDetail>;
   listOrderTypes: () => Promise<OrderTypeOption[]>;
   listAssignmentCandidates: () => Promise<AssignmentCandidate[]>;
   searchCompanyContacts: (companyId: string, search: string, page: number, pageSize: number) => Promise<CompanyContactPage>;
@@ -330,6 +373,14 @@ export type ProjectDetail = {
   finishedChildCount: number;
   unfinishedChildCount: number;
   cancelledChildCount: number;
+  canApprovePrice?: boolean;
+  agreedPrice?: AgreedPrice | null;
+  receivable?: {
+    amount: number;
+    currency: string;
+    cancellationTreatment: string;
+    adjustments: { id: string; delta: number; reason: string; priceVersionId: string | null }[];
+  } | null;
 };
 
 export type ProjectListItem = {
@@ -402,6 +453,7 @@ export type ProjectClient = {
   finishProject: (projectId: string, version: number) => Promise<ProjectDetail>;
   reopenProject: (projectId: string, version: number, reason: string) => Promise<ProjectDetail>;
   cancelProject: (projectId: string, version: number, reason: string) => Promise<ProjectDetail>;
+  agreeProjectPrice?: (projectId: string, body: ProjectAgreedPriceInput, idempotencyKey: string) => Promise<ProjectDetail>;
   listAssignmentCandidates: () => Promise<AssignmentCandidate[]>;
   searchCompanyContacts: (companyId: string, search: string, page: number, pageSize: number) => Promise<CompanyContactPage>;
   uploadImage: (file: File) => Promise<UploadedImage>;
@@ -445,6 +497,8 @@ export const workClient: WorkClient & NewOrderClient & OrderTypeClient & Project
   finishOrder: (orderId, version) => apiRequest<OrderDetail>(`/api/work/orders/${orderId}/finish`, 'POST', { reason: '', version }),
   reopenOrder: (orderId, version, reason) => apiRequest<OrderDetail>(`/api/work/orders/${orderId}/reopen`, 'POST', { reason, version }),
   cancelOrder: (orderId, version, reason) => apiRequest<OrderDetail>(`/api/work/orders/${orderId}/cancel`, 'POST', { reason, version }),
+  agreePrice: (orderId, body, idempotencyKey) =>
+    apiRequest<OrderDetail>(`/api/work/orders/${orderId}/agreed-price`, 'POST', body, { 'Idempotency-Key': idempotencyKey }),
   listOrderTypes: () => apiRequest<OrderTypeOption[]>('/api/work/order-types', 'GET'),
   listAssignmentCandidates: () => apiRequest<AssignmentCandidate[]>('/api/work/assignment-candidates', 'GET'),
   searchCompanyContacts: (companyId, search, page, pageSize) => {
@@ -498,6 +552,8 @@ export const workClient: WorkClient & NewOrderClient & OrderTypeClient & Project
   finishProject: (projectId, version) => apiRequest<ProjectDetail>(`/api/work/projects/${projectId}/finish`, 'POST', { reason: '', version }),
   reopenProject: (projectId, version, reason) => apiRequest<ProjectDetail>(`/api/work/projects/${projectId}/reopen`, 'POST', { reason, version }),
   cancelProject: (projectId, version, reason) => apiRequest<ProjectDetail>(`/api/work/projects/${projectId}/cancel`, 'POST', { reason, version }),
+  agreeProjectPrice: (projectId, body, idempotencyKey) =>
+    apiRequest<ProjectDetail>(`/api/work/projects/${projectId}/agreed-price`, 'POST', body, { 'Idempotency-Key': idempotencyKey }),
   createOrderType: (name, isActive) =>
     apiRequest<OrderTypeOption>('/api/work/order-types', 'POST', { name, isActive }),
   updateOrderType: (orderType, name, isActive) =>

@@ -19,7 +19,8 @@ public sealed class CreateOrderWorkflow(
     IWorkAdministration work,
     IWorkImageFiles imageFiles,
     IStoredFileFault faults,
-    ICompanyProfile company)
+    ICompanyProfile company,
+    OrderView views)
 {
     public async Task<OrderResponse> CreateAsync(Caller caller, OrderWrite request, Guid idempotencyKey, CancellationToken cancellationToken = default)
     {
@@ -50,7 +51,7 @@ public sealed class CreateOrderWorkflow(
                 faults.BeforeLifecycleCommit();
                 return new IdempotencyOutcome(WorkResources.Order, staged.OrderId);
             },
-            work.GetOrderAsync,
+            (orderId, token) => views.ReadAsync(caller, orderId, token),
             cancellationToken);
     }
 
@@ -70,7 +71,7 @@ public sealed class CreateOrderWorkflow(
         OrderResponse order;
         try
         {
-            order = await work.GetOrderAsync(resource.ResourceId, cancellationToken);
+            order = await views.ReadAsync(caller, resource.ResourceId, cancellationToken);
         }
         catch (RequestException exception) when (exception.Code == ErrorCodes.NotFound)
         {

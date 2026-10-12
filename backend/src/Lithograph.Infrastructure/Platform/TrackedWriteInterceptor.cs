@@ -1,5 +1,6 @@
 using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules;
+using Lithograph.Domain.Modules.Calculation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
@@ -48,6 +49,43 @@ public sealed class TrackedWriteInterceptor(CommandGate gate) : SaveChangesInter
             if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
             {
                 continue;
+            }
+
+            if (entry.Entity is IImmutablePosting && entry.State is EntityState.Modified or EntityState.Deleted)
+            {
+                throw new ModuleWriteException("A posted price version or adjustment cannot be changed or deleted.");
+            }
+
+            if (entry.Entity is CalculatorTemplateVersion version && entry.State is EntityState.Modified or EntityState.Deleted)
+            {
+                var original = entry.Property(nameof(CalculatorTemplateVersion.Status)).OriginalValue as string;
+                if (entry.State == EntityState.Deleted || original is CalculationRules.Retired)
+                {
+                    throw new ModuleWriteException("A published calculator version cannot be changed or deleted.");
+                }
+
+                if (original is CalculationRules.Published)
+                {
+                    if (version.Status != CalculationRules.Retired)
+                    {
+                        throw new ModuleWriteException("A published calculator version cannot be changed or deleted.");
+                    }
+
+                    foreach (var property in entry.Properties)
+                    {
+                        if (!property.IsModified)
+                        {
+                            continue;
+                        }
+
+                        if (property.Metadata.Name is nameof(CalculatorTemplateVersion.Status) or nameof(CalculatorTemplateVersion.RetiredAt))
+                        {
+                            continue;
+                        }
+
+                        throw new ModuleWriteException("A published calculator version cannot be changed or deleted.");
+                    }
+                }
             }
 
             var module = ModuleIdentity.Of(entry.Entity.GetType());

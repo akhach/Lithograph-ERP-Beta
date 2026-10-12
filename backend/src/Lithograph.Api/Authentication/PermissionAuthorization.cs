@@ -28,6 +28,16 @@ public static class WorkPolicies
     public const string AssignTeam = "work.assign_team";
 }
 
+public static class PurchasingPolicies
+{
+    public const string ReadPrices = "purchasing.read_supplier_prices";
+}
+
+public static class CalculationPolicies
+{
+    public const string ReadTemplates = "calculation.read_templates";
+}
+
 public static class PartnerPolicies
 {
     public const string View = "partners.view_partners";

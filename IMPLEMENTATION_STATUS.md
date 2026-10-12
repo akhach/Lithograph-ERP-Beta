@@ -1,14 +1,414 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 11 October 2026 (W9).
+Last updated: 13 October 2026 (C6 designer and explicit test).
 
 ## Current slice
 
-**W9 — Projects workspace: complete.** The Projects placeholder is a searchable, server-paged list. Authorized users can create a project in the full three-column workspace and open that workspace again for an existing project. Q-03 is resolved by A-PRJ-05 and A-PRJ-06 in decision-register revision 2.5. The simplified project layout stays rejected. Pricing, payments, calculators, reports, Explorer integration, and partner history were not added. No development projects were seeded. This is not production-ready.
+**C6 — Calculator designer: implemented.** The Settings → Calculator page is a three-pane designer: components, template layout, and field settings, each scrolling on its own. It reuses the C5 draft, version, unit, binding, permission, and publication mechanisms and engine 2.0. Check formula and Test calculation (A-CAL-19) call the server against the identified draft token and write nothing. Sample inputs and results stay in the browser. A dirty draft must be saved or discarded before a test. Displayed formulas use field keys; stored formulas keep `{fieldId}`. Renaming a key updates the displayed formulas. This is not production-ready. C7 is not started. Q-42(b), Q-44, Q-06, Q-12, Q-14 matching, and Q-26 stay open. C7 still waits on W4, Q-12, Q-26, Q-44, Q-14 for matching beyond manual selection, Q-42(b), and P-34. S1 is already complete.
 
-Q-10 and Q-11 stay open. A cancelled child still blocks project finish, and the screen explains that block. Child orders are not reassigned between projects. P-27 stays a proposal. P3 is the next plan slice and was not started. W10 still waits on Q-23.
+No new migration. Both beta databases stay at `20261012182239_AllowOrderTypeCalculatorLinks`.
 
-The development director was kept. A recount through the existing development context, while the Development API was already serving `lithograph_beta_dev`, read 1 user (`director`, active, normalized `DIRECTOR`), 1 session, 0 employees, 0 stored files, 0 companies, 0 contacts, 0 idempotency records, 0 order types, 0 projects, 0 orders, 0 team rows, 0 activity rows, 0 folder links, 0 image attachments, 0 checklist items, 0 checklist assignments, 0 reference counters, 31 permissions, 31 Director role assignments, and 6 access-history rows, all `role.catalog_synchronized`. `company.profile` is still Lithograph, `#000032`, `#FF3700`, Asia/Yerevan, 18:00, version 1, no logo. That database has 12 applied migrations. The latest is `20261011172655_AddProjectFolderLinks`. `D:\LithographBetaFiles\dev` has 0 files. `GET /health/live` returned 200 `{"status":"Healthy","checks":[]}`. `GET /health/ready` returned 200 with the database check Healthy. The Development API is `http://localhost:5180`. The user's Vite server on `http://localhost:5173` was left running.
+### Passed checks
+
+- `dotnet test Lithograph.slnx --artifacts-path .test-out-c6 --filter "FullyQualifiedName~Calculation|FullyQualifiedName~Catalog|FullyQualifiedName~Architecture|FullyQualifiedName~LockPlan"` — UnitTests 94 passed, IntegrationTests 31 passed, 0 failed. `DraftCheckAndTest_DoNotWrite_AndHideRestrictedResults` is included: a bad formula does not save; a successful check does not rename the template; a stale test token returns 409; missing width leaves the area missing with “A required input has no value.”; height `0` returns `DIVISION_BY_ZERO` and a null value; `0.00000001` stays fixed-point text; a design-only response omits the pinned rate and the derived price; overriding a rate or a calculated field returns 400; after a Director release, a caller who can see selling price sees the rounded price and still does not see the pin.
+- `dotnet build Lithograph.slnx --artifacts-path .test-out-c6` — succeeded, 0 warnings, before the Development API was restarted.
+- Frontend, before the key-rename adjustment: `npm run typecheck`, `npm run lint` (`eslint . --max-warnings 0`), `npm test` (29 files, 156 tests), and `npm run build` all passed.
+- Frontend, after the key-rename adjustment: `npm run typecheck` and `npm run lint` passed again. `npm test -- src/app/calculation` passed 4 tests (formula text and the designer component tests). The full frontend suite and production build were not re-run after that adjustment.
+- Development API restarted with `dotnet run --project backend\src\Lithograph.Api\Lithograph.Api.csproj --launch-profile http --no-build`. `GET http://localhost:5180/health/live` returned 200. Anonymous `GET /api/calculation/templates` returned 401. A recount after that restart: 1 user, 0 companies, 0 catalog items, 0 orders, 0 projects, 0 agreed prices, 0 quotations, 0 internal rates, 0 obligations, 0 templates, 0 unit codes, 36 permissions. The browser session did not write development templates.
+- `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed before the isolated browser session (1 integration test, artifacts `.test-out-c6-fresh`). It has not been re-run since that session, so `lithograph_beta_test` still has the isolated director and the “Sheet area” draft.
+- Isolated browser session at `http://localhost:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only): a draft named “Sheet area” was created; Check formula on `width /` showed “The formula could not be read.” and left the draft in place; Save stored area and ratio as `{fieldId}`; renaming the width key to `span` changed the displayed formulas to `span * height` and `span / height` while the stored field id stayed `f01a131dafde17d37bf4d8a5ab5c7c2bb`; an unsaved name blocked Test calculation with “Save or discard unsaved changes before testing.” and Discard restored “Sheet area”; choosing Orders opened “You have unsaved changes” and Stay kept the draft; Test calculation with Width 8 and Height 2 showed “Test calculation”, Area 16, and Ratio 4. At an emulated 1366×768 viewport, `documentElement.scrollWidth` equaled `clientWidth` (1366). That is a DOM measurement, not a screenshot.
+
+### Implementation failures
+
+No automated test is failing. The key-rename handler was adjusted during the slice so a key change updates displayed formulas while stored formulas keep the field id; the later browser save confirmed that. No remaining product defect was identified in the checks that finished.
+
+### Browser flows not evidenced
+
+The isolated session did not publish a template, revise a published template, or show that the published version stayed unchanged. It did not run the missing-input or division-by-zero cases in the test dialog, create a design-only user, show a restricted value staying hidden, exercise release authorization, or show a stale-token conflict. Keyboard access and scrolling in all three panes were not demonstrated. The 1920×1080 viewport was not checked. Those gaps are unverified behavior, not a recorded product failure. The integration test covers the missing input, division by zero, fixed-point text, stale token, and restricted-result hiding on the server.
+
+### Screenshots
+
+Unavailable. The repository has no reusable headless screenshot script from earlier slices, so no further capture was attempted. The Cursor browser file `c6-test-1366.png` is 238×221 pixels and is not full-resolution evidence. It is not in the repository. Visual acceptance is not claimed.
+
+Changed files for C6: `CalculationAdministration.Test.cs`, `CalculationAdministration.cs`, `CalculationContracts.cs`, `CalculationController.cs`, `CalculationTemplateTests.cs`, `formulaText.ts`, `formulaText.test.ts`, `calculationClient.ts`, `CalculatorDesignerPage.tsx`, `CalculatorDesignerPage.test.tsx`, `SettingsFrame.tsx`, `AppRoutes.tsx`, this status, `docs/spec/04_IMPLEMENTATION_PLAN.md`, and `docs/spec/modules/calculation.md`.
+
+## C5 — Calculator templates and versions
+
+**C5 — Calculator templates and versions: complete as a backend foundation.** Templates have Draft, Published, and Retired versions. Publishing validates with engine 2.0 and retires the previous published version in the same command. This is not production-ready. C6 later added the designer. There is no order-calculation endpoint.
+
+Recorded approvals: P-32, Q-39, Q-40, Q-41, and Q-43 (A-CAL-15…18), and Q-42(a) (A-CAL-19). Q-42(b), Q-44, Q-06, Q-12, Q-14 matching, and Q-26 stay open. C7 also waits on W4, Q-12, Q-26, Q-44, Q-14 for matching beyond manual selection, Q-42(b), and P-34. S1 is already complete.
+
+`calculation.design_templates` and `calculation.publish_templates` are enforced. Catalog sync grants them only to the protected Director role. An administrator who holds one can grant it later. Unit administration and release authorization require active Director membership. `calculation.use` and `sales.agree_price` stay separate. `calculation.use` is not enforced on these endpoints.
+
+Migrations, reviewed before they were applied to `lithograph_beta_dev` and `lithograph_beta_test` only:
+
+- `20261012180905_AddCalculatorTemplates` creates the `calculation` schema: unit codes, templates, versions, elements, and release authorizations. It adds the order-type foreign key. It does not insert templates, rates, or prices. Database triggers allow a published version to become retired, and reject other changes to published or retired versions, their elements, and their releases. Unit codes cannot be deleted.
+- `20261012182239_AllowOrderTypeCalculatorLinks` drops the placeholder check that kept `work.order_types.calculator_template_id` null. `Down` was not run.
+
+Both databases are at `20261012182239_AllowOrderTypeCalculatorLinks`. After the Development API restarted and synchronized the catalog, development still has 1 user and 0 companies, catalog items, orders, projects, agreed prices, quotations, internal rates, obligations, templates, and unit codes. Permissions are 36. The Director role holds the two new permissions. No other role does. `D:\Lithograph ERP` was not changed.
+
+Commands, from `D:\Lithograph ERP Beta\backend`, with `ConnectionStrings__Lithograph`, `ASPNETCORE_ENVIRONMENT`, `ASPNETCORE_URLS`, `Files__StoragePath`, `NUGET_PACKAGES`, and `LITHOGRAPH_MIGRATION_TARGET` cleared in the same command:
+
+- `dotnet test Lithograph.slnx --artifacts-path .test-out-c5` — UnitTests 261 passed, IntegrationTests 157 passed, 0 failed, 0 skipped. That includes the engine regressions, the architecture tests, `CatalogParameterTests`, and `CalculationTemplateTests`.
+- The Development API was stopped only for the earlier migration build, then started again with `dotnet run --project backend\src\Lithograph.Api\Lithograph.Api.csproj --launch-profile http`. `GET /health/live` returned 200. This pin check did not restart it and did not add a migration.
+
+A catalog version referenced by a draft, published, or retired template is used (A-CAT-03, A-CAL-12). Changing its type or unit through the catalog API saves a new version and leaves the pinned row unchanged. Label, required, and sort order still change on that row. A draft that still pins the older version must be reviewed and rebound before publication. Rebinding changes the release hash, which includes the pinned catalog type and unit, so that output needs a new Director authorization (A-CAL-17). Removing a pinned field archives it. Save, publish, revise, and release take the catalog category lock, then the template lock, then the unit lock. Create takes the catalog category lock and then the unit lock.
+
+The C5 correction, still without a migration, closes four implementation gaps and records Q-42(a) as A-CAL-19. Constant, default, and pinned numbers are returned as invariant fixed-point text, so a value such as `0.00000001` can be saved and submitted again unchanged. A supplier-quotation or internal-rate slot requires `supplier_price` even when its declared class is omitted or weaker, and that requirement follows every dependency and branch (A-CAL-09, P-32). A unit retirement and a first publication of that code take the same unit lock; if retirement commits first, publication rejects the code, and if publication commits first, the published binding stays usable after retirement (A-CAL-16). A release hash includes the engine major. Engine version stays 2.0. An engine-major change requires a new Director authorization before the affected draft can be published; an already published version keeps its authorization (A-CAL-17). The designer Test calculation button was not built in this correction. C6 later added it.
+
+Commands, from `D:\Lithograph ERP Beta\backend`, with the same environment variables cleared:
+
+- `dotnet test Lithograph.slnx --artifacts-path .test-out-c5 --filter "FullyQualifiedName~Calculation|FullyQualifiedName~Catalog|FullyQualifiedName~Architecture|FullyQualifiedName~LockPlan"` — UnitTests 94 passed, IntegrationTests 30 passed, 0 failed, 0 skipped. That includes the new decimal, rate-source, unit-lock, and engine-major regressions, the earlier template and catalog tests, the engine tests, and the architecture tests.
+- `dotnet build Lithograph.slnx --artifacts-path .test-out-c5 --no-restore` — succeeded, 0 warnings, 0 errors.
+
+No database migration was added. Development data was not changed. The Development API was not restarted for this correction. `D:\Lithograph ERP` was not changed.
+
+**C6 is the current slice.** Q-42(a) is recorded as A-CAL-19. Q-42(b), Q-44, the recoverable-tax remainder of Q-05, Q-06, Q-10, Q-11, Q-12, Q-14 matching, Q-26, and Q-33 stay open. W10 still waits on Q-23. W8's normal-mouse drag check is still pending.
+
+## C4 — Formula engine
+
+**C4 — Formula engine: complete as a pure library.** `Lithograph.Application/Modules/Calculation/Engine` compiles and evaluates calculator formulas (A-CAL-07…13, P-39…P-43). Engine version is 2.0. Q-38 is resolved. C5 later added template persistence. The engine itself has no UI.
+
+The C4 correction changes three behaviors, so the major version moved from 1.0 to 2.0 (`modules/calculation.md` §4). Canonical text keeps nested comparisons parenthesized, and a formula whose stored form would exceed 4,000 characters is rejected. Negative-digit rounding uses the exact remainder instead of dividing by the power of ten first. An invalid input keeps that input as its error origin through later fields, and projection hides that origin when the caller cannot see it. A compiled program's evaluation order and a unit's factors are not mutable aliases.
+
+The catalog is the 17 names in A-CAL-07. COUNT is omitted. POWER accepts whole exponents only, within ±1,000. MOD follows the divisor's sign, and `%` is not in the grammar. Calculator number inputs declare 0–8 decimal places and reject excess precision. Other modules keep A-PUR-15, A-PUR-18, and A-PRC-15. Structural limits are checked before evaluation; value-dependent limits are checked during evaluation (`docs/spec/modules/calculation.md` §8). Each calculated field is evaluated at most once per evaluation. SQRT returns `NUMERIC_CONVERGENCE` when it does not converge within 100 steps. Hidden dependencies do not appear in the pure projection: "Awaiting price selection" is used only when the caller may know about that rate input (P-42).
+
+Changed prerelease expectations are listed in `backend\tests\Lithograph.UnitTests\Calculation\CalculationEngineTests.cs`. Template-definition tests and `OrderCalculatorEvaluation` were not ported; template behavior is covered by the C5 tests. The C4 correction run at the time was 77 calculation and architecture unit tests and a backend build. Those tests are included in the C5 suite above.
+
+## C3a — Fractional supplier quantities
+
+**C3a is complete.** Quoted batch quantity and quantity-range bounds follow A-PUR-18. A present quantity is a decimal from 0.000001 through 999,999,999,999 with at most six decimal places. More decimal places, zero, negatives, exponents, and thousands separators are rejected and are not rounded or truncated. The range end still cannot be below the start. Work-order quantities stay whole numbers from 1 through 1,000,000. This is not production-ready.
+
+`20261012142241_AllowFractionalSupplierQuantities` drops and re-adds the three quantity check constraints on `purchasing.supplier_quotation_versions`. It does not change rows, and it does not edit the applied C3 migration. The range-order check is unchanged. `Down` restores the whole-quantity checks and fails if a fractional quantity is stored. It was not run. The SQL was reviewed, then applied to `lithograph_beta_dev` and `lithograph_beta_test`.
+
+Before the migration, both databases were at `20261012123448_AddSupplierQuotations` and had no quotation versions. After it, both are at `20261012142241_AllowFractionalSupplierQuantities`. Development still has one user and no companies, catalog items, orders, projects, agreed prices, quotations, internal rates, or obligations. The test database still has none of those rows. `D:\Lithograph ERP` was not changed.
+
+Purchasing unit tests passed 4, and the purchasing integration tests passed 3, including API rejection of excess precision and a direct SQL insert of `2.5000000` rejected by `purchasing_supplier_quotation_versions_batch_ck`. Frontend typecheck, lint, 152 tests, and the production build passed. Those checks belong to C3a. The formula engine was added later; see the current slice.
+
+## Calculator foundation review (C4–C7) — documents only
+
+No code, migration, database, permission, or development data changed in that review. `D:\Lithograph ERP` was read and not modified, built, or run.
+
+Recorded approvals from the review: fractional supplier quantities (A-PUR-18) and the calculator rules A-CAL-07…14, which resolve Q-15. The C4 task later resolved Q-38 and confirmed P-39…P-43. The C5 task later confirmed P-32 and resolved Q-39, Q-40, Q-41, and Q-43. The C5 correction later resolved Q-42(a) (A-CAL-19). The beta catalog is the 17 names in A-CAL-07. The prerelease source catalog still has 18, including COUNT. C6 has no preview (A-CAL-14). Q-42(b) and Q-44 stay open.
+
+Fractional supplier quantities were implemented afterwards as C3a. The engine was implemented afterwards as C4.
+
+## Previous slice
+
+**C3 — Supplier prices and internal rates: complete.** Purchasing → Supplier prices records manual supplier quotations and separate machine and labor rates (A-PUR-02, A-PUR-10…17). A quotation stores the supplier’s amount, price basis, currency, tax treatment, dates, and quantity facts. Recording it creates no actual cost and no payable. Revising a quotation adds a version and leaves the earlier version in history. Adding a quotation creates a different quotation, so overlapping quotations stay listed and are not ranked. Internal rates have a currency and a price basis and no supplier or supplier tax treatment. This is not production-ready.
+
+C2 was already complete. The C3 portions of Q-05, Q-14, and Q-32 are recorded as A-PUR-10…17. Recoverable-tax cost treatment stays open for B1. Quantity-break matching and price-basis conversion stay open for C7. Display rounding for currencies other than AMD stays open. Customer agreed prices stay AMD-only (A-PRC-15). Q-10, Q-11, and Q-33 stay open. Q-15 was later resolved by the calculator review (A-CAL-07…14). W10 still waits on Q-23. W8's normal-mouse drag check is still pending. C3a later implemented A-PUR-18. C4 later implemented the formula engine. C5 later implemented calculator templates. The C5 correction later resolved Q-42(a) (A-CAL-19). C6 later implemented the designer and the explicit test action; its browser screenshots are not evidenced. B1 still waits on the recoverable-tax remainder of Q-05.
+
+The development director, development business data, and `D:\Lithograph ERP` were not changed. The migration inserts no quotations or rates. Browser evidence used `lithograph_beta_test` only.
+
+### Quotations, rates, and history
+
+The purchasing module owns schema `purchasing`. `purchasing.view_supplier_prices` reads quotations, internal rates, and history. `purchasing.manage_supplier_prices` creates and revises them. A caller with either permission can read. Writes require manage, on the endpoint and again in the service. Catalog synchronization adds the new permission only to the Director role. Existing staff roles are not changed. Anonymous calls are 401. A missing permission is 403.
+
+A quotation needs an active supplier and either a catalog item or a specification. The supplier and item do not change on a later version. Commercial terms can. The only source C3 accepts is `quotation`. A purchase-sourced price is rejected until that link exists. Tax treatment is `included`, `excluded`, or `unknown`, required, with nothing preselected. Unknown is not zero, and C3 does not add or subtract tax. Currency is one of AMD, USD, EUR, RUB, GBP, and CNY. A foreign-currency amount stays in that currency. There is no AMD equivalent and no mixed-currency total.
+
+Amounts are positive decimals with at most six decimal places, up to 999,999,999,999.999999. The API reads the amount as text and rejects excess precision before storage. The column is unconstrained `numeric`, with a check that the value is inside that bound and `scale(amount) <= 6`, so the database does not round a rejected value into a stored one. The same bound applies to internal rates. This is not the whole-AMD customer-total rule (A-PRC-15).
+
+Quoted batch quantity and quantity-range ends, when present, follow A-PUR-18 as implemented in C3a: 0.000001 through 999,999,999,999, at most six decimal places, with no truncation. The work-order cap of 1,000,000 is not reused. A missing range bound means that bound was not recorded. It does not mean an unlimited range. A stored batch quantity makes the amount a batch total. An empty batch quantity makes the amount a unit rate. Nothing converts one into the other. Read-only amounts drop trailing fractional zeros and keep every other digit. The only compact unit wording is the exact basis `per sheet` on a batch quantity and the exact basis `per hour` on a unit rate. Any other basis is shown as recorded.
+
+Valid-from and valid-to are optional inclusive dates. The end cannot precede the start. A missing date is shown as validity that was not recorded. Overlapping quotations are separate rows. The list is ordered by supplier and then quotation, not by amount. Each save inserts a new immutable version. The current version is the highest sequence. The header version is the concurrency token, and a stale save returns 409. An earlier version remains and is labeled as an earlier version.
+
+An internal rate is machine or labor. Editing it adds a version. It has no supplier, tax treatment, source, batch, or quantity range.
+
+A quotation response exposes only the supplier id, supplier name, and whether that supplier is active, plus the item id and item name when a catalog item is attached. It does not include phone, email, stage, contacts, or catalog field values. Supplier and item selectors are not a substitute for partner or catalog permission. Supplier options require `partners.view_partners` and return id, name, and active. Item options require `catalog.view_parameters` or `catalog.manage_parameters` and return id and name. A price filter that names an unknown supplier or item returns an empty page. It does not reveal whether that partner or item exists.
+
+Purchasing → Supplier prices is the second tab of `/purchasing`. Add quotation and Revise quotation are different actions. Cancel discards without saving. Close is a button named Close. A dirty draft asks before another quotation, another rate, another tab, or leaving the page. The Purchases tab is still not built.
+
+### Migration
+
+`20261012123448_AddSupplierQuotations` creates empty `purchasing.supplier_quotations`, `purchasing.supplier_quotation_versions`, `purchasing.internal_rates`, and `purchasing.internal_rate_versions`. Amount and quantity columns are unconstrained `numeric` with the scale and bound checks above. Currency, tax, source, validity order, and range order are checked. Version rows reference their headers with restrict. A quotation references `partners.companies` and, when set, `catalog.catalog_items`, both restrict. The migration inserts no business rows. The SQL was reviewed, then applied to `lithograph_beta_test` and `lithograph_beta_dev`. The test database was already at this migration when `database update` ran. `Down` was not run.
+
+The Development API was restarted on this build. Anonymous `GET /api/purchasing/quotations` returns 401. No development business records were created.
+
+### C3 checks
+
+Backend builds and tests used an artifacts directory because a Development API was running. That directory was removed afterward. The test database was `lithograph_beta_test`.
+
+| Check | Result |
+|---|---|
+| Unit suite | `dotnet test` on `Lithograph.UnitTests` passed — 182, 0 failed, from an artifacts directory inside `backend` |
+| Integration suite | `dotnet test` on `Lithograph.IntegrationTests` passed — 141, 0 failed. Includes fractional and excess-precision rejection, zero and negative rejection, currency rejection, unknown tax, equal and open-ended dates, two overlapping batch quotations kept as different bases, revision history with the earlier version no longer current, a stale save returning 409, an inactive supplier name kept on the existing quotation, internal rates without tax or supplier fields, search past the first page, and 401 and 403 |
+| Frontend | Superseded by the C3 correction run below. The first C3 run passed 27 files and 149 tests, then built `dist/assets/index-Be93XRFa.js` at 871.93 kB, gzip 255.21 kB |
+| Browser | Replaced by the C3 correction captures below. The earlier captures showed the previous filled buttons and untrimmed amounts |
+
+### Limitations
+
+Purchases, purchase-sourced quotations, payables, payments, warehouse movement, calculator integration, tax calculation, currency conversion, and automatic price comparison are not in this slice. Fractional supplier quantities were added in C3a (A-PUR-18). A future calculation must confirm the cost basis before use (A-PUR-11); that confirmation is not a screen in C3. Display rounding for currencies other than AMD stays open. Not production-ready.
+
+### C3 corrections
+
+Reading and recording are separate permissions. Quotation names are text buttons. Batch totals, unit rates, batch quantities, and applicable ranges are labeled. Trailing zeros are removed only in read-only display. The editor panel scrolls, and Save, outlined Cancel, and Close stay reachable. No quantity migration was added. The formula engine had not been started when these corrections were recorded.
+
+| Check | Result |
+|---|---|
+| Unit suite | `dotnet test` on `Lithograph.UnitTests` passed — 182, 0 failed |
+| Integration suite | `dotnet test` on `Lithograph.IntegrationTests` passed — 141, 0 failed. A view-only user can read quotations, versions, and internal rates, and receives 403 for every create and revise. A manage user can write and still receives 403 for the supplier and item directories without partner or catalog permission |
+| Frontend | `npm run typecheck` passed. `npm run lint` passed. `npm test` passed — 27 files, 151 tests. `npm run build` succeeded, with the existing chunk-size warning. The JS chunk is 875.03 kB, gzip 256.15 kB (`dist/assets/index-OPtb5vg8.js`) |
+| Browser | Isolated Testing API on `http://127.0.0.1:5181` and Vite on `http://127.0.0.1:5174`. The Director list shows `70,000 AMD · Batch total` with `5,000 sheets`, `12.5 AMD · Batch total` with `Batch quantity: 2,500` and `Basis: coated stock`, and `100,000 USD · Batch total` with `10,000 sheets`. Internal rates show `4.5 EUR/hour` and `1.123456 USD · Unit rate`. The stored rate field still contains `4.500000`. At 1366×768 the editor panel scrolls (1539 by 674) and at 1920×1080 it scrolls (1518 by 986). Every field, the history, and the validation message are reachable. Save, outlined Cancel, and Close stay in view. A view-only account sees the amounts and history, with no Add, no Save, and no supplier directory filter |
+
+After those captures, the Testing API and the port 5174 Vite server were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed and left `lithograph_beta_test` setup-required with zero users. The Development API was restarted on this build. `GET /health/live` and `GET /health/ready` returned 200, and an anonymous quotation request returned 401. Vite on port 5173 was left running. The development image directory was not used. `D:\Lithograph ERP` was not modified.
+
+Screenshots, measured with `System.Drawing`: `quotations-1366.png` 1366×768 (68,549 bytes), `quotations-1920.png` 1920×1080 (71,915 bytes), `rates-1366.png` 1366×768 (40,854 bytes), `rates-1920.png` 1920×1080 (44,878 bytes), `quotation-editor-1366.png` 1366×768 (79,648 bytes), `quotation-editor-1920.png` 1920×1080 (94,392 bytes), and `quotations-view-only-1366.png` 1366×768 (77,780 bytes), under `frontend/evidence/c3/`.
+
+At the time of the C3 corrections, Q-15 was open and C4 was not unblocked. The later calculator review changed that; see the top of this file.
+
+## C2 — Materials and services items; parameter designer UI: complete
+
+An item stores its values according to its category (A-CAT-02). Edit values changes the item. Parameter definitions stay on Settings → Parameters; Purchasing does not add a second designer. A paper category filter shows no service rows. Required fields, types, units, choices, and defaults are enforced on the server. An archived field's value stays readable and cannot be edited. A newer field version does not rewrite or reinterpret values stored on the older version (A-CAT-03). No printing catalogue is installed. This is not production-ready. C3 later added supplier prices on the same Purchasing page.
+
+The development director, development business data, and `D:\Lithograph ERP` were not changed. The migration inserts no items. Browser evidence used `lithograph_beta_test` only.
+
+### Items and values
+
+The catalog module still owns schema `catalog`. Reading items uses `catalog.view_parameters` or `catalog.manage_parameters`. Creating and editing items requires `catalog.manage_parameters`, on the endpoint and again in the service. Anonymous calls are 401. A missing permission is 403.
+
+An item is created in one category. That category does not change afterward. A request that names a different category is rejected and leaves the saved values where they are. There is no approved way to move an item's values to another category. The category's kind comes from the category, so a material category cannot list a service item.
+
+Each saved value is stored on the field version that is current when it is saved. One item has at most one value on a version. A later type or unit version leaves the older row on the older version, with that version's unit and choices. The editor shows that older row read-only. Saving onto the older version is rejected. The new version starts without a copied number. Changing the item's current value updates only that current row. It does not rewrite older rows.
+
+An omitted current field with no saved value uses the definition default when that default still matches the current version. An explicit empty value does not substitute the default. A required current field with no value is rejected. An archived field is not required on a later save, and a request that tries to change it is rejected. Its stored value remains.
+
+Numbers, dimensions, text, yes/no, and choices use the same checks as field definitions. A choice must be an active choice on that version. The choice already stored may stay when that choice has been archived. A new selection of an archived choice is rejected.
+
+Item lists and category selectors search and page on the server. The search covers the whole match set, not only the current page. Page size is 50 or 100. Kind and category filters run before the page slice.
+
+All item writes take the same Catalog advisory lock as definition edits, then check the item version. A mismatch is 409 `CONCURRENCY_CONFLICT`. An item save does not change the category version. A definition edit does not change the item version. A category that has items is archived rather than deleted, including when it has no fields.
+
+Purchasing → Materials & services is `/purchasing`. It has the category filter, search, pager, New item, and Edit values. Edit values has an outlined Cancel and a Close button. Cancel restores the saved values and does not save. Choosing another item, closing, or leaving while the draft is dirty asks first, using the same unsaved-changes dialog as orders. Add parameter opens Settings → Parameters. Category and field reorder controls are named buttons. Purchases was still not built in C2. There is no live-preview designer and no drag reorder.
+
+### Migration
+
+`20261012103348_AddCatalogItems` adds nullable `item_id` on `catalog.field_values` and creates empty `catalog.catalog_items`. The item foreign keys are restrict. A partial unique index allows one value per item per field version. Existing values with no item are unchanged. Checks cover the item name length and a version greater than zero. The migration inserts no business rows. The SQL was reviewed, then applied to `lithograph_beta_test` and `lithograph_beta_dev`. `Down` was not run.
+
+The Development API was restarted on this build. It serves the catalog routes. Anonymous calls to the category, item, and category-option routes return 401. No development business records were created.
+
+### C2 checks
+
+Backend builds and tests used an artifacts directory because a Development API was running. That directory was removed afterward. The test database was `lithograph_beta_test`.
+
+| Check | Result |
+|---|---|
+| Integration suite | `dotnet test` on `Lithograph.IntegrationTests` passed — 139, 0 failed. Includes category filtering that hides a service item, required-field rejection, a default applied when the field is omitted, a partial dimension rejected, an unknown choice rejected, an older version left unchanged when a new unit version is saved, rejection of a save onto that older version, an archived value remaining readable, a category change rejected with the values left in place, a stale item save returning 409, search finding an item that was past the first page, category-option search past the first page, 401, and 403 |
+| Unit suite | `dotnet test` on `Lithograph.UnitTests` passed — 179, 0 failed, from an artifacts directory inside `backend` |
+| Frontend | `npm run typecheck` passed. `npm run lint` (`eslint . --max-warnings 0`) passed. `npm test` at the default timeout failed 2 existing order-details tests: one reached the 5 second limit, and the next test in that file then saw overlapping typing. That file passed alone (12 tests). `npx vitest run --testTimeout=20000` then passed 26 files, 141 tests. `npm run build` succeeded. The production build reports the existing chunk-size warning. The JS chunk is 844.17 kB, gzip 249.23 kB (`dist/assets/index-D4UAqpZZ.js`) |
+| Browser | Isolated Testing API on `http://127.0.0.1:5181` and Vite on `http://127.0.0.1:5174`. The Director opened Purchasing → Materials & services, filtered to Paper, and opened Edit values for Offset paper. The list showed Offset paper and Coated paper, both Material / Paper. Wire binding was not in that list. The editor showed Length (archived) as 12 mm · version 1, Weight 80 gsm, Sheet size 640 × 900 mm, Finish Uncoated, and Recycled No, with Save values |
+
+After those captures, the Testing API and the port 5174 Vite server were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed and left `lithograph_beta_test` setup-required with zero users. `GET /health/live` and `GET /health/ready` on the Development API returned 200. Ports 5180 and 5173 were left running. The development image directory was not used.
+
+The order-details suite failure above was a leaked keystroke timer, not an order bug. `userEvent.setup({ delay: null })` in that file removes the per-character timer. A later `npm test` with the default timeout passed 26 files and 142 tests. The same isolated browser pass then confirmed Cancel, Close, and the unsaved-changes dialog, and replaced the two purchasing screenshots. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed again afterward.
+
+Screenshots, measured with `System.Drawing` after Cancel and Close were added: `items-1920.png` 1920×1080 (45,676 bytes) and `items-1366.png` 1366×768 (40,999 bytes), under `frontend/evidence/c2/`. Headless Chrome captured them at those viewport sizes with device scale 1. The workspace ran from 279.5 px to 729 px at both sizes. Save values and Cancel ended at 720 px, and Close stayed inside the top of the editor. At 1366×768 that is inside the viewport. Both show the populated list and the open editor.
+
+### Limitations
+
+Supplier prices, purchases, warehouse movements, calculator formulas, financial changes, and automatic order pricing are not in this slice. An item cannot be moved to another category. Old numeric values are not converted when a new field version uses another unit. Formula and report use is not detected until C5. Item names are not required to be unique. Items are not archived or deleted in this slice. Not production-ready. Stopped after C2.
+
+## C1 — Parameter categories and field definitions: complete
+
+Materials and services use configurable categories and field definitions (A-CAT-01, A-CAT-03). A field keeps its id when its label or order changes. Removing a used field archives the definition and leaves stored values readable. Changing the type or unit of a field version that already has values is rejected unless a new version is saved. Reordering does not change stored values. No printing catalogue is installed. This is not production-ready. C2 later attached these definitions to items.
+
+F4 was already complete. No open §C question blocks C1. At the time of C1, Q-15 still blocked C4. Q-15 and Q-38 were later resolved; see the top of this file. Formula and report dependency checks stay in C5. Item values and the Materials & services tab stay in C2. Q-10, Q-11, Q-33, the supplier part of Q-05, and currencies other than AMD stay open. W10 still waits on Q-23. W8's normal-mouse drag check is still pending. The next slice after C1 was C2.
+
+The development director, development business data, and `D:\Lithograph ERP` were not changed. The migration inserts no categories or fields. Browser evidence used `lithograph_beta_test` only.
+
+### Categories, fields, and stored values
+
+The catalog module owns schema `catalog`. `catalog.view_parameters` reads categories, definitions, and stored values. `catalog.manage_parameters` creates, renames, reorders, and retires them. Both are enforced. A caller with either permission can read. Writes require manage, on the endpoint and again in the service. Anonymous calls are 401. A missing permission is 403.
+
+A category is material or service. That kind does not change after creation. Names are unique per kind among categories that are not archived. A category with no fields can be deleted. A category that has fields is archived instead, and its fields stay readable. Archived categories accept no new fields.
+
+A field id stays stable. Label, required, default, and display order live on the field. Type and unit live on a version. The current version is the one marked current. An in-place type or unit change is allowed only when that current version has no stored values. If it has values, the save is rejected unless it asks for a new version. The new version becomes current, and the old version keeps its type, unit, choices, and values. Changing required, the label, or the order does not create a version and does not rewrite values. There is no automatic conversion of old numbers.
+
+Choices have their own ids. Renaming a choice keeps the id stored on existing values. Removing a choice that a value uses archives the choice. Removing an unused choice deletes it. A choice field needs at least one active choice.
+
+Numbers and dimensions require a unit. Text, choice, and yes/no reject a unit. Dimensions are a width and a height, both greater than 0, in that one unit.
+
+All catalog edits take one Catalog advisory lock, then check the category version. A mismatch is 409 `CONCURRENCY_CONFLICT`. Recording a value takes the same lock and does not change the category version. Values are stored against the field version that was current. The value route is for keeping those rows readable under A-CAT-03. It is not an item editor, and it does not create catalog items.
+
+Settings → Parameters is `/settings/parameters`, in the same light settings frame as the other tabs. Field type starts on “Choose field type”. There is no live-preview designer and no drag reorder. When a used field’s type or unit cannot be saved in place, the page offers “Save as a new version”. Archived fields stay on the page with their stored values.
+
+### Migration
+
+`20261012091834_AddParameterCategories` creates schema `catalog` and the empty tables `parameter_categories`, `field_definitions`, `field_definition_versions`, `field_choices`, and `field_values`. Checks cover kind, field type, unit, name length, numeric range, dimension shape, and exactly one stored value shape. Partial unique indexes keep one current version per field and one active category name per kind. Foreign keys are restrict. The migration inserts no business rows. The SQL was reviewed, then applied to `lithograph_beta_test` and `lithograph_beta_dev`. `Down` was not run.
+
+The running Development API was not restarted. It will grant the two catalog permissions to the Director role the next time it starts and synchronizes the permission catalog. The new tables are empty in the development database.
+
+### C1 checks
+
+Backend builds and tests used an artifacts directory because the running Development API holds the default API output. That directory was removed afterward. The test database was `lithograph_beta_test`.
+
+| Check | Result |
+|---|---|
+| Integration suite | `dotnet test` on `Lithograph.IntegrationTests` passed — 136, 0 failed. Includes both kinds, all five field types, archive of a used field with the value still readable, rejection of a used unit or type change unless a new version is saved, an unused unit change on the same version, a required change that does not add a version, reorder without changing stored value rows, choice rename keeping the choice id, archive of a used choice, duplicate category name, missing unit, missing choices, 401, 403, and 409 |
+| Unit suite | `dotnet test` on `Lithograph.UnitTests` passed — 179, 0 failed, from an artifacts directory inside `backend` |
+| Frontend | `npm run typecheck` passed. `npm run lint` (`eslint . --max-warnings 0`) passed. `npm test` passed 25 files, 139 tests. An earlier full run timed out one existing order-details test at 5 seconds; that file passed alone, and the full suite then passed. `npm run build` succeeded. The production build reports the existing chunk-size warning. The JS chunk is 831.11 kB, gzip 246.51 kB (`dist/assets/index-DsQYCDVa.js`) |
+| Browser | Isolated Testing API on `http://127.0.0.1:5181` and Vite on `http://127.0.0.1:5174`. The Director opened Settings → Parameters. Material showed Length group, the archived number field Length, and the stored value 12 mm on version 1. Field type was on Choose field type. Service had no categories until Labor group was created from the page. Material still showed only Length group |
+
+After those captures, the Testing API and the port 5174 Vite server were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed and left `lithograph_beta_test` setup-required with zero users. `GET /health/live` and `GET /health/ready` on the Development API returned 200. Ports 5180 and 5173 were left running. The development image directory was not used.
+
+Screenshots, measured with `System.Drawing`: `parameters-1920.png` 1920×1080 (42,636 bytes) and `parameters-1366.png` 1366×768 (38,276 bytes), under `frontend/evidence/c1/`. Headless Chrome captured them at those viewport sizes with device scale 1. At both sizes the category card ran from 347.5 px to 671 px, inside the viewport.
+
+### Limitations
+
+Items, supplier prices, purchases, warehouse movements, calculator formulas, and financial changes are not in this slice. A stored value is not yet attached to a catalog item. Formula and report use is not detected until C5. Old numeric values are not converted when a new version uses another unit. The Development API process that was already running does not serve the new routes until it is started again. Not production-ready. Stopped after C1.
+
+## S2 — Project agreed pricing: complete
+
+**S2 — Project agreed pricing: complete.** A Director approves one project total separately from its child orders. Each approval is an immutable version with an explicit tax treatment and no tax calculation. The first approval creates the one customer receivable for that project. A later amount change adds the delta. A tax-only change adds a version and no monetary adjustment. Adding, editing, finishing, or cancelling a child does not change the agreed total or the receivable. Cancelling a priced project keeps the receivable and marks cancellation treatment pending. Settlement stays Payment tracking unavailable. No Paid or Completed state was added. This is not production-ready.
+
+Q-07 is resolved as option B (A-PRC-19) in decision-register revision 2.8. P-38 is the confirmed engineering rule for the shared project lock and the two reviewed versions. Amounts, tax treatment, Director-only approval, separate selling-price and customer-money visibility, and permanent financial idempotency stay on A-PRC-10 and A-PRC-15…18. Q-10, Q-11, Q-33, the supplier part of Q-05, and currencies other than AMD stay open. W10 still waits on Q-23. W8's normal-mouse drag check is still pending. At the end of S2, the next unblocked slice was C1.
+
+The development director, development business data, and `D:\Lithograph ERP` were not changed. The migration inserts no business rows. Browser evidence used `lithograph_beta_test` only.
+
+### Project price and the one receivable
+
+`POST /api/work/projects/{id}/agreed-price` runs `work.agree_project_price`. An active Director is required. `sales.agree_price` on another role does not approve a project price. The request carries the price sequence and the project version the Director reviewed. Both are checked after the Work project advisory lock and before the Finance receivable lock. A mismatch is 409 `CONCURRENCY_CONFLICT`. Approval does not increment the project version. Project save, finish, reopen, child creation, and cancel take that same project lock. Save, finish, and reopen still increment the project version. Cancel does too. Child creation increments it only in the existing case that reopens a finished project.
+
+The amount is a whole AMD value from 1 through 999,999,999,999, stored as `numeric(18,2)`. Tax treatment is required and is not preselected. The first version may omit a reason. A later version requires one. The same amount and the same tax treatment are rejected. The first sequence creates the obligation and one opening adjustment. A later amount change adds one adjustment for the delta. A tax-only change writes a version and no adjustment. There is one customer receivable per priced project. A project order has no receivable and no successful agreed-price route.
+
+Approval is disabled while the project draft is dirty, including after a failed or conflicting save. The price fields stay on the card through a successful project save. That save does not approve the price. The next approval sends the project version returned by the save. A failed or conflicting save does not enable approval against the copy still on screen.
+
+A cancelled project cannot be priced. A finished project can. Cancelling an unpriced project writes nothing in Finance. Cancelling a priced project keeps the amount and sets cancellation treatment pending. Child cancellation and the project-finish eligibility checks are unchanged. Q-10 stays open.
+
+`selling_price` is required to see the project agreed price, the dashboard agreed total, and the partner-history agreed total. `customer_money` is required to see the receivable amount. One is not derived from the other. Child rows omit both. Sorting or filtering by price is rejected. The settlement reader is unchanged.
+
+The project pricing card is the first block in the existing right column when a price exists or the caller can approve. It shows the amount, tax treatment, version history, the pending sentence when cancellation treatment is pending, and the approval form only when the server says the caller can approve. The payment and cost placeholders stay.
+
+### Migration
+
+`20261012082611_AddProjectAgreedPrices` makes `work.agreed_price_versions.order_id` nullable, adds nullable `project_id`, replaces the order-and-sequence unique index with a partial index where `order_id` is not null, adds a partial unique index on `project_id` and sequence, adds check `work_agreed_price_versions_owner_ck` so exactly one owner is set, and adds restrict foreign key `work_agreed_price_versions_project_id_fkey` to `work.projects`. It inserts no business rows and does not change existing price rows except to allow a null order owner. The SQL was reviewed, then applied to `lithograph_beta_test` and `lithograph_beta_dev`. `Down` was not run.
+
+### S2 checks
+
+Backend builds used an artifacts directory because the running Development API holds the default API output. The test database was `lithograph_beta_test`.
+
+| Check | Result |
+|---|---|
+| Integration suite | `dotnet test` on `Lithograph.IntegrationTests` passed — 131, 0 failed. Includes the four project-price checks and the existing standalone agreed-price checks: first approval, positive and negative deltas, tax-only with no extra adjustment, child create/edit/cancel leaving the project price and receivable unchanged, no successful child agreed-price route, rollback, financial replay, concurrent approvals, edits, and cancellation, Director membership, and field omission |
+| Unit suite | `dotnet test` on `Lithograph.UnitTests` passed — 179, 0 failed. A first run from an artifacts directory outside the repository failed 8 architecture tests because they walk upward from the output folder to `Lithograph.slnx`. The rerun used an artifacts directory inside `backend` and then removed that directory |
+| Frontend | `npm run typecheck` passed. `npm run lint` (`eslint . --max-warnings 0`) passed. `npm test` passed 24 files, 136 tests. `npm run build` succeeded. The production build reports the existing chunk-size warning. The JS chunk is 816.53 kB, gzip 243.08 kB (`dist/assets/index-Bq8ZtJCG.js`) |
+| Browser | Isolated Testing API on `http://127.0.0.1:5181` and Vite on `http://127.0.0.1:5174`, with file storage under the system temporary directory. The Director's project showed 180,000 AMD, Includes tax, version 1 at 100,000 AMD, version 2 at 180,000 AMD with the reason "Added the install", an enabled Approve price control, and Payment tracking unavailable. The child order Cover had no agreed price. The reserved "Project pricing not available yet" state was absent |
+
+After those captures, the Testing API and the port 5174 Vite server were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed and left `lithograph_beta_test` setup-required with zero users. `GET /health/live` and `GET /health/ready` on the Development API returned 200. Ports 5180 and 5173 were left running. The development image directory was not used.
+
+Screenshots, measured with `System.Drawing`: `project-pricing-1920.png` 1920×1080 (83,730 bytes) and `project-pricing-1366.png` 1366×768 (72,386 bytes), under `frontend/evidence/s2/`. Headless Chrome captured them at those viewport sizes with device scale 1. At both sizes the agreed-price card started at 214 px and ended at 682 px, inside the viewport.
+
+### Limitations
+
+Payments, calculator integration, refunds, write-downs, and child revenue allocations are not implemented. Customer-money visibility still has no separate screen; the receivable is omitted from the project response when that permission is absent. Cancellation treatment stays pending until Q-10 is decided. The browser capture showed the priced project card. The unsaved-draft gate was checked by the project-details tests, not by a second browser pass. Not production-ready. Stopped after S2.
+
+## S1 — Manual agreed order price and receivable foundation: complete
+
+**S1 — Manual agreed order price and receivable foundation: complete.** A Director can approve a whole AMD agreed price on a standalone order. The price is an immutable version with an explicit tax treatment and no tax calculation. The first approval creates one customer receivable for that amount. A later amount change adds one delta. A tax-only change adds a version and no adjustment. Cancelling a priced standalone order keeps the receivable and marks cancellation treatment pending. Project children cannot be priced and do not get a receivable. Settlement stays unavailable. This is not production-ready.
+
+Aram approved the AMD amount rule, the three tax treatments, Director-only approval, the rejection of `sales.agree_price` on other roles, separate selling-price and customer-money visibility, and tax-only corrections. Those are A-PRC-15…18, with P-35 and P-36 confirmed, in decision-register revision 2.7. P-37 is the engineering rule for the shared order lock, the two reviewed versions, and namespaced lock keys. A-PRC-07…14 from the finance review are unchanged. At the end of S1, Q-07, Q-10, Q-11, Q-33, the supplier part of Q-05, and currencies other than AMD were still open, and S2 had not started. W10 still waits on Q-23. W8's normal-mouse drag check is still pending.
+
+The development director, development business data, and `D:\Lithograph ERP` were not changed. No sample price was written to the development database, and no employee permission was granted. Browser evidence used `lithograph_beta_test` only.
+
+### Price, receivable, and approval
+
+`POST /api/work/orders/{id}/agreed-price` requires an active Director. `sales.agree_price` on another role does not approve a price, and role administration rejects adding that permission to a non-system role. The request carries the price sequence and the order version the Director reviewed. Both are checked after the shared Work order advisory lock. A mismatch is 409 `CONCURRENCY_CONFLICT`. Approval does not increment the order version. The approval action is disabled while the order draft has unsaved changes. A failed or conflicting save keeps it disabled until a successful save or a fresh load returns the order version. Saving the order does not approve the price. The next approval sends the version returned by that save. Save, finish, reopen, move, and cancel take that same order lock before they increment the version. A project order locks the project before the order. A standalone price or cancellation then locks the finance receivable. Lock keys are namespaced by entity type and derived from the full identifier.
+
+The amount is `numeric(18,2)`, currency `AMD`, and a whole number from 1 through 999,999,999,999. Fractions, zero, negatives, and other currencies are rejected and are not rounded. Tax treatment is required and is not preselected: Includes tax, No tax charged, or Tax status not recorded. The agreed amount is the customer-payable total. The first version may omit a reason. A later version requires one. The same amount and the same tax treatment are rejected. A different tax treatment at the same amount creates a version and leaves the receivable unchanged.
+
+Work owns the price versions. Finance owns the receivable and its adjustments. The command runner is the only transaction. A failure after either write rolls both back, including the financial idempotency row. A successful approval is stored with command class `financial` and no expiry. The same key and payload replay the same version after the ordinary seven-day window. A different payload is 422. `GET /api/work/price-approvals/{key}` returns the approving Director's version id, order id, and sequence, and not the amount. Another Director's key is 404. A caller who is no longer a Director gets 403 on replay and lookup.
+
+Cancellation of an unpriced standalone order writes nothing in Finance. Cancellation of a priced standalone order keeps the amount and sets cancellation treatment pending. A project-child cancellation does not call Finance. The order can still be approved while unfinished or finished, and not after cancellation.
+
+### Visibility
+
+`selling_price` is required to see the agreed price, the dashboard agreed total, and the partner-history agreed total. `customer_money` is required to see the receivable amount. One is not derived from the other, and no unit price is inferred. The pending-cancellation flag is a boolean with no amount. At the end of S1, the dashboard and history showed the total only for standalone orders that had one. Projects and children had no price. Sorting or filtering by price is rejected. The settlement reader is unchanged: Payment tracking unavailable. A finished unpaid standalone order stays Awaiting payment.
+
+Order details shows AgreedPriceCard first in column 3 for a standalone order when a price exists or the caller can approve. The card shows the amount, tax treatment, version history, and the pending sentence. The approval form is shown only when the server says the caller can approve. The calculator and payment placeholders remain.
+
+### Migration
+
+`20261011213151_AddAgreedOrderPrices` adds `work.agreed_price_versions`, `finance.obligations`, and `finance.obligation_adjustments`, and allows `price_approved` in the work activity check. Versions and adjustments are immutable. Amounts are `numeric(18,2)` with the AMD whole-number check. Currency is exactly `AMD`. Unique indexes cover order plus sequence, actor plus idempotency key, obligation kind plus owner, and a non-null price version on an adjustment. Cross-schema foreign keys are restrict. The migration seeds nothing and does not change existing business rows. The SQL was reviewed, then applied to `lithograph_beta_test` and `lithograph_beta_dev`. `Down` was not run.
+
+### S1 checks
+
+Backend builds used an artifacts directory because the running Development API holds the default API output. The test database was `lithograph_beta_test`.
+
+| Check | Result |
+|---|---|
+| Integration suite | `dotnet test` on `Lithograph.IntegrationTests` passed — 127, 0 failed. Includes the agreed-price acceptance checks: one receivable and later deltas, tax-only preservation, invalid amounts, project children, rollback, financial replay after eight days, lookup limited to the approving Director, sequence conflicts, approval racing an edit, an unchanged edit draft, cancellation races, Director membership rather than a reusable role, and separate price and receivable projection |
+| Unit suite | `dotnet test` on `Lithograph.UnitTests` passed — 179, 0 failed |
+| Frontend | `npm run typecheck` passed. `npm run lint` (`eslint . --max-warnings 0`) passed. `npm test` passed 24 files, 132 tests. `npm run build` succeeded. The production build reports the existing chunk-size warning. The JS chunk is 814.91 kB, gzip 242.55 kB (`dist/assets/index-DAO2LZVR.js`) |
+| Browser | Isolated Testing API on `http://127.0.0.1:5181` and Vite on `http://localhost:5174`. In the interactive session the Director approved 150,000 AMD, Includes tax, and the unsaved title edit stayed on the page. The saved title was still Reception cover. A selling-price user saw the amount and history and no approval form. A user without that permission saw no agreed price. After cancellation the amount remained and the page said cancellation treatment is pending. The dashboard card showed 150,000 AMD under Payment tracking unavailable. Company history showed Agreed price 150,000 AMD. The hidden history did not |
+
+After those captures, the Testing API and Vite server were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed and left `lithograph_beta_test` setup-required with zero users. `GET /health/live` and `GET /health/ready` on the Development API returned 200. The development image directory was not used.
+
+Screenshots, measured with `System.Drawing`: `director-1920.png` 1920×1080 (71,858 bytes), `director-1366.png` 1366×768 (60,920 bytes), `seller-1920.png` 1920×1080 (54,779 bytes), `seller-1366.png` 1366×768 (47,957 bytes), `hidden-1920.png` 1920×1080 (49,662 bytes), `hidden-1366.png` 1366×768 (45,919 bytes), `cancelled-1920.png` 1920×1080 (59,678 bytes), `cancelled-1366.png` 1366×768 (52,335 bytes), `dashboard-1920.png` 1920×1080 (42,481 bytes), `dashboard-1366.png` 1366×768 (38,751 bytes), `history-1920.png` 1920×1080 (31,019 bytes), `history-1366.png` 1366×768 (27,431 bytes). All are under `frontend/evidence/s1/`. Headless Chrome captured them at those viewport sizes with device scale 1. The two director files were captured again after the tax-selector correction. The other S1 screenshots were not replaced.
+
+### Follow-up — tax selector, cancellation notice, and unsaved order changes
+
+The empty tax selector keeps the label Tax treatment in the outline notch and the placeholder `Choose tax treatment`, with nothing preselected. The validation sentence stays `Choose a tax treatment.` `Cancellation treatment is pending.` is the same sentence, shown only with a visible agreed price, and drawn as a compact notice in the existing conflict-indicator colors.
+
+Approve price is disabled while the order draft is unsaved. The sentence beside it is `Save or discard order changes before approving a price.` The amount, tax treatment, and reason stay in the form while the order is saved. Saving does not call price approval. After a successful save, the next approval sends the order version returned by that save. A failed save, including a conflicting save, leaves approval disabled even if the draft is changed back to the copy on screen. Discard then reloads the order, and a later approval uses that loaded version. Server authorization, the order-version check, the price-sequence check, and idempotency are unchanged. This follow-up did not start S2. Q-07 was still open.
+
+`npm run typecheck` and `npm run lint` passed. `npx vitest run src/app/work/OrderDetailsPage.test.tsx` passed 12 tests. `npm run build` succeeded. The production build reports the existing chunk-size warning. The JS chunk is 815.59 kB, gzip 242.73 kB (`dist/assets/index-IH05p2YJ.js`). The full frontend suite was not rerun.
+
+Headless Chrome on `lithograph_beta_test` only, with a Testing API on `http://127.0.0.1:5181` and Vite on `http://127.0.0.1:5174`, captured the director order at both viewports. At 1366×768 and 1920×1080 the label was shrunk, the closed field read `Choose tax treatment`, and the label box ended 12px above that text with no overlap. Approve price was enabled on that clean order. After an unsaved quantity change, Save sent the order update and did not send a price approval. The entered amount, tax treatment, and reason were still in the form, the unsaved-changes sentence was gone, and Approve price was enabled. Those processes were then stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed and left `lithograph_beta_test` setup-required with zero users. The development database was not used.
+
+### Limitations
+
+Payments, refunds, write-downs, free orders, calculator-sourced approvals, tax calculation, unit prices, and currencies other than AMD are not implemented. Customer-money visibility has no screen yet. Cancellation treatment stays pending until Q-10 is decided. Project pricing was added later in S2. Not production-ready.
+
+## P3 — Partner details and history: complete
+
+S1, recorded above, later added standalone agreed prices. At the end of P3, pricing and receivables were not implemented.
+
+**P3 — Partner details and history: complete.** Company and contact names on Business partners open a history page. Company details list that company's projects and standalone orders. Contact details keep three separate views: company history for the contact's current company, work that still stores this contact as the representative, and personal work whose customer is this contact. Company work is never listed as that contact's personal work. A representative link stays on the handled view after the contact changes company or becomes inactive. No financial table, price inference, repeat-order action, or new permission was added in P3. No development partners or work were seeded. This is not production-ready.
+
+**Financial foundation review (12 October 2026, documents only).** The user resolved Q-04, the customer part of Q-05, and Q-34, and confirmed P-28, P-29, and the financial part of P-27. They are recorded as A-PRC-07…14 in decision-register revision 2.6. Architecture revision 2.2 adds the S1 design (`02` §8.8), and plan revision 2.2 rewrites S1. Q-07, Q-10, Q-11, Q-33, and the supplier part of Q-05 stay open.
+
+The development director was kept. The P3 browser session used `lithograph_beta_test` only. After that session, `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed and left the test database setup-required with zero users. `GET /health/live` and `GET /health/ready` on the Development API returned 200. `D:\LithographBetaFiles\dev` has 0 files. Ports 5180 and 5173 stayed up. The latest development migration at the end of P3 was `20261011172655_AddProjectFolderLinks`. S1 later applied `20261011213151_AddAgreedOrderPrices`.
+
+### History
+
+`GET /api/work/partner-history` and `GET /api/work/partner-history/projects/{id}/orders` require both `partners.view_partners` and `work.view_work`. A caller with only one of those permissions receives 403, and the error does not include work titles. Partner access alone does not reveal unauthorized work. Search, counts, paging, and expanded children use the same check. Page size is 1–50; the screen asks for 20. Sort is newest first.
+
+Company history is the projects and standalone orders for that company. On a contact, the company view follows the contact's current company and says which company that is. An inactive company is named in that sentence. A contact with no company has the company view disabled, with `This contact is not linked to a company, so there is no company history.` Handled-by uses the stored representative, not the contact's current company. Personal work requires the contact as the customer and no company customer. A project child is not also a top-level row when its project is already in the view. A child whose project is outside the view appears once, labeled as a project order.
+
+The row leads with the name, quantity when the work has one, the stored description as specifications, the order type, the status, and the recorded date. The deadline is shown when one is stored. The reference stays secondary. Projects have no quantity. Nothing is invented for a missing description: the row says `No specifications recorded`. Finished and cancelled work stay in the list with those labels. A finished project child is Finished. A finished standalone order or project can show Awaiting payment because settlement is still unavailable. The history does not show Paid, a zero amount, or a balance.
+
+Search matches the title, reference, description, order type, and a quantity equal to the search text, across the authorized result, including a project whose child matches. Expanding a project pages that project's children on the server. If the project itself did not match and a child did, the expansion shows the matching children. Opening a row uses the existing Order details or Project details workspace. `historyReturn` restores the history view, search, page, and expansion. An order opened from a project still prefers `projectReturn`. The return path is accepted only when it points at a company or contact history address.
+
+Callers who already have `sales.view_selling_price` see `Pricing not available yet`. Callers without it do not receive `pricingNote`, and the screen does not show a price explanation. The permission stays unused by catalog enforcement, so this slice does not rewrite the development permission row or answer Q-34. There is no repeat-order action.
+
+### P3 checks
+
+Browser checks used a Testing API on `http://127.0.0.1:5181` and Vite on `http://127.0.0.1:5174`, with file storage under the system temporary directory. Those processes were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed before the session and again after it (1 test). The session's director, North Press, Nareh Desk, Garen Sargsyan, Brochure, projects, and orders existed only on `lithograph_beta_test`.
+
+| Check | Result |
+|---|---|
+| Migration | None. The latest development migration remains `20261011172655_AddProjectFolderLinks` |
+| `dotnet test --filter FullyQualifiedName~PartnerHistory` | Passed — 2, 0 failed. Covers company versus personal separation, a personal project, representative history after the contact moves company, an inactive contact, search past the first page, project-child expansion, a child that is not listed twice, a project outside the view, partners-only and work-only 403, omission of `pricingNote` without `sales.view_selling_price`, the unavailable-pricing sentence for the director, and page size 51 |
+| Frontend | `npm run typecheck` passed. `npm run lint` (`eslint . --max-warnings 0`) passed. `npm test` passed 24 files, 130 tests. `npm run build` (`tsc -b` then Vite) succeeded. The production build reports the existing chunk-size warning. The JS chunk is 810.91 kB, gzip 241.41 kB (`dist/assets/index-DhCZ_unE.js`) |
+| Company history | North Press opened from Business partners. The page named that company, showed `Pricing not available yet`, and listed Window graphic, Side signs, and Lobby refresh. Lobby's children included the finished insert and the cancelled directory. Handled piece was not a second top-level row. Garen card was absent. The page text had no Paid, 0.00, or balance |
+| Contact views | Nareh Desk opened from the Contacts tab. Company history said the work is for North Press. Handled by this contact showed Lobby refresh, Window graphic, and Handled piece as part of Side signs, and did not show Cover or Garen card. Personal orders said there is no work in that view |
+| Search and return | Searching `Insert` left Lobby refresh and hid Window graphic. Expanding it showed Insert and not Cover. Cover's History link returned to the company history with the project still expanded |
+| Layout | `scrollWidth` matched `clientWidth` at both sizes. The taller company list used a vertical scrollbar |
+| Development data | Development health checks returned 200. `D:\LithographBetaFiles\dev` has 0 files. The test database was returned to setup required |
+
+Screenshots: `frontend/evidence/p3/company-1920.png`, `frontend/evidence/p3/company-1366.png`, `frontend/evidence/p3/contact-1920.png`, and `frontend/evidence/p3/contact-1366.png`. `System.Drawing` and the PNG header both read `company-1920.png` as 1920×1080 (60,172 bytes), `company-1366.png` as 1366×768 (42,398 bytes), `contact-1920.png` as 1920×1080 (52,935 bytes), and `contact-1366.png` as 1366×768 (43,526 bytes). Headless Chrome captured them at those window sizes with device scale 1, against the isolated test database.
+
+### Limitations
+
+P3 did not add agreed prices, receivables, or payments. S1 later added standalone AMD agreed prices and receivables; payments are still unavailable. The history does not calculate a price from quantity. A finished standalone order can still be labeled Awaiting payment because settlement remains unavailable. Specifications are the stored description only. There is no repeat-order action. Q-07, Q-10, Q-11, and Q-33 stay open. Not production-ready. W8's normal-mouse drag check remains pending.
+
+## W9 — Projects workspace: complete
+
+**W9 — Projects workspace: complete.** The Projects placeholder is a searchable, server-paged list. Authorized users can create a project in the full three-column workspace and open that workspace again for an existing project. Q-03 is resolved by A-PRJ-05 and A-PRJ-06 in decision-register revision 2.5. The simplified project layout stays rejected. Pricing, payments, calculators, reports, and Explorer integration were not added in that slice. No development projects were seeded. This is not production-ready.
+
+Q-10 and Q-11 stay open. A cancelled child still blocks project finish, and the screen explains that block. Child orders are not reassigned between projects. P-27 stays a proposal. W10 still waits on Q-23. P3, recorded above, later added partner history.
+
+The development director was kept. A recount through the existing development context, while the Development API was already serving `lithograph_beta_dev`, read 1 user (`director`, active, normalized `DIRECTOR`), 1 session, 0 employees, 0 stored files, 0 companies, 0 contacts, 0 idempotency records, 0 order types, 0 projects, 0 orders, 0 team rows, 0 activity rows, 0 folder links, 0 image attachments, 0 checklist items, 0 checklist assignments, 0 reference counters, 31 permissions, 31 Director role assignments, and 6 access-history rows, all `role.catalog_synchronized`. `company.profile` is still Lithograph, `#000032`, `#FF3700`, Asia/Yerevan, 18:00, version 1, no logo. At the end of W9 that database had 12 applied migrations. The latest then was `20261011172655_AddProjectFolderLinks`. S1 later applied `20261011213151_AddAgreedOrderPrices`. `D:\LithographBetaFiles\dev` has 0 files. `GET /health/live` returned 200 `{"status":"Healthy","checks":[]}`. `GET /health/ready` returned 200 with the database check Healthy. The Development API is `http://localhost:5180`. The user's Vite server on `http://localhost:5173` was left running.
 
 ### List and creation
 
@@ -18,7 +418,7 @@ The development director was kept. A recount through the existing development co
 
 ### Details, children, and lifecycle
 
-The header stays fixed (A-PRJ-05): prominent client, smaller title, secondary reference, deadline and flame at the right, Save, and the finish, reopen, and cancel actions the caller is allowed to use. Each column has its own scrollbar. The left column is the compact 2×2 team, the image carousel, folder links, and the growing description. The middle column switches child orders between gallery and list, searches them, and offers New order. Child cards show the first saved preview, work status, and assignee. The list has no images. Child orders have no customer payment status. The right column keeps Project pricing, Customer payments, Actual costs, and Supplier payments, with the messages `Project pricing not available yet`, `Shared customer payments not available yet`, and `Project costs not available yet`.
+The header stays fixed (A-PRJ-05): prominent client, smaller title, secondary reference, deadline and flame at the right, Save, and the finish, reopen, and cancel actions the caller is allowed to use. When unfinished or cancelled children block finish, the header shows one summary of those blockers. The existing explanations, and the guidance that cancelling or finishing the project does not cancel or finish its orders, are in a Details disclosure that starts collapsed and lists only the explanations that apply to the current record. A failed action still shows the server message outside that disclosure. Each column has its own scrollbar. The child-order search is named “Search project orders” and its placeholder is “Search project orders…”. Gallery cards show the 28px assignee initials without the adjacent name; the name is the avatar’s accessible label and tooltip. List rows still show the name. The left column is the compact 2×2 team, the image carousel, folder links, and the growing description. The middle column switches child orders between gallery and list, searches them, and offers New order. Child cards show the first saved preview, work status, and assignee. The list has no images. Child orders have no customer payment status. The right column keeps Project pricing, Customer payments, Actual costs, and Supplier payments, with the messages `Project pricing not available yet`, `Shared customer payments not available yet`, and `Project costs not available yet`.
 
 `GET /api/work/projects/{id}/orders` pages children on the server with the same 1–50 bound. The screen asks for 20. The finished, unfinished, and cancelled counts are for the whole project. A percentage, when the screen shows one, follows A-PRJ-06 and states that denominator. The list shows the three counts and says work progress is not payment or full completion. Opening a child stores the project view, search, and page in `projectReturn`. Coming back restores them. New order opens `/orders/new` with this project selected, the client derived, and the active team copied. An inactive project member is not copied. An existing child team is not overwritten when the project team changes. Unsaved project edits are confirmed before that navigation. Creating the child returns to the project and reloads its children. Reassignment between projects was not added.
 
@@ -45,7 +445,15 @@ Browser checks used a Testing API on `http://127.0.0.1:5181` and Vite on `http:/
 | Scroll | At 1920×1080 the left column content was 935 px in an 825 px scroller. The middle and right columns fitted. At 1366×768 all three columns accepted `scrollTop` (80, 80, 79) while the page `scrollTop` stayed 0 and the header stayed at 52 px. `scrollWidth` matched `clientWidth` at both sizes |
 | Development data | The recount above. The test database was returned to setup required |
 
-Screenshots: `frontend/evidence/w9/list-1920.png`, `frontend/evidence/w9/list-1366.png`, `frontend/evidence/w9/create-1920.png`, `frontend/evidence/w9/create-1366.png`, `frontend/evidence/w9/details-1920.png`, and `frontend/evidence/w9/details-1366.png`. The checkpoint replaced the two project-details files. Their PNG headers are 1920×1080 (91,044 bytes) and 1366×768 (85,490 bytes). Headless Chrome captured them at those window sizes with device scale 1, against the isolated test database. Each file contains the header and all three columns. The list and create files from the earlier session remain 534×629.
+Screenshots: `frontend/evidence/w9/list-1920.png`, `frontend/evidence/w9/list-1366.png`, `frontend/evidence/w9/create-1920.png`, `frontend/evidence/w9/create-1366.png`, `frontend/evidence/w9/details-1920.png`, and `frontend/evidence/w9/details-1366.png`. The compactness check replaced the two project-details files again. `System.Drawing` reads `details-1920.png` as 1920×1080 (104,567 bytes) and `details-1366.png` as 1366×768 (86,721 bytes). The expanded disclosure captures are `details-1920-expanded.png` (1920×1080, 112,440 bytes) and `details-1366-expanded.png` (1366×768, 83,637 bytes). Headless Chrome captured them at those window sizes with device scale 1, against the isolated test database. Each file contains the header and all three columns. Orange lobby pixels form one cluster (x 210–380 at 1920, x 130–300 at 1366). The list and create files from the earlier session remain 534×629.
+
+### Details compactness
+
+The three permanent notice lines were replaced by the summary and collapsed Details control described above. Finish eligibility, cancellation, and Q-10 are unchanged. `ProjectDetailsPage.test.tsx` covers both blockers, unfinished only, Enter and Space on Details, the search name and placeholder, the gallery tooltip, and the list assignee name. `npm run typecheck` passed. `npm run lint` (`eslint . --max-warnings 0`) passed. `npx vitest run src/app/work/ProjectDetailsPage.test.tsx` passed 3 tests. `npm run build` (`tsc -b` then Vite) succeeded with the existing chunk-size warning. The JS chunk is 800.59 kB, gzip 238.77 kB (`dist/assets/index-Ctl0Og-y.js`).
+
+In headless Chrome, with focus emulation on, Enter opened Details, Space closed it, and Enter opened it again. The open region contained both blocker sentences and the project-action guidance. The collapsed header was 154 px tall and the columns started at 214 px, against the earlier 188 px header and 248 px column start. Expanded, the header was 218 px, still at top 52, and the page `scrollTop` stayed 0. At 1366×768 the three columns accepted `scrollTop` of 59, 80, and 45 while the page stayed at 0. At 1920×1080 the three columns fitted (859 px in an 859 px scroller) with `overflow-y: auto`. `scrollWidth` matched `clientWidth` at both sizes. The search placeholder’s last code point was 8230, the ellipsis. Gallery card text showed the initials BA and not the employee name; the accessible name was Ben Assignee.
+
+The isolated Testing API and Vite were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed again (1 test, `--no-build`). Development `GET /health/live` and `GET /health/ready` returned 200. `D:\LithographBetaFiles\dev` still has 0 files. Ports 5180 and 5173 stayed up. No migration was added. P3 had not been started in that session.
 
 ### Limitations
 
@@ -1010,9 +1418,9 @@ Pinned versions: .NET SDK 10.0.401; EF Core 10.0.12 (`Microsoft.EntityFrameworkC
 ## Blocking items
 
 - **PR-01** is done. F1, F2, F3, F4, F5, F6, F7, P1, P2, W1, and W2 have no remaining acceptance blocker from this slice.
-- W9 is done. **P3 — Partner details and history** is the next slice and was not started. Its prerequisites are W1 and W9. W10 still waits on Q-23. Q-03 is resolved (A-PRJ-05, A-PRJ-06). Q-08 drag targets are resolved (A-ORD-20, A-ORD-21). Q-35 is resolved. Q-09, Q-13, Q-27, and Q-28 are resolved (A-CMP-07, A-PRJ-04, A-GEN-13, A-NUM-01…02). No partner display number is stored. P-27 stays a proposal; the seven-day expiry covers partner creation and work creation, and it is not a default for financial postings. Q-22 is resolved (A-FIL-01…05). P-07 stays a proposal: employee rows are not inserted by migrations. Q-10 stays open: a cancelled child blocks project finish, and cancelling a child of a finished project is rejected. Q-11 stays open: orders are not reassigned between projects.
+- W9 and P3 are done. **S1 — Manual agreed order price and receivable foundation** is the next slice and was not started. It waits on the AMD part of Q-32, Q-36, and Q-37, and on confirmation of P-35 and P-36; Q-04, the customer part of Q-05, and Q-34 are resolved (A-PRC-07…14). W10 still waits on Q-23. Q-03 is resolved (A-PRJ-05, A-PRJ-06). Q-08 drag targets are resolved (A-ORD-20, A-ORD-21). Q-35 is resolved. Q-09, Q-13, Q-27, and Q-28 are resolved (A-CMP-07, A-PRJ-04, A-GEN-13, A-NUM-01…02). No partner display number is stored. P-27 stays a proposal; the seven-day expiry covers partner creation and work creation, and it is not a default for financial postings. Q-22 is resolved (A-FIL-01…05). P-07 stays a proposal: employee rows are not inserted by migrations. Q-10 stays open: a cancelled child blocks project finish, and cancelling a child of a finished project is rejected. Q-11 stays open: orders are not reassigned between projects.
 - P-05, P-06, and P-24…P-26 remain proposals. F3a documented its working choices above and did not mark them approved. P-11 remains a proposal; F4 records Access changes only. P-14 is still a proposal. W1 rejects every client and standalone/project change rather than only those with financial history.
-- Open business questions are listed in `docs/spec/03_DECISION_REGISTER.md` §C. Q-22, Q-09, Q-13, Q-27, Q-28, Q-02, Q-03, Q-08, and Q-35 are resolved. Q-10 and Q-11 stay open.
+- Open business questions are listed in `docs/spec/03_DECISION_REGISTER.md` §C. Q-22, Q-09, Q-13, Q-27, Q-28, Q-02, Q-03, Q-08, Q-35, Q-04, the customer part of Q-05, and Q-34 are resolved. Q-10 and Q-11 stay open.
 
 ## Known limitations
 

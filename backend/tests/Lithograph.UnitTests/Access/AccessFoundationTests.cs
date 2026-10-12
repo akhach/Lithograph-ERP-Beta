@@ -4,11 +4,14 @@ using Lithograph.Application.Errors;
 using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules;
 using Lithograph.Domain.Modules.Access;
+using Lithograph.Domain.Modules.Calculation;
 using Lithograph.Domain.Modules.Company;
 using Lithograph.Domain.Modules.Files;
+using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Partners;
 using Lithograph.Domain.Modules.People;
 using Lithograph.Domain.Modules.Platform;
+using Lithograph.Domain.Modules.Purchasing;
 using Lithograph.Domain.Modules.Work;
 using Lithograph.Infrastructure.Persistence;
 using Lithograph.Infrastructure.Platform;
@@ -125,13 +128,24 @@ public sealed class AccessModelTests
         Assert.Equal(
             new[]
             {
+                $"calculation.release_authorizations.{nameof(ReleaseAuthorization.AuthorizedByUserId)}->access.users",
+                $"calculation.template_elements.{nameof(TemplateElement.CatalogFieldId)}->catalog.field_definitions",
+                $"calculation.template_elements.{nameof(TemplateElement.CatalogVersionId)}->catalog.field_definition_versions",
+                $"calculation.template_versions.{nameof(CalculatorTemplateVersion.CreatedByUserId)}->access.users",
+                $"calculation.template_versions.{nameof(CalculatorTemplateVersion.PublishedByUserId)}->access.users",
                 $"company.profile.{nameof(CompanyProfile.LogoFileId)}->files.stored_files",
                 $"files.stored_files.{nameof(StoredFile.UploadedByUserId)}->access.users",
+                $"finance.obligation_adjustments.{nameof(ObligationAdjustment.ActorUserId)}->access.users",
+                $"finance.obligation_adjustments.{nameof(ObligationAdjustment.PriceVersionId)}->work.agreed_price_versions",
                 $"people.employees.{nameof(Employee.UserId)}->access.users",
                 $"platform.idempotency_records.{nameof(IdempotencyRecord.ActorUserId)}->access.users",
+                $"purchasing.supplier_quotations.{nameof(SupplierQuotation.CatalogItemId)}->catalog.catalog_items",
+                $"purchasing.supplier_quotations.{nameof(SupplierQuotation.SupplierId)}->partners.companies",
                 $"work.activity.{nameof(ActivityEntry.ActorUserId)}->access.users",
+                $"work.agreed_price_versions.{nameof(AgreedPriceVersion.ActorUserId)}->access.users",
                 $"work.checklist_assignments.{nameof(ChecklistAssignment.EmployeeId)}->people.employees",
                 $"work.image_attachments.{nameof(ImageAttachment.FileId)}->files.stored_files",
+                $"work.order_types.{nameof(OrderType.CalculatorTemplateId)}->calculation.templates",
                 $"work.orders.{nameof(WorkOrder.CreatedByUserId)}->access.users",
                 $"work.orders.{nameof(WorkOrder.CustomerCompanyId)}->partners.companies",
                 $"work.orders.{nameof(WorkOrder.CustomerContactId)}->partners.contacts",
@@ -155,6 +169,8 @@ public sealed class AccessModelTests
         Assert.DoesNotContain(typeof(ImageAttachment).GetProperties(), property => property.PropertyType == typeof(StoredFile) || property.PropertyType == typeof(WorkOrder) || property.PropertyType == typeof(Project));
         Assert.DoesNotContain(typeof(ChecklistAssignment).GetProperties(), property => property.PropertyType == typeof(Employee) || property.PropertyType == typeof(ChecklistItem));
         Assert.DoesNotContain(typeof(ChecklistItem).GetProperties(), property => property.PropertyType == typeof(WorkOrder) || property.PropertyType == typeof(ChecklistItem));
+        Assert.DoesNotContain(typeof(AgreedPriceVersion).GetProperties(), property => property.PropertyType == typeof(UserAccount) || property.PropertyType == typeof(WorkOrder));
+        Assert.DoesNotContain(typeof(ObligationAdjustment).GetProperties(), property => property.PropertyType == typeof(UserAccount) || property.PropertyType == typeof(AgreedPriceVersion) || property.PropertyType == typeof(Obligation));
     }
 
     [Fact]

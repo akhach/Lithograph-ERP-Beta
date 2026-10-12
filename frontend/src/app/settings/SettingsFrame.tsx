@@ -34,6 +34,8 @@ export function SettingsFrame() {
         <TabLink to="/settings/employees">Employees</TabLink>
         <TabLink to="/settings/company">Company</TabLink>
         <TabLink to="/settings/order-types">Order types</TabLink>
+        <TabLink to="/settings/parameters">Parameters</TabLink>
+        <TabLink to="/settings/calculator">Calculator</TabLink>
       </Box>
       <Outlet />
     </Box>

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import CssBaseline from '@mui/material/CssBaseline';
@@ -77,7 +78,9 @@ function renderPage(user: CurrentUser, api: PartnersClient = client()) {
   render(
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <PartnersPage user={user} client={api} />
+      <MemoryRouter>
+        <PartnersPage user={user} client={api} />
+      </MemoryRouter>
     </ThemeProvider>,
   );
   return api;
