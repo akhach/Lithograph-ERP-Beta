@@ -104,6 +104,21 @@ public sealed partial class CalculationAdministration
 
     private static void ResolveParents(List<DraftElement> elements)
     {
+        var permanentIds = new HashSet<string>(elements.Select(element => element.FieldId), StringComparer.Ordinal);
+        var localIds = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var element in elements)
+        {
+            if (element.LocalId is null || permanentIds.Contains(element.LocalId))
+            {
+                continue;
+            }
+
+            if (!localIds.TryAdd(element.LocalId, element.FieldId))
+            {
+                throw RequestException.Validation("localId", "A field is listed more than once.");
+            }
+        }
+
         var byKey = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var element in elements)
         {
@@ -118,6 +133,14 @@ public sealed partial class CalculationAdministration
 
         foreach (var element in elements)
         {
+            if (element.ParentFieldId is not null
+                && !permanentIds.Contains(element.ParentFieldId)
+                && localIds.TryGetValue(element.ParentFieldId, out var mapped))
+            {
+                element.ParentFieldId = mapped;
+                continue;
+            }
+
             if (element.ParentFieldId is null && element.ParentKey is not null)
             {
                 if (!byKey.TryGetValue(element.ParentKey, out var parentId))
@@ -396,6 +419,7 @@ public sealed partial class CalculationAdministration
             RateBasis = Blank(request.RateBasis),
             ParentFieldId = Blank(request.ParentFieldId),
             ParentKey = Blank(request.ParentKey),
+            LocalId = Blank(request.LocalId),
             SortOrder = request.SortOrder,
         };
     }
@@ -657,6 +681,8 @@ public sealed partial class CalculationAdministration
         public string? ParentFieldId { get; set; }
 
         public string? ParentKey { get; set; }
+
+        public string? LocalId { get; set; }
 
         public int SortOrder { get; set; }
 

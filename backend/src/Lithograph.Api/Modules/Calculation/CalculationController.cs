@@ -147,6 +147,8 @@ public sealed class CalculationController(ICalculationAdministration calculation
 
         public int SortOrder { get; set; }
 
+        public string? LocalId { get; set; }
+
         public TemplateElementWrite ToWrite() => new(
             FieldId,
             Key,
@@ -170,7 +172,8 @@ public sealed class CalculationController(ICalculationAdministration calculation
             RateBasis,
             ParentFieldId,
             ParentKey,
-            SortOrder);
+            SortOrder,
+            LocalId);
     }
 
     public sealed class TestBody

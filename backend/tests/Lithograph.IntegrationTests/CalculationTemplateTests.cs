@@ -31,7 +31,8 @@ public sealed class CalculationTemplateTests(AccessDatabaseFixture fixture)
         var created = await CreateAsync(director, "Poster", [Label("note", "Note")]);
         var published = await PublishAsync(director, created);
         Assert.Equal("published", published.Status);
-        Assert.Equal("2.0", published.EngineVersion);
+        Assert.Equal(CalculationEngine.Version, published.EngineVersion);
+        Assert.Equal("3.0", published.EngineVersion);
         Assert.Null(published.Token);
 
         var revised = await ReviseAsync(director, created.Id);
@@ -1091,6 +1092,107 @@ public sealed class CalculationTemplateTests(AccessDatabaseFixture fixture)
         Assert.Equal("mm", hidden.Fields!.Single(field => field.FieldId == spanId).Unit);
         Assert.Equal("100", hidden.Fields!.Single(field => field.FieldId == widthId).Value);
         Assert.Equal(doubled.Token, (await GetAsync(director, doubled.Id)).Token);
+    }
+
+    [Fact]
+    public async Task SealedVersion_KeepsTheEngineMajorItWasPublishedWith()
+    {
+        await fixture.ResetAsync();
+        using var director = await DirectorClientAsync();
+        var created = await CreateAsync(director, "Historical engine", [Label("note", "Note")]);
+        var published = await PublishAsync(director, created);
+        Assert.Equal("3.0", published.EngineVersion);
+
+        await using (var connection = new NpgsqlConnection(fixture.ConnectionString))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using var disable = connection.CreateCommand();
+            disable.CommandText = "ALTER TABLE calculation.template_versions DISABLE TRIGGER calculation_template_versions_seal";
+            await disable.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+            try
+            {
+                await using var update = connection.CreateCommand();
+                update.CommandText = "UPDATE calculation.template_versions SET engine_major = 2, engine_minor = 0 WHERE id = @id";
+                update.Parameters.AddWithValue("id", published.VersionId);
+                await update.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+            }
+            finally
+            {
+                await using var enable = connection.CreateCommand();
+                enable.CommandText = "ALTER TABLE calculation.template_versions ENABLE TRIGGER calculation_template_versions_seal";
+                await enable.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+            }
+        }
+
+        var historical = await GetVersionAsync(director, created.Id, published.VersionId);
+        Assert.Equal("2.0", historical.EngineVersion);
+        var revised = await ReviseAsync(director, created.Id);
+        Assert.Equal("2.0", revised.EngineVersion);
+        var saved = await SaveOkAsync(director, revised, ElementsOf(revised));
+        Assert.Equal("3.0", saved.EngineVersion);
+        Assert.Equal("2.0", (await GetVersionAsync(director, created.Id, published.VersionId)).EngineVersion);
+
+        var republished = await PublishAsync(director, saved);
+        Assert.Equal("3.0", republished.EngineVersion);
+        var retired = await GetVersionAsync(director, created.Id, published.VersionId);
+        Assert.Equal("retired", retired.Status);
+        Assert.Equal("2.0", retired.EngineVersion);
+    }
+
+    [Fact]
+    public async Task NewTablesAndColumns_SaveTogether_AndKeepTheirParents()
+    {
+        await fixture.ResetAsync();
+        using var director = await DirectorClientAsync();
+        var created = await CreateAsync(director, "Tables", [
+            new { localId = "local-sizes", label = "Sizes", role = "table", sortOrder = 0 },
+            new { localId = "local-width", label = "Width", role = "table_column", parentFieldId = "local-sizes", sortOrder = 1 },
+            new { localId = "local-costs", label = "Costs", role = "table", sortOrder = 2 },
+            new { localId = "local-amount", label = "Amount", role = "table_column", parentFieldId = "local-costs", sortOrder = 3 },
+        ]);
+        var sizesId = created.Elements!.Single(element => element.Label == "Sizes").FieldId;
+        var costsId = created.Elements!.Single(element => element.Label == "Costs").FieldId;
+        var width = created.Elements!.Single(element => element.Label == "Width");
+        var amount = created.Elements!.Single(element => element.Label == "Amount");
+        Assert.Equal(sizesId, width.ParentFieldId);
+        Assert.Equal(costsId, amount.ParentFieldId);
+        Assert.NotEqual(sizesId, costsId);
+        Assert.StartsWith("f", sizesId, StringComparison.Ordinal);
+
+        var withHeight = await SaveOkAsync(director, created, [
+            new { fieldId = sizesId, localId = sizesId, label = "Sizes", role = "table", sortOrder = 0 },
+            new { fieldId = width.FieldId, localId = width.FieldId, label = "Width", role = "table_column", parentFieldId = sizesId, sortOrder = 1 },
+            new { fieldId = costsId, localId = costsId, label = "Costs", role = "table", sortOrder = 2 },
+            new { fieldId = amount.FieldId, localId = amount.FieldId, label = "Amount", role = "table_column", parentFieldId = costsId, sortOrder = 3 },
+            new { localId = "local-height", label = "Height", role = "table_column", parentFieldId = sizesId, sortOrder = 4 },
+        ]);
+        Assert.Equal(sizesId, withHeight.Elements!.Single(element => element.Label == "Width").ParentFieldId);
+        Assert.Equal(costsId, withHeight.Elements!.Single(element => element.Label == "Amount").ParentFieldId);
+        Assert.Equal(sizesId, withHeight.Elements!.Single(element => element.Label == "Height").ParentFieldId);
+
+        var missing = await SaveAsync(director, withHeight, [
+            new { fieldId = sizesId, label = "Sizes", role = "table", sortOrder = 0 },
+            new { fieldId = width.FieldId, label = "Width", role = "table_column", parentFieldId = "local-missing", sortOrder = 1 },
+        ]);
+        var missingBody = await missing.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        Assert.Contains("Choose a table for this column.", missingBody, StringComparison.Ordinal);
+        var unchanged = await GetAsync(director, created.Id);
+        Assert.Equal(withHeight.Token, unchanged.Token);
+        Assert.Equal(sizesId, unchanged.Elements!.Single(element => element.Label == "Width").ParentFieldId);
+
+        var removed = await SaveAsync(director, unchanged, [
+            new { fieldId = costsId, label = "Costs", role = "table", sortOrder = 0 },
+            new { fieldId = amount.FieldId, label = "Amount", role = "table_column", parentFieldId = costsId, sortOrder = 1 },
+            new { fieldId = width.FieldId, label = "Width", role = "table_column", parentFieldId = sizesId, sortOrder = 2 },
+        ]);
+        var removedBody = await removed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, removed.StatusCode);
+        Assert.Contains("Choose a table for this column.", removedBody, StringComparison.Ordinal);
+        var kept = await GetAsync(director, created.Id);
+        Assert.Contains(kept.Elements!, element => element.FieldId == sizesId);
+        Assert.Equal(sizesId, kept.Elements!.Single(element => element.Label == "Width").ParentFieldId);
+        Assert.Equal(costsId, kept.Elements!.Single(element => element.Label == "Amount").ParentFieldId);
     }
 
     [Fact]

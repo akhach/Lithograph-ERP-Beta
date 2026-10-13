@@ -352,7 +352,7 @@ describe('Calculator designer', () => {
     expect(loads).toEqual([undefined, 'version-published']);
   });
 
-  it('ignores an older version load after a newer selection', async () => {
+  it('disables version controls while a version is loading', async () => {
     const user = userEvent.setup();
     const versions: TemplateDetail['versions'] = [
       { id: 'version-published', sequence: 1, status: 'published' },
@@ -394,15 +394,18 @@ describe('Calculator designer', () => {
     );
     await user.click(await screen.findByRole('button', { name: /Notebooks/ }));
     await user.click(screen.getByRole('button', { name: 'Published 1' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retired 3' })).toBeDisabled());
     expect(publishedStarted).toBe(true);
-    await user.click(screen.getByRole('button', { name: 'Retired 3' }));
-    expect(await screen.findByText('Retired version. It cannot be edited.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Published 1' })).toBeDisabled();
+    expect(screen.getByLabelText('Template name')).toBeDisabled();
+    expect(screen.getByLabelText('Version status')).toHaveTextContent('Draft');
     await act(async () => {
       resolvePublished(published);
       await Promise.resolve();
     });
-    expect(screen.getByLabelText('Version status')).toHaveTextContent('Retired');
-    expect(screen.getByLabelText('Template name')).toHaveValue('Notebooks retired');
+    expect(screen.getByLabelText('Version status')).toHaveTextContent('Published');
+    expect(screen.getByLabelText('Template name')).toHaveValue('Notebooks published');
+    expect(screen.getByRole('button', { name: 'Retired 3' })).toBeEnabled();
   });
 
   it('blocks release authorization until a saved token is current', async () => {
@@ -503,8 +506,9 @@ describe('Calculator designer', () => {
 
     await user.click(screen.getByRole('button', { name: 'Discard' }));
     await waitFor(() => {
-      expect(screen.queryByLabelText('Formula')).not.toBeInTheDocument();
+      expect(screen.queryByText('Save or discard template changes before authorizing a release.')).not.toBeInTheDocument();
     });
+    expect(screen.getByLabelText('Formula')).toHaveValue('width * 2');
     await user.click(within(screen.getByRole('region', { name: 'Template layout' })).getByRole('button', { name: 'Select Area' }));
     expect(screen.queryByText('Save or discard template changes before authorizing a release.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Authorize release' })).toBeEnabled();
@@ -563,5 +567,337 @@ describe('Calculator designer', () => {
     await user.click(screen.getByRole('button', { name: 'Test calculation' }));
     expect(screen.getByText('Save or discard unsaved changes before testing.')).toBeInTheDocument();
     expect(screen.queryByText('A required input has no value.')).not.toBeInTheDocument();
+  });
+
+  it('disables draft edits while save is pending and keeps them when save fails', async () => {
+    const user = userEvent.setup();
+    let rejectSave: (reason: unknown) => void = () => undefined;
+    let saveStarted = false;
+    renderDesigner(
+      stubClient({
+        saveDraft: () => {
+          saveStarted = true;
+          return new Promise((_resolve, reject) => {
+            rejectSave = reject;
+          });
+        },
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: /Notebooks/ }));
+    const layout = screen.getByRole('region', { name: 'Template layout' });
+    await user.click(within(layout).getByRole('button', { name: 'Select Area' }));
+    const formula = screen.getByLabelText('Formula');
+    await user.clear(formula);
+    await user.type(formula, 'width * 3');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByLabelText('Formula')).toBeDisabled());
+    expect(saveStarted).toBe(true);
+    expect(screen.getByLabelText('Template name')).toBeDisabled();
+    expect(screen.getByLabelText('Insert field')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Add Input' })).toBeDisabled();
+    expect(within(layout).getByRole('button', { name: 'Select Width' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Published 1' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Back to templates' })).toBeDisabled();
+    expect(screen.getByLabelText('Formula')).toHaveValue('width * 3');
+    await act(async () => {
+      rejectSave(new ApiRequestError(400, 'VALIDATION_FAILED', 'One or more fields are invalid.', { area: ['The formula could not be read.'] }));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getByLabelText('Formula')).toBeEnabled());
+    expect(screen.getByLabelText('Formula')).toHaveValue('width * 3');
+    expect(screen.getByLabelText('Formula')).toHaveAccessibleDescription('The formula could not be read.');
+    expect(screen.getByRole('alert')).toHaveTextContent('One or more fields are invalid.');
+  });
+
+  it('shows a unit error beside Unit and opens the other component from a summary', async () => {
+    const user = userEvent.setup();
+    renderDesigner(
+      stubClient({
+        listUnits: async () => [{ id: 'u-cm', code: 'cm', label: 'centimetre', retired: false, version: 1 }],
+        saveDraft: async () => {
+          throw new ApiRequestError(400, 'VALIDATION_FAILED', 'One or more fields are invalid.', {
+            width: ['Choose a unit code from the unit list.'],
+            area: ['The formula could not be read.'],
+            key: ['Enter a field key.'],
+            template: ['Enter a label of at most 200 characters.', 'The calculation is unavailable.', 'Awaiting price selection.'],
+          });
+        },
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: /Notebooks/ }));
+    const layout = screen.getByRole('region', { name: 'Template layout' });
+    await user.click(within(layout).getByRole('button', { name: 'Select Width' }));
+    const unit = screen.getByLabelText('Unit');
+    await user.type(unit, 'mm');
+    expect(unit).toHaveValue('mm');
+    expect(unit).toHaveAccessibleDescription('mm is not in the unit list. Add it under Units, or use a registered code.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByLabelText('Unit')).toHaveAccessibleDescription('Choose a unit code from the unit list.');
+    expect(screen.getByRole('alert')).toHaveTextContent('One or more fields are invalid.');
+    expect(screen.queryByText('The formula could not be read.')).not.toBeInTheDocument();
+    const summary = screen.getByRole('button', { name: 'Area: The formula could not be read.' });
+    await user.click(summary);
+    await waitFor(() => expect(screen.getByLabelText('Formula')).toHaveFocus());
+    expect(screen.getByLabelText('Formula')).toHaveAccessibleDescription('The formula could not be read.');
+    await user.type(screen.getByLabelText('Formula'), ' + 1');
+    expect(screen.getByLabelText('Formula')).not.toHaveAccessibleDescription('The formula could not be read.');
+    expect(screen.getByRole('alert')).toHaveTextContent('One or more fields are invalid.');
+
+    await user.click(screen.getByRole('button', { name: 'Add Input' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByLabelText('Key')).toHaveAccessibleDescription(/Enter a field key/);
+    expect(screen.getByLabelText('Label')).toHaveAccessibleDescription(/Enter a label of at most 200 characters/);
+    expect(screen.queryByText('The calculation is unavailable.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Awaiting price selection.')).not.toBeInTheDocument();
+  });
+
+  it('clears a sample result when the input changes and ignores a late response', async () => {
+    const user = userEvent.setup();
+    const shown: TemplateTestResult = {
+      testCalculation: true,
+      versionId: draft.versionId,
+      token: 4,
+      engineVersion: '3.0',
+      fields: [{ fieldId: 'f-width', key: 'width', label: 'Width', role: 'input', state: 'value', value: '100', unit: 'mm', code: null, message: null }],
+    };
+    let resolveTest: (value: TemplateTestResult) => void = () => undefined;
+    renderDesigner(
+      stubClient({
+        testDraft: () =>
+          new Promise<TemplateTestResult>((resolve) => {
+            resolveTest = resolve;
+          }),
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: /Notebooks/ }));
+    await user.click(screen.getByRole('button', { name: 'Test calculation' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Test calculation' });
+    const sample = within(dialog).getByLabelText('Width');
+    await user.type(sample, '100');
+    await user.click(within(dialog).getByRole('button', { name: 'Run test' }));
+    await waitFor(() => expect(within(dialog).getByLabelText('Width')).toBeDisabled());
+    await act(async () => {
+      resolveTest(shown);
+      await Promise.resolve();
+    });
+    expect(within(dialog).getByText('Width: 100 mm')).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('Width'), '5');
+    expect(within(dialog).queryByText('Width: 100 mm')).not.toBeInTheDocument();
+
+    let resolveLate: (value: TemplateTestResult) => void = () => undefined;
+    await user.click(within(dialog).getByRole('button', { name: 'Run test' }));
+    resolveLate = resolveTest;
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await act(async () => {
+      resolveLate(shown);
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('dialog', { name: 'Test calculation' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Width: 100 mm')).not.toBeInTheDocument();
+  });
+
+  it('shows test errors in the dialog and an empty result without restricted fields', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    renderDesigner(
+      stubClient({
+        testDraft: async () => {
+          calls += 1;
+          if (calls === 1) {
+            throw new ApiRequestError(400, 'VALIDATION_FAILED', 'One or more fields are invalid.', { width: ['Enter a number such as 100 or 12.5.'] });
+          }
+          return {
+            testCalculation: true,
+            versionId: draft.versionId,
+            token: 4,
+            engineVersion: '3.0',
+            fields: [],
+          };
+        },
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: /Notebooks/ }));
+    await user.click(screen.getByRole('button', { name: 'Test calculation' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Test calculation' });
+    await user.type(within(dialog).getByLabelText('Width'), '12.5.5');
+    await user.click(within(dialog).getByRole('button', { name: 'Run test' }));
+    expect(calls).toBe(0);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Enter a number such as 100 or 12.5.');
+    await user.clear(within(dialog).getByLabelText('Width'));
+    await user.type(within(dialog).getByLabelText('Width'), '100');
+    await user.click(within(dialog).getByRole('button', { name: 'Run test' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('One or more fields are invalid.');
+    await user.click(within(dialog).getByRole('button', { name: 'Run test' }));
+    expect(within(dialog).getByText('No results can be shown for this test.')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/424242\.125/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Supplier rate')).not.toBeInTheDocument();
+  });
+
+  it('keeps a failed unit inside the dialog and clears it only after creation', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    renderDesigner(
+      stubClient({
+        listUnits: async () => [{ id: 'u-mm', code: 'mm', label: 'millimetre', retired: false, version: 1 }],
+        createUnit: async (code, label) => {
+          if (fail) throw new ApiRequestError(400, 'VALIDATION_FAILED', 'Enter a unit code.');
+          return { id: 'u-new', code, label, retired: false, version: 1 };
+        },
+        renameUnit: async () => {
+          throw new ApiRequestError(409, 'CONCURRENCY_CONFLICT', 'This record was changed by someone else. Reload and try again.');
+        },
+        retireUnit: async () => {
+          throw new ApiRequestError(400, 'VALIDATION_FAILED', 'A used code is retired, not deleted.');
+        },
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: /Notebooks/ }));
+    await user.click(screen.getByRole('button', { name: 'Units' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Units' });
+    const labels = within(dialog).getAllByLabelText('Label');
+    await user.clear(labels[0]);
+    await user.type(labels[0], 'millimeter');
+    await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('This record was changed by someone else. Reload and try again.');
+    expect(labels[0]).toHaveValue('millimeter');
+    await user.click(within(dialog).getByRole('button', { name: 'Retire' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('A used code is retired, not deleted.');
+    expect(labels[0]).toHaveValue('millimeter');
+    await user.type(within(dialog).getByLabelText('Code'), 'zz');
+    await user.type(labels[1], 'unused');
+    await user.click(within(dialog).getByRole('button', { name: 'Add unit' }));
+    expect(within(dialog).getAllByRole('alert').some((item) => item.textContent?.includes('Enter a unit code.'))).toBe(true);
+    expect(within(dialog).getByLabelText('Code')).toHaveValue('zz');
+    expect(labels[1]).toHaveValue('unused');
+    expect(screen.getByLabelText('Template name')).toHaveValue('Notebooks');
+    fail = false;
+    await user.click(within(dialog).getByRole('button', { name: 'Add unit' }));
+    await waitFor(() => expect(within(dialog).getByLabelText('Code')).toHaveValue(''));
+    expect(within(dialog).getAllByLabelText('Label')[1]).toHaveValue('');
+  });
+
+  it('sends a new table and its columns with local parent ids', async () => {
+    const user = userEvent.setup();
+    const saved: TemplateElementWrite[][] = [];
+    renderDesigner(
+      stubClient({
+        saveDraft: async (_id, _name, _token, elements) => {
+          saved.push(elements);
+          return draft;
+        },
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: /Notebooks/ }));
+    await user.click(screen.getByRole('button', { name: 'Add Table' }));
+    await user.type(screen.getByLabelText('Label'), 'Sizes');
+    await user.click(screen.getByRole('button', { name: 'Add Table column' }));
+    await user.type(screen.getByLabelText('Label'), 'Span');
+    await user.click(screen.getByRole('button', { name: 'Add Table' }));
+    await user.type(screen.getByLabelText('Label'), 'Costs');
+    await user.click(screen.getByRole('button', { name: 'Add Table column' }));
+    await user.type(screen.getByLabelText('Label'), 'Amount');
+    await user.click(screen.getByLabelText('Table'));
+    await user.click(await screen.findByRole('option', { name: 'Costs' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Template layout' })).queryByRole('button', { name: 'Select Sizes' })).not.toBeInTheDocument());
+    const first = saved[0];
+    const sizes = first.find((item) => item.role === 'table' && item.label === 'Sizes');
+    const costs = first.find((item) => item.role === 'table' && item.label === 'Costs');
+    const span = first.find((item) => item.role === 'table_column' && item.label === 'Span');
+    const amount = first.find((item) => item.role === 'table_column' && item.label === 'Amount');
+    expect(sizes?.localId).toMatch(/^local-/);
+    expect(costs?.localId).toMatch(/^local-/);
+    expect(span?.parentFieldId).toBe(sizes?.localId);
+    expect(amount?.parentFieldId).toBe(costs?.localId);
+    expect(span?.fieldId).toBeNull();
+    expect(first.find((item) => item.fieldId === 'f-width')?.parentFieldId).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Add Table' }));
+    await user.type(screen.getByLabelText('Label'), 'Sizes');
+    await user.click(screen.getByRole('button', { name: 'Add Table column' }));
+    await user.type(screen.getByLabelText('Label'), 'Span');
+    await user.click(screen.getByRole('button', { name: 'Add Table' }));
+    await user.type(screen.getByLabelText('Label'), 'Costs');
+    const layout = screen.getByRole('region', { name: 'Template layout' });
+    await user.click(within(layout).getByRole('button', { name: 'Select Sizes' }));
+    await user.click(screen.getByRole('button', { name: 'Remove field' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const second = saved[1];
+    const remaining = second.find((item) => item.role === 'table' && item.label === 'Costs');
+    const orphan = second.find((item) => item.role === 'table_column' && item.label === 'Span');
+    expect(second.some((item) => item.label === 'Sizes')).toBe(false);
+    expect(orphan?.parentFieldId).toMatch(/^local-/);
+    expect(orphan?.parentFieldId).not.toBe(remaining?.localId);
+  });
+
+  it('discards back to the saved draft and asks before leaving the template list', async () => {
+    const user = userEvent.setup();
+    const loads: Array<string | undefined> = [];
+    renderDesigner(
+      stubClient({
+        getTemplate: async (_id, versionId) => {
+          loads.push(versionId);
+          return draft;
+        },
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: /Notebooks/ }));
+    await user.clear(screen.getByLabelText('Template name'));
+    await user.type(screen.getByLabelText('Template name'), 'Notebooks edited');
+    await user.click(screen.getByRole('button', { name: 'Back to templates' }));
+    const dialog = await screen.findByRole('dialog', { name: 'You have unsaved changes' });
+    await user.click(within(dialog).getByRole('button', { name: 'Stay' }));
+    expect(screen.getByLabelText('Template name')).toHaveValue('Notebooks edited');
+    await user.click(screen.getByRole('button', { name: 'Back to templates' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'You have unsaved changes' })).getByRole('button', { name: 'Leave' }));
+    expect(await screen.findByRole('button', { name: /Notebooks/ })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Template layout' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Notebooks/ }));
+    const layout = screen.getByRole('region', { name: 'Template layout' });
+    await user.click(within(layout).getByRole('button', { name: 'Select Width' }));
+    await user.type(screen.getByLabelText('Label'), ' changed');
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.getByLabelText('Label')).toHaveValue('Width'));
+    expect(loads).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('inserts a formula field at the caret and explains key, visibility, and units', async () => {
+    const user = userEvent.setup();
+    let formula = '';
+    renderDesigner(
+      stubClient({
+        listUnits: async () => [{ id: 'u-mm', code: 'mm', label: 'millimetre', retired: false, version: 1 }],
+        saveDraft: async (_id, _name, _token, elements) => {
+          formula = elements.find((item) => item.key === 'area')?.formula ?? '';
+          return draft;
+        },
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: /Notebooks/ }));
+    const layout = screen.getByRole('region', { name: 'Template layout' });
+    await user.click(within(layout).getByRole('button', { name: 'Select Width' }));
+    expect(screen.getByLabelText('Key')).toHaveAccessibleDescription('Name used in formulas.');
+    expect(screen.getByLabelText('Visibility')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Sensitivity')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Default value')).toHaveAccessibleDescription('For example, 12.5. Leave this empty when there is no default.');
+    const unit = screen.getByLabelText('Unit');
+    await user.type(unit, 'mm*mm');
+    expect(unit).toHaveValue('mm*mm');
+    expect(unit).toHaveAccessibleDescription('Registered units can be combined, for example mm*mm.');
+
+    await user.click(within(layout).getByRole('button', { name: 'Select Area' }));
+    const expression = screen.getByLabelText('Formula') as HTMLTextAreaElement;
+    expression.focus();
+    expression.setSelectionRange(8, 9);
+    await user.click(screen.getByLabelText('Insert field'));
+    await user.click(await screen.findByRole('option', { name: 'width' }));
+    await waitFor(() => {
+      expect(expression).toHaveValue('width * width');
+      expect(expression).toHaveFocus();
+    });
+    expect(expression.selectionStart).toBe('width * width'.length);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(formula).toBe('{f-width} * {f-width}');
   });
 });

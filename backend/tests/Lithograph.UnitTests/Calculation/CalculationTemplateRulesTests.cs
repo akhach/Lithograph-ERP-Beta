@@ -62,6 +62,9 @@ public sealed class CalculationTemplateRulesTests
 
         Assert.NotEqual(current, upgraded);
         Assert.Equal(current, TemplateIntegrity.Fingerprint("price", fields, engineMajor: EngineVersion.Major));
+        var recordedForMajorTwo = TemplateIntegrity.Fingerprint("price", fields, engineMajor: 2);
+        Assert.NotEqual(2, EngineVersion.Major);
+        Assert.NotEqual(recordedForMajorTwo, current);
     }
 
     [Fact]

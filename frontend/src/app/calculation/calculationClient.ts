@@ -83,6 +83,7 @@ export type TemplateElementWrite = {
   rateBasis?: string | null;
   parentFieldId?: string | null;
   parentKey?: string | null;
+  localId?: string | null;
   sortOrder?: number;
 };
 

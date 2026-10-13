@@ -23,10 +23,11 @@ public sealed class CalculationEngineTests
     [Fact]
     public void Version_IsTheCorrectedEngine()
     {
-        // 2.0 changes a rounding result, an error's origin, and which formulas are valid.
-        Assert.Equal(2, CalculationEngine.Major);
+        // 3.0 records input states. That changes the state set, so the major increases.
+        // 2.0 remains the major recorded on versions published before this change.
+        Assert.Equal(3, CalculationEngine.Major);
         Assert.Equal(0, CalculationEngine.Minor);
-        Assert.Equal("2.0", CalculationEngine.Version);
+        Assert.Equal("3.0", CalculationEngine.Version);
     }
 
     [Fact]
@@ -510,7 +511,7 @@ public sealed class CalculationEngineTests
         var compiled = harness.Compile();
         var first = CalculationEngine.Evaluate(compiled.Program!, harness.Inputs);
         var second = CalculationEngine.Evaluate(compiled.Program!, new Dictionary<string, EngineInput>(harness.Inputs, StringComparer.Ordinal));
-        Assert.Equal("2.0", first.EngineVersion);
+        Assert.Equal("3.0", first.EngineVersion);
         Assert.Equal(first.EvaluationOrder, second.EvaluationOrder);
         Assert.Equal(Amount(first, "length"), Amount(second, "length"));
         Assert.Equal(3m, Amount(second, "length"));

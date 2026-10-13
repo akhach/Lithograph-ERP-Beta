@@ -6,6 +6,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import MenuItem from '@mui/material/MenuItem';
+import Autocomplete from '@mui/material/Autocomplete';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { failureMessage, type CurrentUser } from '../api/client';
@@ -163,7 +164,6 @@ function fromElement(element: TemplateElement): DraftField {
 
 function toWrite(fields: DraftField[]): TemplateElementWrite[] {
   return fields.map((field, index) => {
-    const parent = fields.find((item) => item.fieldId === field.parentFieldId || item.clientKey === field.parentFieldId);
     const numberSetting = field.role === 'input' && field.kind === 'number' ? integerSetting(field.places) : null;
     return {
       fieldId: field.fieldId,
@@ -186,8 +186,9 @@ function toWrite(fields: DraftField[]): TemplateElementWrite[] {
       bindingReviewed: field.bindingReviewed,
       rateSourceKind: field.rateSourceKind || null,
       rateBasis: field.rateBasis || null,
-      parentFieldId: field.parentFieldId && !field.parentFieldId.startsWith('local-') ? field.parentFieldId : null,
-      parentKey: parent?.key.trim() ? parent.key.trim() : null,
+      parentFieldId: field.parentFieldId,
+      parentKey: null,
+      localId: field.clientKey,
       sortOrder: index,
     };
   });
@@ -215,6 +216,108 @@ function statusLabel(status: string) {
   return 'Draft';
 }
 
+type FieldIssue = {
+  clientKey: string;
+  control: string;
+  message: string;
+  label: string;
+};
+
+function controlFor(message: string): string {
+  if (message === 'The calculation is unavailable.' || message === 'Awaiting price selection.') {
+    return 'hidden';
+  }
+  const text = message.toLowerCase();
+  if (text.includes('label')) return 'label';
+  if (text.includes('field key') || text.includes('function name')) return 'key';
+  if (text.includes('formula')) return 'formula';
+  if (text.includes('unit')) return 'unit';
+  if (text.includes('default')) return 'default';
+  if (text.includes('constant')) return 'constant';
+  if (text.includes('catalog')) return 'catalog';
+  if (text.includes('table')) return 'table';
+  if (text.includes('rounding') || text.includes('digit')) return 'rounding';
+  if (text.includes('rate') || text.includes('batch') || text.includes('quotation') || text.includes('pinned')) return 'rate';
+  if (text.includes('decimal places')) return 'places';
+  if (text.includes('sensitivity') || text.includes('visibility')) return 'visibility';
+  if (text.includes('changed by someone else') || text.includes('reload this template')) return 'conflict';
+  return 'general';
+}
+
+function collectIssues(draftFields: DraftField[], errors: Record<string, string[]>): FieldIssue[] {
+  const issues: FieldIssue[] = [];
+  const seen = new Set<string>();
+  const add = (field: DraftField, message: string) => {
+    const control = controlFor(message);
+    if (control === 'hidden' || control === 'conflict') return;
+    const id = `${field.clientKey}|${control}|${message}`;
+    if (seen.has(id)) return;
+    seen.add(id);
+    issues.push({
+      clientKey: field.clientKey,
+      control,
+      message,
+      label: field.label.trim() || field.key.trim() || roleLabel(field.role),
+    });
+  };
+
+  for (const field of draftFields) {
+    if (field.key.trim()) {
+      for (const message of errors[field.key] ?? []) add(field, message);
+    }
+    for (const message of errors[field.clientKey] ?? []) add(field, message);
+    if (!field.key.trim() && valueRoles.has(field.role)) {
+      for (const message of errors.key ?? []) {
+        if (controlFor(message) === 'key') add(field, message);
+      }
+    }
+    if (!field.key.trim()) {
+      for (const message of errors.template ?? []) {
+        const control = controlFor(message);
+        if (control === 'label' && !field.label.trim()) add(field, message);
+        if (control === 'table' && field.role === 'table_column') add(field, message);
+      }
+    }
+    if (field.role === 'table_column') {
+      for (const message of errors.parentKey ?? []) add(field, message);
+    }
+  }
+
+  return issues;
+}
+
+function withoutControl(errors: Record<string, string[]>, field: DraftField, control: string): Record<string, string[]> {
+  const next: Record<string, string[]> = {};
+  for (const [key, messages] of Object.entries(errors)) {
+    const aboutField =
+      (Boolean(field.key.trim()) && key === field.key) ||
+      key === field.clientKey ||
+      (key === 'key' && !field.key.trim() && valueRoles.has(field.role)) ||
+      (key === 'parentKey' && field.role === 'table_column') ||
+      (key === 'template' && !field.key.trim());
+    const kept = aboutField ? messages.filter((message) => controlFor(message) !== control) : messages;
+    if (kept.length > 0) next[key] = kept;
+  }
+  return next;
+}
+
+function issueText(issues: FieldIssue[], clientKey: string, control: string): string | null {
+  const messages = issues.filter((issue) => issue.clientKey === clientKey && issue.control === control).map((issue) => issue.message);
+  return messages.length > 0 ? messages.join(' ') : null;
+}
+
+function unitHint(unit: string, codes: string[]): string {
+  const text = unit.trim();
+  if (!text) return 'For example, mm or mm*mm.';
+  const factors = text
+    .split(/[*/^]/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && !/^\d+$/.test(part));
+  const unknown = factors.find((code) => !codes.includes(code));
+  if (!unknown) return 'Registered units can be combined, for example mm*mm.';
+  return `${unknown} is not in the unit list. Add it under Units, or use a registered code.`;
+}
+
 export function CalculatorDesignerPage({ user, client = calculationClient, catalogs = catalogClient }: CalculatorDesignerPageProps) {
   const canDesign = user.permissions.includes(designTemplatesPermission);
   const canPublish = user.permissions.includes(publishTemplatesPermission);
@@ -237,12 +340,21 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
   const [testOpen, setTestOpen] = useState(false);
   const [testInputs, setTestInputs] = useState<Record<string, string>>({});
   const [testResult, setTestResult] = useState<TemplateTestResult | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
   const [testBlocked, setTestBlocked] = useState(false);
   const [unitsOpen, setUnitsOpen] = useState(false);
   const [pendingVersionId, setPendingVersionId] = useState<string | null>(null);
+  const [pendingList, setPendingList] = useState(false);
   const [unconfirmedSave, setUnconfirmedSave] = useState(false);
   const keyOriginRef = useRef<string | null>(null);
   const loadSeq = useRef(0);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const formulaInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const formulaCaret = useRef({ start: 0, end: 0 });
+  const testSeq = useRef(0);
+  const testOpenRef = useRef(false);
+  const testInputsRef = useRef(testInputs);
   const guard = useLeaveGuard(Boolean(detail) && snapshot(name, fields) !== saved);
 
   useEffect(() => {
@@ -277,9 +389,34 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
 
   const selected = fields.find((field) => field.clientKey === selectedKey) ?? null;
   const readOnly = detail?.status !== 'draft';
+  const locked = busy;
   const dirty = Boolean(detail) && snapshot(name, fields) !== saved;
   const releaseBlocked = dirty || unconfirmedSave;
   const published = detail?.versions.some((version) => version.status === 'published') ?? false;
+  const issues = useMemo(() => collectIssues(fields, fieldErrors), [fields, fieldErrors]);
+  const unitCodes = useMemo(() => units.filter((unit) => !unit.retired).map((unit) => unit.code), [units]);
+
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame || !detail) {
+      if (frame) frame.style.height = '';
+      return undefined;
+    }
+    const fit = () => {
+      const top = frame.getBoundingClientRect().top;
+      let below = 0;
+      let node = frame.parentElement;
+      while (node) {
+        const style = window.getComputedStyle(node);
+        below += Number.parseFloat(style.paddingBottom) + Number.parseFloat(style.borderBottomWidth);
+        node = node.parentElement;
+      }
+      frame.style.height = `${Math.max(280, window.innerHeight - top - below)}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [detail, error, notice, testBlocked, fieldErrors]);
 
   function applyDetail(next: TemplateDetail) {
     const draftFields = next.elements.map((element) => fromElement(element));
@@ -287,29 +424,42 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
     setName(next.name);
     setFields(draftFields);
     setSaved(snapshot(next.name, draftFields));
-    setSelectedKey(draftFields[0]?.clientKey ?? null);
+    setSelectedKey((current) => (current && draftFields.some((field) => field.clientKey === current) ? current : (draftFields[0]?.clientKey ?? null)));
     setError(null);
     setFieldErrors({});
     setTestResult(null);
+    setTestError(null);
+    testOpenRef.current = false;
     setTestOpen(false);
     setTestBlocked(false);
+    setPendingList(false);
     setUnconfirmedSave(false);
   }
 
   function clearTest() {
+    testSeq.current += 1;
+    setTesting(false);
     setTestResult(null);
+    setTestError(null);
+    testOpenRef.current = false;
     setTestOpen(false);
     setTestBlocked(false);
   }
 
-  function updateSelected(patch: Partial<DraftField>) {
-    if (!selected || readOnly) return;
-    setFields((current) => current.map((field) => (field.clientKey === selected.clientKey ? { ...field, ...patch } : field)));
+  function editSelected(control: string, patch: Partial<DraftField>) {
+    if (!selected || readOnly || busy) return;
+    const currentField = selected;
+    setFields((current) => current.map((field) => (field.clientKey === currentField.clientKey ? { ...field, ...patch } : field)));
+    const nextErrors = withoutControl(fieldErrors, currentField, control);
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length === 0) {
+      setError((message) => (message === 'One or more fields are invalid.' ? null : message));
+    }
     clearTest();
   }
 
   function requestVersion(versionId: string) {
-    if (!detail || versionId === detail.versionId) return;
+    if (busy || !detail || versionId === detail.versionId) return;
     if (dirty) {
       setPendingVersionId(versionId);
       return;
@@ -319,10 +469,32 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
 
   function stayHere() {
     setPendingVersionId(null);
+    setPendingList(false);
     guard.stay();
   }
 
+  function requestList() {
+    if (busy || !detail) return;
+    if (dirty) {
+      setPendingList(true);
+      return;
+    }
+    setDetail(null);
+    setNotice(null);
+    setError(null);
+    setFieldErrors({});
+  }
+
   function leaveHere() {
+    if (pendingList) {
+      setPendingList(false);
+      setDetail(null);
+      setNotice(null);
+      setError(null);
+      setFieldErrors({});
+      clearTest();
+      return;
+    }
     if (pendingVersionId !== null && detail) {
       const versionId = pendingVersionId;
       setPendingVersionId(null);
@@ -413,6 +585,8 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
     for (const field of fields) {
       if (field.role === 'input' && !field.valueRestricted && field.fieldId) inputs[field.fieldId] = '';
     }
+    testInputsRef.current = inputs;
+    testOpenRef.current = true;
     setTestInputs(inputs);
     setTestResult(null);
     setTestBlocked(false);
@@ -420,35 +594,85 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
   }
 
   async function runTest() {
-    if (!detail || detail.token === null) return;
+    if (!detail || detail.token === null || testing) return;
+    const submitted = { ...testInputs };
     for (const field of fields) {
       if (field.role !== 'input' || field.valueRestricted || !field.fieldId) continue;
-      const value = testInputs[field.fieldId] ?? '';
+      const value = submitted[field.fieldId] ?? '';
       if (field.kind === 'number' && !isDecimalText(value)) {
-        setError('Enter sample numbers as exact decimal text.');
+        setTestError('Enter a number such as 100 or 12.5.');
+        setTestResult(null);
         return;
       }
       if (field.kind === 'number' && integerSetting(field.places) === 0 && !isWholeDecimalText(value)) {
-        setError('Enter a whole number for a field with no decimal places.');
+        setTestError('Enter a whole number such as 100.');
+        setTestResult(null);
         return;
       }
     }
-    setBusy(true);
+    const seq = ++testSeq.current;
+    setTesting(true);
+    setTestError(null);
     try {
       const result = await client.testDraft(
         detail.id,
         detail.token,
-        Object.entries(testInputs)
+        Object.entries(submitted)
           .filter(([, value]) => value.trim().length > 0)
           .map(([fieldId, value]) => ({ fieldId, value: value.trim() })),
       );
+      if (seq !== testSeq.current || !testOpenRef.current) return;
+      if (JSON.stringify(submitted) !== JSON.stringify(testInputsRef.current)) return;
       setTestResult(result);
-      setError(null);
     } catch (caught) {
-      setError(failureMessage(caught));
+      if (seq !== testSeq.current || !testOpenRef.current) return;
+      setTestResult(null);
+      setTestError(failureMessage(caught));
     } finally {
-      setBusy(false);
+      if (seq === testSeq.current) setTesting(false);
     }
+  }
+
+  function closeTest() {
+    testSeq.current += 1;
+    testOpenRef.current = false;
+    setTesting(false);
+    setTestOpen(false);
+  }
+
+  function rememberCaret(target: EventTarget | null) {
+    if (!(target instanceof HTMLTextAreaElement)) return;
+    formulaCaret.current = { start: target.selectionStart ?? 0, end: target.selectionEnd ?? 0 };
+  }
+
+  function insertReference(clientKey: string) {
+    if (!selected || readOnly || busy) return;
+    const referenced = fields.find((field) => field.clientKey === clientKey);
+    const key = referenced?.key.trim() ?? '';
+    const unique = Boolean(key) && isDesignerKey(key) && fields.filter((field) => field.key.trim() === key).length === 1;
+    const token = unique ? key : referenced ? `{${referenced.clientKey}}` : '';
+    if (!token) return;
+    const display = shownFormula(selected.formula, fields);
+    const start = Math.min(formulaCaret.current.start, display.length);
+    const end = Math.min(Math.max(formulaCaret.current.end, start), display.length);
+    const nextDisplay = `${display.slice(0, start)}${token}${display.slice(end)}`;
+    editSelected('formula', { formula: bindFormula(nextDisplay, identityFields(fields), selected.formula) });
+    const caret = start + token.length;
+    formulaCaret.current = { start: caret, end: caret };
+    requestAnimationFrame(() => {
+      const node = formulaInputRef.current;
+      if (!node) return;
+      node.focus();
+      node.setSelectionRange(caret, caret);
+    });
+  }
+
+  function revealIssue(issue: FieldIssue) {
+    if (busy) return;
+    setSelectedKey(issue.clientKey);
+    requestAnimationFrame(() => {
+      document.getElementById(`setting-${issue.clientKey}-${issue.control}`)?.focus();
+    });
   }
 
   async function publishDraft() {
@@ -535,49 +759,13 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
     return <Typography sx={{ mt: 2, fontSize: tokens.size.body }}>You do not have permission to view calculator templates.</Typography>;
   }
 
+  const otherIssues = issues.filter((issue) => issue.clientKey !== selected?.clientKey);
+
   return (
     <Box sx={{ mt: 2, minWidth: 0, maxWidth: '100%', overflowX: 'hidden' }}>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', minWidth: 0 }}>
-        <Typography component="h2" sx={{ fontSize: 20, fontWeight: 700, color: (theme) => theme.palette.brandInk.main }}>
-          Calculator designer
-        </Typography>
-        {detail ? (
-          <Typography component="span" aria-label="Version status" sx={{ px: 1, py: 0.25, borderRadius: 1, border: 1, borderColor: 'divider', fontSize: tokens.size.body, fontWeight: 700 }}>
-            {statusLabel(detail.status)}
-          </Typography>
-        ) : null}
-        <Box sx={{ flex: '1 1 160px' }} />
-        {isDirector ? (
-          <Button variant="outlined" onClick={() => setUnitsOpen(true)}>
-            Units
-          </Button>
-        ) : null}
-        {detail && canDesign && !readOnly ? (
-          <Button variant="outlined" onClick={() => void checkDraft()} disabled={busy}>
-            Check formula
-          </Button>
-        ) : null}
-        {detail && canDesign && !readOnly ? (
-          <Button variant="outlined" onClick={requestTest} disabled={busy}>
-            Test calculation
-          </Button>
-        ) : null}
-        {detail && canDesign && !readOnly ? (
-          <Button variant="outlined" onClick={() => void saveDraft()} disabled={busy}>
-            Save
-          </Button>
-        ) : null}
-        {detail && canPublish && !readOnly ? (
-          <Button onClick={() => void publishDraft()} disabled={busy || dirty}>
-            Publish
-          </Button>
-        ) : null}
-        {detail && canDesign && detail.status === 'published' ? (
-          <Button onClick={() => void revisePublished()} disabled={busy}>
-            Revise
-          </Button>
-        ) : null}
-      </Box>
+      <Typography component="h2" sx={{ fontSize: 20, fontWeight: 700, color: (theme) => theme.palette.brandInk.main }}>
+        Calculator designer
+      </Typography>
       {error ? (
         <Typography role="alert" sx={{ mt: 1, fontSize: tokens.size.body, color: 'error.main' }}>
           {error}
@@ -585,21 +773,15 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
       ) : null}
       {notice ? <Typography sx={{ mt: 1, fontSize: tokens.size.body }}>{notice}</Typography> : null}
       {testBlocked ? (
-        <Box role="alert" sx={{ mt: 1, display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
-          <Typography sx={{ fontSize: tokens.size.body }}>Save or discard unsaved changes before testing.</Typography>
-          <Button variant="outlined" onClick={() => void saveDraft()}>
-            Save
-          </Button>
-          <Button variant="outlined" onClick={() => void discardDraft()}>
-            Discard
-          </Button>
-        </Box>
+        <Typography role="alert" sx={{ mt: 1, fontSize: tokens.size.body }}>
+          Save or discard unsaved changes before testing.
+        </Typography>
       ) : null}
       {!detail ? (
         <Box sx={{ mt: 2, display: 'grid', gap: 1, maxWidth: 420, minWidth: 0 }}>
           <Typography sx={{ fontSize: tokens.size.body }}>Choose a template or start a draft. Publishing leaves earlier orders on their saved version.</Typography>
           {(templates ?? []).map((template) => (
-            <Button key={template.id} variant="outlined" sx={{ justifyContent: 'flex-start' }} onClick={() => void openTemplate(template.id)}>
+            <Button key={template.id} variant="outlined" sx={{ justifyContent: 'flex-start' }} disabled={locked} onClick={() => void openTemplate(template.id)}>
               {template.name}
               {template.draftVersionId ? ' · Draft' : ''}
               {template.publishedVersionId ? ' · Published' : ''}
@@ -607,26 +789,72 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
           ))}
           {canDesign ? (
             <Box sx={{ display: 'flex', gap: 1, minWidth: 0 }}>
-              <TextField size="small" label="Template name" value={name} onChange={(event) => setName(event.target.value)} sx={{ flex: '1 1 160px' }} />
-              <Button onClick={() => void createTemplate()} disabled={busy}>
+              <TextField size="small" label="Template name" value={name} disabled={locked} onChange={(event) => setName(event.target.value)} sx={{ flex: '1 1 160px' }} />
+              <Button onClick={() => void createTemplate()} disabled={locked}>
                 New template
               </Button>
             </Box>
           ) : null}
         </Box>
       ) : (
-        <Box sx={{ mt: 1, minWidth: 0 }}>
-          <TextField
-            size="small"
-            label="Template name"
-            value={name}
-            disabled={readOnly || !canDesign}
-            onChange={(event) => {
-              setName(event.target.value);
-              clearTest();
-            }}
-            sx={{ maxWidth: 360 }}
-          />
+        <Box ref={frameRef} sx={{ mt: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', minWidth: 0 }}>
+            <TextField
+              size="small"
+              label="Template name"
+              value={name}
+              disabled={readOnly || !canDesign || locked}
+              onChange={(event) => {
+                setName(event.target.value);
+                clearTest();
+              }}
+              sx={{ flex: '1 1 420px', minWidth: 280, maxWidth: 720 }}
+            />
+            <Typography component="span" aria-label="Version status" sx={{ px: 1, py: 0.25, borderRadius: 1, border: 1, borderColor: 'divider', fontSize: tokens.size.body, fontWeight: 700 }}>
+              {statusLabel(detail.status)}
+            </Typography>
+            {detail.versions.map((version) => (
+              <Button key={version.id} variant={version.id === detail.versionId ? 'contained' : 'outlined'} disabled={locked} onClick={() => requestVersion(version.id)}>
+                {statusLabel(version.status)} {version.sequence}
+              </Button>
+            ))}
+          </Box>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', mt: 1, minWidth: 0 }}>
+            {canDesign && !readOnly ? <Button onClick={() => void saveDraft()} disabled={locked}>Save</Button> : null}
+            {canDesign && !readOnly ? (
+              <Button variant="outlined" onClick={() => void discardDraft()} disabled={locked}>
+                Discard
+              </Button>
+            ) : null}
+            <Button variant="outlined" onClick={requestList} disabled={locked}>
+              Back to templates
+            </Button>
+            {canDesign && !readOnly ? (
+              <Button variant="outlined" onClick={() => void checkDraft()} disabled={locked}>
+                Check formula
+              </Button>
+            ) : null}
+            {canDesign && !readOnly ? (
+              <Button variant="outlined" onClick={requestTest} disabled={locked}>
+                Test calculation
+              </Button>
+            ) : null}
+            {canPublish && !readOnly ? (
+              <Button variant="outlined" onClick={() => void publishDraft()} disabled={locked || dirty}>
+                Publish
+              </Button>
+            ) : null}
+            {canDesign && detail.status === 'published' ? (
+              <Button variant="outlined" onClick={() => void revisePublished()} disabled={locked}>
+                Revise
+              </Button>
+            ) : null}
+            {isDirector ? (
+              <Button variant="outlined" onClick={() => setUnitsOpen(true)} disabled={locked}>
+                Units
+              </Button>
+            ) : null}
+          </Box>
           <Typography sx={{ mt: 1, fontSize: tokens.size.body }}>
             {detail.status === 'draft' && published
               ? 'This draft does not change the published version until you publish it.'
@@ -636,15 +864,17 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                   ? 'Retired version. It cannot be edited.'
                   : 'Draft. Calculations run only when you choose Test calculation.'}
           </Typography>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1 }}>
-            {detail.versions.map((version) => (
-              <Button key={version.id} variant={version.id === detail.versionId ? 'contained' : 'outlined'} onClick={() => requestVersion(version.id)}>
-                {statusLabel(version.status)} {version.sequence}
-              </Button>
-            ))}
-          </Box>
-          <Box sx={{ mt: 1, display: 'flex', gap: 1, minWidth: 0, height: 'calc(100vh - 250px)', minHeight: 280, overflow: 'hidden' }}>
-            <Box component="section" aria-label="Components" tabIndex={0} sx={{ flex: '1 1 200px', minWidth: 0, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 1, p: 1 }}>
+          {otherIssues.length > 0 ? (
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1 }}>
+              {otherIssues.map((issue) => (
+                <Button key={`${issue.clientKey}-${issue.control}-${issue.message}`} variant="outlined" disabled={locked} onClick={() => revealIssue(issue)}>
+                  {issue.label}: {issue.message}
+                </Button>
+              ))}
+            </Box>
+          ) : null}
+          <Box sx={{ mt: 1, display: 'flex', gap: 1, minWidth: 0, flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }}>
+            <Box component="section" aria-label="Components" tabIndex={0} sx={{ flex: '0 1 240px', width: 240, minWidth: 220, maxWidth: 260, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 1, p: 1 }}>
               <Typography sx={{ fontWeight: 700, fontSize: tokens.size.body }}>Components</Typography>
               {canDesign && !readOnly
                 ? roles.map(([role, label]) => (
@@ -652,8 +882,10 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                       key={role}
                       fullWidth
                       variant="text"
+                      disabled={locked}
                       sx={{ justifyContent: 'flex-start' }}
                       onClick={() => {
+                        if (locked) return;
                         const clientKey = `local-${localSeq}`;
                         setLocalSeq((value) => value + 1);
                         const field = blankField(role, clientKey);
@@ -675,18 +907,19 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                   fullWidth
                   variant={field.clientKey === selectedKey ? 'contained' : 'text'}
                   sx={{ justifyContent: 'flex-start' }}
+                  disabled={locked}
                   onClick={() => setSelectedKey(field.clientKey)}
                 >
                   {field.label || field.key || roleLabel(field.role)}
                 </Button>
               ))}
             </Box>
-            <Box component="section" aria-label="Template layout" tabIndex={0} sx={{ flex: '2 1 280px', minWidth: 0, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 1, p: 1 }}>
+            <Box component="section" aria-label="Template layout" tabIndex={0} sx={{ flex: '1 1 auto', minWidth: 0, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 1, p: 1 }}>
               <Typography sx={{ fontWeight: 700, fontSize: tokens.size.body }}>Template layout</Typography>
               {fields.length === 0 ? <Typography sx={{ fontSize: tokens.size.body }}>Add a component to start this template.</Typography> : null}
               {fields.map((field, index) => (
                 <Box key={field.clientKey} sx={{ display: 'flex', gap: 1, alignItems: 'center', minWidth: 0, pl: field.role === 'table_column' ? 2 : 0 }}>
-                  <Button aria-label={`Select ${field.label || field.key || 'field'}`} variant="text" sx={{ justifyContent: 'flex-start', flex: '1 1 auto', minWidth: 0 }} onClick={() => setSelectedKey(field.clientKey)}>
+                  <Button aria-label={`Select ${field.label || field.key || 'field'}`} variant="text" disabled={locked} sx={{ justifyContent: 'flex-start', flex: '1 1 auto', minWidth: 0 }} onClick={() => setSelectedKey(field.clientKey)}>
                     <Box sx={{ minWidth: 0, textAlign: 'left' }}>
                       <Typography sx={{ fontSize: tokens.size.body, overflowWrap: 'anywhere' }}>{field.label || 'Untitled field'}</Typography>
                       <Typography sx={{ fontSize: 12, color: 'text.secondary', overflowWrap: 'anywhere' }}>
@@ -697,10 +930,10 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                   </Button>
                   {canDesign && !readOnly ? (
                     <>
-                      <Button aria-label={`Move ${field.label || field.key || 'field'} up`} disabled={index === 0} onClick={() => moveField(index, -1)}>
+                      <Button aria-label={`Move ${field.label || field.key || 'field'} up`} disabled={locked || index === 0} onClick={() => moveField(index, -1)}>
                         Up
                       </Button>
-                      <Button aria-label={`Move ${field.label || field.key || 'field'} down`} disabled={index === fields.length - 1} onClick={() => moveField(index, 1)}>
+                      <Button aria-label={`Move ${field.label || field.key || 'field'} down`} disabled={locked || index === fields.length - 1} onClick={() => moveField(index, 1)}>
                         Down
                       </Button>
                     </>
@@ -708,21 +941,31 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                 </Box>
               ))}
             </Box>
-            <Box component="section" aria-label="Field settings" tabIndex={0} sx={{ flex: '1 1 240px', minWidth: 0, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 1, p: 1 }}>
+            <Box component="section" aria-label="Field settings" tabIndex={0} sx={{ flex: '0 1 380px', width: 380, minWidth: 340, maxWidth: 420, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 1, p: 1 }}>
               <Typography sx={{ fontWeight: 700, fontSize: tokens.size.body }}>Field settings</Typography>
               {selected ? (
                 <Box sx={{ display: 'grid', gap: 1, mt: 1, minWidth: 0 }}>
-                  <TextField size="small" label="Label" value={selected.label} disabled={readOnly || !canDesign} onChange={(event) => updateSelected({ label: event.target.value })} />
+                  <TextField
+                    id={`setting-${selected.clientKey}-label`}
+                    size="small"
+                    label="Label"
+                    value={selected.label}
+                    disabled={readOnly || !canDesign || locked}
+                    onChange={(event) => editSelected('label', { label: event.target.value })}
+                    error={Boolean(issueText(issues, selected.clientKey, 'label'))}
+                    helperText={issueText(issues, selected.clientKey, 'label') ?? undefined}
+                  />
                   {valueRoles.has(selected.role) ? (
                     <TextField
+                      id={`setting-${selected.clientKey}-key`}
                       size="small"
                       label="Key"
                       value={selected.key}
-                      disabled={readOnly || !canDesign}
+                      disabled={readOnly || !canDesign || locked}
                       onFocus={() => {
                         keyOriginRef.current = selected.key;
                       }}
-                      onChange={(event) => updateSelected({ key: event.target.value })}
+                      onChange={(event) => editSelected('key', { key: event.target.value })}
                       onBlur={(event) => {
                         const previous = keyOriginRef.current;
                         keyOriginRef.current = null;
@@ -730,25 +973,55 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                         const nextKey = event.currentTarget.value.trim();
                         const duplicate = fields.some((field) => field.clientKey !== selected.clientKey && field.key.trim() === nextKey);
                         if (!isDesignerKey(nextKey) || duplicate) {
-                          updateSelected({ key: previous });
+                          editSelected('key', { key: previous });
                           return;
                         }
-                        if (nextKey !== event.currentTarget.value) updateSelected({ key: nextKey });
+                        if (nextKey !== event.currentTarget.value) editSelected('key', { key: nextKey });
                       }}
-                      helperText="Formulas show this key. The stored reference stays the field id."
+                      error={Boolean(issueText(issues, selected.clientKey, 'key'))}
+                      helperText={issueText(issues, selected.clientKey, 'key') ?? 'Name used in formulas.'}
                     />
                   ) : null}
                   {selected.role === 'input' || selected.role === 'constant' ? (
-                    <TextField select size="small" label="Kind" value={selected.kind} disabled={readOnly || !canDesign || selected.valueRestricted} onChange={(event) => updateSelected({ kind: event.target.value })}>
+                    <TextField select size="small" label="Kind" value={selected.kind} disabled={readOnly || !canDesign || selected.valueRestricted || locked} onChange={(event) => editSelected('kind', { kind: event.target.value })}>
                       <MenuItem value="number">Number</MenuItem>
                       <MenuItem value="boolean">Yes/no</MenuItem>
                     </TextField>
                   ) : null}
                   {valueRoles.has(selected.role) && selected.kind !== 'boolean' ? (
-                    <TextField size="small" label="Unit" value={selected.unit} disabled={readOnly || !canDesign} onChange={(event) => updateSelected({ unit: event.target.value })} helperText="Use a unit code, or AMD for a currency amount." />
+                    <Autocomplete
+                      freeSolo
+                      size="small"
+                      options={unitCodes}
+                      inputValue={selected.unit}
+                      disabled={readOnly || !canDesign || locked}
+                      onInputChange={(_event, value, reason) => {
+                        if (reason === 'reset') return;
+                        editSelected('unit', { unit: value });
+                      }}
+                      renderInput={(params) => (
+                        <TextField
+                          {...params}
+                          id={`setting-${selected.clientKey}-unit`}
+                          label="Unit"
+                          error={Boolean(issueText(issues, selected.clientKey, 'unit'))}
+                          helperText={issueText(issues, selected.clientKey, 'unit') ?? unitHint(selected.unit, unitCodes)}
+                        />
+                      )}
+                    />
                   ) : null}
                   {selected.role === 'input' && selected.kind === 'number' ? (
-                    <TextField select size="small" label="Decimal places" value={selected.places} disabled={readOnly || !canDesign} onChange={(event) => updateSelected({ places: event.target.value })}>
+                    <TextField
+                      id={`setting-${selected.clientKey}-places`}
+                      select
+                      size="small"
+                      label="Decimal places"
+                      value={selected.places}
+                      disabled={readOnly || !canDesign || locked}
+                      onChange={(event) => editSelected('places', { places: event.target.value })}
+                      error={Boolean(issueText(issues, selected.clientKey, 'places'))}
+                      helperText={issueText(issues, selected.clientKey, 'places') ?? undefined}
+                    >
                       {['0', '1', '2', '3', '4', '5', '6', '7', '8'].map((place) => (
                         <MenuItem key={place} value={place}>
                           {place}
@@ -761,10 +1034,12 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                       size="small"
                       label={selected.kind === 'boolean' ? 'Default' : 'Default value'}
                       value={selected.valueRestricted ? '' : selected.defaultValue}
-                      disabled={readOnly || !canDesign || selected.valueRestricted}
+                      id={`setting-${selected.clientKey}-default`}
+                      disabled={readOnly || !canDesign || selected.valueRestricted || locked}
                       placeholder={selected.valueRestricted ? 'Restricted' : ''}
-                      onChange={(event) => updateSelected({ defaultValue: event.target.value })}
-                      helperText={selected.valueRestricted ? 'Restricted' : 'Exact decimal text. An empty default stays missing.'}
+                      onChange={(event) => editSelected('default', { defaultValue: event.target.value })}
+                      error={Boolean(issueText(issues, selected.clientKey, 'default'))}
+                      helperText={selected.valueRestricted ? 'Restricted' : (issueText(issues, selected.clientKey, 'default') ?? 'For example, 12.5. Leave this empty when there is no default.')}
                     />
                   ) : null}
                   {selected.role === 'constant' ? (
@@ -772,37 +1047,43 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                       size="small"
                       label="Constant value"
                       value={selected.valueRestricted ? '' : selected.constantValue}
-                      disabled={readOnly || !canDesign || selected.valueRestricted}
+                      id={`setting-${selected.clientKey}-constant`}
+                      disabled={readOnly || !canDesign || selected.valueRestricted || locked}
                       placeholder={selected.valueRestricted ? 'Restricted' : ''}
-                      onChange={(event) => updateSelected({ constantValue: event.target.value })}
-                      helperText={selected.valueRestricted ? 'Restricted' : 'Exact decimal text.'}
+                      onChange={(event) => editSelected('constant', { constantValue: event.target.value })}
+                      error={Boolean(issueText(issues, selected.clientKey, 'constant'))}
+                      helperText={selected.valueRestricted ? 'Restricted' : (issueText(issues, selected.clientKey, 'constant') ?? 'For example, 12.5.')}
                     />
                   ) : null}
                   {selected.role === 'calculated' ? (
                     <>
                       <TextField
+                        id={`setting-${selected.clientKey}-formula`}
                         size="small"
                         label="Formula"
                         value={shownFormula(selected.formula, fields)}
-                        disabled={readOnly || !canDesign}
+                        disabled={readOnly || !canDesign || locked}
                         multiline
                         minRows={3}
-                        onChange={(event) => updateSelected({ formula: bindFormula(event.target.value, identityFields(fields), selected.formula) })}
-                        error={Boolean(fieldErrors[selected.key]?.length)}
-                        helperText={fieldErrors[selected.key]?.[0] ?? 'Keys are shown here. Saving stores field ids.'}
+                        inputRef={formulaInputRef}
+                        onSelect={(event) => rememberCaret(event.target)}
+                        onKeyUp={(event) => rememberCaret(event.target)}
+                        onClick={(event) => rememberCaret(event.target)}
+                        onBlur={(event) => rememberCaret(event.target)}
+                        onChange={(event) => editSelected('formula', { formula: bindFormula(event.target.value, identityFields(fields), selected.formula) })}
+                        error={Boolean(issueText(issues, selected.clientKey, 'formula'))}
+                        helperText={issueText(issues, selected.clientKey, 'formula') ?? 'The name in a formula refers to that field.'}
                       />
                       <TextField
                         select
                         size="small"
                         label="Insert field"
                         value=""
-                        disabled={readOnly || !canDesign}
-                        onChange={(event) => {
-                          const referenced = fields.find((field) => field.clientKey === event.target.value);
-                          if (!referenced) return;
-                          const current = selected.formula.trim();
-                          updateSelected({ formula: current ? `${selected.formula.trimEnd()} {${referenced.clientKey}}` : `{${referenced.clientKey}}` });
+                        disabled={readOnly || !canDesign || locked}
+                        onMouseDown={() => {
+                          rememberCaret(formulaInputRef.current);
                         }}
+                        onChange={(event) => insertReference(event.target.value)}
                       >
                         <MenuItem value="">Choose a field</MenuItem>
                         {fields
@@ -813,14 +1094,23 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                             </MenuItem>
                           ))}
                       </TextField>
-                      <TextField select size="small" label="Rounding mode" value={selected.roundingMode} disabled={readOnly || !canDesign} onChange={(event) => updateSelected({ roundingMode: event.target.value })}>
+                      <TextField select size="small" label="Rounding mode" value={selected.roundingMode} disabled={readOnly || !canDesign || locked} onChange={(event) => editSelected('rounding', { roundingMode: event.target.value })}>
                         <MenuItem value="">None</MenuItem>
                         <MenuItem value="midpoint_away_from_zero">Nearest, midpoint away from zero</MenuItem>
                         <MenuItem value="away_from_zero">Away from zero</MenuItem>
                         <MenuItem value="toward_zero">Toward zero</MenuItem>
                       </TextField>
-                      <TextField size="small" label="Rounding digits" value={selected.roundingDigits} disabled={readOnly || !canDesign} onChange={(event) => updateSelected({ roundingDigits: event.target.value })} helperText="A customer-price output uses 0 digits and AMD." />
-                      <Button variant={selected.forCustomerPrice ? 'contained' : 'outlined'} disabled={readOnly || !canDesign} onClick={() => updateSelected({ forCustomerPrice: !selected.forCustomerPrice, roundingDigits: selected.forCustomerPrice ? selected.roundingDigits : '0', roundingMode: selected.roundingMode || 'midpoint_away_from_zero', unit: selected.unit || 'AMD' })}>
+                      <TextField
+                        id={`setting-${selected.clientKey}-rounding`}
+                        size="small"
+                        label="Rounding digits"
+                        value={selected.roundingDigits}
+                        disabled={readOnly || !canDesign || locked}
+                        onChange={(event) => editSelected('rounding', { roundingDigits: event.target.value })}
+                        error={Boolean(issueText(issues, selected.clientKey, 'rounding'))}
+                        helperText={issueText(issues, selected.clientKey, 'rounding') ?? 'A customer-price output uses 0 digits and AMD.'}
+                      />
+                      <Button variant={selected.forCustomerPrice ? 'contained' : 'outlined'} disabled={readOnly || !canDesign || locked} onClick={() => editSelected('general', { forCustomerPrice: !selected.forCustomerPrice, roundingDigits: selected.forCustomerPrice ? selected.roundingDigits : '0', roundingMode: selected.roundingMode || 'midpoint_away_from_zero', unit: selected.unit || 'AMD' })}>
                         Customer-price output
                       </Button>
                       {selected.releaseRequired ? (
@@ -835,12 +1125,7 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                       {isDirector && !readOnly && selected.fieldId ? (
                         <>
                           {releaseBlocked ? <Typography sx={{ fontSize: tokens.size.body }}>Save or discard template changes before authorizing a release.</Typography> : null}
-                          {unconfirmedSave ? (
-                            <Button variant="outlined" onClick={() => void discardDraft()} disabled={busy}>
-                              Discard
-                            </Button>
-                          ) : null}
-                          <Button variant="outlined" onClick={() => void authorizeRelease(selected.fieldId!)} disabled={busy || releaseBlocked}>
+                          <Button variant="outlined" onClick={() => void authorizeRelease(selected.fieldId!)} disabled={locked || releaseBlocked}>
                             Authorize release
                           </Button>
                         </>
@@ -854,10 +1139,13 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                         size="small"
                         label="Catalog field"
                         value={selected.catalogFieldId}
-                        disabled={readOnly || !canDesign || catalogChoices.length === 0}
+                        id={`setting-${selected.clientKey}-catalog`}
+                        disabled={readOnly || !canDesign || locked || catalogChoices.length === 0}
+                        error={Boolean(issueText(issues, selected.clientKey, 'catalog'))}
+                        helperText={issueText(issues, selected.clientKey, 'catalog') ?? undefined}
                         onChange={(event) => {
                           const choice = catalogChoices.find((item) => item.fieldId === event.target.value);
-                          updateSelected({
+                          editSelected('catalog', {
                             catalogFieldId: event.target.value,
                             catalogVersionId: choice?.versionId ?? '',
                             unit: choice?.fieldType === 'number' ? choice.unit : selected.unit,
@@ -877,10 +1165,11 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                       {selected.bindingNeedsReview && !readOnly ? (
                         <Button
                           variant="outlined"
+                          disabled={locked}
                           onClick={() => {
                             const choice = catalogChoices.find((item) => item.fieldId === selected.catalogFieldId);
                             if (!choice?.versionId) return;
-                            updateSelected({ catalogVersionId: choice.versionId, bindingReviewed: true, bindingNeedsReview: false, unit: choice.fieldType === 'number' ? choice.unit : selected.unit });
+                            editSelected('catalog', { catalogVersionId: choice.versionId, bindingReviewed: true, bindingNeedsReview: false, unit: choice.fieldType === 'number' ? choice.unit : selected.unit });
                           }}
                         >
                           Bind the current catalog version
@@ -890,11 +1179,21 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                   ) : null}
                   {selected.role === 'rate_value' ? (
                     <>
-                      <TextField select size="small" label="Rate source" value={selected.rateSourceKind} disabled={readOnly || !canDesign || selected.valueRestricted} onChange={(event) => updateSelected({ rateSourceKind: event.target.value })}>
+                      <TextField
+                        id={`setting-${selected.clientKey}-rate`}
+                        select
+                        size="small"
+                        label="Rate source"
+                        value={selected.rateSourceKind}
+                        disabled={readOnly || !canDesign || selected.valueRestricted || locked}
+                        onChange={(event) => editSelected('rate', { rateSourceKind: event.target.value })}
+                        error={Boolean(issueText(issues, selected.clientKey, 'rate'))}
+                        helperText={issueText(issues, selected.clientKey, 'rate') ?? undefined}
+                      >
                         <MenuItem value="supplier_quotation">Supplier quotation</MenuItem>
                         <MenuItem value="internal_rate">Internal rate</MenuItem>
                       </TextField>
-                      <TextField select size="small" label="Basis" value={selected.rateBasis} disabled={readOnly || !canDesign || selected.valueRestricted} onChange={(event) => updateSelected({ rateBasis: event.target.value })}>
+                      <TextField select size="small" label="Basis" value={selected.rateBasis} disabled={readOnly || !canDesign || selected.valueRestricted || locked} onChange={(event) => editSelected('rate', { rateBasis: event.target.value })}>
                         <MenuItem value="unit">Unit rate</MenuItem>
                         <MenuItem value="batch">Batch</MenuItem>
                       </TextField>
@@ -902,21 +1201,26 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                         size="small"
                         label="Pinned value"
                         value={selected.valueRestricted ? '' : selected.pinnedValue}
-                        disabled={readOnly || !canDesign || selected.valueRestricted}
+                        id={`setting-${selected.clientKey}-pinned`}
+                        disabled={readOnly || !canDesign || selected.valueRestricted || locked}
                         placeholder={selected.valueRestricted ? 'Restricted' : ''}
-                        onChange={(event) => updateSelected({ pinnedValue: event.target.value })}
-                        helperText={selected.valueRestricted ? 'Restricted. Supplier and internal rates stay hidden without supplier-price visibility.' : 'Optional exact decimal text. Price selection is not part of this designer.'}
+                        onChange={(event) => editSelected('rate', { pinnedValue: event.target.value })}
+                        error={Boolean(issueText(issues, selected.clientKey, 'rate'))}
+                        helperText={selected.valueRestricted ? 'Restricted. Supplier and internal rates stay hidden without supplier-price visibility.' : (issueText(issues, selected.clientKey, 'rate') ?? 'For example, 12.50. Price selection is not part of this designer.')}
                       />
                     </>
                   ) : null}
                   {selected.role === 'table_column' ? (
                     <TextField
+                      id={`setting-${selected.clientKey}-table`}
                       select
                       size="small"
                       label="Table"
                       value={selected.parentFieldId ?? ''}
-                      disabled={readOnly || !canDesign}
-                      onChange={(event) => updateSelected({ parentFieldId: event.target.value })}
+                      disabled={readOnly || !canDesign || locked}
+                      onChange={(event) => editSelected('table', { parentFieldId: event.target.value })}
+                      error={Boolean(issueText(issues, selected.clientKey, 'table'))}
+                      helperText={issueText(issues, selected.clientKey, 'table') ?? undefined}
                     >
                       {fields
                         .filter((field) => field.role === 'table')
@@ -928,7 +1232,17 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                     </TextField>
                   ) : null}
                   {valueRoles.has(selected.role) ? (
-                    <TextField select size="small" label="Sensitivity" value={selected.sensitivityClass} disabled={readOnly || !canDesign || selected.valueRestricted} onChange={(event) => updateSelected({ sensitivityClass: event.target.value })}>
+                    <TextField
+                      id={`setting-${selected.clientKey}-visibility`}
+                      select
+                      size="small"
+                      label="Visibility"
+                      value={selected.sensitivityClass}
+                      disabled={readOnly || !canDesign || selected.valueRestricted || locked}
+                      onChange={(event) => editSelected('visibility', { sensitivityClass: event.target.value })}
+                      error={Boolean(issueText(issues, selected.clientKey, 'visibility'))}
+                      helperText={issueText(issues, selected.clientKey, 'visibility') ?? 'Controls who can see this value.'}
+                    >
                       {sensitivities.map(([value, label]) => (
                         <MenuItem key={value || 'none'} value={value}>
                           {label}
@@ -936,9 +1250,12 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                       ))}
                     </TextField>
                   ) : null}
+                  {issueText(issues, selected.clientKey, 'general') ? (
+                    <Typography sx={{ fontSize: tokens.size.body, color: 'error.main' }}>{issueText(issues, selected.clientKey, 'general')}</Typography>
+                  ) : null}
                   {selected.valueRestricted ? <Typography sx={{ fontSize: tokens.size.body }}>This restricted value stays hidden and is kept when you edit other fields.</Typography> : null}
                   {canDesign && !readOnly ? (
-                    <Button color="inherit" disabled={selected.valueRestricted} onClick={() => removeField(selected.clientKey)}>
+                    <Button color="inherit" disabled={locked || selected.valueRestricted} onClick={() => removeField(selected.clientKey)}>
                       Remove field
                     </Button>
                   ) : null}
@@ -950,10 +1267,15 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
           </Box>
         </Box>
       )}
-      <Dialog open={testOpen} onClose={() => setTestOpen(false)} fullWidth maxWidth="sm" transitionDuration={0}>
+      <Dialog open={testOpen} onClose={closeTest} fullWidth maxWidth="sm" transitionDuration={0}>
         <DialogTitle>Test calculation</DialogTitle>
         <DialogContent sx={{ display: 'grid', gap: 1 }}>
           <Typography sx={{ fontSize: tokens.size.body }}>Sample inputs are temporary. This does not save an order calculation, agreed price, receivable, or payment.</Typography>
+          {testError ? (
+            <Typography role="alert" sx={{ fontSize: tokens.size.body, color: 'error.main' }}>
+              {testError}
+            </Typography>
+          ) : null}
           {fields
             .filter((field) => field.role === 'input' && !field.valueRestricted && field.fieldId)
             .map((field) => (
@@ -962,13 +1284,23 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                 size="small"
                 label={field.label || field.key}
                 value={field.fieldId ? (testInputs[field.fieldId] ?? '') : ''}
-                onChange={(event) => setTestInputs((current) => ({ ...current, [field.fieldId!]: event.target.value }))}
-                helperText={field.kind === 'boolean' ? 'true or false. Leave empty when the input is missing.' : 'Exact decimal text. Leave empty when the input is missing.'}
+                disabled={testing}
+                onChange={(event) => {
+                  const fieldId = field.fieldId;
+                  if (!fieldId) return;
+                  const next = { ...testInputsRef.current, [fieldId]: event.target.value };
+                  testInputsRef.current = next;
+                  setTestInputs(next);
+                  setTestResult(null);
+                  setTestError(null);
+                }}
+                helperText={field.kind === 'boolean' ? 'Enter true or false. Leave this empty when the input is missing.' : 'For example, 100. Leave this empty when the input is missing.'}
               />
             ))}
           {testResult?.testCalculation ? (
             <Box component="section" aria-label="Test calculation results" sx={{ display: 'grid', gap: 0.5 }}>
               <Typography sx={{ fontWeight: 700, fontSize: tokens.size.body }}>Test calculation</Typography>
+              {testResult.fields.length === 0 ? <Typography sx={{ fontSize: tokens.size.body }}>No results can be shown for this test.</Typography> : null}
               {testResult.fields.map((field) => (
                 <Typography key={field.fieldId} sx={{ fontSize: tokens.size.body, overflowWrap: 'anywhere' }}>
                   {field.label}: {field.state === 'value' ? `${field.value ?? ''}${field.unit ? ` ${field.unit}` : ''}` : field.message}
@@ -978,10 +1310,10 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
           ) : null}
         </DialogContent>
         <DialogActions>
-          <Button variant="outlined" onClick={() => setTestOpen(false)}>
+          <Button variant="outlined" onClick={closeTest}>
             Close
           </Button>
-          <Button onClick={() => void runTest()} disabled={busy}>
+          <Button onClick={() => void runTest()} disabled={testing}>
             Run test
           </Button>
         </DialogActions>
@@ -996,9 +1328,6 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
           try {
             await client.createUnit(code, label);
             setUnits(await client.listUnits());
-            setError(null);
-          } catch (caught) {
-            setError(failureMessage(caught));
           } finally {
             setBusy(false);
           }
@@ -1008,8 +1337,6 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
           try {
             await client.renameUnit(unit.id, label, unit.version);
             setUnits(await client.listUnits());
-          } catch (caught) {
-            setError(failureMessage(caught));
           } finally {
             setBusy(false);
           }
@@ -1019,14 +1346,12 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
           try {
             await client.retireUnit(unit.id, unit.version);
             setUnits(await client.listUnits());
-          } catch (caught) {
-            setError(failureMessage(caught));
           } finally {
             setBusy(false);
           }
         }}
       />
-      <Dialog open={guard.pendingTo !== null || pendingVersionId !== null} onClose={stayHere} transitionDuration={0}>
+      <Dialog open={guard.pendingTo !== null || pendingVersionId !== null || pendingList} onClose={stayHere} transitionDuration={0}>
         <DialogTitle>You have unsaved changes</DialogTitle>
         <DialogContent>
           <Typography sx={{ fontSize: tokens.size.body }}>Leave this draft? Unsaved edits will be discarded.</Typography>
@@ -1042,6 +1367,7 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
   );
 
   function moveField(index: number, direction: -1 | 1) {
+    if (busy || readOnly) return;
     setFields((current) => {
       const next = current.slice();
       const target = index + direction;
@@ -1056,6 +1382,7 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
   }
 
   function removeField(clientKey: string) {
+    if (busy || readOnly) return;
     setFields((current) => current.filter((field) => field.clientKey !== clientKey));
     setSelectedKey(null);
     clearTest();
@@ -1085,11 +1412,17 @@ function UnitDialog({
 }) {
   const [code, setCode] = useState('');
   const [label, setLabel] = useState('');
+  const [error, setError] = useState<string | null>(null);
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
       <DialogTitle>Units</DialogTitle>
       <DialogContent sx={{ display: 'grid', gap: 1 }}>
         <Typography sx={{ fontSize: tokens.size.body }}>Codes stay stable. A used code is retired, not deleted. A published template can keep a code it already uses.</Typography>
+        {error ? (
+          <Typography role="alert" sx={{ fontSize: tokens.size.body, color: 'error.main' }}>
+            {error}
+          </Typography>
+        ) : null}
         {units.map((unit) => (
           <UnitRow key={unit.id} unit={unit} busy={busy} onRename={onRename} onRetire={onRetire} />
         ))}
@@ -1098,10 +1431,16 @@ function UnitDialog({
           <TextField size="small" label="Label" value={label} onChange={(event) => setLabel(event.target.value)} />
           <Button
             onClick={() => {
-              void onCreate(code.trim(), label.trim()).then(() => {
-                setCode('');
-                setLabel('');
-              });
+              void onCreate(code.trim(), label.trim()).then(
+                () => {
+                  setCode('');
+                  setLabel('');
+                  setError(null);
+                },
+                (caught: unknown) => {
+                  setError(failureMessage(caught));
+                },
+              );
             }}
             disabled={busy}
           >
@@ -1130,20 +1469,44 @@ function UnitRow({
   onRetire: (unit: UnitCode) => Promise<void>;
 }) {
   const [label, setLabel] = useState(unit.label);
+  const [error, setError] = useState<string | null>(null);
   return (
     <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
       <Typography sx={{ fontSize: tokens.size.body, minWidth: 80 }}>{unit.code}</Typography>
       <TextField size="small" label="Label" value={label} onChange={(event) => setLabel(event.target.value)} disabled={unit.retired} />
-      <Button variant="outlined" disabled={busy || unit.retired} onClick={() => void onRename(unit, label.trim())}>
+      <Button
+        variant="outlined"
+        disabled={busy || unit.retired}
+        onClick={() => {
+          void onRename(unit, label.trim()).then(
+            () => setError(null),
+            (caught: unknown) => setError(failureMessage(caught)),
+          );
+        }}
+      >
         Rename
       </Button>
       {unit.retired ? (
         <Typography sx={{ fontSize: tokens.size.body }}>Retired</Typography>
       ) : (
-        <Button variant="outlined" disabled={busy} onClick={() => void onRetire(unit)}>
+        <Button
+          variant="outlined"
+          disabled={busy}
+          onClick={() => {
+            void onRetire(unit).then(
+              () => setError(null),
+              (caught: unknown) => setError(failureMessage(caught)),
+            );
+          }}
+        >
           Retire
         </Button>
       )}
+      {error ? (
+        <Typography role="alert" sx={{ fontSize: tokens.size.body, color: 'error.main', flexBasis: '100%' }}>
+          {error}
+        </Typography>
+      ) : null}
     </Box>
   );
 }

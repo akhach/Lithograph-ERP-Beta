@@ -25,7 +25,8 @@ public sealed record TemplateElementWrite(
     string? RateBasis,
     string? ParentFieldId,
     string? ParentKey,
-    int SortOrder);
+    int SortOrder,
+    string? LocalId = null);
 
 public sealed record TemplateDraftWrite(string? Name, int? Token, TemplateElementWrite[]? Elements);
 

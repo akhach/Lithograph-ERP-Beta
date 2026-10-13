@@ -2,11 +2,11 @@ namespace Lithograph.Application.Modules.Calculation.Engine;
 
 public static class EngineVersion
 {
-    public const int Major = 2;
+    public const int Major = 3;
 
     public const int Minor = 0;
 
-    public const string Text = "2.0";
+    public const string Text = "3.0";
 }
 
 public static class CalculationEngine
