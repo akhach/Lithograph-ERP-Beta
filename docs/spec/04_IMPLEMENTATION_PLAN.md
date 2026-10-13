@@ -1,6 +1,8 @@
 # 04 — Implementation plan
 
-Status: **Proposed**, revision 2.12 — 13 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented; browser screenshots and several browser flows are not evidenced. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). The C3 portions of Q-05, Q-14, and Q-32 are resolved (A-PUR-10…17). Q-15 and Q-38 are resolved. P-32 and P-39…P-43 are confirmed. Q-39, Q-40, Q-41, and Q-43 are resolved (A-CAL-15…18). Q-42(a) is resolved (A-CAL-19). C7 is not started. Q-42(b) stays open (current state: `IMPLEMENTATION_STATUS.md`).
+Status: **Proposed**, revision 2.13 — 13 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected; full-resolution screenshots are still missing, so it is not visually accepted. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). The C3 portions of Q-05, Q-14, and Q-32 are resolved (A-PUR-10…17). Q-15 and Q-38 are resolved. P-32 and P-39…P-43 are confirmed. Q-39, Q-40, Q-41, and Q-43 are resolved (A-CAL-15…18). Q-42(a) is resolved (A-CAL-19). C7 is not started. Q-42(b) stays open (current state: `IMPLEMENTATION_STATUS.md`).
+
+Revision 2.13: C6 correction. Formula references follow field identity, a dirty version switch asks Stay / Leave, and release authorization waits for a saved token. Full-resolution screenshots were not captured. C7 is not started. Q-42(b) and Q-44 stay open.
 
 Revision 2.12: C6 implements the calculator designer and the explicit test action (A-CAL-19). Full-resolution screenshots were not captured. C7 is not started. Q-42(b) and Q-44 stay open.
 
@@ -307,12 +309,12 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 - **Acceptance:** published and retired versions cannot be updated or deleted even by direct SQL, except the published-to-retired transition; a stale draft save returns 409; renaming a key leaves stored formulas unchanged; a catalog field whose unit changed blocks publication until it is rebound; an archived field cannot be newly bound; publishing retires the previous version; a field computed from a supplier rate and an estimated cost requires both `supplier_price` and `estimated_cost`, including when the rate is read only in one IF branch; publishing fails when such a field is shown to `selling_price` holders without a release; a designer without `supplier_price` sees the rate slot but not its value or default; compile errors returned to such a designer contain no restricted key or label.
 
 ### C6 — Calculator designer UI
-- **Status:** implemented. Not production-ready. Automated checks passed. Browser screenshots and several browser flows are not evidenced. See `IMPLEMENTATION_STATUS.md`. C7 is not started.
+- **Status:** implemented and corrected. Not production-ready. Not visually accepted: the measured screenshot is 1262×733, not 1366×768 or 1920×1080. See `IMPLEMENTATION_STATUS.md`. C7 is not started.
 - **Prerequisites:** C5, C3. Q-42(a) is answered (A-CAL-19).
 - **Scope:** three-pane designer (components left, form center, selected-field settings right) with per-column scrolling; formula editor showing keys, with field insertion and server validation on save or on an explicit check; rate-slot configuration (supplier quotation or internal rate, unit rate or batch, units); publish (reference `11`, corrected logo and scrolling). An explicit Test calculation button (A-CAL-19): one server evaluation on request, nothing written, the same restricted-value projection, and no customer-price approval.
 - **Exclusions:** live preview and example-values panel (A-CAL-14); automatic specification or quantity matching (Q-14); unrestricted Excel features.
 - **Acceptance:** an invalid formula is shown inline and blocks publish; the designer has no live preview; draft edits do not affect any order; renaming a key updates the displayed formulas; a designer without `supplier_price` sees no rate values; no designer action writes an order or a calculation result.
-- **Evidence:** component tests. Full-resolution screenshots were not captured.
+- **Evidence:** component tests, including identity-safe rename, dirty version switch, and release authorization. Full-resolution screenshots were not captured.
 
 ### C7 — Order calculation in Order details
 - **Prerequisites:** C5, C6, W4, S1; **Q-12, Q-26, Q-44 answered**; Q-14 for any matching beyond manual selection; Q-42(b) confirmed; P-32, P-34.

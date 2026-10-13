@@ -24,7 +24,7 @@ import {
   type TemplateTestResult,
   type UnitCode,
 } from './calculationClient';
-import { formulaForDisplay, isDecimalText, isWholeDecimalText } from './formulaText';
+import { bindFormula, formulaForDisplay, formulaForWrite, isDecimalText, isDesignerKey, isWholeDecimalText } from './formulaText';
 
 type CalculatorDesignerPageProps = {
   user: CurrentUser;
@@ -130,7 +130,7 @@ function blankField(role: string, clientKey: string): DraftField {
   };
 }
 
-function fromElement(element: TemplateElement, fields: TemplateElement[]): DraftField {
+function fromElement(element: TemplateElement): DraftField {
   return {
     clientKey: element.fieldId,
     fieldId: element.fieldId,
@@ -139,7 +139,7 @@ function fromElement(element: TemplateElement, fields: TemplateElement[]): Draft
     role: element.role,
     kind: element.kind ?? '',
     unit: element.unit ?? '',
-    formula: formulaForDisplay(element.formula, fields),
+    formula: element.formula ?? '',
     places: element.inputDecimalPlaces === null || element.inputDecimalPlaces === undefined ? '0' : String(element.inputDecimalPlaces),
     constantValue: element.constantValue ?? '',
     defaultValue: element.defaultValue ?? '',
@@ -172,7 +172,7 @@ function toWrite(fields: DraftField[]): TemplateElementWrite[] {
       role: field.role,
       kind: valueRoles.has(field.role) ? field.kind : null,
       unit: field.unit.trim() ? field.unit.trim() : null,
-      formula: field.role === 'calculated' ? field.formula : null,
+      formula: field.role === 'calculated' ? formulaForWrite(field.formula, identityFields(fields)) : null,
       inputDecimalPlaces: numberSetting,
       constantValue: field.role === 'constant' && !field.valueRestricted && field.constantValue.trim() ? field.constantValue.trim() : null,
       defaultValue: field.role === 'input' && !field.valueRestricted && field.defaultValue.trim() ? field.defaultValue.trim() : null,
@@ -191,6 +191,18 @@ function toWrite(fields: DraftField[]): TemplateElementWrite[] {
       sortOrder: index,
     };
   });
+}
+
+function identityFields(fields: DraftField[]) {
+  return fields.map((field) => ({
+    fieldId: field.clientKey,
+    key: field.key.trim() ? field.key.trim() : null,
+    storedId: field.fieldId,
+  }));
+}
+
+function shownFormula(formula: string, fields: DraftField[]) {
+  return formulaForDisplay(formula, identityFields(fields));
 }
 
 function snapshot(name: string, fields: DraftField[]) {
@@ -227,7 +239,9 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
   const [testResult, setTestResult] = useState<TemplateTestResult | null>(null);
   const [testBlocked, setTestBlocked] = useState(false);
   const [unitsOpen, setUnitsOpen] = useState(false);
+  const [pendingVersionId, setPendingVersionId] = useState<string | null>(null);
   const keyOriginRef = useRef<string | null>(null);
+  const loadSeq = useRef(0);
   const guard = useLeaveGuard(Boolean(detail) && snapshot(name, fields) !== saved);
 
   useEffect(() => {
@@ -266,7 +280,7 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
   const published = detail?.versions.some((version) => version.status === 'published') ?? false;
 
   function applyDetail(next: TemplateDetail) {
-    const draftFields = next.elements.map((element) => fromElement(element, next.elements));
+    const draftFields = next.elements.map((element) => fromElement(element));
     setDetail(next);
     setName(next.name);
     setFields(draftFields);
@@ -291,54 +305,81 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
     clearTest();
   }
 
-  function renameKey(previous: string, nextKey: string) {
-    if (!previous || previous === nextKey) return;
-    const pattern = new RegExp(`(^|[^A-Za-z0-9_])${previous.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_])`, 'g');
-    setFields((current) =>
-      current.map((field) => (field.role === 'calculated' ? { ...field, formula: field.formula.replace(pattern, `$1${nextKey}`) } : field)),
-    );
-    clearTest();
+  function requestVersion(versionId: string) {
+    if (!detail || versionId === detail.versionId) return;
+    if (dirty) {
+      setPendingVersionId(versionId);
+      return;
+    }
+    void openTemplate(detail.id, versionId);
+  }
+
+  function stayHere() {
+    setPendingVersionId(null);
+    guard.stay();
+  }
+
+  function leaveHere() {
+    if (pendingVersionId !== null && detail) {
+      const versionId = pendingVersionId;
+      setPendingVersionId(null);
+      void openTemplate(detail.id, versionId);
+      return;
+    }
+    guard.leave();
   }
 
   async function openTemplate(templateId: string, versionId?: string) {
+    const seq = ++loadSeq.current;
     setBusy(true);
     try {
-      applyDetail(await client.getTemplate(templateId, versionId));
+      const next = await client.getTemplate(templateId, versionId);
+      if (seq !== loadSeq.current) return;
+      applyDetail(next);
       setNotice(null);
     } catch (caught) {
+      if (seq !== loadSeq.current) return;
       setError(failureMessage(caught));
     } finally {
-      setBusy(false);
+      if (seq === loadSeq.current) setBusy(false);
     }
   }
 
   async function createTemplate() {
+    const seq = ++loadSeq.current;
     setBusy(true);
     try {
       const created = await client.createTemplate(name.trim() || 'Untitled template', []);
+      if (seq !== loadSeq.current) return;
       applyDetail(created);
       setTemplates(await client.listTemplates());
       setNotice('Draft created.');
     } catch (caught) {
+      if (seq !== loadSeq.current) return;
       setError(failureMessage(caught));
     } finally {
-      setBusy(false);
+      if (seq === loadSeq.current) setBusy(false);
     }
   }
 
   async function saveDraft() {
     if (!detail || detail.token === null) return;
+    const seq = ++loadSeq.current;
+    const templateId = detail.id;
+    const token = detail.token;
     setBusy(true);
     try {
-      const savedDetail = await client.saveDraft(detail.id, name, detail.token, toWrite(fields));
+      const savedDetail = await client.saveDraft(templateId, name, token, toWrite(fields));
+      if (seq !== loadSeq.current) return;
       applyDetail(savedDetail);
       setTemplates(await client.listTemplates());
       setNotice('Draft saved.');
     } catch (caught) {
+      if (seq !== loadSeq.current) return;
       setError(failureMessage(caught));
       setFieldErrors(caught && typeof caught === 'object' && 'errors' in caught ? ((caught as { errors?: Record<string, string[]> }).errors ?? {}) : {});
     } finally {
-      setBusy(false);
+      if (seq === loadSeq.current) setBusy(false);
     }
   }
 
@@ -407,44 +448,61 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
   }
 
   async function publishDraft() {
-    if (!detail || detail.token === null) return;
+    if (!detail || detail.token === null || dirty) return;
+    const seq = ++loadSeq.current;
+    const templateId = detail.id;
+    const token = detail.token;
     setBusy(true);
     try {
-      applyDetail(await client.publish(detail.id, detail.token));
+      const next = await client.publish(templateId, token);
+      if (seq !== loadSeq.current) return;
+      applyDetail(next);
       setTemplates(await client.listTemplates());
       setNotice('Published. The previous published version is now retired.');
     } catch (caught) {
+      if (seq !== loadSeq.current) return;
       setError(failureMessage(caught));
       setFieldErrors(caught && typeof caught === 'object' && 'errors' in caught ? ((caught as { errors?: Record<string, string[]> }).errors ?? {}) : {});
     } finally {
-      setBusy(false);
+      if (seq === loadSeq.current) setBusy(false);
     }
   }
 
   async function revisePublished() {
     if (!detail) return;
+    const seq = ++loadSeq.current;
+    const templateId = detail.id;
     setBusy(true);
     try {
-      applyDetail(await client.revise(detail.id));
+      const next = await client.revise(templateId);
+      if (seq !== loadSeq.current) return;
+      applyDetail(next);
       setTemplates(await client.listTemplates());
       setNotice('A draft revision is open. The published version is unchanged.');
     } catch (caught) {
+      if (seq !== loadSeq.current) return;
       setError(failureMessage(caught));
     } finally {
-      setBusy(false);
+      if (seq === loadSeq.current) setBusy(false);
     }
   }
 
   async function authorizeRelease(fieldId: string) {
-    if (!detail || detail.token === null) return;
+    if (!detail || detail.token === null || dirty) return;
+    const seq = ++loadSeq.current;
+    const templateId = detail.id;
+    const token = detail.token;
     setBusy(true);
     try {
-      applyDetail(await client.release(detail.id, detail.token, fieldId));
+      const next = await client.release(templateId, token, fieldId);
+      if (seq !== loadSeq.current) return;
+      applyDetail(next);
       setNotice('Director authorization recorded for this draft.');
     } catch (caught) {
+      if (seq !== loadSeq.current) return;
       setError(failureMessage(caught));
     } finally {
-      setBusy(false);
+      if (seq === loadSeq.current) setBusy(false);
     }
   }
 
@@ -576,7 +634,7 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
           </Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1 }}>
             {detail.versions.map((version) => (
-              <Button key={version.id} variant={version.id === detail.versionId ? 'contained' : 'outlined'} onClick={() => void openTemplate(detail.id, version.id)}>
+              <Button key={version.id} variant={version.id === detail.versionId ? 'contained' : 'outlined'} onClick={() => requestVersion(version.id)}>
                 {statusLabel(version.status)} {version.sequence}
               </Button>
             ))}
@@ -660,15 +718,18 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                       onFocus={() => {
                         keyOriginRef.current = selected.key;
                       }}
-                      onChange={(event) => {
-                        const nextKey = event.target.value;
-                        if (selected.key && nextKey) renameKey(selected.key, nextKey);
-                        updateSelected({ key: nextKey });
-                      }}
+                      onChange={(event) => updateSelected({ key: event.target.value })}
                       onBlur={(event) => {
                         const previous = keyOriginRef.current;
                         keyOriginRef.current = null;
-                        if (previous !== null) renameKey(previous, event.currentTarget.value);
+                        if (previous === null) return;
+                        const nextKey = event.currentTarget.value.trim();
+                        const duplicate = fields.some((field) => field.clientKey !== selected.clientKey && field.key.trim() === nextKey);
+                        if (!isDesignerKey(nextKey) || duplicate) {
+                          updateSelected({ key: previous });
+                          return;
+                        }
+                        if (nextKey !== event.currentTarget.value) updateSelected({ key: nextKey });
                       }}
                       helperText="Formulas show this key. The stored reference stays the field id."
                     />
@@ -718,11 +779,11 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                       <TextField
                         size="small"
                         label="Formula"
-                        value={selected.formula}
+                        value={shownFormula(selected.formula, fields)}
                         disabled={readOnly || !canDesign}
                         multiline
                         minRows={3}
-                        onChange={(event) => updateSelected({ formula: event.target.value })}
+                        onChange={(event) => updateSelected({ formula: bindFormula(event.target.value, identityFields(fields), selected.formula) })}
                         error={Boolean(fieldErrors[selected.key]?.length)}
                         helperText={fieldErrors[selected.key]?.[0] ?? 'Keys are shown here. Saving stores field ids.'}
                       />
@@ -732,13 +793,18 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                         label="Insert field"
                         value=""
                         disabled={readOnly || !canDesign}
-                        onChange={(event) => updateSelected({ formula: `${selected.formula}${selected.formula.trim() ? ' ' : ''}${event.target.value}` })}
+                        onChange={(event) => {
+                          const referenced = fields.find((field) => field.clientKey === event.target.value);
+                          if (!referenced) return;
+                          const current = selected.formula.trim();
+                          updateSelected({ formula: current ? `${selected.formula.trimEnd()} {${referenced.clientKey}}` : `{${referenced.clientKey}}` });
+                        }}
                       >
                         <MenuItem value="">Choose a field</MenuItem>
                         {fields
                           .filter((field) => field.clientKey !== selected.clientKey && field.key.trim())
                           .map((field) => (
-                            <MenuItem key={field.clientKey} value={field.key}>
+                            <MenuItem key={field.clientKey} value={field.clientKey}>
                               {field.key}
                             </MenuItem>
                           ))}
@@ -763,9 +829,12 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                         <Typography sx={{ fontSize: tokens.size.body }}>This output does not currently require a separate Director release.</Typography>
                       )}
                       {isDirector && !readOnly && selected.fieldId ? (
-                        <Button variant="outlined" onClick={() => void authorizeRelease(selected.fieldId!)} disabled={busy}>
-                          Authorize release
-                        </Button>
+                        <>
+                          {dirty ? <Typography sx={{ fontSize: tokens.size.body }}>Save or discard template changes before authorizing a release.</Typography> : null}
+                          <Button variant="outlined" onClick={() => void authorizeRelease(selected.fieldId!)} disabled={busy || dirty}>
+                            Authorize release
+                          </Button>
+                        </>
                       ) : null}
                     </>
                   ) : null}
@@ -948,16 +1017,16 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
           }
         }}
       />
-      <Dialog open={guard.pendingTo !== null} onClose={guard.stay}>
+      <Dialog open={guard.pendingTo !== null || pendingVersionId !== null} onClose={stayHere} transitionDuration={0}>
         <DialogTitle>You have unsaved changes</DialogTitle>
         <DialogContent>
           <Typography sx={{ fontSize: tokens.size.body }}>Leave this draft? Unsaved edits will be discarded.</Typography>
         </DialogContent>
         <DialogActions>
-          <Button variant="outlined" onClick={guard.stay}>
+          <Button variant="outlined" onClick={stayHere}>
             Stay
           </Button>
-          <Button onClick={guard.leave}>Leave</Button>
+          <Button onClick={leaveHere}>Leave</Button>
         </DialogActions>
       </Dialog>
     </Box>
