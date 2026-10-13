@@ -1,10 +1,10 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 13 October 2026 (C6 correction).
+Last updated: 13 October 2026 (C6 unconfirmed-save lock).
 
 ## Current slice
 
-**C6 — Calculator designer: implemented, then corrected. Visual acceptance is not claimed.** The Settings → Calculator page is a three-pane designer: components, template layout, and field settings, each scrolling on its own. It reuses the C5 draft, version, unit, binding, permission, and publication mechanisms and engine 2.0. Check formula and Test calculation (A-CAL-19) call the server against the identified draft token and write nothing. Sample inputs and results stay in the browser. A dirty draft must be saved or discarded before a test, before a version switch, and before release authorization. Displayed formulas use field keys. Stored formulas keep `{fieldId}`. A key edit follows that field’s identity: clearing and retyping does not rewrite another field’s references, and an empty, duplicate, or reserved key is restored. Server-assigned field ids are unchanged. Saving does not authorize a release. Authorization uses the token returned by the last successful save and stays disabled while the draft is dirty or a save was rejected. This is not production-ready. C7 is not started. Q-42(b), Q-44, Q-06, Q-12, Q-14 matching, and Q-26 stay open. C7 still waits on W4, Q-12, Q-26, Q-44, Q-14 for matching beyond manual selection, Q-42(b), and P-34. S1 is already complete.
+**C6 — Calculator designer: implemented, then corrected. Visual acceptance is not claimed.** The Settings → Calculator page is a three-pane designer: components, template layout, and field settings, each scrolling on its own. It reuses the C5 draft, version, unit, binding, permission, and publication mechanisms and engine 2.0. Check formula and Test calculation (A-CAL-19) call the server against the identified draft token and write nothing. Sample inputs and results stay in the browser. A dirty draft must be saved or discarded before a test, before a version switch, and before release authorization. Displayed formulas use field keys. Stored formulas keep `{fieldId}`. A key edit follows that field’s identity: clearing and retyping does not rewrite another field’s references, and an empty, duplicate, or reserved key is restored. Server-assigned field ids are unchanged. Saving does not authorize a release. Authorization uses the token returned by the last successful save. A failed or conflicting save marks the draft unconfirmed. Authorize release stays disabled while that mark is set, including after the form is put back to the previously loaded values. Only a successful save or a successful reload or discard clears it. This is not production-ready. C7 is not started. Q-42(b), Q-44, Q-06, Q-12, Q-14 matching, and Q-26 stay open. C7 still waits on W4, Q-12, Q-26, Q-44, Q-14 for matching beyond manual selection, Q-42(b), and P-34. S1 is already complete.
 
 No new migration. Both beta databases stay at `20261012182239_AllowOrderTypeCalculatorLinks`. Backend release checks and release fingerprinting were not changed.
 
@@ -14,16 +14,16 @@ The reviewed checkpoint is `1611b5c240a107edaf0eeebd39567e76b5983a9a`. Three des
 
 - Clearing the key `width` and typing `span` beside a formula `width * s` used to produce `span * span`. References now follow the renamed field. The displayed result is `span * s`, and the saved formula still cites the original field ids.
 - Version buttons asked Stay / Leave before replacing a dirty draft. Stay kept the edits. Leave discarded them and loaded the chosen version. A slower response cannot replace a newer selection.
-- Authorize release is disabled while the draft has unsaved changes, with the sentence “Save or discard template changes before authorizing a release.” A successful save does not authorize. The next explicit authorization uses the returned token. A rejected save keeps the edits and leaves authorization disabled.
+- Authorize release is disabled while the draft has unsaved changes, with the sentence “Save or discard template changes before authorizing a release.” A successful save does not authorize. The next explicit authorization uses the returned token. A rejected save keeps the edits and leaves authorization disabled. Restoring the previously loaded values does not clear that block. Discard reloads the draft and then authorization can use the loaded token.
 
 ### Passed checks after the correction
 
-These commands ran after the final frontend code and test edits. Backend behavior did not change, so the earlier calculation integration suite was not re-run as verification of this correction.
+These commands ran after the unconfirmed-save lock. Backend behavior did not change, so the calculation integration suite was not re-run. An earlier frontend run of 164 tests does not verify this lock.
 
 - `npm run typecheck` (`tsc -b`) — exit 0.
 - `npm run lint` (`eslint . --max-warnings 0`) — exit 0.
-- `npm test` — 29 files, 164 tests passed. The added designer tests cover the `width` / `s` / `span` rename and reload, cancelled and duplicate keys, a dirty switch to Published, a stale version load, authorization after an explicit save with the returned token, and a conflicting save that keeps the edit and does not release.
-- `npm run build` (`tsc -b && vite build`) — exit 0. The main chunk is `dist/assets/index-D5s8H8Dm.js`, 902.60 kB, gzip 262.85 kB. The existing chunk-size warning remains.
+- `npm test` — 29 files, 165 tests passed. The designer tests cover the `width` / `s` / `span` rename and reload, cancelled and duplicate keys, a dirty switch to Published, a stale version load, authorization after an explicit save with the returned token, a conflicting save that keeps the edit, and a 409 followed by restoring the original formula. Authorize release stays disabled until Discard reloads the draft, then it uses token 4.
+- `npm run build` (`tsc -b && vite build`) — exit 0. The main chunk is `dist/assets/index-CkmV_o5C.js`, 902.76 kB, gzip 262.88 kB. The existing chunk-size warning remains.
 - `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed after the isolated browser session was stopped: IntegrationTests 1 passed, 0 failed. UnitTests had no matching test. Artifacts stayed under the system temporary directory (`lithograph-c6-reset`). `lithograph_beta_test` is setup-required with zero users. The development database was not reset.
 
 ### Isolated browser session

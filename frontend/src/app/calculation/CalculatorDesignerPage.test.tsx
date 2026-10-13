@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
@@ -468,6 +468,48 @@ describe('Calculator designer', () => {
     expect(screen.getByText('Save or discard template changes before authorizing a release.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Authorize release' })).toBeDisabled();
     expect(releases).toEqual([]);
+  });
+
+  it('keeps release disabled after a conflicting save until the draft is reloaded', async () => {
+    const user = userEvent.setup();
+    const releases: number[] = [];
+    renderDesigner(
+      stubClient({
+        saveDraft: async () => {
+          throw new ApiRequestError(409, 'CONCURRENCY_CONFLICT', 'This record was changed by someone else. Reload and try again.');
+        },
+        release: async (_id, token) => {
+          releases.push(token);
+          return draft;
+        },
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: /Notebooks/ }));
+    const layout = screen.getByRole('region', { name: 'Template layout' });
+    await user.click(within(layout).getByRole('button', { name: 'Select Area' }));
+    const formula = screen.getByLabelText('Formula');
+    expect(formula).toHaveValue('width * 2');
+    await user.clear(formula);
+    await user.type(formula, 'width * 3');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('This record was changed by someone else. Reload and try again.');
+
+    await user.clear(screen.getByLabelText('Formula'));
+    await user.type(screen.getByLabelText('Formula'), 'width * 2');
+    expect(screen.getByLabelText('Formula')).toHaveValue('width * 2');
+    expect(screen.getByText('Save or discard template changes before authorizing a release.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Authorize release' })).toBeDisabled();
+    expect(releases).toEqual([]);
+
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => {
+      expect(screen.queryByLabelText('Formula')).not.toBeInTheDocument();
+    });
+    await user.click(within(screen.getByRole('region', { name: 'Template layout' })).getByRole('button', { name: 'Select Area' }));
+    expect(screen.queryByText('Save or discard template changes before authorizing a release.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Authorize release' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Authorize release' }));
+    expect(releases).toEqual([4]);
   });
 
   it('runs an explicit test and drops the result when the draft changes', async () => {

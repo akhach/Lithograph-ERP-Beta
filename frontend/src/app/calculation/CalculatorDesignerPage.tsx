@@ -240,6 +240,7 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
   const [testBlocked, setTestBlocked] = useState(false);
   const [unitsOpen, setUnitsOpen] = useState(false);
   const [pendingVersionId, setPendingVersionId] = useState<string | null>(null);
+  const [unconfirmedSave, setUnconfirmedSave] = useState(false);
   const keyOriginRef = useRef<string | null>(null);
   const loadSeq = useRef(0);
   const guard = useLeaveGuard(Boolean(detail) && snapshot(name, fields) !== saved);
@@ -277,6 +278,7 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
   const selected = fields.find((field) => field.clientKey === selectedKey) ?? null;
   const readOnly = detail?.status !== 'draft';
   const dirty = Boolean(detail) && snapshot(name, fields) !== saved;
+  const releaseBlocked = dirty || unconfirmedSave;
   const published = detail?.versions.some((version) => version.status === 'published') ?? false;
 
   function applyDetail(next: TemplateDetail) {
@@ -291,6 +293,7 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
     setTestResult(null);
     setTestOpen(false);
     setTestBlocked(false);
+    setUnconfirmedSave(false);
   }
 
   function clearTest() {
@@ -376,6 +379,7 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
       setNotice('Draft saved.');
     } catch (caught) {
       if (seq !== loadSeq.current) return;
+      setUnconfirmedSave(true);
       setError(failureMessage(caught));
       setFieldErrors(caught && typeof caught === 'object' && 'errors' in caught ? ((caught as { errors?: Record<string, string[]> }).errors ?? {}) : {});
     } finally {
@@ -488,7 +492,7 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
   }
 
   async function authorizeRelease(fieldId: string) {
-    if (!detail || detail.token === null || dirty) return;
+    if (!detail || detail.token === null || dirty || unconfirmedSave) return;
     const seq = ++loadSeq.current;
     const templateId = detail.id;
     const token = detail.token;
@@ -830,8 +834,13 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                       )}
                       {isDirector && !readOnly && selected.fieldId ? (
                         <>
-                          {dirty ? <Typography sx={{ fontSize: tokens.size.body }}>Save or discard template changes before authorizing a release.</Typography> : null}
-                          <Button variant="outlined" onClick={() => void authorizeRelease(selected.fieldId!)} disabled={busy || dirty}>
+                          {releaseBlocked ? <Typography sx={{ fontSize: tokens.size.body }}>Save or discard template changes before authorizing a release.</Typography> : null}
+                          {unconfirmedSave ? (
+                            <Button variant="outlined" onClick={() => void discardDraft()} disabled={busy}>
+                              Discard
+                            </Button>
+                          ) : null}
+                          <Button variant="outlined" onClick={() => void authorizeRelease(selected.fieldId!)} disabled={busy || releaseBlocked}>
                             Authorize release
                           </Button>
                         </>
