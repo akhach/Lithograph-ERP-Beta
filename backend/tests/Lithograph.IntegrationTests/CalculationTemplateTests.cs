@@ -1029,6 +1029,71 @@ public sealed class CalculationTemplateTests(AccessDatabaseFixture fixture)
     }
 
     [Fact]
+    public async Task InputOnlyTest_ReturnsTheSample_AndDoubleWidthReturnsMillimetres()
+    {
+        await fixture.ResetAsync();
+        using var director = await DirectorClientAsync();
+        await CreateUnitAsync(director, "mm", "Millimetre");
+        var inputOnly = await CreateAsync(director, "Width only", [
+            Input("width", "Width", unit: "mm", places: 0),
+        ]);
+        var widthId = inputOnly.Elements!.Single(element => element.Key == "width").FieldId!;
+        var echoed = await ReadTestAsync(await AuthClient.PostAsync(director, $"/api/calculation/templates/{inputOnly.Id}/test", new
+        {
+            token = inputOnly.Token,
+            inputs = new[] { new { fieldId = widthId, value = "100" } },
+        }));
+        Assert.True(echoed.TestCalculation);
+        var width = Assert.Single(echoed.Fields!);
+        Assert.Equal(widthId, width.FieldId);
+        Assert.Equal("width", width.Key);
+        Assert.Equal("Width", width.Label);
+        Assert.Equal("input", width.Role);
+        Assert.Equal("value", width.State);
+        Assert.Equal("100", width.Value);
+        Assert.Equal("mm", width.Unit);
+        Assert.Equal(inputOnly.Token, (await GetAsync(director, inputOnly.Id)).Token);
+
+        var doubled = await SaveOkAsync(director, inputOnly, [
+            Input("width", "Width", fieldId: widthId, unit: "mm", places: 0),
+            Calculated("span", "Span", "width * 2", unit: "mm"),
+            Rate("rate", "Supplier rate", "424242.125"),
+        ]);
+        var spanId = doubled.Elements!.Single(element => element.Key == "span").FieldId!;
+        var rateId = doubled.Elements!.Single(element => element.Key == "rate").FieldId!;
+        var calculated = await ReadTestAsync(await AuthClient.PostAsync(director, $"/api/calculation/templates/{doubled.Id}/test", new
+        {
+            token = doubled.Token,
+            inputs = new[] { new { fieldId = widthId, value = "100" } },
+        }));
+        var calculatedFields = calculated.Fields ?? throw new InvalidOperationException("The test returned no fields.");
+        Assert.Equal("100", calculatedFields.Single(field => field.FieldId == widthId).Value);
+        Assert.Equal("mm", calculatedFields.Single(field => field.FieldId == widthId).Unit);
+        var span = calculatedFields.Single(field => field.FieldId == spanId);
+        Assert.Equal("value", span.State);
+        Assert.Equal("200", span.Value);
+        Assert.Equal("mm", span.Unit);
+        Assert.Equal("424242.125", calculatedFields.Single(field => field.FieldId == rateId).Value);
+        Assert.Equal(doubled.Token, (await GetAsync(director, doubled.Id)).Token);
+
+        var designer = await UserClientAsync(director, "width-designer", DesignerPassword, PermissionCatalog.DesignTemplatesCode);
+        var hiddenResponse = await AuthClient.PostAsync(designer, $"/api/calculation/templates/{doubled.Id}/test", new
+        {
+            token = doubled.Token,
+            inputs = new[] { new { fieldId = widthId, value = "100" } },
+        });
+        var hiddenBody = await hiddenResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, hiddenResponse.StatusCode);
+        Assert.DoesNotContain("424242.125", hiddenBody, StringComparison.Ordinal);
+        var hidden = ReadTestBody(hiddenBody);
+        Assert.DoesNotContain(hidden.Fields!, field => field.FieldId == rateId);
+        Assert.Equal("200", hidden.Fields!.Single(field => field.FieldId == spanId).Value);
+        Assert.Equal("mm", hidden.Fields!.Single(field => field.FieldId == spanId).Unit);
+        Assert.Equal("100", hidden.Fields!.Single(field => field.FieldId == widthId).Value);
+        Assert.Equal(doubled.Token, (await GetAsync(director, doubled.Id)).Token);
+    }
+
+    [Fact]
     public async Task OrderTypeLink_DoesNotChangeTheOrder()
     {
         await fixture.ResetAsync();
@@ -1406,8 +1471,11 @@ public sealed class CalculationTemplateTests(AccessDatabaseFixture fixture)
     {
         var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.True(response.StatusCode == HttpStatusCode.OK, json);
-        return (await response.Content.ReadFromJsonAsync<TestSnap>(TestContext.Current.CancellationToken))!;
+        return ReadTestBody(json);
     }
+
+    private static TestSnap ReadTestBody(string json) =>
+        System.Text.Json.JsonSerializer.Deserialize<TestSnap>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
 
     private static object[] SellingElements(TemplateSnap? current = null, string? cost = "975", string flagLabel = "Use rate")
     {
@@ -1560,9 +1628,15 @@ public sealed class CalculationTemplateTests(AccessDatabaseFixture fixture)
 
         public string? Key { get; set; }
 
+        public string? Label { get; set; }
+
+        public string? Role { get; set; }
+
         public string? State { get; set; }
 
         public string? Value { get; set; }
+
+        public string? Unit { get; set; }
 
         public string? Code { get; set; }
 

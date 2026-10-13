@@ -31,6 +31,14 @@ internal static class FormulaEvaluator
                 _ = EvaluateField(id);
             }
 
+            foreach (var field in _program.Fields)
+            {
+                if (field.Role == FieldRole.Input)
+                {
+                    _ = ReadInput(field);
+                }
+            }
+
             return new EvaluationResult
             {
                 EngineVersion = _program.EngineVersion,
@@ -98,27 +106,38 @@ internal static class FormulaEvaluator
 
         private FieldState ReadInput(CompiledField field)
         {
-            if (!_inputs.TryGetValue(field.Id, out var input))
+            if (_memo.TryGetValue(field.Id, out var cached))
             {
-                return new FieldState.Missing([field.Id]);
+                return cached;
             }
 
-            if (field.Kind == ValueKind.Number)
+            FieldState state;
+            if (!_inputs.TryGetValue(field.Id, out var input))
+            {
+                state = new FieldState.Missing([field.Id]);
+            }
+            else if (field.Kind == ValueKind.Number)
             {
                 if (input.Number is not decimal number || DecimalArithmetic.Scale(number) > field.InputDecimalPlaces)
                 {
-                    return Error(EngineCodes.InvalidArgument, field.Id);
+                    state = Error(EngineCodes.InvalidArgument, field.Id);
                 }
-
-                return new FieldState.Value(new EngineValue.Number(number, field.Unit ?? UnitTag.Dimensionless));
+                else
+                {
+                    state = new FieldState.Value(new EngineValue.Number(number, field.Unit ?? UnitTag.Dimensionless));
+                }
             }
-
-            if (input.Boolean is not bool flag)
+            else if (input.Boolean is not bool flag)
             {
-                return Error(EngineCodes.InvalidArgument, field.Id);
+                state = Error(EngineCodes.InvalidArgument, field.Id);
+            }
+            else
+            {
+                state = new FieldState.Value(new EngineValue.Boolean(flag));
             }
 
-            return new FieldState.Value(new EngineValue.Boolean(flag));
+            _memo[field.Id] = state;
+            return state;
         }
 
         private FieldState EvaluateExpression(Expr expr, int depth)

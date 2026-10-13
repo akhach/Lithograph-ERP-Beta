@@ -522,6 +522,23 @@ public sealed class CalculationEngineTests
     }
 
     [Fact]
+    public void UnreferencedInput_IsReturnedWithItsSampleAndUnit()
+    {
+        var only = Program().Input("width", places: 0, unit: "mm").Set("width", 100m).Evaluate();
+        var width = Assert.IsType<EngineValue.Number>(Assert.IsType<FieldState.Value>(only.States["width"]).Content);
+        Assert.Equal(100m, width.Amount);
+        Assert.Equal(UnitTag.Parse("mm"), width.Unit);
+
+        var doubled = Program().Input("width", places: 0, unit: "mm").Calculated("span", "width * 2", unit: "mm").Set("width", 100m).Evaluate();
+        var span = Assert.IsType<EngineValue.Number>(Assert.IsType<FieldState.Value>(doubled.States["span"]).Content);
+        Assert.Equal(200m, span.Amount);
+        Assert.Equal(UnitTag.Parse("mm"), span.Unit);
+        var echoed = Assert.IsType<EngineValue.Number>(Assert.IsType<FieldState.Value>(doubled.States["width"]).Content);
+        Assert.Equal(100m, echoed.Amount);
+        Assert.Equal(UnitTag.Parse("mm"), echoed.Unit);
+    }
+
+    [Fact]
     public void Projection_HidesIdentifiersTheCallerCannotSee()
     {
         const string rate = "rate_secret";

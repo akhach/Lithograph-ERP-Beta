@@ -1,6 +1,8 @@
 # 04 — Implementation plan
 
-Status: **Proposed**, revision 2.13 — 13 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected; full-resolution screenshots are still missing, so it is not visually accepted. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). The C3 portions of Q-05, Q-14, and Q-32 are resolved (A-PUR-10…17). Q-15 and Q-38 are resolved. P-32 and P-39…P-43 are confirmed. Q-39, Q-40, Q-41, and Q-43 are resolved (A-CAL-15…18). Q-42(a) is resolved (A-CAL-19). C7 is not started. Q-42(b) stays open (current state: `IMPLEMENTATION_STATUS.md`).
+Status: **Proposed**, revision 2.14 — 13 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected; full-resolution screenshots are still missing, so it is not visually accepted. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). The C3 portions of Q-05, Q-14, and Q-32 are resolved (A-PUR-10…17). Q-15 and Q-38 are resolved. P-32 and P-39…P-43 are confirmed. Q-39, Q-40, Q-41, and Q-43 are resolved (A-CAL-15…18). Q-42(a) is resolved (A-CAL-19). C7 is not started. Q-42(b) stays open (current state: `IMPLEMENTATION_STATUS.md`).
+
+Revision 2.14: C6 test results include a visible input. An input-only draft no longer returns an empty field list, and `width * 2` returns 200 mm. Full-resolution screenshots were not captured. C7 is not started. Q-42(b) and Q-44 stay open.
 
 Revision 2.13: C6 correction. Formula references follow field identity, a dirty version switch asks Stay / Leave, and release authorization waits for a saved token. Full-resolution screenshots were not captured. C7 is not started. Q-42(b) and Q-44 stay open.
 

@@ -1,10 +1,10 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 13 October 2026 (C6 unconfirmed-save lock).
+Last updated: 13 October 2026 (C6 input test results).
 
 ## Current slice
 
-**C6 — Calculator designer: implemented, then corrected. Visual acceptance is not claimed.** The Settings → Calculator page is a three-pane designer: components, template layout, and field settings, each scrolling on its own. It reuses the C5 draft, version, unit, binding, permission, and publication mechanisms and engine 2.0. Check formula and Test calculation (A-CAL-19) call the server against the identified draft token and write nothing. Sample inputs and results stay in the browser. A dirty draft must be saved or discarded before a test, before a version switch, and before release authorization. Displayed formulas use field keys. Stored formulas keep `{fieldId}`. A key edit follows that field’s identity: clearing and retyping does not rewrite another field’s references, and an empty, duplicate, or reserved key is restored. Server-assigned field ids are unchanged. Saving does not authorize a release. Authorization uses the token returned by the last successful save. A failed or conflicting save marks the draft unconfirmed. Authorize release stays disabled while that mark is set, including after the form is put back to the previously loaded values. Only a successful save or a successful reload or discard clears it. This is not production-ready. C7 is not started. Q-42(b), Q-44, Q-06, Q-12, Q-14 matching, and Q-26 stay open. C7 still waits on W4, Q-12, Q-26, Q-44, Q-14 for matching beyond manual selection, Q-42(b), and P-34. S1 is already complete.
+**C6 — Calculator designer: implemented, then corrected. Visual acceptance is not claimed.** The Settings → Calculator page is a three-pane designer: components, template layout, and field settings, each scrolling on its own. It reuses the C5 draft, version, unit, binding, permission, and publication mechanisms and engine 2.0. Check formula and Test calculation (A-CAL-19) call the server against the identified draft token and write nothing. Sample inputs and results stay in the browser. A dirty draft must be saved or discarded before a test, before a version switch, and before release authorization. Displayed formulas use field keys. Stored formulas keep `{fieldId}`. A key edit follows that field’s identity: clearing and retyping does not rewrite another field’s references, and an empty, duplicate, or reserved key is restored. Server-assigned field ids are unchanged. Saving does not authorize a release. Authorization uses the token returned by the last successful save. A failed or conflicting save marks the draft unconfirmed. Authorize release stays disabled while that mark is set, including after the form is put back to the previously loaded values. Only a successful save or a successful reload or discard clears it. A visible input is part of the test result. An input-only draft no longer comes back with the test flag set and an empty field list. `width * 2` on a millimetre input returns 200 mm. Restricted values stay out of a response the caller cannot see. This is not production-ready. C7 is not started. Q-42(b), Q-44, Q-06, Q-12, Q-14 matching, and Q-26 stay open. C7 still waits on W4, Q-12, Q-26, Q-44, Q-14 for matching beyond manual selection, Q-42(b), and P-34. S1 is already complete.
 
 No new migration. Both beta databases stay at `20261012182239_AllowOrderTypeCalculatorLinks`. Backend release checks and release fingerprinting were not changed.
 
@@ -44,7 +44,24 @@ Not accepted. One capture was attempted after `Emulation.setDeviceMetricsOverrid
 
 The Development API was started again on `http://localhost:5180` and Vite on `http://localhost:5173` after the test database reset. No connection-string override was set for those processes.
 
-Changed files for this correction: `formulaText.ts`, `formulaText.test.ts`, `CalculatorDesignerPage.tsx`, `CalculatorDesignerPage.test.tsx`, this status, and `docs/spec/04_IMPLEMENTATION_PLAN.md`.
+Changed files for the earlier designer correction: `formulaText.ts`, `formulaText.test.ts`, `CalculatorDesignerPage.tsx`, `CalculatorDesignerPage.test.tsx`, this status, and `docs/spec/04_IMPLEMENTATION_PLAN.md`.
+
+### Input test results
+
+Test calculation adds a visible value field only when evaluation has a state for it (A-CAL-19). The engine walked calculated fields and did not store input states. A saved draft with one number input, Width / `width` / mm / 0 decimal places, accepted Width `100` and returned `testCalculation: true` with `fields: []`. The designer then showed the results heading and no rows. The input has no sensitivity class, so the caller can see it. The sample was dropped because the engine stored no state.
+
+The engine now records every input state after the calculated fields, including a sample that nothing else references. The test response still skips a field the caller cannot see. On `lithograph_beta_test` only, the same draft returns Width `100` mm. A second draft, `width * 2` with unit mm, returns Span `200` mm. A Director sees a pinned supplier rate on that draft. A design-only caller does not, and the response body does not contain the pin. Neither test writes a new draft token. The development template and its registered mm unit were not changed. The test database registers its own mm inside the reset fixture. No migration.
+
+Before the engine change, `InputOnlyTest_ReturnsTheSample_AndDoubleWidthReturnsMillimetres` failed at `Assert.Single` because the field list was empty. Creating the draft first required mm on the test database’s unit list.
+
+Checks after this fix, with `ConnectionStrings__Lithograph`, `ASPNETCORE_ENVIRONMENT`, `ASPNETCORE_URLS`, `Files__StoragePath`, `NUGET_PACKAGES`, `LITHOGRAPH_MIGRATION_TARGET`, and `LITHOGRAPH_API_PROXY` cleared:
+
+- `dotnet test Lithograph.slnx --artifacts-path backend/.test-out-c6-input --filter "FullyQualifiedName~Lithograph.UnitTests.Calculation|FullyQualifiedName~CalculationTemplateTests"` — UnitTests 81 passed, IntegrationTests 23 passed, 0 failed. That includes the new input and `width * 2` regression and the existing restricted-result test.
+- `npm run typecheck`, `npm run lint`, and `npm test` — exit 0. 29 files, 165 tests passed. The frontend was not changed, so those tests do not exercise this API fix.
+- `npm run build` — exit 0. The main chunk is still `dist/assets/index-CkmV_o5C.js`, 902.76 kB, gzip 262.88 kB. The existing chunk-size warning remains.
+- `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — IntegrationTests 1 passed. UnitTests had no matching test. `lithograph_beta_test` is setup-required with zero users. The development database was not reset.
+
+The screenshot gap above is unchanged. C6 stays visually unaccepted. C7 is not started.
 
 ## C5 — Calculator templates and versions
 
