@@ -1,6 +1,6 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 15 October 2026 (C7a).
+Last updated: 15 October 2026 (C7a rate-option correction).
 
 ## Current slice
 
@@ -8,7 +8,7 @@ Last updated: 15 October 2026 (C7a).
 
 `calculation.use` is enforced. It does not reveal estimated costs or supplier prices (A-CAL-20). A released selling-price field follows the existing release rules. A required rate with no server-resolved selection stays missing and uses the safe projection (P-34, P-42). No template element stores a default quotation or internal-rate version, a designer pin is not an order rate, and C7b has no saved selection, so C7a cannot yet produce a numeric result from a hidden rate. The caller who may view supplier prices must select a version. The selected version's amount, currency, basis, batch quantity, tax label, and recorded validity dates are used as stored (A-PUR-19, A-CAL-23). A batch total is not divided into a unit rate. A published calculator sealed with an engine major other than 3 is refused and is not run on the 3.0 host. No migration.
 
-Development data was not reset. After the checks, `lithograph_beta_dev` still had 2 calculator templates, 2 drafts, 1 unit code, and 1 active `mm` unit. The guarded test database was reset to setup-required with no users. The C6 keyboard check is still unobserved: the browser tool's Tab events did not move `document.activeElement`.
+The original C7a checks left `lithograph_beta_dev` with 2 calculator templates, 2 drafts, 1 unit code, and 1 active `mm` unit. This correction did not reset, migrate, or re-query that database.
 
 ### Endpoints
 
@@ -21,14 +21,23 @@ Development data was not reset. After the checks, `lithograph_beta_dev` still ha
 | `GET /api/calculation/rate-options/quotations` | `calculation.use` and `purchasing.view_supplier_prices` |
 | `GET /api/calculation/rate-options/internal-rates` | `calculation.use` and `purchasing.view_supplier_prices` |
 
-The service checks those permissions again. Design permission is not required. An unsaved order-type evaluation does not create an order.
+The service checks those permissions again. Design permission is not required. An unsaved order-type evaluation does not create an order. Both rate-option routes accept optional `search`, `page`, and `pageSize`.
+
+### Rate-option correction
+
+A quotation option now carries the same supplier and item facts as the quotation summary: supplier id, name, and active flag, and the optional item id and name. The supplier is the partner company stored on the quotation. An inactive company stays listed under its current name with `supplierActive` false, so an old version remains identifiable. The response does not include phone, email, stage, contacts, or catalog parameter values. Partner and catalog directory searches keep their own permissions.
+
+Search is applied before the count and the page. Quotations match supplier name, item name, and price-basis text. Internal rates match rate name and price-basis text. Count and page selection run in PostgreSQL. Ordering is parent id, then sequence, then version id. `IsCurrent` is the highest sequence of that quotation or rate across its full history, including versions outside the page and outside the search. Historical versions stay available. The lists do not choose, rank, convert, or replace a rate, and supplier quotations stay separate from internal rates. No migration. Calculations, agreed prices, obligations, and engine behavior are unchanged.
 
 ### Checks
 
 Frontend checks were not rerun. No frontend file changed.
 
-- `dotnet test backend/Lithograph.slnx --filter "FullyQualifiedName~Calculation|FullyQualifiedName~Work|FullyQualifiedName~Purchasing|FullyQualifiedName~Access|FullyQualifiedName~Employee|FullyQualifiedName~ReviewedWriteSourceTests|FullyQualifiedName~ProjectDependencyTests|FullyQualifiedName~LockPlanTests|FullyQualifiedName~RateSelection"` — exit 0. UnitTests 229 passed. IntegrationTests 108 passed. The run includes the new order-calculation tests, calculation, work, purchasing, authorization, architecture, and lock tests. The solution build inside that command succeeded.
+- `dotnet test backend/Lithograph.slnx --filter "FullyQualifiedName~Calculation|FullyQualifiedName~Work|FullyQualifiedName~Purchasing|FullyQualifiedName~Access|FullyQualifiedName~Employee|FullyQualifiedName~ReviewedWriteSourceTests|FullyQualifiedName~ProjectDependencyTests|FullyQualifiedName~LockPlanTests|FullyQualifiedName~RateSelection"` — exit 0. UnitTests 229 passed. IntegrationTests 109 passed. The run includes the rate-option correction, the existing order-calculation tests, calculation, work, purchasing, authorization, architecture, and lock tests. The solution build inside that command succeeded.
 - `dotnet test` filter `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0. One passed. `lithograph_beta_test` is setup-required with zero users.
+- `dotnet build backend/Lithograph.slnx` — exit 0. 0 warnings, 0 errors.
+
+Development data was not reset or migrated. This correction did not re-query `lithograph_beta_dev`. The C6 keyboard check is still unobserved: the browser tool's Tab events did not move `document.activeElement`.
 
 ### Previous slice
 

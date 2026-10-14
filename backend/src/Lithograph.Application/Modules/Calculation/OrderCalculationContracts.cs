@@ -88,11 +88,20 @@ public sealed record RuntimeRateFactResponse(
 
 public sealed record RateOptionPage<T>(IReadOnlyList<T> Items, int Page, int PageSize, int Total);
 
+/// <summary>
+/// Supplier and item facts match the quotation summary: identifier, name, and whether the supplier is active.
+/// A missing item is left empty. Phone, email, stage, contacts, and catalog parameter values are not included.
+/// </summary>
 public sealed record QuotationRateOptionResponse(
     Guid QuotationId,
     Guid VersionId,
     int Sequence,
     bool IsCurrent,
+    Guid SupplierId,
+    string SupplierName,
+    bool SupplierActive,
+    Guid? ItemId,
+    string? ItemName,
     string Currency,
     string PriceBasis,
     string? QuotedBatchQuantity,
@@ -126,7 +135,7 @@ public interface IOrderCalculation
 
     Task<RuntimeEvaluationResponse> EvaluateOrderTypeAsync(Caller actor, Guid orderTypeId, RuntimeEvaluationWrite request, CancellationToken cancellationToken = default);
 
-    Task<RateOptionPage<QuotationRateOptionResponse>> ListQuotationVersionsAsync(Caller actor, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<RateOptionPage<QuotationRateOptionResponse>> ListQuotationVersionsAsync(Caller actor, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 
-    Task<RateOptionPage<InternalRateOptionResponse>> ListInternalRateVersionsAsync(Caller actor, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<RateOptionPage<InternalRateOptionResponse>> ListInternalRateVersionsAsync(Caller actor, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 }

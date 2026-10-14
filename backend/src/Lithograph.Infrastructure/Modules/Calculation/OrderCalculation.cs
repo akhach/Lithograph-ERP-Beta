@@ -35,75 +35,146 @@ public sealed class OrderCalculation(LithographDbContext db, IDirectorMembership
 
     public async Task<RateOptionPage<QuotationRateOptionResponse>> ListQuotationVersionsAsync(
         Caller actor,
+        string? search,
         int page,
         int pageSize,
         CancellationToken cancellationToken = default)
     {
         RequireCalculator(actor);
         RequireSupplierPrices(actor);
-        var list = PurchasingValidation.CleanPage(null, page, pageSize);
-        var versions = await db.SupplierQuotationVersions.AsNoTracking()
-            .OrderBy(version => version.QuotationId)
-            .ThenBy(version => version.Sequence)
+        var list = PurchasingValidation.CleanPage(search, page, pageSize);
+        var versions = db.SupplierQuotationVersions.AsNoTracking();
+        var filtered =
+            from version in versions
+            join quotation in db.SupplierQuotations.AsNoTracking() on version.QuotationId equals quotation.Id
+            join supplier in db.PartnerCompanies.AsNoTracking() on quotation.SupplierId equals supplier.Id
+            join item in db.CatalogItems.AsNoTracking() on quotation.CatalogItemId equals item.Id into items
+            from item in items.DefaultIfEmpty()
+            select new { version, quotation, supplier, item };
+        if (list.Pattern is not null)
+        {
+            var pattern = list.Pattern;
+            filtered = filtered.Where(row =>
+                EF.Functions.ILike(row.supplier.Name, pattern, "\\")
+                || EF.Functions.ILike(row.version.PriceBasis, pattern, "\\")
+                || (row.item != null && EF.Functions.ILike(row.item.Name, pattern, "\\")));
+        }
+
+        var total = await filtered.CountAsync(cancellationToken);
+        var rows = await filtered
+            .OrderBy(row => row.quotation.Id)
+            .ThenBy(row => row.version.Sequence)
+            .ThenBy(row => row.version.Id)
+            .Skip((list.Page - 1) * list.PageSize)
+            .Take(list.PageSize)
+            .Select(row => new QuotationOptionSource
+            {
+                QuotationId = row.quotation.Id,
+                VersionId = row.version.Id,
+                Sequence = row.version.Sequence,
+                IsCurrent = row.version.Sequence == versions.Where(other => other.QuotationId == row.version.QuotationId).Max(other => other.Sequence),
+                SupplierId = row.supplier.Id,
+                SupplierName = row.supplier.Name,
+                SupplierActive = row.supplier.IsActive,
+                ItemId = row.item == null ? null : row.item.Id,
+                ItemName = row.item == null ? null : row.item.Name,
+                Currency = row.version.Currency,
+                PriceBasis = row.version.PriceBasis,
+                QuotedBatchQuantity = row.version.QuotedBatchQuantity,
+                QuantityFrom = row.version.QuantityFrom,
+                QuantityTo = row.version.QuantityTo,
+                TaxTreatment = row.version.TaxTreatment,
+                ValidFrom = row.version.ValidFrom,
+                ValidTo = row.version.ValidTo,
+                Amount = row.version.Amount,
+            })
             .ToListAsync(cancellationToken);
-        var current = versions.GroupBy(version => version.QuotationId)
-            .ToDictionary(group => group.Key, group => group.Max(version => version.Sequence));
-        var rows = versions.Select(version => new QuotationRateOptionResponse(
-            version.QuotationId,
-            version.Id,
-            version.Sequence,
-            version.Sequence == current[version.QuotationId],
-            version.Currency,
-            version.PriceBasis,
-            PurchasingValidation.FormatQuantity(version.QuotedBatchQuantity),
-            PurchasingValidation.FormatQuantity(version.QuantityFrom),
-            PurchasingValidation.FormatQuantity(version.QuantityTo),
-            version.TaxTreatment,
-            FormatDate(version.ValidFrom),
-            FormatDate(version.ValidTo),
-            PurchasingValidation.FormatAmount(version.Amount))).ToArray();
-        return Page(rows, list.Page, list.PageSize);
+        return new RateOptionPage<QuotationRateOptionResponse>(
+            rows.Select(row => new QuotationRateOptionResponse(
+                row.QuotationId,
+                row.VersionId,
+                row.Sequence,
+                row.IsCurrent,
+                row.SupplierId,
+                row.SupplierName,
+                row.SupplierActive,
+                row.ItemId,
+                row.ItemName,
+                row.Currency,
+                row.PriceBasis,
+                PurchasingValidation.FormatQuantity(row.QuotedBatchQuantity),
+                PurchasingValidation.FormatQuantity(row.QuantityFrom),
+                PurchasingValidation.FormatQuantity(row.QuantityTo),
+                row.TaxTreatment,
+                FormatDate(row.ValidFrom),
+                FormatDate(row.ValidTo),
+                PurchasingValidation.FormatAmount(row.Amount))).ToArray(),
+            list.Page,
+            list.PageSize,
+            total);
     }
 
     public async Task<RateOptionPage<InternalRateOptionResponse>> ListInternalRateVersionsAsync(
         Caller actor,
+        string? search,
         int page,
         int pageSize,
         CancellationToken cancellationToken = default)
     {
         RequireCalculator(actor);
         RequireSupplierPrices(actor);
-        var list = PurchasingValidation.CleanPage(null, page, pageSize);
-        var versions = await db.InternalRateVersions.AsNoTracking()
-            .OrderBy(version => version.RateId)
-            .ThenBy(version => version.Sequence)
-            .ToListAsync(cancellationToken);
-        var parents = await db.InternalRates.AsNoTracking().ToDictionaryAsync(rate => rate.Id, cancellationToken);
-        var current = versions.GroupBy(version => version.RateId)
-            .ToDictionary(group => group.Key, group => group.Max(version => version.Sequence));
-        var rows = new List<InternalRateOptionResponse>();
-        foreach (var version in versions)
+        var list = PurchasingValidation.CleanPage(search, page, pageSize);
+        var versions = db.InternalRateVersions.AsNoTracking();
+        var filtered =
+            from version in versions
+            join rate in db.InternalRates.AsNoTracking() on version.RateId equals rate.Id
+            select new { version, rate };
+        if (list.Pattern is not null)
         {
-            if (!parents.TryGetValue(version.RateId, out var parent))
-            {
-                continue;
-            }
-
-            rows.Add(new InternalRateOptionResponse(
-                version.RateId,
-                version.Id,
-                version.Sequence,
-                version.Sequence == current[version.RateId],
-                parent.Kind,
-                version.Name,
-                version.Currency,
-                version.PriceBasis,
-                FormatDate(version.ValidFrom),
-                FormatDate(version.ValidTo),
-                PurchasingValidation.FormatAmount(version.Amount)));
+            var pattern = list.Pattern;
+            filtered = filtered.Where(row =>
+                EF.Functions.ILike(row.version.Name, pattern, "\\")
+                || EF.Functions.ILike(row.version.PriceBasis, pattern, "\\"));
         }
 
-        return Page(rows, list.Page, list.PageSize);
+        var total = await filtered.CountAsync(cancellationToken);
+        var rows = await filtered
+            .OrderBy(row => row.rate.Id)
+            .ThenBy(row => row.version.Sequence)
+            .ThenBy(row => row.version.Id)
+            .Skip((list.Page - 1) * list.PageSize)
+            .Take(list.PageSize)
+            .Select(row => new InternalOptionSource
+            {
+                RateId = row.rate.Id,
+                VersionId = row.version.Id,
+                Sequence = row.version.Sequence,
+                IsCurrent = row.version.Sequence == versions.Where(other => other.RateId == row.version.RateId).Max(other => other.Sequence),
+                Kind = row.rate.Kind,
+                Name = row.version.Name,
+                Currency = row.version.Currency,
+                PriceBasis = row.version.PriceBasis,
+                ValidFrom = row.version.ValidFrom,
+                ValidTo = row.version.ValidTo,
+                Amount = row.version.Amount,
+            })
+            .ToListAsync(cancellationToken);
+        return new RateOptionPage<InternalRateOptionResponse>(
+            rows.Select(row => new InternalRateOptionResponse(
+                row.RateId,
+                row.VersionId,
+                row.Sequence,
+                row.IsCurrent,
+                row.Kind,
+                row.Name,
+                row.Currency,
+                row.PriceBasis,
+                FormatDate(row.ValidFrom),
+                FormatDate(row.ValidTo),
+                PurchasingValidation.FormatAmount(row.Amount))).ToArray(),
+            list.Page,
+            list.PageSize,
+            total);
     }
 
     private async Task<RuntimeCalculatorResponse> LoadAsync(Caller actor, Guid? orderId, Guid? orderTypeId, CancellationToken cancellationToken)
@@ -699,10 +770,71 @@ public sealed class OrderCalculation(LithographDbContext db, IDirectorMembership
     private static string? FormatDate(DateOnly? date) =>
         date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    private static RateOptionPage<T> Page<T>(IReadOnlyList<T> rows, int page, int pageSize)
+    /// <summary>
+    /// The supplier is the partner company stored on the quotation. Only its id, name, and active flag are read.
+    /// </summary>
+    private sealed class QuotationOptionSource
     {
-        var items = rows.Skip((page - 1) * pageSize).Take(pageSize).ToArray();
-        return new RateOptionPage<T>(items, page, pageSize, rows.Count);
+        public Guid QuotationId { get; set; }
+
+        public Guid VersionId { get; set; }
+
+        public int Sequence { get; set; }
+
+        public bool IsCurrent { get; set; }
+
+        public Guid SupplierId { get; set; }
+
+        public string SupplierName { get; set; } = "";
+
+        public bool SupplierActive { get; set; }
+
+        public Guid? ItemId { get; set; }
+
+        public string? ItemName { get; set; }
+
+        public string Currency { get; set; } = "";
+
+        public string PriceBasis { get; set; } = "";
+
+        public decimal? QuotedBatchQuantity { get; set; }
+
+        public decimal? QuantityFrom { get; set; }
+
+        public decimal? QuantityTo { get; set; }
+
+        public string TaxTreatment { get; set; } = "";
+
+        public DateOnly? ValidFrom { get; set; }
+
+        public DateOnly? ValidTo { get; set; }
+
+        public decimal Amount { get; set; }
+    }
+
+    private sealed class InternalOptionSource
+    {
+        public Guid RateId { get; set; }
+
+        public Guid VersionId { get; set; }
+
+        public int Sequence { get; set; }
+
+        public bool IsCurrent { get; set; }
+
+        public string Kind { get; set; } = "";
+
+        public string Name { get; set; } = "";
+
+        public string Currency { get; set; } = "";
+
+        public string PriceBasis { get; set; } = "";
+
+        public DateOnly? ValidFrom { get; set; }
+
+        public DateOnly? ValidTo { get; set; }
+
+        public decimal Amount { get; set; }
     }
 
     private static void RequireCalculator(Caller actor)

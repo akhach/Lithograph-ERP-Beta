@@ -1,14 +1,17 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Lithograph.Application.Errors;
+using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Calculation;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Work;
 using Lithograph.Infrastructure.Persistence;
 using Lithograph.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -344,6 +347,185 @@ public sealed class OrderCalculationTests(AccessDatabaseFixture fixture)
         Assert.DoesNotContain("20.250", refusedText, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task RateOptions_IdentifyTheSupplierAndItem_AndPageInTheDatabase()
+    {
+        await fixture.ResetAsync();
+        using var director = await DirectorClientAsync();
+        var alpha = await CreateSupplierAsync(director, "Mill Alpha", "555-0101", "alpha@example.test", "established");
+        var beta = await CreateSupplierAsync(director, "Mill Beta", null, null, "established");
+        var filler = await CreateSupplierAsync(director, "Filler Mill", null, null, "established");
+        var historySupplier = await CreateSupplierAsync(director, "History Mill", null, null, "established");
+        var contact = await AuthClient.PostAsync(
+            director,
+            "/api/partners/contacts",
+            new { name = "Nareh Supplier Contact", companyId = alpha.Id, isRepresentative = true, isClient = false, isSupplier = true, stage = "potential", isActive = true },
+            headers: new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() });
+        Assert.Equal(HttpStatusCode.Created, contact.StatusCode);
+
+        var category = await CreateTextCategoryAsync(director, "Paper");
+        var field = category.Fields.Single();
+        var coated = await CreateValuedItemAsync(director, "Coated board", category.Id, field.Id, field.Versions.Single().Id, "secret-gsm-4401");
+        var newsprint = await CreateItemAsync(director, "Newsprint", category.Id);
+        var left = await CreateQuotationAsync(director, alpha.Id, coated.Id, "12.500", "AMD", "included", null, "per sheet", "10", "100", "2026-10-01", "2026-10-31");
+        var right = await CreateQuotationAsync(director, beta.Id, newsprint.Id, "12.500", "AMD", "included", null, "per sheet", "10", "100", "2026-10-01", "2026-10-31");
+        var specified = await CreateQuotationAsync(director, filler.Id, null, "1", "AMD", "included", null, "plain-basis", null, null, null, null, "secret-spec-zz");
+        var history = await CreateQuotationAsync(director, historySupplier.Id, null, "9", "AMD", "included", null, "per-sheet-history", null, null, null, null);
+        await ReviseQuotationAsync(director, history.Id, history.Version, "4", "AMD", "included", null, "revised-sheet-history");
+        for (var index = 0; index < 51; index++)
+        {
+            await CreateQuotationAsync(director, filler.Id, null, "1", "AMD", "included", null, $"marker-{index:00}", null, null, null, null);
+        }
+
+        var oldRate = await CreateRateAsync(director, "labor", "Press alpha", "4.500", "AMD", "press-alpha-basis");
+        await ReviseRateAsync(director, oldRate.Id, oldRate.Version, "Press beta", "8", "AMD", "press-beta-basis");
+        for (var index = 0; index < 51; index++)
+        {
+            await CreateRateAsync(director, "machine", $"rate-marker-{index:00}", "1", "AMD", $"hour-marker-{index:00}");
+        }
+
+        await DeactivateSupplierAsync(director, alpha, "555-0101", "alpha@example.test");
+        using var anonymous = fixture.Factory.CreateClient();
+        using var pricesOnly = await UserClientAsync(director, "prices", "Test-Prices-1", PermissionCatalog.ViewSupplierPricesCode);
+        using var calculatorOnly = await UserClientAsync(director, "calculator", "Test-Calculator-1", PermissionCatalog.UseCalculator.Code);
+        using var buyer = await UserClientAsync(director, "buyer", "Test-Buyer-1", PermissionCatalog.UseCalculator.Code, PermissionCatalog.ViewSupplierPricesCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/calculation/rate-options/quotations?search=marker-00", TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/calculation/rate-options/internal-rates?search=rate-marker-00", TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await AuthClient.PostAsync(anonymous, $"/api/calculation/order-types/{Guid.NewGuid()}/evaluations", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await pricesOnly.GetAsync("/api/calculation/rate-options/quotations?search=marker-00", TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await calculatorOnly.GetAsync("/api/calculation/rate-options/quotations?search=Mill%20Alpha", TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await calculatorOnly.GetAsync("/api/calculation/rate-options/internal-rates?search=Press%20alpha", TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await pricesOnly.PostAsync($"/api/calculation/order-types/{Guid.NewGuid()}/evaluations", JsonContent.Create(new { }), TestContext.Current.CancellationToken)).StatusCode);
+        await AssertServiceDeniesSupplierPricesAsync();
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await buyer.GetAsync("/api/purchasing/supplier-options?pageSize=50", TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await buyer.GetAsync("/api/purchasing/item-options?pageSize=50", TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await buyer.GetAsync("/api/partners/companies?pageSize=50", TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await buyer.GetAsync("/api/catalog/items?pageSize=50", TestContext.Current.CancellationToken)).StatusCode);
+
+        var similar = await ReadQuotationsAsync(buyer, "per sheet");
+        Assert.Equal(2, similar.Total);
+        Assert.Equal(2, similar.Items.Length);
+        Assert.All(similar.Items, item =>
+        {
+            Assert.Equal(left.Current.Amount, item.Amount);
+            Assert.Equal("12.500", item.Amount);
+            Assert.Equal("per sheet", item.PriceBasis);
+            Assert.Equal("included", item.TaxTreatment);
+            Assert.Equal("AMD", item.Currency);
+            Assert.True(item.IsCurrent);
+        });
+        var alphaOption = similar.Items.Single(item => item.QuotationId == left.Id);
+        var betaOption = similar.Items.Single(item => item.QuotationId == right.Id);
+        Assert.Equal(alpha.Id, alphaOption.SupplierId);
+        Assert.Equal("Mill Alpha", alphaOption.SupplierName);
+        Assert.False(alphaOption.SupplierActive);
+        Assert.Equal(coated.Id, alphaOption.ItemId);
+        Assert.Equal("Coated board", alphaOption.ItemName);
+        Assert.Equal(beta.Id, betaOption.SupplierId);
+        Assert.Equal("Mill Beta", betaOption.SupplierName);
+        Assert.True(betaOption.SupplierActive);
+        Assert.Equal(newsprint.Id, betaOption.ItemId);
+        Assert.Equal("Newsprint", betaOption.ItemName);
+        Assert.DoesNotContain("555-0101", similar.Json);
+        Assert.DoesNotContain("alpha@example.test", similar.Json);
+        Assert.DoesNotContain("secret-gsm-4401", similar.Json);
+        Assert.DoesNotContain("Nareh Supplier Contact", similar.Json);
+        Assert.DoesNotContain("potential", similar.Json);
+        Assert.DoesNotContain("established", similar.Json);
+        Assert.DoesNotContain("secret-spec-zz", similar.Json);
+
+        var hiddenSpecification = await ReadQuotationsAsync(buyer, "secret-spec-zz");
+        Assert.Equal(0, hiddenSpecification.Total);
+        var plain = await ReadQuotationsAsync(buyer, "plain-basis");
+        Assert.Equal(specified.Id, Assert.Single(plain.Items).QuotationId);
+        Assert.Null(plain.Items[0].ItemId);
+        Assert.Null(plain.Items[0].ItemName);
+        Assert.DoesNotContain("secret-spec-zz", plain.Json);
+        Assert.Equal(0, (await ReadQuotationsAsync(buyer, "555-0101")).Total);
+        Assert.Equal(0, (await ReadQuotationsAsync(buyer, "Nareh Supplier Contact")).Total);
+
+        var historyPage = await ReadQuotationsAsync(buyer, "History Mill");
+        Assert.Equal(new[] { 1, 2 }, historyPage.Items.Select(item => item.Sequence));
+        Assert.Equal(new[] { false, true }, historyPage.Items.Select(item => item.IsCurrent));
+        var oldOnly = await ReadQuotationsAsync(buyer, "per-sheet-history");
+        var oldVersion = Assert.Single(oldOnly.Items);
+        Assert.Equal(1, oldVersion.Sequence);
+        Assert.False(oldVersion.IsCurrent);
+        Assert.Equal(historySupplier.Id, oldVersion.SupplierId);
+        Assert.Equal("History Mill", oldVersion.SupplierName);
+        Assert.True((await ReadQuotationsAsync(buyer, "revised-sheet-history")).Items.Single().IsCurrent);
+
+        var first = await ReadQuotationsAsync(buyer, null);
+        var firstAgain = await ReadQuotationsAsync(buyer, null);
+        var second = await ReadQuotationsAsync(buyer, null, 2);
+        Assert.True(first.Total > 50);
+        Assert.Equal(first.Total, second.Total);
+        Assert.Equal(first.Total, firstAgain.Total);
+        Assert.Equal(50, first.Items.Length);
+        Assert.Equal(first.Items.Select(item => item.VersionId), firstAgain.Items.Select(item => item.VersionId));
+        Assert.Empty(first.Items.Select(item => item.VersionId).Intersect(second.Items.Select(item => item.VersionId)));
+        var beyond = second.Items.First(item => item.PriceBasis.StartsWith("marker-", StringComparison.Ordinal));
+        Assert.DoesNotContain(first.Items, item => item.VersionId == beyond.VersionId);
+        string[] quotationSql;
+        IdentifiedQuotationPage found;
+        using (var capture = new CommandCapture())
+        {
+            found = await ReadQuotationsAsync(buyer, beyond.PriceBasis);
+            quotationSql = [.. capture.Commands];
+        }
+
+        Assert.Equal(1, found.Total);
+        Assert.Equal(beyond.VersionId, Assert.Single(found.Items).VersionId);
+        Assert.Null(found.Items[0].ItemId);
+        AssertBoundedQuotationSql(quotationSql);
+
+        var markerPage = await ReadQuotationsAsync(buyer, "marker-");
+        var markerNext = await ReadQuotationsAsync(buyer, "marker-", 2);
+        var markerPageAgain = await ReadQuotationsAsync(buyer, "marker-");
+        Assert.Equal(51, markerPage.Total);
+        Assert.Equal(51, markerNext.Total);
+        Assert.Equal(50, markerPage.Items.Length);
+        Assert.Single(markerNext.Items);
+        Assert.Equal(markerPage.Items.Select(item => item.VersionId), markerPageAgain.Items.Select(item => item.VersionId));
+        Assert.Empty(markerPage.Items.Select(item => item.VersionId).Intersect(markerNext.Items.Select(item => item.VersionId)));
+
+        var rateHistory = await ReadRatesAsync(buyer, "Press");
+        Assert.Equal(new[] { 1, 2 }, rateHistory.Items.Select(item => item.Sequence));
+        Assert.Equal(new[] { false, true }, rateHistory.Items.Select(item => item.IsCurrent));
+        var oldRateOption = Assert.Single((await ReadRatesAsync(buyer, "Press alpha")).Items);
+        Assert.False(oldRateOption.IsCurrent);
+        Assert.Equal("Press alpha", oldRateOption.Name);
+        Assert.Equal("4.500", oldRateOption.Amount);
+        Assert.True((await ReadRatesAsync(buyer, "press-beta-basis")).Items.Single().IsCurrent);
+        Assert.Equal(0, (await ReadRatesAsync(buyer, "secret-gsm-4401")).Total);
+
+        var rateFirst = await ReadRatesAsync(buyer, null);
+        var rateSecond = await ReadRatesAsync(buyer, null, 2);
+        Assert.Equal(rateFirst.Total, rateSecond.Total);
+        Assert.True(rateFirst.Total > 50);
+        Assert.Empty(rateFirst.Items.Select(item => item.VersionId).Intersect(rateSecond.Items.Select(item => item.VersionId)));
+        var rateBeyond = rateSecond.Items.First(item => item.Name.StartsWith("rate-marker-", StringComparison.Ordinal));
+        string[] rateSql;
+        NamedRatePage rateFound;
+        using (var capture = new CommandCapture())
+        {
+            rateFound = await ReadRatesAsync(buyer, rateBeyond.Name);
+            rateSql = [.. capture.Commands];
+        }
+
+        Assert.Equal(1, rateFound.Total);
+        Assert.Equal(rateBeyond.VersionId, Assert.Single(rateFound.Items).VersionId);
+        Assert.DoesNotContain(rateFirst.Items, item => item.VersionId == rateBeyond.VersionId);
+        AssertBoundedRateSql(rateSql);
+        var named = await ReadRatesAsync(buyer, "rate-marker-");
+        var namedNext = await ReadRatesAsync(buyer, "rate-marker-", 2);
+        Assert.Equal(51, named.Total);
+        Assert.Equal(51, namedNext.Total);
+        Assert.Empty(named.Items.Select(item => item.VersionId).Intersect(namedNext.Items.Select(item => item.VersionId)));
+    }
+
     private async Task AssertSelectionError(
         HttpClient client,
         Guid orderId,
@@ -552,7 +734,7 @@ public sealed class OrderCalculationTests(AccessDatabaseFixture fixture)
     private static async Task<QuotationRow> CreateQuotationAsync(
         HttpClient client,
         Guid supplierId,
-        Guid itemId,
+        Guid? itemId,
         string amount,
         string currency,
         string taxTreatment,
@@ -561,13 +743,14 @@ public sealed class OrderCalculationTests(AccessDatabaseFixture fixture)
         string? quantityFrom,
         string? quantityTo,
         string? validFrom,
-        string? validTo)
+        string? validTo,
+        string? specifications = null)
     {
         var response = await AuthClient.PostAsync(client, "/api/purchasing/quotations", new
         {
             supplierId,
             itemId,
-            specifications = "Offset sheets",
+            specifications = specifications ?? "Offset sheets",
             source = "quotation",
             priceBasis = basis,
             quotedBatchQuantity = batch,
@@ -776,4 +959,266 @@ public sealed class OrderCalculationTests(AccessDatabaseFixture fixture)
     private sealed record RateOption(Guid VersionId, int Sequence, string Kind, string Amount);
 
     private sealed record RatePage(RateOption[] Items, int Total);
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private async Task AssertServiceDeniesSupplierPricesAsync()
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var calculation = scope.ServiceProvider.GetRequiredService<IOrderCalculation>();
+        var calculatorOnly = new Caller(Guid.NewGuid(), "calculator", new HashSet<string> { PermissionCatalog.UseCalculator.Code });
+        var pricesOnly = new Caller(Guid.NewGuid(), "prices", new HashSet<string> { PermissionCatalog.ViewSupplierPricesCode });
+        var deniedQuotations = await Assert.ThrowsAsync<RequestException>(() => calculation.ListQuotationVersionsAsync(calculatorOnly, "marker", 1, 50, TestContext.Current.CancellationToken));
+        var deniedRates = await Assert.ThrowsAsync<RequestException>(() => calculation.ListInternalRateVersionsAsync(pricesOnly, "Press", 1, 50, TestContext.Current.CancellationToken));
+        Assert.Equal(403, deniedQuotations.StatusCode);
+        Assert.Equal(ErrorCodes.Forbidden, deniedQuotations.Code);
+        Assert.Equal(403, deniedRates.StatusCode);
+        Assert.Equal(ErrorCodes.Forbidden, deniedRates.Code);
+    }
+
+    private static async Task<IdentifiedQuotationPage> ReadQuotationsAsync(HttpClient client, string? search, int page = 1)
+    {
+        var response = await client.GetAsync(RateQuery("quotations", search, page), TestContext.Current.CancellationToken);
+        var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, json);
+        var body = JsonSerializer.Deserialize<IdentifiedQuotationPage>(json, JsonOptions)!;
+        body.Json = json;
+        return body;
+    }
+
+    private static async Task<NamedRatePage> ReadRatesAsync(HttpClient client, string? search, int page = 1)
+    {
+        var response = await client.GetAsync(RateQuery("internal-rates", search, page), TestContext.Current.CancellationToken);
+        var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, json);
+        return JsonSerializer.Deserialize<NamedRatePage>(json, JsonOptions)!;
+    }
+
+    private static string RateQuery(string path, string? search, int page) =>
+        search is null
+            ? $"/api/calculation/rate-options/{path}?page={page}&pageSize=50"
+            : $"/api/calculation/rate-options/{path}?search={Uri.EscapeDataString(search)}&page={page}&pageSize=50";
+
+    private static void AssertBoundedQuotationSql(IReadOnlyList<string> commands)
+    {
+        AssertBoundedVersionSql(commands, "supplier_quotation_versions");
+        var itemCommands = commands.Where(command => command.Contains("catalog_items", StringComparison.OrdinalIgnoreCase)).ToArray();
+        Assert.NotEmpty(itemCommands);
+        Assert.All(itemCommands, command => Assert.True(IsBounded(command), command));
+        Assert.DoesNotContain(commands, command => command.Contains("field_values", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(commands, command => command.Contains("contacts", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(commands, command => command.Contains("phone", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(commands, command => command.Contains("email", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(commands, command => command.Contains("stage", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static void AssertBoundedRateSql(IReadOnlyList<string> commands)
+    {
+        AssertBoundedVersionSql(commands, "internal_rate_versions");
+        Assert.DoesNotContain(commands, command => command.Contains("catalog_items", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(commands, command => command.Contains("field_values", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static void AssertBoundedVersionSql(IReadOnlyList<string> commands, string versionTable)
+    {
+        var versionCommands = commands.Where(command => command.Contains(versionTable, StringComparison.OrdinalIgnoreCase)).ToArray();
+        Assert.NotEmpty(versionCommands);
+        Assert.All(versionCommands, command => Assert.True(IsBounded(command), command));
+        Assert.Contains(versionCommands, command => command.Contains("count(", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(versionCommands, command =>
+            command.Contains("ILIKE", StringComparison.OrdinalIgnoreCase)
+            && (command.Contains("LIMIT", StringComparison.OrdinalIgnoreCase) || command.Contains("FETCH", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static bool IsBounded(string command) =>
+        command.Contains("LIMIT", StringComparison.OrdinalIgnoreCase)
+        || command.Contains("FETCH", StringComparison.OrdinalIgnoreCase)
+        || command.Contains("count(", StringComparison.OrdinalIgnoreCase);
+
+    private static async Task<SupplierDetail> CreateSupplierAsync(HttpClient client, string name, string? phone, string? email, string stage)
+    {
+        var response = await AuthClient.PostAsync(
+            client,
+            "/api/partners/companies",
+            new { name, phone, email, isClient = false, isSupplier = true, stage, isActive = true },
+            headers: new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() });
+        var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.StatusCode == HttpStatusCode.Created, json);
+        return JsonSerializer.Deserialize<SupplierDetail>(json, JsonOptions)!;
+    }
+
+    private static async Task DeactivateSupplierAsync(HttpClient client, SupplierDetail company, string? phone, string? email)
+    {
+        var response = await AuthClient.SendAsync(client, HttpMethod.Put, $"/api/partners/companies/{company.Id}", new
+        {
+            name = company.Name,
+            phone,
+            email,
+            isClient = false,
+            isSupplier = true,
+            stage = "established",
+            isActive = false,
+            version = company.Version,
+        });
+        var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, json);
+    }
+
+    private static async Task<CategoryDetail> CreateTextCategoryAsync(HttpClient client, string name)
+    {
+        var created = await AuthClient.PostAsync(client, "/api/catalog/categories", new { name, kind = "material" });
+        var createdJson = await created.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(created.StatusCode == HttpStatusCode.OK, createdJson);
+        var category = JsonSerializer.Deserialize<CategoryDetail[]>(createdJson, JsonOptions)!.Single(item => item.Name == name);
+        var response = await AuthClient.PostAsync(client, $"/api/catalog/categories/{category.Id}/fields", new
+        {
+            expectedVersion = category.Version,
+            label = "Weight",
+            fieldType = "text",
+            unit = (string?)null,
+            isRequired = false,
+            newVersion = false,
+            defaultText = (string?)null,
+            choices = Array.Empty<object>(),
+        });
+        var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, json);
+        return JsonSerializer.Deserialize<CategoryDetail[]>(json, JsonOptions)!.Single(item => item.Id == category.Id);
+    }
+
+    private static async Task<ItemRow> CreateValuedItemAsync(HttpClient client, string name, Guid categoryId, Guid fieldId, Guid versionId, string text)
+    {
+        var response = await AuthClient.PostAsync(client, "/api/catalog/items", new
+        {
+            name,
+            categoryId,
+            values = new[] { new { fieldId, versionId, text } },
+        });
+        var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, json);
+        return JsonSerializer.Deserialize<ItemRow>(json, JsonOptions)!;
+    }
+
+    private sealed class IdentifiedQuotationPage
+    {
+        public IdentifiedQuotation[] Items { get; set; } = [];
+
+        public int Total { get; set; }
+
+        public string Json { get; set; } = "";
+    }
+
+    private sealed class IdentifiedQuotation
+    {
+        public Guid QuotationId { get; set; }
+
+        public Guid VersionId { get; set; }
+
+        public int Sequence { get; set; }
+
+        public bool IsCurrent { get; set; }
+
+        public Guid SupplierId { get; set; }
+
+        public string SupplierName { get; set; } = "";
+
+        public bool SupplierActive { get; set; }
+
+        public Guid? ItemId { get; set; }
+
+        public string? ItemName { get; set; }
+
+        public string Amount { get; set; } = "";
+
+        public string Currency { get; set; } = "";
+
+        public string PriceBasis { get; set; } = "";
+
+        public string TaxTreatment { get; set; } = "";
+    }
+
+    private sealed class NamedRatePage
+    {
+        public NamedRate[] Items { get; set; } = [];
+
+        public int Total { get; set; }
+    }
+
+    private sealed class NamedRate
+    {
+        public Guid RateId { get; set; }
+
+        public Guid VersionId { get; set; }
+
+        public int Sequence { get; set; }
+
+        public bool IsCurrent { get; set; }
+
+        public string Name { get; set; } = "";
+
+        public string Amount { get; set; } = "";
+    }
+
+    private sealed record SupplierDetail(Guid Id, string Name, int Version);
+
+    private sealed record CategoryDetail(Guid Id, string Name, int Version, FieldDetail[] Fields);
+
+    private sealed record FieldDetail(Guid Id, FieldVersionDetail[] Versions);
+
+    private sealed record FieldVersionDetail(Guid Id);
+
+    private sealed class CommandCapture : IObserver<DiagnosticListener>, IDisposable
+    {
+        private readonly List<IDisposable> subscriptions = [];
+
+        public CommandCapture()
+        {
+            subscriptions.Add(DiagnosticListener.AllListeners.Subscribe(this));
+        }
+
+        public List<string> Commands { get; } = [];
+
+        public void OnCompleted()
+        {
+        }
+
+        public void OnError(Exception error)
+        {
+        }
+
+        public void OnNext(DiagnosticListener value)
+        {
+            if (value.Name == "Microsoft.EntityFrameworkCore")
+            {
+                subscriptions.Add(value.Subscribe(new CommandObserver(Commands)));
+            }
+        }
+
+        public void Dispose()
+        {
+            foreach (var subscription in subscriptions)
+            {
+                subscription.Dispose();
+            }
+        }
+
+        private sealed class CommandObserver(List<string> commands) : IObserver<KeyValuePair<string, object?>>
+        {
+            public void OnCompleted()
+            {
+            }
+
+            public void OnError(Exception error)
+            {
+            }
+
+            public void OnNext(KeyValuePair<string, object?> value)
+            {
+                if (value.Value is CommandExecutedEventData data)
+                {
+                    commands.Add(data.Command.CommandText);
+                }
+            }
+        }
+    }
 }

@@ -36,19 +36,21 @@ public sealed class OrderCalculationController(IOrderCalculation calculation, IC
     [Authorize(Policy = PermissionCatalog.UseCalculatorCode)]
     [Authorize(Policy = PermissionCatalog.ViewSupplierPricesCode)]
     public async Task<RateOptionPage<QuotationRateOptionResponse>> Quotations(
+        [FromQuery] string? search = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
         CancellationToken cancellationToken = default) =>
-        await calculation.ListQuotationVersionsAsync(await RequireCallerAsync(cancellationToken), page, pageSize, cancellationToken);
+        await calculation.ListQuotationVersionsAsync(await RequireCallerAsync(cancellationToken), search, page, pageSize, cancellationToken);
 
     [HttpGet("rate-options/internal-rates")]
     [Authorize(Policy = PermissionCatalog.UseCalculatorCode)]
     [Authorize(Policy = PermissionCatalog.ViewSupplierPricesCode)]
     public async Task<RateOptionPage<InternalRateOptionResponse>> InternalRates(
+        [FromQuery] string? search = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
         CancellationToken cancellationToken = default) =>
-        await calculation.ListInternalRateVersionsAsync(await RequireCallerAsync(cancellationToken), page, pageSize, cancellationToken);
+        await calculation.ListInternalRateVersionsAsync(await RequireCallerAsync(cancellationToken), search, page, pageSize, cancellationToken);
 
     private async Task<Caller> RequireCallerAsync(CancellationToken cancellationToken) =>
         await callers.GetAsync(cancellationToken)
