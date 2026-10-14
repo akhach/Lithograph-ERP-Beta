@@ -798,7 +798,7 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
         </Box>
       ) : (
         <Box ref={frameRef} sx={{ mt: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', minWidth: 0 }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', minWidth: 0, pt: 1.25 }}>
             <TextField
               size="small"
               label="Template name"
