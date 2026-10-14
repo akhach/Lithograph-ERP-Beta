@@ -9,6 +9,9 @@ import DialogTitle from '@mui/material/DialogTitle';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { ApiRequestError, failureMessage, type CurrentUser } from '../api/client';
+import { OrderCalculator } from '../calculation/OrderCalculator';
+import { useCalculatorPermission } from '../calculation/orderCalculatorClient';
+import { viewSupplierPricesPermission } from '../purchasing/purchasingClient';
 import { ConflictBanner } from '../../shared/conflict/ConflictBanner';
 import { StatusChip } from '../../shared/status/StatusChip';
 import { ErrorState, LoadingState } from '../../shared/states/AsyncStates';
@@ -441,6 +444,19 @@ export function OrderDetailsPage({ user, client = workClient }: OrderDetailsPage
         pricing={order.kind === 'standalone' && (order.agreedPrice || order.canApprovePrice) ? (
           <AgreedPriceCard subject={order} busy={busy} changesPending={priceChangesPending} onApprove={approvePrice} />
         ) : null}
+        calculator={user.permissions.includes(useCalculatorPermission) ? (
+          <OrderCalculator
+            mode="order"
+            orderId={order.id}
+            orderTypeId={order.orderTypeId}
+            orderVersion={order.version}
+            orderDirty={dirty}
+            savedTypeDiffers={draft.orderTypeId !== order.orderTypeId}
+            hasAgreedPrice={Boolean(order.agreedPrice)}
+            canChooseRates={user.permissions.includes(viewSupplierPricesPermission)}
+            onStale={() => setReloadToken((value) => value + 1)}
+          />
+        ) : undefined}
         activity={(
           <Box component="section" aria-label="Activity">
             <Typography component="h2" sx={{ fontSize: tokens.size.body, fontWeight: 700, m: 0, mb: 1 }}>Activity</Typography>

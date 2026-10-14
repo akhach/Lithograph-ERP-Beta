@@ -102,6 +102,14 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
 
     public DbSet<ReleaseAuthorization> ReleaseAuthorizations => Set<ReleaseAuthorization>();
 
+    public DbSet<CalculationResult> CalculationResults => Set<CalculationResult>();
+
+    public DbSet<CalculationResultInput> CalculationResultInputs => Set<CalculationResultInput>();
+
+    public DbSet<CalculationResultRate> CalculationResultRates => Set<CalculationResultRate>();
+
+    public DbSet<CalculationResultOutput> CalculationResultOutputs => Set<CalculationResultOutput>();
+
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

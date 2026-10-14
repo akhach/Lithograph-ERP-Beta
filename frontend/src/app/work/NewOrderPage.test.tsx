@@ -6,6 +6,8 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
 import { ApiRequestError, type CurrentUser } from '../api/client';
+import { readCalculatorDraft } from '../calculation/orderCalculatorDraft';
+import { useCalculatorPermission, type CalculatorDefinition, type OrderCalculatorClient } from '../calculation/orderCalculatorClient';
 import { theme } from '../../theme/theme';
 import type { QuickClientApi } from '../partners/partnersClient';
 import { NewOrderPage } from './NewOrderPage';
@@ -98,14 +100,14 @@ function LocationProbe() {
   return <div data-testid="location">{`${location.pathname}${location.search}`}</div>;
 }
 
-function renderNew(user: CurrentUser, client: NewOrderClient, partners?: QuickClientApi, path = '/orders/new') {
+function renderNew(user: CurrentUser, client: NewOrderClient, partners?: QuickClientApi, path = '/orders/new', calculatorClient?: OrderCalculatorClient) {
   return render(
     <StrictMode>
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route path="/orders/new" element={<NewOrderPage user={user} client={client} partners={partners} projectPageSize={1} />} />
+          <Route path="/orders/new" element={<NewOrderPage user={user} client={client} partners={partners} projectPageSize={1} calculatorClient={calculatorClient} />} />
           <Route path="/orders/:orderId" element={<LocationProbe />} />
           <Route path="/" element={<LocationProbe />} />
         </Routes>
@@ -497,4 +499,142 @@ describe('New order', () => {
     expect(screen.getByRole('textbox', { name: 'Item text for Prepare plates' })).toHaveValue('Prepare plates');
     expect(screen.getByLabelText('Deadline date')).toHaveValue('2026-10-20');
   });
+
+  it('evaluates an unsaved order without creating a calculation, then keeps a compatible draft', async () => {
+    const user = userEvent.setup();
+    const poster = { id: 'type-2', name: 'Poster', isActive: true, version: 1 };
+    const evaluateOrderType = vi.fn(async () => ({
+      orderCalculation: true,
+      orderId: null,
+      orderTypeId: brochure.id,
+      templateId: 'template-1',
+      templateVersionId: 'version-1',
+      engineMajor: 3,
+      engineMinor: 0,
+      engineVersion: '3.0',
+      fields: [],
+    }));
+    const save = vi.fn();
+    const calculator = calculatorApi(evaluateOrderType, save);
+    const createOrder = vi.fn<(body: OrderCreate) => Promise<OrderDetail>>(async () => ({
+      id: 'order-9',
+      version: 1,
+      orderTypeId: brochure.id,
+    }) as OrderDetail);
+    const client = workApi({
+      createOrder,
+      listOrderTypes: vi.fn(async () => [brochure, poster]),
+      getProject: vi.fn(async () => ({
+        id: beta.id,
+        referenceNumber: beta.referenceNumber,
+        title: beta.title,
+        customer: beta.customer,
+        representative: null,
+        description: null,
+        deadline: null,
+        isUrgent: false,
+        workFinishedAt: null,
+        cancelledAt: null,
+        cancellationReason: null,
+        settlementState: 'unavailable',
+        derivedStatus: 'open',
+        version: 1,
+        team: beta.team,
+        activity: [],
+        images: [],
+        folders: [],
+        timeZone: 'Asia/Yerevan',
+        defaultDeadlineTime: '18:00',
+        finishedChildCount: 0,
+        unfinishedChildCount: 0,
+        cancelledChildCount: 0,
+      } satisfies ProjectDetail)),
+    });
+    renderNew(
+      { ...creator, permissions: [...creator.permissions, useCalculatorPermission] },
+      client,
+      undefined,
+      '/orders/new?project=project-2',
+      calculator,
+    );
+    await screen.findByText('PRJ-2026-000002 Beta. Client South Press');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Order type' }), brochure.id);
+    const width = await screen.findByRole('textbox', { name: 'Width' });
+    await user.type(width, '2.5');
+    await waitFor(() => expect(evaluateOrderType).toHaveBeenCalled());
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Order type' }), poster.id);
+    expect(await screen.findByRole('dialog', { name: 'Change order type' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Keep current choices' }));
+    await dialogClosed('Change order type');
+    expect(screen.getByRole('combobox', { name: 'Order type' })).toHaveValue(brochure.id);
+    expect(screen.getByRole('textbox', { name: 'Width' })).toHaveValue('2.5');
+    await user.click(screen.getByRole('button', { name: 'Create order' }));
+    expect(await screen.findByTestId('location')).toHaveTextContent('/orders/order-9');
+    expect(save).not.toHaveBeenCalled();
+    expect(readCalculatorDraft('order-9')?.inputs['width-1']).toBe('2.5');
+  });
+
+  it('clears calculator entries only after the order type change is confirmed', async () => {
+    const user = userEvent.setup();
+    const poster = { id: 'type-2', name: 'Poster', isActive: true, version: 1 };
+    const calculator = calculatorApi(vi.fn(async () => ({
+      orderCalculation: true,
+      orderId: null,
+      orderTypeId: brochure.id,
+      templateId: 'template-1',
+      templateVersionId: 'version-1',
+      engineMajor: 3,
+      engineMinor: 0,
+      engineVersion: '3.0',
+      fields: [],
+    })), vi.fn());
+    renderNew(
+      { ...creator, permissions: [...creator.permissions, useCalculatorPermission] },
+      workApi({ listOrderTypes: vi.fn(async () => [brochure, poster]) }),
+      undefined,
+      '/orders/new',
+      calculator,
+    );
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Order type' }), brochure.id);
+    await user.type(await screen.findByRole('textbox', { name: 'Width' }), '2.5');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Order type' }), poster.id);
+    await user.click(await screen.findByRole('button', { name: 'Change type' }));
+    expect(await screen.findByText('Entries that do not belong to this order type were not copied.')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Width' })).not.toBeInTheDocument();
+    await dialogClosed('Change order type');
+    expect(screen.getByRole('combobox', { name: 'Order type' })).toHaveValue(poster.id);
+  });
 });
+
+function calculatorDefinition(typeId: string): CalculatorDefinition {
+  const poster = typeId === 'type-2';
+  return {
+    orderId: null,
+    orderTypeId: typeId,
+    templateId: poster ? 'template-2' : 'template-1',
+    templateVersionId: poster ? 'version-2' : 'version-1',
+    engineMajor: 3,
+    engineMinor: 0,
+    engineVersion: '3.0',
+    fields: poster
+      ? [{ fieldId: 'copies-1', key: 'copies', label: 'Copies', role: 'input', kind: 'number', unit: null, inputDecimalPlaces: 0, rateSourceKind: null, rateBasis: null }]
+      : [{ fieldId: 'width-1', key: 'width', label: 'Width', role: 'input', kind: 'number', unit: null, inputDecimalPlaces: 2, rateSourceKind: null, rateBasis: null }],
+  };
+}
+
+function calculatorApi(
+  evaluateOrderType: OrderCalculatorClient['evaluateOrderType'],
+  save: OrderCalculatorClient['save'],
+): OrderCalculatorClient {
+  return {
+    loadOrder: vi.fn(),
+    loadOrderType: vi.fn(async (typeId: string) => calculatorDefinition(typeId)),
+    evaluateOrder: vi.fn(),
+    evaluateOrderType,
+    quotations: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
+    internalRates: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
+    save,
+    history: vi.fn(),
+    read: vi.fn(),
+  };
+}

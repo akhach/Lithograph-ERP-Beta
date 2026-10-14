@@ -21,6 +21,7 @@ export function OrderColumns({
   activity,
   projectOrder,
   pricing = null,
+  calculator,
 }: {
   draft: OrderDraft;
   people: readonly TeamPerson[];
@@ -32,6 +33,7 @@ export function OrderColumns({
   activity: ReactNode;
   projectOrder: boolean;
   pricing?: ReactNode;
+  calculator?: ReactNode;
 }) {
   return (
     <Box
@@ -73,7 +75,7 @@ export function OrderColumns({
       </Column>
       <Column label="Calculator and financial information">
         {pricing}
-        <Reserved title="Calculations" message="Calculator not available yet" minHeight={240} />
+        {calculator ?? <Reserved title="Calculations" message="You do not have permission to use the calculator." minHeight={240} />}
         {projectOrder ? (
           <Box component="section" aria-label="Customer payments" sx={{ mb: 1, p: 1, border: 1, borderColor: 'divider', borderRadius: 1 }}>
             <Typography component="h2" sx={{ fontSize: tokens.size.body, fontWeight: 700, m: 0 }}>Customer payments</Typography>

@@ -1,5 +1,6 @@
 using Lithograph.Application.Coordination;
 using Lithograph.Application.Modules.Access;
+using Lithograph.Application.Modules.Calculation;
 using Lithograph.Application.Modules.Files;
 using Lithograph.Application.Modules.Partners;
 using Lithograph.Infrastructure.Modules.Files;
@@ -35,6 +36,8 @@ public sealed class LithographApiFactory(
     public StoredFileFaultGate FileFault { get; } = new();
 
     public AgreedPriceFaultGate PriceFault { get; } = new();
+
+    public CalculationSaveFaultGate CalculationFault { get; } = new();
 
     public QuickClientFaultGate QuickClientFault { get; } = new();
 
@@ -91,6 +94,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<IStoredFileFault>(FileFault));
             services.AddSingleton(PriceFault);
             services.Replace(ServiceDescriptor.Singleton<IAgreedPriceFault>(PriceFault));
+            services.AddSingleton(CalculationFault);
+            services.Replace(ServiceDescriptor.Singleton<ICalculationSaveFault>(CalculationFault));
             services.AddSingleton(QuickClientFault);
             services.Replace(ServiceDescriptor.Singleton<IQuickClientFault>(QuickClientFault));
             services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
@@ -191,6 +196,21 @@ public sealed class MutableClock : TimeProvider
         lock (gate)
         {
             return utc ?? TimeProvider.System.GetUtcNow();
+        }
+    }
+}
+
+public sealed class CalculationSaveFaultGate : ICalculationSaveFault
+{
+    public bool ThrowAfterFlush { get; set; }
+
+    public void Clear() => ThrowAfterFlush = false;
+
+    public void AfterResultFlush()
+    {
+        if (ThrowAfterFlush)
+        {
+            throw new InvalidOperationException("Calculation save fault.");
         }
     }
 }

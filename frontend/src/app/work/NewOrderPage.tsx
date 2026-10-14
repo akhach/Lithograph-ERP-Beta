@@ -10,6 +10,10 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { ApiRequestError, failureMessage, type CurrentUser } from '../api/client';
+import { OrderCalculator } from '../calculation/OrderCalculator';
+import { orderCalculatorClient, useCalculatorPermission, type OrderCalculatorClient } from '../calculation/orderCalculatorClient';
+import { calculatorHasEntries, writeCalculatorDraft, type CalculatorDraft } from '../calculation/orderCalculatorDraft';
+import { viewSupplierPricesPermission } from '../purchasing/purchasingClient';
 import { ClientSelect } from '../partners/ClientSelect';
 import { NewClientDialog } from '../partners/NewClientDialog';
 import { type ClientSelectionItem, type QuickClientApi } from '../partners/partnersClient';
@@ -67,6 +71,7 @@ type NewOrderPageProps = {
   client?: NewOrderClient;
   partners?: QuickClientApi;
   projectPageSize?: number;
+  calculatorClient?: OrderCalculatorClient;
 };
 
 function eligibleFrom(project: ProjectDetail): EligibleProject {
@@ -84,13 +89,15 @@ function eligibleFrom(project: ProjectDetail): EligibleProject {
   };
 }
 
-export function NewOrderPage({ user, client = workClient, partners, projectPageSize = 20 }: NewOrderPageProps) {
+export function NewOrderPage({ user, client = workClient, partners, projectPageSize = 20, calculatorClient = orderCalculatorClient }: NewOrderPageProps) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const canCreate = user.permissions.includes(createWorkPermission);
   const idempotencyKey = useRef(crypto.randomUUID());
   const savingRef = useRef(false);
   const pendingRef = useRef<OrderCreate | null>(null);
+  const calculatorDraft = useRef<CalculatorDraft | null>(null);
+  const [pendingType, setPendingType] = useState<string | null>(null);
   const [state, setState] = useState<NewOrderState>(() => readNewOrder() ?? blankNewOrder());
   const [clock, setClock] = useState<CreationClock | null>(null);
   const stateRef = useRef(state);
@@ -413,6 +420,10 @@ export function NewOrderPage({ user, client = workClient, partners, projectPageS
         writeCreateNotice(order.id, recoveredEditMessage + (clientChanged ? recoveredClientMessage : ''));
       }
     }
+    const calculation = calculatorDraft.current;
+    if (calculation && calculation.orderTypeId === order.orderTypeId && calculatorHasEntries(calculation)) {
+      writeCalculatorDraft(order.id, calculation);
+    }
     pendingRef.current = null;
     setAwaitingRetry(false);
     clearNewOrder();
@@ -490,7 +501,16 @@ export function NewOrderPage({ user, client = workClient, partners, projectPageS
             <LabeledSelect
               label="Order type"
               value={state.draft.orderTypeId}
-              onChange={(orderTypeId) => setState((current) => ({ ...current, draft: { ...current.draft, orderTypeId } }))}
+              onChange={(orderTypeId) => {
+                if (orderTypeId === state.draft.orderTypeId) {
+                  return;
+                }
+                if (calculatorHasEntries(calculatorDraft.current)) {
+                  setPendingType(orderTypeId);
+                  return;
+                }
+                setState((current) => ({ ...current, draft: { ...current.draft, orderTypeId } }));
+              }}
             >
               <option value="">Choose an order type</option>
               {activeTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
@@ -565,6 +585,17 @@ export function NewOrderPage({ user, client = workClient, partners, projectPageS
         upload={client.uploadImage}
         onChange={(draft) => setState((current) => ({ ...current, draft }))}
         projectOrder={state.kind === 'project'}
+        calculator={user.permissions.includes(useCalculatorPermission) && state.draft.orderTypeId ? (
+          <OrderCalculator
+            mode="new"
+            orderTypeId={state.draft.orderTypeId}
+            canChooseRates={user.permissions.includes(viewSupplierPricesPermission)}
+            client={calculatorClient}
+            onDraftChange={(draft) => {
+              calculatorDraft.current = draft;
+            }}
+          />
+        ) : undefined}
         activity={(
           <Box component="section" aria-label="Activity">
             <Typography component="h2" sx={{ fontSize: tokens.size.body, fontWeight: 700, m: 0, mb: 1 }}>Activity</Typography>
@@ -619,6 +650,29 @@ export function NewOrderPage({ user, client = workClient, partners, projectPageS
         <DialogActions>
           <Button variant="outlined" onClick={() => setCancelOpen(false)}>Keep editing</Button>
           <Button variant="contained" onClick={discardDraft}>Discard draft</Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog open={pendingType !== null} onClose={() => setPendingType(null)}>
+        <DialogTitle>Change order type</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ fontSize: tokens.size.body }}>
+            Calculator entries that do not belong to the new order type will not be copied.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="outlined" onClick={() => setPendingType(null)}>Keep current choices</Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              const next = pendingType;
+              setPendingType(null);
+              if (next) {
+                setState((current) => ({ ...current, draft: { ...current.draft, orderTypeId: next } }));
+              }
+            }}
+          >
+            Change type
+          </Button>
         </DialogActions>
       </Dialog>
       <Dialog open={guard.pendingTo !== null} onClose={guard.stay}>

@@ -64,7 +64,8 @@ public sealed record RuntimeStateResponse(
     string? Code,
     string? Message,
     string? Provenance,
-    RuntimeRateFactResponse? Rate);
+    RuntimeRateFactResponse? Rate,
+    bool? Released = null);
 
 /// <summary>
 /// Facts a caller who may view supplier prices can see. Validity dates are the recorded dates.
@@ -84,7 +85,15 @@ public sealed record RuntimeRateFactResponse(
     string? ValidFrom,
     string? ValidTo,
     bool QuantityUnitConfirmed,
-    bool CostBasisConfirmed);
+    bool CostBasisConfirmed,
+    Guid? SupplierId = null,
+    string? SupplierName = null,
+    bool? SupplierActive = null,
+    Guid? ItemId = null,
+    string? ItemName = null,
+    string? RateName = null,
+    DateTimeOffset? AuthorizedAt = null,
+    bool Reused = false);
 
 public sealed record RateOptionPage<T>(IReadOnlyList<T> Items, int Page, int PageSize, int Total);
 
@@ -138,4 +147,64 @@ public interface IOrderCalculation
     Task<RateOptionPage<QuotationRateOptionResponse>> ListQuotationVersionsAsync(Caller actor, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 
     Task<RateOptionPage<InternalRateOptionResponse>> ListInternalRateVersionsAsync(Caller actor, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
+
+    Task<SavedCalculationResponse> SaveAsync(Caller actor, Guid orderId, SaveCalculationCommand command, Guid idempotencyKey, CancellationToken cancellationToken = default);
+
+    Task<CalculationHistoryPage> ListResultsAsync(Caller actor, Guid orderId, int page, int pageSize, CancellationToken cancellationToken = default);
+
+    Task<SavedCalculationResponse> ReadResultAsync(Caller actor, Guid orderId, int sequence, CancellationToken cancellationToken = default);
+}
+
+/// <summary>The client names inputs and stored rate versions. It does not send results, amounts, or authorization.</summary>
+public sealed record SaveCalculationCommand(
+    int ExpectedSequence,
+    int ExpectedOrderVersion,
+    Guid TemplateVersionId,
+    IReadOnlyList<RuntimeInputWrite> Inputs,
+    IReadOnlyList<RuntimeRateSelectionWrite> Selections);
+
+public sealed record CalculationHistoryPage(
+    IReadOnlyList<CalculationHistoryItemResponse> Items,
+    int Page,
+    int PageSize,
+    int Total,
+    int LatestSequence);
+
+public sealed record CalculationHistoryItemResponse(
+    int Sequence,
+    bool IsCurrent,
+    Guid OrderTypeId,
+    string OrderTypeName,
+    bool PreviousType,
+    Guid TemplateVersionId,
+    int EngineMajor,
+    int EngineMinor,
+    string EngineVersion,
+    DateTimeOffset CalculatedAt);
+
+public sealed record SavedCalculationResponse(
+    Guid OrderId,
+    int Sequence,
+    bool IsCurrent,
+    Guid OrderTypeId,
+    string OrderTypeName,
+    bool PreviousType,
+    Guid TemplateVersionId,
+    int EngineMajor,
+    int EngineMinor,
+    string EngineVersion,
+    DateTimeOffset CalculatedAt,
+    RuntimeStateResponse[] Fields);
+
+/// <summary>A test seam. Production does nothing. A throw after the result flush rolls the save back.</summary>
+public interface ICalculationSaveFault
+{
+    void AfterResultFlush();
+}
+
+public sealed class NoCalculationSaveFault : ICalculationSaveFault
+{
+    public void AfterResultFlush()
+    {
+    }
 }

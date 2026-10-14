@@ -55,6 +55,24 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         await using var scope = Factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IAccessCatalog>().SynchronizeAsync();
         var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            DO $$
+            BEGIN
+                ALTER TABLE calculation.results DISABLE TRIGGER USER;
+                ALTER TABLE calculation.result_inputs DISABLE TRIGGER USER;
+                ALTER TABLE calculation.result_rates DISABLE TRIGGER USER;
+                ALTER TABLE calculation.result_outputs DISABLE TRIGGER USER;
+                DELETE FROM calculation.result_outputs;
+                DELETE FROM calculation.result_inputs;
+                DELETE FROM calculation.result_rates;
+                DELETE FROM calculation.results;
+                ALTER TABLE calculation.results ENABLE TRIGGER USER;
+                ALTER TABLE calculation.result_inputs ENABLE TRIGGER USER;
+                ALTER TABLE calculation.result_rates ENABLE TRIGGER USER;
+                ALTER TABLE calculation.result_outputs ENABLE TRIGGER USER;
+            END $$;
+            """);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.supplier_quotation_versions");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.supplier_quotations");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.internal_rate_versions");
@@ -109,6 +127,7 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         Factory.TestOwners.Clear();
         Factory.FileFault.Clear();
         Factory.PriceFault.Clear();
+        Factory.CalculationFault.Clear();
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.changes");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.sessions");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.user_roles");

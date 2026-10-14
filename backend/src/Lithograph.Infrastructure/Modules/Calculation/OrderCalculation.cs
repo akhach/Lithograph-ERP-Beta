@@ -4,6 +4,7 @@ using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Calculation;
 using Lithograph.Application.Modules.Calculation.Engine;
 using Lithograph.Application.Modules.Purchasing;
+using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Calculation;
 using Lithograph.Domain.Modules.Catalog;
@@ -19,7 +20,11 @@ namespace Lithograph.Infrastructure.Modules.Calculation;
 /// Evaluation does not save a result, an order, a price, or a receivable.
 /// No authorized default rate version is stored, and C7b has no saved selection, so a hidden rate stays unselected.
 /// </summary>
-public sealed class OrderCalculation(LithographDbContext db, IDirectorMembership directors) : IOrderCalculation
+public sealed partial class OrderCalculation(
+    LithographDbContext db,
+    IDirectorMembership directors,
+    ICommandRunner runner,
+    ICalculationSaveFault faults) : IOrderCalculation
 {
     public Task<RuntimeCalculatorResponse> LoadForOrderAsync(Caller actor, Guid orderId, CancellationToken cancellationToken = default) =>
         LoadAsync(actor, orderId, null, cancellationToken);
@@ -214,6 +219,17 @@ public sealed class OrderCalculation(LithographDbContext db, IDirectorMembership
         RuntimeEvaluationWrite request,
         CancellationToken cancellationToken)
     {
+        var built = await BuildEvaluationAsync(actor, orderId, orderTypeId, request, cancellationToken);
+        return built.Response;
+    }
+
+    private async Task<BuiltEvaluation> BuildEvaluationAsync(
+        Caller actor,
+        Guid? orderId,
+        Guid? orderTypeId,
+        RuntimeEvaluationWrite request,
+        CancellationToken cancellationToken)
+    {
         var context = await OpenAsync(actor, orderId, orderTypeId, cancellationToken);
         if (request.TemplateVersionId != context.Version.Id)
         {
@@ -233,7 +249,7 @@ public sealed class OrderCalculation(LithographDbContext db, IDirectorMembership
         var visible = await VisibleIdsAsync(actor, context.Version.Id, elements, cancellationToken);
         var knownRates = elements.Where(element => element.Role == CalculationRules.RateValue).Select(element => element.FieldId).ToHashSet(StringComparer.Ordinal);
         var supplied = ReadInputs(request.Inputs, elements, visible);
-        var rates = await ResolveRatesAsync(actor, request.Selections, elements, visible, cancellationToken);
+        var rates = await ResolveRatesAsync(actor, request.Selections, elements, visible, context.OrderId, context.OrderTypeId, cancellationToken);
         var programFields = elements.Where(element => CalculationRules.IsValueRole(element.Role)).Select(ToEngine).ToList();
         var compiled = CalculationEngine.Compile(programFields);
         if (compiled.Program is null)
@@ -303,10 +319,11 @@ public sealed class OrderCalculation(LithographDbContext db, IDirectorMembership
 
             rates.TryGetValue(element.FieldId, out var rate);
             provenance.TryGetValue(element.FieldId, out var source);
-            fields.Add(ProjectField(element, state, visible, knownRates, source, rate));
+            var exposed = actor.Permissions.Contains(PermissionCatalog.ViewSupplierPricesCode) ? rate : null;
+            fields.Add(ProjectField(element, state, visible, knownRates, source, exposed));
         }
 
-        return new RuntimeEvaluationResponse(
+        var response = new RuntimeEvaluationResponse(
             true,
             context.OrderId,
             context.OrderTypeId,
@@ -316,6 +333,7 @@ public sealed class OrderCalculation(LithographDbContext db, IDirectorMembership
             context.Version.EngineMinor,
             EngineVersion.Text,
             fields.ToArray());
+        return new BuiltEvaluation(response, context, elements, inputs, provenance, rates, evaluation);
     }
 
     private async Task<CalculatorContext> OpenAsync(Caller actor, Guid? orderId, Guid? orderTypeId, CancellationToken cancellationToken)
@@ -357,17 +375,30 @@ public sealed class OrderCalculation(LithographDbContext db, IDirectorMembership
         IReadOnlyList<RuntimeRateSelectionWrite>? selections,
         List<TemplateElement> elements,
         HashSet<string> visible,
+        Guid? orderId,
+        Guid orderTypeId,
         CancellationToken cancellationToken)
     {
         var resolved = new Dictionary<string, ResolvedRate>(StringComparer.Ordinal);
-        if (selections is null || selections.Count == 0)
+        var canChoose = actor.Permissions.Contains(PermissionCatalog.ViewSupplierPricesCode);
+        if (!canChoose)
         {
+            if (selections is { Count: > 0 })
+            {
+                throw Forbidden();
+            }
+
+            if (orderId is Guid existing)
+            {
+                await ApplyAuthorizedRatesAsync(existing, orderTypeId, elements, resolved, cancellationToken);
+            }
+
             return resolved;
         }
 
-        if (!actor.Permissions.Contains(PermissionCatalog.ViewSupplierPricesCode))
+        if (selections is null || selections.Count == 0)
         {
-            throw Forbidden();
+            return resolved;
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -413,25 +444,41 @@ public sealed class OrderCalculation(LithographDbContext db, IDirectorMembership
         RuntimeRateSelectionWrite selection,
         CancellationToken cancellationToken)
     {
-        var version = await db.SupplierQuotationVersions.AsNoTracking().SingleOrDefaultAsync(item => item.Id == versionId, cancellationToken)
+        var version = await (
+            from candidate in db.SupplierQuotationVersions.AsNoTracking()
+            join quotation in db.SupplierQuotations.AsNoTracking() on candidate.QuotationId equals quotation.Id
+            join supplier in db.PartnerCompanies.AsNoTracking() on quotation.SupplierId equals supplier.Id
+            join item in db.CatalogItems.AsNoTracking() on quotation.CatalogItemId equals item.Id into items
+            from item in items.DefaultIfEmpty()
+            where candidate.Id == versionId
+            select new { candidate, supplier, item }).SingleOrDefaultAsync(cancellationToken)
             ?? throw RequestException.Validation(ErrorKey(element, visible), "Choose a rate version that matches this field.");
-        RejectRate(element, visible, version.Currency, version.QuotedBatchQuantity is not null);
+        RejectRate(element, visible, version.candidate.Currency, version.candidate.QuotedBatchQuantity is not null);
         return new ResolvedRate(
             element.FieldId,
             CalculationRules.SupplierQuotation,
-            version.Id,
-            version.Sequence,
-            version.Amount,
-            version.Currency,
-            version.PriceBasis,
-            version.QuotedBatchQuantity,
-            version.QuantityFrom,
-            version.QuantityTo,
-            version.TaxTreatment,
-            version.ValidFrom,
-            version.ValidTo,
+            version.candidate.Id,
+            version.candidate.Sequence,
+            version.candidate.Amount,
+            version.candidate.Currency,
+            version.candidate.PriceBasis,
+            version.candidate.QuotedBatchQuantity,
+            version.candidate.QuantityFrom,
+            version.candidate.QuantityTo,
+            version.candidate.TaxTreatment,
+            version.candidate.ValidFrom,
+            version.candidate.ValidTo,
             selection.QuantityUnitConfirmed,
-            selection.CostBasisConfirmed);
+            selection.CostBasisConfirmed,
+            version.supplier.Id,
+            version.supplier.Name,
+            version.supplier.IsActive,
+            version.item == null ? null : version.item.Id,
+            version.item == null ? null : version.item.Name,
+            null,
+            null,
+            null,
+            null);
     }
 
     private async Task<ResolvedRate> LoadInternalRateAsync(
@@ -459,7 +506,16 @@ public sealed class OrderCalculation(LithographDbContext db, IDirectorMembership
             version.ValidFrom,
             version.ValidTo,
             selection.QuantityUnitConfirmed,
-            selection.CostBasisConfirmed);
+            selection.CostBasisConfirmed,
+            null,
+            null,
+            null,
+            null,
+            null,
+            version.Name,
+            null,
+            null,
+            null);
     }
 
     private static void RejectRate(TemplateElement element, HashSet<string> visible, string currency, bool hasBatchQuantity)
@@ -604,7 +660,15 @@ public sealed class OrderCalculation(LithographDbContext db, IDirectorMembership
             FormatDate(rate.ValidFrom),
             FormatDate(rate.ValidTo),
             rate.QuantityUnitConfirmed,
-            rate.CostBasisConfirmed);
+            rate.CostBasisConfirmed,
+            rate.SupplierId,
+            rate.SupplierName,
+            rate.SupplierActive,
+            rate.ItemId,
+            rate.ItemName,
+            rate.RateName,
+            rate.AuthorizedAt,
+            rate.ReusedFromResultId is not null);
 
     private async Task<Dictionary<Guid, CatalogPinView>> LoadPinsAsync(IEnumerable<Guid> versionIds, CancellationToken cancellationToken)
     {
@@ -892,5 +956,23 @@ public sealed class OrderCalculation(LithographDbContext db, IDirectorMembership
         DateOnly? ValidFrom,
         DateOnly? ValidTo,
         bool QuantityUnitConfirmed,
-        bool CostBasisConfirmed);
+        bool CostBasisConfirmed,
+        Guid? SupplierId,
+        string? SupplierName,
+        bool? SupplierActive,
+        Guid? ItemId,
+        string? ItemName,
+        string? RateName,
+        Guid? AuthorizedByUserId,
+        DateTimeOffset? AuthorizedAt,
+        Guid? ReusedFromResultId);
+
+    private sealed record BuiltEvaluation(
+        RuntimeEvaluationResponse Response,
+        CalculatorContext Context,
+        List<TemplateElement> Elements,
+        Dictionary<string, EngineInput> Inputs,
+        Dictionary<string, string> Provenance,
+        Dictionary<string, ResolvedRate> Rates,
+        EvaluationResult Evaluation);
 }

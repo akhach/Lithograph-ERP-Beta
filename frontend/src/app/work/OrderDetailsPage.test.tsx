@@ -157,7 +157,7 @@ describe('Order details workspace', () => {
     expect(await screen.findByRole('heading', { name: order.customer.name })).toBeInTheDocument();
     expect(screen.getByText('Project PRJ-2026-000004')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /PRJ-2026-000004/ })).not.toBeInTheDocument();
-    expect(screen.getByText('Calculator not available yet')).toBeInTheDocument();
+    expect(screen.getByText('You do not have permission to use the calculator.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Customer payments' })).toBeInTheDocument();
     expect(screen.getByText('Payments are managed on the project.')).toBeInTheDocument();
     expect(screen.getAllByText('Financial information not available yet')).toHaveLength(2);

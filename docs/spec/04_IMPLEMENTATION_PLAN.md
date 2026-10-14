@@ -1,6 +1,8 @@
 # 04 — Implementation plan
 
-Status: **Proposed**, revision 2.16 — 15 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected. C7a is implemented. C7b and C7c are not started. Layout was checked against measured 1366×768 and 1920×1080 screenshots (`IMPLEMENTATION_STATUS.md`). It is not production-ready. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). The C3 portions of Q-05, Q-14, and Q-32 are resolved (A-PUR-10…17). Q-15 and Q-38 are resolved. P-32 and P-39…P-43 are confirmed. Q-39, Q-40, Q-41, and Q-43 are resolved (A-CAL-15…18). Q-42 is resolved (A-CAL-19, A-CAL-21). Q-12, Q-26, and Q-44 are resolved (A-CAL-20, A-CAL-22, A-CAL-23). P-34 is confirmed. The C7 portion of Q-14 is A-PUR-19. Quantity-break matching, basis conversion, recoverable-tax treatment, and Q-06 stay open (current state: `IMPLEMENTATION_STATUS.md`).
+Status: **Proposed**, revision 2.17 — 15 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected. C7a and C7b are implemented. C7c is not started. Layout was checked against measured 1366×768 and 1920×1080 screenshots (`IMPLEMENTATION_STATUS.md`). It is not production-ready. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). The C3 portions of Q-05, Q-14, and Q-32 are resolved (A-PUR-10…17). Q-15 and Q-38 are resolved. P-32 and P-39…P-43 are confirmed. Q-39, Q-40, Q-41, and Q-43 are resolved (A-CAL-15…18). Q-42 is resolved (A-CAL-19, A-CAL-21). Q-12, Q-26, and Q-44 are resolved (A-CAL-20, A-CAL-22, A-CAL-23). P-34 is confirmed. The C7 portion of Q-14 is A-PUR-19. Quantity-break matching, basis conversion, recoverable-tax treatment, and Q-06 stay open (current state: `IMPLEMENTATION_STATUS.md`).
+
+Revision 2.17: C7b stores immutable calculation results and adds the order and New order calculator. It adds no business rule. C7c is not started. Migration `20261014223550_AddCalculationResults`.
 
 Revision 2.16: C7 is split. C7a is server-side evaluation, permission checks, and manual rate selection. C7b is immutable saved results and the order and New order calculator UI, including the order-type-change presentation (A-CAL-22). C7c is Director acceptance through the agreed-price workflow. C7a does not store a calculation result. No migration.
 
@@ -323,7 +325,7 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 - **Evidence:** component tests, including identity-safe rename, dirty version switch, release authorization, pending-edit lock, field validation, stale test results, unit-dialog recovery, and request-local table parents. Measured screenshots: `IMPLEMENTATION_STATUS.md`.
 
 ### C7a — Order-calculator evaluation
-- **Status:** implemented. Not production-ready. No order or New order calculator UI. C7b is next.
+- **Status:** implemented. Not production-ready. C7b is implemented. C7c is next.
 - **Prerequisites:** C5, C6, W4, S1. Q-12, Q-26, Q-42(b), and Q-44 are answered (A-CAL-20…23). P-34 is confirmed. The C7 portion of Q-14 is A-PUR-19.
 - **Scope:** server-side load and draft evaluation for an existing order and for an unsaved order type; manual browsing and selection of supplier-quotation versions and internal-rate versions; permission checks on every request (A-CAL-20, P-32, P-34). Evaluation writes nothing (A-CAL-21). Mechanisms: `modules/calculation.md` §11–§13.
 - **Exclusions:** saved calculation results and history (C7b); order and New order calculator UI, including the order-type-change notice (C7b, A-CAL-22); Director acceptance as an agreed price (C7c); customer-price approval and receivable changes; payments, purchase accounting, project-total calculation, and currency conversion (Q-06, A-CAL-18); tax arithmetic (A-CAL-23); automatic matching and basis conversion (A-PUR-19); a second calculation engine.
@@ -331,7 +333,7 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 - **Evidence:** `IMPLEMENTATION_STATUS.md`.
 
 ### C7b — Saved calculations and order UI
-- **Status:** not started.
+- **Status:** implemented. Not production-ready. C7c is next.
 - **Prerequisites:** C7a. A-CAL-22 for the order-type-change presentation.
 - **Scope:** immutable saved results and history (`modules/calculation.md` §12); the order and New order calculator UI; the order-type-change history mark and the notice “Order type changed—review agreed price.” The new type does not silently receive incompatible inputs. The agreed price stays unchanged.
 - **Exclusions:** Director acceptance (C7c); automatic matching and basis conversion (A-PUR-19); currency conversion (Q-06); tax arithmetic (A-CAL-23).

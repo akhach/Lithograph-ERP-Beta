@@ -1,14 +1,56 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 15 October 2026 (C7a rate-option correction).
+Last updated: 15 October 2026 (C7b).
 
 ## Current slice
 
-**C7a — Order-calculator evaluation, permissions, and manual rate selection. Not production-ready.** The server can load a published calculator for an existing order or for an unsaved order type, evaluate a draft, and list supplier-quotation versions and internal-rate versions for manual selection. Evaluation writes nothing. There is no saved calculation, no order or New order calculator screen, and no agreed-price acceptance. C7b is next. C7c is not started.
+**C7b — Saved calculation history and the order and New order calculator. Not production-ready.** A save evaluates on the server and stores an immutable result for that order. The highest sequence is the current result. There is no mutable current flag. C7c, including Accept price, is not started.
 
-`calculation.use` is enforced. It does not reveal estimated costs or supplier prices (A-CAL-20). A released selling-price field follows the existing release rules. A required rate with no server-resolved selection stays missing and uses the safe projection (P-34, P-42). No template element stores a default quotation or internal-rate version, a designer pin is not an order rate, and C7b has no saved selection, so C7a cannot yet produce a numeric result from a hidden rate. The caller who may view supplier prices must select a version. The selected version's amount, currency, basis, batch quantity, tax label, and recorded validity dates are used as stored (A-PUR-19, A-CAL-23). A batch total is not divided into a unit rate. A published calculator sealed with an engine major other than 3 is refused and is not run on the 3.0 host. No migration.
+The result stores the order, the order type id and name at save, the template version, engine 3.0, the entered, default, and rate inputs with provenance, the selected rate snapshot and its authorization, both confirmations, the raw output states, and whether a matching release existed. A later read projects those states with the current caller's permissions and the stored template version. A caller who cannot view supplier prices does not receive the rate amount, supplier identity, version id, or rate field identity, including on an older result. The same caller can reuse the latest saved selection on this order and this order type by omitting selections. A version id from that caller, or a selection taken from another order, is rejected. A caller who can view supplier prices must choose a version. No template element stores a default rate, and a designer pin is not an order rate. Catalog provenance columns exist; this slice does not bind an order to a catalog item, so a save writes only the provenance the evaluator produces.
 
-The original C7a checks left `lithograph_beta_dev` with 2 calculator templates, 2 drafts, 1 unit code, and 1 active `mm` unit. This correction did not reset, migrate, or re-query that database.
+Saving uses the command runner and does not change the order, the agreed price, a receivable, finished work, or a payment. A stale sequence, order version, or template version returns 409. The unique order-and-sequence index resolves a race without an order lock. The same idempotency key and payload returns the stored result. A different payload with that key returns 422. An uncertain response keeps the original key. Rows are insert-only: the entity marker and a PostgreSQL trigger both reject a later update or delete. Migration `20261014223550_AddCalculationResults` is applied to `lithograph_beta_dev` and to `lithograph_beta_test`. It seeds nothing.
+
+The existing three-column Order details page keeps the calculator in column 3. Draft evaluation waits 400 ms and ignores a response for older inputs, another order, type, or template, or a closed view. Decimal values stay strings. Save calculation is separate from Save on the order and stays disabled while the order draft is dirty. New order evaluates without creating an order or a history row. After Create order, a compatible draft remains and Save calculation is explicit. An order-type change keeps the earlier result marked with the previous type and does not copy incompatible inputs. When an agreed price exists, the page shows “Order type changed—review agreed price.” A project child can save an estimate and has no customer agreed price; the project total is unchanged.
+
+### Endpoints
+
+| Route | Permission |
+|---|---|
+| `POST /api/calculation/orders/{orderId}/results` | `calculation.use` and `work.view_work` |
+| `GET /api/calculation/orders/{orderId}/results` | `calculation.use` and `work.view_work` |
+| `GET /api/calculation/orders/{orderId}/results/{sequence}` | `calculation.use` and `work.view_work` |
+
+The service checks those permissions again. The C7a load, evaluation, and rate-option routes are unchanged.
+
+### Checks
+
+- `dotnet test backend/Lithograph.slnx` — exit 0. UnitTests 268 passed. IntegrationTests 173 passed. This run includes the saved-result, history, reuse, conflict, quotation-revision, order-type, and project-child tests. The frontend rate-slot correction after this run did not change the backend.
+- `npm run typecheck` (`tsc -b`) — exit 0, after the rate-slot correction.
+- `npm run lint` (`eslint . --max-warnings 0`) — exit 0.
+- `npm test` — 31 files, 182 tests passed. The calculator tests cover draft and saved results, a stale evaluation, a dropped order-type entry, and the `rate_value` selection control. The New order tests cover an unsaved evaluation and a confirmed type change.
+- `npm run build` (`tsc -b && vite build`) — exit 0. The main chunk is `dist/assets/index-DHzD0A7m.js`, 924.61 kB, gzip 268.77 kB. The existing chunk-size warning remains.
+- `dotnet ef database update` for `20261014223550_AddCalculationResults`, with `LITHOGRAPH_MIGRATION_TARGET=Development` — applied. `lithograph_beta_dev` was not reset and was not re-counted. The earlier C7a counts remain the last recorded development counts: 2 calculator templates, 2 drafts, 1 unit code, and 1 active `mm` unit.
+- `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0, after the isolated browser session. One passed. `lithograph_beta_test` is setup-required with zero users.
+
+The C6 keyboard check is still unobserved. Q-05, Q-06, and the deferred matching and conversion remainder of Q-14 stay open. C7c is not started.
+
+### Isolated browser session
+
+`http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only). The session created a director, a seller with calculator, work, and selling-price permission, two published calculators, Brochure and Poster, North client, Paper mill, and one quotation on that database only.
+
+- On Cover, the director chose Paper mill at 10.125 AMD per sheet, tax included, recorded from 2026-10-01 to 2026-10-31, confirmed the quantity unit and the calculation cost basis separately, and saw a draft selling price of 20.250 AMD beside “Not saved” and “No saved calculation yet.” Save calculation stored calculation 1. The agreed-price form still said “No agreed price yet.” There is no Accept price control.
+- On Review booklet, after the saved type change, the draft asked for Copies and the saved result said “Saved calculation 1 for previous order type Brochure,” with Width 2 and 20.250 AMD. The page showed “Order type changed—review agreed price.” The agreed price remained 150,000 AMD.
+- New order evaluated Width 2.5 to 25.3125 AMD while the address was still `/orders/new`, with “Create the order before saving a calculation.” Create order opened the saved order with Width 2.5, the same draft price, and “No saved calculation yet.” The following Save calculation stored the result. The order’s own Save stayed disabled.
+- A second save of Cover, made through the API while the page still showed calculation 1, produced calculation 2. The page’s Save calculation then showed “This record was changed by someone else. Reload and try again.” and listed current calculation 2 at Width 4 and 40.500 AMD.
+- Cover child showed “Payments are managed on the project.” and Save calculation, with no agreed price and no Approve price. The project price stayed 120,000 AMD at version 1.
+- The seller saw saved calculation 2 as Width 4 and selling price 40.500 AMD, and calculation 1 as Width 2 and 20.250 AMD. The page did not show Paper mill, 10.125, or Choose supplier quotation. Entering Width 4 produced a draft selling price of 40.500 AMD.
+- At a 1366×768 layout, column 3 had `overflow-y: auto`, client height 589, scroll height 1311, and `scrollTop` 722. Columns 1 and 2 stayed at `scrollTop` 0 and did not overflow. At 1920×1080, column 3 was 901 by 1430 with `scrollTop` 519, and the other columns stayed at 0. The document width matched the viewport at both sizes.
+
+The browser tool’s own screenshots were 1262×733. A DevTools capture at 1366×768 had the correct PNG header and repeated the page across the image, so it is not usable as a viewport record. Those files were not retried and are not in the repository. The C6 keyboard check remains unobserved.
+
+### Previous slice
+
+**C7a — Order-calculator evaluation, permissions, and manual rate selection. Implemented. Not production-ready.** Evaluation writes nothing. `calculation.use` does not reveal estimated costs or supplier prices (A-CAL-20). A required rate with no server-resolved selection stays missing (P-34, P-42). The caller who may view supplier prices selects a version. Quotation options carry the supplier and optional item. Search, count, and paging run in PostgreSQL. A batch total is not divided into a unit rate. A published calculator sealed with an engine major other than 3 is refused. The original C7a checks left the development counts recorded above.
 
 ### Endpoints
 
@@ -39,7 +81,7 @@ Frontend checks were not rerun. No frontend file changed.
 
 Development data was not reset or migrated. This correction did not re-query `lithograph_beta_dev`. The C6 keyboard check is still unobserved: the browser tool's Tab events did not move `document.activeElement`.
 
-### Previous slice
+### Earlier slice
 
 **C6 — Calculator designer: implemented, corrected, then given one usability pass. Not production-ready.** The Settings → Calculator page is a three-pane designer: components, template layout, and field settings, each scrolling on its own. It reuses the C5 draft, version, unit, binding, permission, and publication mechanisms. The current engine is 3.0 (`modules/calculation.md` §4). A published or retired version keeps the engine major it was published with. Check formula and Test calculation (A-CAL-19) call the server against the identified draft token and write nothing. Sample inputs and results stay in the browser. A dirty draft must be saved or discarded before a test, before a version switch, and before release authorization. Displayed formulas use field keys. Stored formulas keep `{fieldId}`. A key edit follows that field’s identity: clearing and retyping does not rewrite another field’s references, and an empty, duplicate, or reserved key is restored. Server-assigned field ids are unchanged. Saving does not authorize a release. Authorization uses the token returned by the last successful save. A failed or conflicting save marks the draft unconfirmed. Authorize release stays disabled while that mark is set, including after the form is put back to the previously loaded values. Only a successful save or a successful reload or discard clears it. A visible input is part of the test result. An input-only draft no longer comes back with the test flag set and an empty field list. `width * 2` on a millimetre input returns 200 mm. Restricted values stay out of a response the caller cannot see. The usability pass below disables draft-changing controls during Save, Publish, Release, revision creation, and version loading; shows permitted server validation beside the related control; clears a test result when a sample input changes; keeps unit-dialog errors and entered text until the operation succeeds; and saves a new table with its new columns through a request-local parent id. Discard reloads the saved draft. The template-name floating label sits fully in the outline notch.
 

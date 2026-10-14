@@ -310,6 +310,420 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                     b.ToTable("sessions", "access");
                 });
 
+            modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.CalculationResult", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<DateTimeOffset>("CalculatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("calculated_at");
+
+                    b.Property<int>("EngineMajor")
+                        .HasColumnType("integer")
+                        .HasColumnName("engine_major");
+
+                    b.Property<int>("EngineMinor")
+                        .HasColumnType("integer")
+                        .HasColumnName("engine_minor");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<Guid>("OrderTypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_type_id");
+
+                    b.Property<string>("OrderTypeName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("order_type_name");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.Property<Guid>("TemplateVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_version_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderTypeId");
+
+                    b.HasIndex("TemplateVersionId");
+
+                    b.HasIndex("ActorUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("calculation_results_actor_key_uq");
+
+                    b.HasIndex("OrderId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("calculation_results_order_sequence_uq");
+
+                    b.ToTable("results", "calculation", t =>
+                        {
+                            t.HasTrigger("calculation_results_seal");
+
+                            t.HasCheckConstraint("calculation_results_engine_ck", "engine_major > 0 AND engine_minor >= 0");
+
+                            t.HasCheckConstraint("calculation_results_sequence_ck", "sequence > 0");
+
+                            t.HasCheckConstraint("calculation_results_type_name_ck", "char_length(order_type_name) BETWEEN 1 AND 80");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.CalculationResultInput", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("CatalogFieldVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("catalog_field_version_id");
+
+                    b.Property<Guid?>("CatalogItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("catalog_item_id");
+
+                    b.Property<string>("FieldId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("field_id");
+
+                    b.Property<string>("Provenance")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("provenance");
+
+                    b.Property<Guid?>("RateVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rate_version_id");
+
+                    b.Property<Guid>("ResultId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("result_id");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("ValueKind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("value_kind");
+
+                    b.Property<string>("ValueText")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("value_text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CatalogFieldVersionId");
+
+                    b.HasIndex("CatalogItemId");
+
+                    b.HasIndex("ResultId", "FieldId")
+                        .IsUnique()
+                        .HasDatabaseName("calculation_result_inputs_field_uq");
+
+                    b.ToTable("result_inputs", "calculation", t =>
+                        {
+                            t.HasTrigger("calculation_result_inputs_seal");
+
+                            t.HasCheckConstraint("calculation_result_inputs_catalog_ck", "(provenance = 'catalog' AND catalog_item_id IS NOT NULL AND catalog_field_version_id IS NOT NULL AND rate_version_id IS NULL)\nOR (provenance = 'rate' AND rate_version_id IS NOT NULL AND catalog_item_id IS NULL AND catalog_field_version_id IS NULL)\nOR (provenance IN ('entered', 'default') AND catalog_item_id IS NULL AND catalog_field_version_id IS NULL AND rate_version_id IS NULL)");
+
+                            t.HasCheckConstraint("calculation_result_inputs_field_ck", "char_length(field_id) BETWEEN 1 AND 64");
+
+                            t.HasCheckConstraint("calculation_result_inputs_kind_ck", "value_kind IN ('number', 'boolean')");
+
+                            t.HasCheckConstraint("calculation_result_inputs_provenance_ck", "provenance IN ('entered', 'default', 'catalog', 'rate')");
+
+                            t.HasCheckConstraint("calculation_result_inputs_sort_ck", "sort_order >= 0");
+
+                            t.HasCheckConstraint("calculation_result_inputs_value_ck", "char_length(value_text) BETWEEN 1 AND 80");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.CalculationResultOutput", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("code");
+
+                    b.Property<string>("FieldId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("field_id");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("message");
+
+                    b.Property<string>("MissingFieldIds")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("missing_field_ids");
+
+                    b.Property<string>("OriginFieldId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("origin_field_id");
+
+                    b.Property<string>("Provenance")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("provenance");
+
+                    b.Property<bool>("Released")
+                        .HasColumnType("boolean")
+                        .HasColumnName("released");
+
+                    b.Property<Guid>("ResultId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("result_id");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("role");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("state");
+
+                    b.Property<string>("ValueText")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("value_text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ResultId", "FieldId")
+                        .IsUnique()
+                        .HasDatabaseName("calculation_result_outputs_field_uq");
+
+                    b.ToTable("result_outputs", "calculation", t =>
+                        {
+                            t.HasTrigger("calculation_result_outputs_seal");
+
+                            t.HasCheckConstraint("calculation_result_outputs_field_ck", "char_length(field_id) BETWEEN 1 AND 64");
+
+                            t.HasCheckConstraint("calculation_result_outputs_message_ck", "message IS NULL OR char_length(message) BETWEEN 1 AND 500");
+
+                            t.HasCheckConstraint("calculation_result_outputs_missing_ck", "missing_field_ids IS NULL OR char_length(missing_field_ids) BETWEEN 1 AND 4000");
+
+                            t.HasCheckConstraint("calculation_result_outputs_sort_ck", "sort_order >= 0");
+
+                            t.HasCheckConstraint("calculation_result_outputs_state_ck", "state IN ('value', 'missing', 'error')");
+
+                            t.HasCheckConstraint("calculation_result_outputs_value_ck", "value_text IS NULL OR char_length(value_text) BETWEEN 1 AND 80");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.CalculationResultRate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("AuthorizedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("authorized_at");
+
+                    b.Property<Guid>("AuthorizedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("authorized_by_user_id");
+
+                    b.Property<bool>("CostBasisConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("cost_basis_confirmed");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("FieldId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("field_id");
+
+                    b.Property<Guid?>("InternalRateVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("internal_rate_version_id");
+
+                    b.Property<Guid?>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<string>("ItemName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("item_name");
+
+                    b.Property<string>("PriceBasis")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("price_basis");
+
+                    b.Property<decimal?>("QuantityFrom")
+                        .HasColumnType("numeric")
+                        .HasColumnName("quantity_from");
+
+                    b.Property<decimal?>("QuantityTo")
+                        .HasColumnType("numeric")
+                        .HasColumnName("quantity_to");
+
+                    b.Property<bool>("QuantityUnitConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("quantity_unit_confirmed");
+
+                    b.Property<Guid?>("QuotationVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quotation_version_id");
+
+                    b.Property<decimal?>("QuotedBatchQuantity")
+                        .HasColumnType("numeric")
+                        .HasColumnName("quoted_batch_quantity");
+
+                    b.Property<string>("RateName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("rate_name");
+
+                    b.Property<Guid>("ResultId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("result_id");
+
+                    b.Property<Guid?>("ReusedFromResultId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reused_from_result_id");
+
+                    b.Property<string>("SourceKind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("source_kind");
+
+                    b.Property<bool?>("SupplierActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("supplier_active");
+
+                    b.Property<Guid?>("SupplierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_id");
+
+                    b.Property<string>("SupplierName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("supplier_name");
+
+                    b.Property<string>("TaxTreatment")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tax_treatment");
+
+                    b.Property<DateOnly?>("ValidFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_from");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_to");
+
+                    b.Property<int>("VersionSequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("version_sequence");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorizedByUserId");
+
+                    b.HasIndex("InternalRateVersionId");
+
+                    b.HasIndex("ItemId");
+
+                    b.HasIndex("QuotationVersionId");
+
+                    b.HasIndex("ReusedFromResultId");
+
+                    b.HasIndex("SupplierId");
+
+                    b.HasIndex("ResultId", "FieldId")
+                        .IsUnique()
+                        .HasDatabaseName("calculation_result_rates_field_uq");
+
+                    b.ToTable("result_rates", "calculation", t =>
+                        {
+                            t.HasTrigger("calculation_result_rates_seal");
+
+                            t.HasCheckConstraint("calculation_result_rates_amount_ck", "amount > 0 AND amount <= 999999999999.999999 AND scale(amount) <= 6");
+
+                            t.HasCheckConstraint("calculation_result_rates_basis_ck", "char_length(price_basis) BETWEEN 1 AND 80");
+
+                            t.HasCheckConstraint("calculation_result_rates_batch_ck", "quoted_batch_quantity IS NULL OR (quoted_batch_quantity >= 0.000001 AND quoted_batch_quantity <= 999999999999 AND scale(quoted_batch_quantity) <= 6)");
+
+                            t.HasCheckConstraint("calculation_result_rates_currency_ck", "currency IN ('AMD', 'USD', 'EUR', 'RUB', 'GBP', 'CNY')");
+
+                            t.HasCheckConstraint("calculation_result_rates_field_ck", "char_length(field_id) BETWEEN 1 AND 64");
+
+                            t.HasCheckConstraint("calculation_result_rates_item_ck", "(item_id IS NULL AND item_name IS NULL) OR (item_id IS NOT NULL AND item_name IS NOT NULL AND char_length(item_name) BETWEEN 1 AND 200)");
+
+                            t.HasCheckConstraint("calculation_result_rates_range_from_ck", "quantity_from IS NULL OR (quantity_from >= 0.000001 AND quantity_from <= 999999999999 AND scale(quantity_from) <= 6)");
+
+                            t.HasCheckConstraint("calculation_result_rates_range_order_ck", "quantity_from IS NULL OR quantity_to IS NULL OR quantity_to >= quantity_from");
+
+                            t.HasCheckConstraint("calculation_result_rates_range_to_ck", "quantity_to IS NULL OR (quantity_to >= 0.000001 AND quantity_to <= 999999999999 AND scale(quantity_to) <= 6)");
+
+                            t.HasCheckConstraint("calculation_result_rates_sequence_ck", "version_sequence > 0");
+
+                            t.HasCheckConstraint("calculation_result_rates_source_ck", "(source_kind = 'supplier_quotation' AND quotation_version_id IS NOT NULL AND internal_rate_version_id IS NULL AND supplier_id IS NOT NULL AND supplier_name IS NOT NULL AND char_length(supplier_name) BETWEEN 1 AND 200 AND supplier_active IS NOT NULL AND rate_name IS NULL)\nOR (source_kind = 'internal_rate' AND internal_rate_version_id IS NOT NULL AND quotation_version_id IS NULL AND supplier_id IS NULL AND supplier_name IS NULL AND supplier_active IS NULL AND item_id IS NULL AND item_name IS NULL AND rate_name IS NOT NULL AND char_length(rate_name) BETWEEN 1 AND 200)");
+
+                            t.HasCheckConstraint("calculation_result_rates_tax_ck", "tax_treatment IS NULL OR tax_treatment IN ('included', 'excluded', 'unknown')");
+
+                            t.HasCheckConstraint("calculation_result_rates_validity_ck", "valid_from IS NULL OR valid_to IS NULL OR valid_to >= valid_from");
+                        });
+                });
+
             modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.CalculatorTemplate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2660,6 +3074,116 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasConstraintName("sessions_user_id_fkey");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.CalculationResult", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("calculation_results_actor_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Work.WorkOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("calculation_results_order_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Work.OrderType", null)
+                        .WithMany()
+                        .HasForeignKey("OrderTypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("calculation_results_order_type_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Calculation.CalculatorTemplateVersion", null)
+                        .WithMany()
+                        .HasForeignKey("TemplateVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("calculation_results_template_version_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.CalculationResultInput", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Catalog.FieldDefinitionVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CatalogFieldVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("calculation_result_inputs_catalog_field_version_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Catalog.CatalogItem", null)
+                        .WithMany()
+                        .HasForeignKey("CatalogItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("calculation_result_inputs_catalog_item_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Calculation.CalculationResult", null)
+                        .WithMany()
+                        .HasForeignKey("ResultId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("calculation_result_inputs_result_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.CalculationResultOutput", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Calculation.CalculationResult", null)
+                        .WithMany()
+                        .HasForeignKey("ResultId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("calculation_result_outputs_result_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.CalculationResultRate", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorizedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("calculation_result_rates_authorized_by_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Purchasing.InternalRateVersion", null)
+                        .WithMany()
+                        .HasForeignKey("InternalRateVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("calculation_result_rates_internal_rate_version_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Catalog.CatalogItem", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("calculation_result_rates_item_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Purchasing.SupplierQuotationVersion", null)
+                        .WithMany()
+                        .HasForeignKey("QuotationVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("calculation_result_rates_quotation_version_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Calculation.CalculationResult", null)
+                        .WithMany()
+                        .HasForeignKey("ResultId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("calculation_result_rates_result_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Calculation.CalculationResult", null)
+                        .WithMany()
+                        .HasForeignKey("ReusedFromResultId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("calculation_result_rates_reused_from_result_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Partners.PartnerCompany", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("calculation_result_rates_supplier_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Calculation.CalculatorTemplateVersion", b =>

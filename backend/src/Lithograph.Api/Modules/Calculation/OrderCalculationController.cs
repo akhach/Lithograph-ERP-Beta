@@ -42,6 +42,40 @@ public sealed class OrderCalculationController(IOrderCalculation calculation, IC
         CancellationToken cancellationToken = default) =>
         await calculation.ListQuotationVersionsAsync(await RequireCallerAsync(cancellationToken), search, page, pageSize, cancellationToken);
 
+    [HttpPost("orders/{orderId:guid}/results")]
+    [Authorize(Policy = PermissionCatalog.UseCalculatorCode)]
+    public async Task<SavedCalculationResponse> Save(Guid orderId, [FromBody] SaveBody request, CancellationToken cancellationToken) =>
+        await calculation.SaveAsync(
+            await RequireCallerAsync(cancellationToken),
+            orderId,
+            CalculationSaveValidation.Normalize(
+                request.ExpectedSequence,
+                request.ExpectedOrderVersion,
+                request.TemplateVersionId,
+                request.Inputs?.Select(input => new RuntimeInputWrite(input.FieldId, input.Value)).ToArray(),
+                request.Selections?.Select(selection => new RuntimeRateSelectionWrite(
+                    selection.FieldId,
+                    selection.SourceKind,
+                    selection.VersionId,
+                    selection.QuantityUnitConfirmed,
+                    selection.CostBasisConfirmed)).ToArray()),
+            RequireKey(),
+            cancellationToken);
+
+    [HttpGet("orders/{orderId:guid}/results")]
+    [Authorize(Policy = PermissionCatalog.UseCalculatorCode)]
+    public async Task<CalculationHistoryPage> List(
+        Guid orderId,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken cancellationToken = default) =>
+        await calculation.ListResultsAsync(await RequireCallerAsync(cancellationToken), orderId, page, pageSize, cancellationToken);
+
+    [HttpGet("orders/{orderId:guid}/results/{sequence:int}")]
+    [Authorize(Policy = PermissionCatalog.UseCalculatorCode)]
+    public async Task<SavedCalculationResponse> Read(Guid orderId, int sequence, CancellationToken cancellationToken) =>
+        await calculation.ReadResultAsync(await RequireCallerAsync(cancellationToken), orderId, sequence, cancellationToken);
+
     [HttpGet("rate-options/internal-rates")]
     [Authorize(Policy = PermissionCatalog.UseCalculatorCode)]
     [Authorize(Policy = PermissionCatalog.ViewSupplierPricesCode)]
@@ -55,6 +89,19 @@ public sealed class OrderCalculationController(IOrderCalculation calculation, IC
     private async Task<Caller> RequireCallerAsync(CancellationToken cancellationToken) =>
         await callers.GetAsync(cancellationToken)
         ?? throw new RequestException(ErrorCodes.Unauthenticated, "Authentication is required.", StatusCodes.Status401Unauthorized);
+
+    private Guid RequireKey()
+    {
+        if (!Request.Headers.TryGetValue("Idempotency-Key", out var values)
+            || values.Count != 1
+            || !Guid.TryParse(values[0], out var key)
+            || key == Guid.Empty)
+        {
+            throw RequestException.Validation("idempotencyKey", "Enter an idempotency key.");
+        }
+
+        return key;
+    }
 
     public sealed class EvaluationBody
     {
@@ -80,6 +127,19 @@ public sealed class OrderCalculationController(IOrderCalculation calculation, IC
         public string? FieldId { get; set; }
 
         public string? Value { get; set; }
+    }
+
+    public sealed class SaveBody
+    {
+        public int ExpectedSequence { get; set; }
+
+        public int ExpectedOrderVersion { get; set; }
+
+        public Guid TemplateVersionId { get; set; }
+
+        public InputBody[]? Inputs { get; set; }
+
+        public SelectionBody[]? Selections { get; set; }
     }
 
     public sealed class SelectionBody

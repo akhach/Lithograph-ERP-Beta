@@ -1,8 +1,10 @@
 # 03 — Decision register
 
-Status: Draft for user review, revision 3.4 — 15 October 2026
+Status: Draft for user review, revision 3.5 — 15 October 2026
 
-Revision 3.4: the C7a task resolved Q-12, Q-26, Q-42(b), and Q-44 (A-CAL-20…23), confirmed P-34, and recorded the C7 portion of Q-14 (A-PUR-19). Quantity-break matching, basis conversion, recoverable-tax treatment, and Q-06 stay open. C7 is split into C7a, C7b, and C7c. C7b and C7c are not implemented.
+Revision 3.5: C7b is implemented. It adds no business rule. C7c is not implemented. Quantity-break matching, basis conversion, recoverable-tax treatment, and Q-06 stay open.
+
+Revision 3.4: the C7a task resolved Q-12, Q-26, Q-42(b), and Q-44 (A-CAL-20…23), confirmed P-34, and recorded the C7 portion of Q-14 (A-PUR-19). Quantity-break matching, basis conversion, recoverable-tax treatment, and Q-06 stay open. C7 is split into C7a, C7b, and C7c. C7b and C7c were not implemented at that revision.
 
 Revision 3.3: Q-42(a) is resolved (A-CAL-19). Q-42(b) was open at that revision. C6 was not implemented.
 

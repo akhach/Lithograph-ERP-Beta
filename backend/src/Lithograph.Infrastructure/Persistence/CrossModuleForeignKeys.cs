@@ -7,6 +7,7 @@ using Lithograph.Domain.Modules.Partners;
 using Lithograph.Domain.Modules.People;
 using Lithograph.Domain.Modules.Platform;
 using Lithograph.Domain.Modules.Calculation;
+using Lithograph.Domain.Modules.Purchasing;
 using Lithograph.Domain.Modules.Work;
 using Microsoft.EntityFrameworkCore;
 
@@ -186,5 +187,66 @@ public static class CrossModuleForeignKeys
             .HasForeignKey(orderType => orderType.CalculatorTemplateId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("work_order_types_calculator_template_id_fkey");
+
+        modelBuilder.Entity<CalculationResult>()
+            .HasOne<WorkOrder>()
+            .WithMany()
+            .HasForeignKey(result => result.OrderId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("calculation_results_order_id_fkey");
+        modelBuilder.Entity<CalculationResult>()
+            .HasOne<OrderType>()
+            .WithMany()
+            .HasForeignKey(result => result.OrderTypeId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("calculation_results_order_type_id_fkey");
+        modelBuilder.Entity<CalculationResult>()
+            .HasOne<UserAccount>()
+            .WithMany()
+            .HasForeignKey(result => result.ActorUserId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("calculation_results_actor_user_id_fkey");
+        modelBuilder.Entity<CalculationResultInput>()
+            .HasOne<CatalogItem>()
+            .WithMany()
+            .HasForeignKey(input => input.CatalogItemId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("calculation_result_inputs_catalog_item_id_fkey");
+        modelBuilder.Entity<CalculationResultInput>()
+            .HasOne<FieldDefinitionVersion>()
+            .WithMany()
+            .HasForeignKey(input => input.CatalogFieldVersionId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("calculation_result_inputs_catalog_field_version_id_fkey");
+        modelBuilder.Entity<CalculationResultRate>()
+            .HasOne<SupplierQuotationVersion>()
+            .WithMany()
+            .HasForeignKey(rate => rate.QuotationVersionId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("calculation_result_rates_quotation_version_id_fkey");
+        modelBuilder.Entity<CalculationResultRate>()
+            .HasOne<InternalRateVersion>()
+            .WithMany()
+            .HasForeignKey(rate => rate.InternalRateVersionId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("calculation_result_rates_internal_rate_version_id_fkey");
+        modelBuilder.Entity<CalculationResultRate>()
+            .HasOne<PartnerCompany>()
+            .WithMany()
+            .HasForeignKey(rate => rate.SupplierId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("calculation_result_rates_supplier_id_fkey");
+        modelBuilder.Entity<CalculationResultRate>()
+            .HasOne<CatalogItem>()
+            .WithMany()
+            .HasForeignKey(rate => rate.ItemId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("calculation_result_rates_item_id_fkey");
+        modelBuilder.Entity<CalculationResultRate>()
+            .HasOne<UserAccount>()
+            .WithMany()
+            .HasForeignKey(rate => rate.AuthorizedByUserId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("calculation_result_rates_authorized_by_user_id_fkey");
     }
 }

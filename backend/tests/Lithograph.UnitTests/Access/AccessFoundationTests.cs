@@ -129,6 +129,16 @@ public sealed class AccessModelTests
             new[]
             {
                 $"calculation.release_authorizations.{nameof(ReleaseAuthorization.AuthorizedByUserId)}->access.users",
+                $"calculation.result_inputs.{nameof(CalculationResultInput.CatalogFieldVersionId)}->catalog.field_definition_versions",
+                $"calculation.result_inputs.{nameof(CalculationResultInput.CatalogItemId)}->catalog.catalog_items",
+                $"calculation.result_rates.{nameof(CalculationResultRate.AuthorizedByUserId)}->access.users",
+                $"calculation.result_rates.{nameof(CalculationResultRate.InternalRateVersionId)}->purchasing.internal_rate_versions",
+                $"calculation.result_rates.{nameof(CalculationResultRate.ItemId)}->catalog.catalog_items",
+                $"calculation.result_rates.{nameof(CalculationResultRate.QuotationVersionId)}->purchasing.supplier_quotation_versions",
+                $"calculation.result_rates.{nameof(CalculationResultRate.SupplierId)}->partners.companies",
+                $"calculation.results.{nameof(CalculationResult.ActorUserId)}->access.users",
+                $"calculation.results.{nameof(CalculationResult.OrderId)}->work.orders",
+                $"calculation.results.{nameof(CalculationResult.OrderTypeId)}->work.order_types",
                 $"calculation.template_elements.{nameof(TemplateElement.CatalogFieldId)}->catalog.field_definitions",
                 $"calculation.template_elements.{nameof(TemplateElement.CatalogVersionId)}->catalog.field_definition_versions",
                 $"calculation.template_versions.{nameof(CalculatorTemplateVersion.CreatedByUserId)}->access.users",
