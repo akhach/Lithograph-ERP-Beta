@@ -89,6 +89,7 @@ public static class DependencyInjection
         services.AddScoped<ICatalogAdministration, CatalogAdministration>();
         services.AddScoped<IPurchasingAdministration, PurchasingAdministration>();
         services.AddScoped<ICalculationAdministration, CalculationAdministration>();
+        services.AddScoped<IOrderCalculation, OrderCalculation>();
         services.AddScoped<IWorkAdministration, WorkAdministration>();
         services.AddScoped<OrderView>();
         services.AddScoped<OrderPriceWorkflow>();

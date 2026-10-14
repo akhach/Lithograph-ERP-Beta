@@ -74,13 +74,15 @@ public static class PermissionCatalog
         false,
         "Not used by a screen yet.");
 
+    public const string UseCalculatorCode = "calculation.use";
+
     public static readonly PermissionDefinition UseCalculator = new(
-        "calculation.use",
+        UseCalculatorCode,
         "Use the calculator",
         "calculation",
         null,
-        false,
-        "Awaiting the calculator. Not enforced yet.");
+        true,
+        "Calculate from a published template. This does not show estimated costs or supplier prices, and it does not approve a customer price.");
 
     public const string DesignTemplatesCode = "calculation.design_templates";
 

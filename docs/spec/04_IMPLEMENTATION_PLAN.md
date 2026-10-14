@@ -1,8 +1,10 @@
 # 04 — Implementation plan
 
-Status: **Proposed**, revision 2.15 — 13 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected. Layout was checked against measured 1366×768 and 1920×1080 screenshots (`IMPLEMENTATION_STATUS.md`). It is not production-ready. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). The C3 portions of Q-05, Q-14, and Q-32 are resolved (A-PUR-10…17). Q-15 and Q-38 are resolved. P-32 and P-39…P-43 are confirmed. Q-39, Q-40, Q-41, and Q-43 are resolved (A-CAL-15…18). Q-42(a) is resolved (A-CAL-19). C7 is not started. Q-42(b) stays open (current state: `IMPLEMENTATION_STATUS.md`).
+Status: **Proposed**, revision 2.16 — 15 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected. C7a is implemented. C7b and C7c are not started. Layout was checked against measured 1366×768 and 1920×1080 screenshots (`IMPLEMENTATION_STATUS.md`). It is not production-ready. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). The C3 portions of Q-05, Q-14, and Q-32 are resolved (A-PUR-10…17). Q-15 and Q-38 are resolved. P-32 and P-39…P-43 are confirmed. Q-39, Q-40, Q-41, and Q-43 are resolved (A-CAL-15…18). Q-42 is resolved (A-CAL-19, A-CAL-21). Q-12, Q-26, and Q-44 are resolved (A-CAL-20, A-CAL-22, A-CAL-23). P-34 is confirmed. The C7 portion of Q-14 is A-PUR-19. Quantity-break matching, basis conversion, recoverable-tax treatment, and Q-06 stay open (current state: `IMPLEMENTATION_STATUS.md`).
 
-Revision 2.15: C6 correction and usability pass. Draft controls stay disabled while a save, publish, release, revision, or version load is in progress. Validation messages sit beside the related control. A sample edit clears the previous test result. Unit dialog errors stay inside the dialog. A new table and its new columns save together through a request-local parent id. The current engine is 3.0 because recording input states changes the state set (`modules/calculation.md` §4). Published and retired versions keep the major they were published with. Measured screenshots are 1366×768 and 1920×1080. C7 is not started. Q-42(b) and Q-44 stay open.
+Revision 2.16: C7 is split. C7a is server-side evaluation, permission checks, and manual rate selection. C7b is immutable saved results and the order and New order calculator UI, including the order-type-change presentation (A-CAL-22). C7c is Director acceptance through the agreed-price workflow. C7a does not store a calculation result. No migration.
+
+Revision 2.15: C6 correction and usability pass. Draft controls stay disabled while a save, publish, release, revision, or version load is in progress. Validation messages sit beside the related control. A sample edit clears the previous test result. Unit dialog errors stay inside the dialog. A new table and its new columns save together through a request-local parent id. The current engine is 3.0 because recording input states changes the state set (`modules/calculation.md` §4). Published and retired versions keep the major they were published with. Measured screenshots are 1366×768 and 1920×1080. C7 was not started at this revision. Q-42(b) and Q-44 were open.
 
 Revision 2.14: C6 test results include a visible input. An input-only draft no longer returns an empty field list, and `width * 2` returns 200 mm. Full-resolution screenshots were not captured. C7 is not started. Q-42(b) and Q-44 stay open.
 
@@ -54,7 +56,7 @@ F0 ─ F1 ─ F2 ─ F3 ─ F4 ─ F5 ─┬─ P1 ─ P2 ─┐
                               └───────────┴─ W1 ─ W2 ─ W3 ─ W4 ─ W5 ─ W6 ─ W7 ─ W8
                                                                     └─ W9 ─ P3     └─ W10 (optional)
 W4 ─ S1 ─ S2 (needs W9)
-W1 ─ C1 ─ C2 ─ C3 ─ C4 ─ C5 ─ C6 ─ C7 (needs S1)
+W1 ─ C1 ─ C2 ─ C3 ─ C4 ─ C5 ─ C6 ─ C7a ─ C7b ─ C7c (needs S1)
 S1, C3 ─ B1 ─ B2
 B1 ─ M1 ─ M2 ─ M3 ─ M4 ─ M5 ─ M6 ─ M7 ─ M8 ─ M9 ─ M10
 M4, C7, B1 ─ R1 ─ R2 ─ R3
@@ -313,19 +315,34 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 - **Acceptance:** published and retired versions cannot be updated or deleted even by direct SQL, except the published-to-retired transition; a stale draft save returns 409; renaming a key leaves stored formulas unchanged; a catalog field whose unit changed blocks publication until it is rebound; an archived field cannot be newly bound; publishing retires the previous version; a field computed from a supplier rate and an estimated cost requires both `supplier_price` and `estimated_cost`, including when the rate is read only in one IF branch; publishing fails when such a field is shown to `selling_price` holders without a release; a designer without `supplier_price` sees the rate slot but not its value or default; compile errors returned to such a designer contain no restricted key or label.
 
 ### C6 — Calculator designer UI
-- **Status:** implemented and corrected. Not production-ready. Layout checked at 1366×768 and 1920×1080; the PNG headers match those sizes (`IMPLEMENTATION_STATUS.md`). C7 is not started.
+- **Status:** implemented and corrected. Not production-ready. Layout checked at 1366×768 and 1920×1080; the PNG headers match those sizes (`IMPLEMENTATION_STATUS.md`). The template-name label check is recorded there. C7a is a separate slice.
 - **Prerequisites:** C5, C3. Q-42(a) is answered (A-CAL-19).
 - **Scope:** three-pane designer (components left, form center, selected-field settings right) with per-column scrolling; formula editor showing keys, with field insertion and server validation on save or on an explicit check; rate-slot configuration (supplier quotation or internal rate, unit rate or batch, units); publish (reference `11`, corrected logo and scrolling). An explicit Test calculation button (A-CAL-19): one server evaluation on request, nothing written, the same restricted-value projection, and no customer-price approval.
 - **Exclusions:** live preview and example-values panel (A-CAL-14); automatic specification or quantity matching (Q-14); unrestricted Excel features.
 - **Acceptance:** an invalid formula is shown inline and blocks publish; the designer has no live preview; draft edits do not affect any order; renaming a key updates the displayed formulas; a designer without `supplier_price` sees no rate values; no designer action writes an order or a calculation result.
 - **Evidence:** component tests, including identity-safe rename, dirty version switch, release authorization, pending-edit lock, field validation, stale test results, unit-dialog recovery, and request-local table parents. Measured screenshots: `IMPLEMENTATION_STATUS.md`.
 
-### C7 — Order calculation in Order details
-- **Prerequisites:** C5, C6, W4, S1; **Q-12, Q-26, Q-44 answered**; Q-14 for any matching beyond manual selection; Q-42(b) confirmed; P-32, P-34.
-- **Scope:** per `modules/calculation.md` §11–§13: column 3 calculator for the order's type; server evaluate (writes nothing); inputs as decimal strings; explicit price selection with confirmation of the quantity unit (A-PUR-11); immutable results with template version, engine version, inputs and provenance, rate snapshots with version ids, and output states; *Accept calculation as agreed price* for standalone orders through the S1 workflow; "calculation differs from agreed price" indicator; estimated cost per Q-26; order-type change keeps earlier results (Q-12); New order calculator area enabled.
-- **Exclusions:** automatic recalculation on template or price change; any write to the agreed price from saving a calculation; accepting a calculation on a project child or as a project total (A-PRC-19); currency conversion (Q-06, A-CAL-18); tax arithmetic (Q-44).
-- **Acceptance:** scenario G (template and price changes leave prior results unchanged until explicit reviewed recalculation); a saved result re-evaluates to the same outputs under the same engine major; saving a calculation leaves the agreed price and receivable unchanged; accepting a whole-AMD result creates a price version with source = that result and one receivable adjustment, and a non-whole or non-AMD result is rejected without rounding; accepting on a project child is rejected; a stale save returns 409; a user with the "Order pricing" role can calculate and sees the released selling price; leakage tests for a user without cost or supplier classes: runtime DTOs, states, validation errors, evaluate responses, and template endpoints contain no restricted key, label, value, or formula, including when a restricted input is missing; submitting a restricted input key is rejected; cost fields follow Q-26 at API level.
-- **Evidence:** integration and leakage tests; screenshot vs reference `01` column 3.
+### C7a — Order-calculator evaluation
+- **Status:** implemented. Not production-ready. No order or New order calculator UI. C7b is next.
+- **Prerequisites:** C5, C6, W4, S1. Q-12, Q-26, Q-42(b), and Q-44 are answered (A-CAL-20…23). P-34 is confirmed. The C7 portion of Q-14 is A-PUR-19.
+- **Scope:** server-side load and draft evaluation for an existing order and for an unsaved order type; manual browsing and selection of supplier-quotation versions and internal-rate versions; permission checks on every request (A-CAL-20, P-32, P-34). Evaluation writes nothing (A-CAL-21). Mechanisms: `modules/calculation.md` §11–§13.
+- **Exclusions:** saved calculation results and history (C7b); order and New order calculator UI, including the order-type-change notice (C7b, A-CAL-22); Director acceptance as an agreed price (C7c); customer-price approval and receivable changes; payments, purchase accounting, project-total calculation, and currency conversion (Q-06, A-CAL-18); tax arithmetic (A-CAL-23); automatic matching and basis conversion (A-PUR-19); a second calculation engine.
+- **Acceptance:** anonymous and unauthorized callers are rejected; calculator permission is separate from each financial visibility class; runtime responses omit restricted formulas, values, keys, and labels; a released selling-price output uses the safe missing state when no authorized rate is available; forged selections and restricted input overrides are rejected; a manual selection keeps the chosen version and price basis; a batch total is not converted to a unit rate; currency and basis mismatches are rejected; an unclear cost basis requires confirmation; missing input, division by zero, and exact decimal results behave as the engine defines; evaluation does not change the order, the agreed price, the receivable, or calculation history.
+- **Evidence:** `IMPLEMENTATION_STATUS.md`.
+
+### C7b — Saved calculations and order UI
+- **Status:** not started.
+- **Prerequisites:** C7a. A-CAL-22 for the order-type-change presentation.
+- **Scope:** immutable saved results and history (`modules/calculation.md` §12); the order and New order calculator UI; the order-type-change history mark and the notice “Order type changed—review agreed price.” The new type does not silently receive incompatible inputs. The agreed price stays unchanged.
+- **Exclusions:** Director acceptance (C7c); automatic matching and basis conversion (A-PUR-19); currency conversion (Q-06); tax arithmetic (A-CAL-23).
+- **Acceptance:** a saved result re-evaluates to the same outputs under the same engine major; a later quotation revision does not replace the selected version; saving leaves the agreed price and receivable unchanged; a stale save returns 409; an order-type change keeps the earlier result marked as the previous type.
+
+### C7c — Accept a calculation as the agreed price
+- **Status:** not started.
+- **Prerequisites:** C7b, S1.
+- **Scope:** Director acceptance of a standalone order's released whole-AMD selling-price output through the existing agreed-price workflow (A-PRC-15, A-PRC-19, P-35).
+- **Exclusions:** project-child and project-total acceptance (A-PRC-19); rounding at acceptance (A-CAL-15); tax arithmetic (A-CAL-23).
+- **Acceptance:** accepting a whole-AMD result creates one price version sourced from that result and one receivable adjustment; a non-whole or non-AMD result is rejected without rounding; accepting on a project child is rejected.
 
 ---
 

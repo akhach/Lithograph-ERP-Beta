@@ -1,8 +1,8 @@
 # Calculation module — engine, templates, and order calculations (C4–C7)
 
-Status: Revision 3.3 — 13 October 2026. The C4 engine in §3–§8 is implemented (Q-38 resolved; P-39…P-43 confirmed as amended). The C5 template foundation in §9, §10, and §13 is implemented (P-32 confirmed; Q-39, Q-40, Q-41, and Q-43 resolved as A-CAL-15…18). C6 implements the designer and the explicit test action (A-CAL-19). Browser screenshots and several browser flows are not evidenced (`IMPLEMENTATION_STATUS.md`). C7 is not implemented. Q-42(b) and Q-44 stay open.
+Status: Revision 3.4 — 15 October 2026. The C4 engine in §3–§8 is implemented (Q-38 resolved; P-39…P-43 confirmed as amended). The C5 template foundation in §9, §10, and §13 is implemented (P-32 confirmed; Q-39, Q-40, Q-41, and Q-43 resolved as A-CAL-15…18). C6 implements the designer and the explicit test action (A-CAL-19). C7a implements order-calculator evaluation, permission checks, and manual rate selection. C7b and C7c are not implemented. Q-42 and Q-44 are resolved (A-CAL-21, A-CAL-23). Q-06, recoverable-tax treatment, quantity-break matching, and basis conversion stay open.
 
-This file is the home of the calculator's **engineering mechanisms** (`00_DOCUMENT_INDEX.md` §3). Business rules stay in `03_DECISION_REGISTER.md` and are cited by ID: A-CAL-01…19, A-PRC-09, A-PRC-15…19, A-PUR-11, A-PUR-14…18, A-CAT-03. P-32 and P-39…P-43 are confirmed. Open choices are Q-42(b), Q-44, and the earlier Q-05, Q-06, Q-12, Q-14, Q-26.
+This file is the home of the calculator's **engineering mechanisms** (`00_DOCUMENT_INDEX.md` §3). Business rules stay in `03_DECISION_REGISTER.md` and are cited by ID: A-CAL-01…23, A-PRC-09, A-PRC-15…19, A-PUR-11, A-PUR-14…19, A-CAT-03. P-32, P-34, and P-39…P-43 are confirmed. Open choices are Q-05 (recoverable tax), Q-06, and the deferred matching and conversion remainder of Q-14.
 
 ## 1. Slice boundaries
 
@@ -10,8 +10,10 @@ This file is the home of the calculator's **engineering mechanisms** (`00_DOCUME
 |---|---|---|
 | **C4** engine | A pure library in `Lithograph.Application/Modules/Calculation/Engine`: tokenizer, parser, reference binding, type and unit checker, dependency analysis, compiled program, evaluator, function catalog, limits, typed states and errors, engine version | Persistence, endpoints, UI, permissions, sensitivity classes, catalog or purchasing reads |
 | **C5** templates | Implemented: template and version tables, Draft/Published/Retired, immutability trigger, one draft per template, stable field ids, canonical formula storage, catalog field-version pins, rate-source slots, sensitivity requirement sets, releases, publish validation, order-type link, template permissions, unit codes | Designer UI, order calculations |
-| **C6** designer | Three-pane designer UI, formula editor with server validation, rate-source slot configuration, publish action | Live preview (A-CAL-14), automatic price matching (Q-14), order calculations |
-| **C7** order calculation | Order details column 3, evaluate and save endpoints, explicit price selection and basis confirmation, immutable results and snapshots, accept-as-agreed-price for standalone orders, leakage tests | Automatic recalculation, project-price inference (A-PRC-19), currency conversion (Q-06) |
+| **C6** designer | Three-pane designer UI, formula editor with server validation, rate-source slot configuration, publish action | Live preview (A-CAL-14), automatic price matching (A-PUR-19), order calculations |
+| **C7a** evaluation | Load and draft evaluation for an order or an unsaved order type; manual quotation and internal-rate selection; permission checks on every request | Saved results (C7b), order UI (C7b), agreed-price acceptance (C7c), automatic matching (A-PUR-19) |
+| **C7b** saved results and UI | Immutable results and history; order and New order calculator; order-type-change presentation (A-CAL-22) | Agreed-price acceptance (C7c) |
+| **C7c** acceptance | Director acceptance through the agreed-price workflow | Project-price inference (A-PRC-19), currency conversion (Q-06), tax arithmetic (A-CAL-23) |
 
 ## 2. Reuse of the prerelease engine (R-01)
 
@@ -183,16 +185,22 @@ Structural limits are checked before evaluation. Value-dependent limits are chec
 - Compile and validation errors are projected the same way for designers.
 - Submitting a value for a key the caller cannot see or edit is rejected.
 - Logs contain codes and ids only.
-- The designer test action (A-CAL-19) is `POST /api/calculation/templates/{id}/test`. It evaluates the identified draft token on the server, writes nothing, and uses the same projection. An explicit check validates a draft payload without saving it. Q-42(b) stays open.
+- The designer test action (A-CAL-19) is `POST /api/calculation/templates/{id}/test`. It evaluates the identified draft token on the server, writes nothing, and uses the same projection. An explicit check validates a draft payload without saving it. Order-calculator draft feedback is A-CAL-21.
 
 ## 12. Order calculations (C7)
 
-- **Result** (Calculation owns it; immutable): order id, sequence unique per order, template version id, engine version, inputs as decimal strings or booleans with provenance (`entered`, `default`, `catalog` with item id and field-version id, `rate` with the version id), rate snapshots (amount, currency, basis text, batch quantity, tax label, version id, the confirmed quantity unit, selected by, selected at), output states, released outputs, calculated by, calculated at, idempotency key. The current result is the highest sequence; there is no mutable "current" marker.
-- **Save.** The request carries the expected latest sequence. A mismatch returns 409. The unique (order, sequence) index resolves races without a row lock.
-- **Evaluate** writes nothing and returns projected states.
-- **Price selection** requires `supplier_price` view, is explicit, and stores the version id. A later quotation revision never changes a saved result (A-PUR-13). Quantity-break matching and basis conversion are not done (Q-14). How a quotation's tax label enters an estimated cost is open (Q-44). A foreign-currency calculation stays in its own currency (A-CAL-18). Q-06 stays open.
-- **Accept as agreed price** (standalone orders only). It reuses the S1 workflow with source `calculation` and the result id. The caller is a Director (P-35). The result belongs to the order. The released selling-price output is `Value`, unit `AMD`, and a whole amount from 1 through 999,999,999,999 (A-PRC-15); otherwise the request is rejected, never rounded. The Director chooses the tax treatment (A-PRC-16). Expected price sequence and order version follow P-37. The Work check constraint on `source_kind` widens to `manual` and `calculation` with a result-id foreign key.
+C7a loads and evaluates. It does not store a result. The result record below is C7b. Acceptance as an agreed price is C7c.
+
+- **C7a endpoints.** `GET /api/calculation/orders/{orderId}/calculator` and `POST /api/calculation/orders/{orderId}/evaluations` require `calculation.use` and `work.view_work`. `GET /api/calculation/order-types/{orderTypeId}/calculator` and `POST /api/calculation/order-types/{orderTypeId}/evaluations` require `calculation.use` and do not create an order. `GET /api/calculation/rate-options/quotations` and `GET /api/calculation/rate-options/internal-rates` require `calculation.use` and `purchasing.view_supplier_prices`. The service checks the same permissions again. Design permission is not required.
+- **C7a evaluation.** One identified published template version is evaluated with the caller's visible inputs and server-resolved rate versions. Decimal values cross the API as exact decimal strings. A published version whose engine major is not 3 is refused and is not executed on the 3.0 host (A-CAL-17). A request for a version that is no longer the published version returns 409. Nothing is saved (A-CAL-21).
+- **C7a rates.** A rate amount comes from the stored supplier-quotation version or internal-rate version named in the request. The client does not send an amount. A designer pin is not an order rate. No default version is stored on a template element, and C7b has not stored a previous selection, so C7a has no authorized hidden rate to resolve. A missing required rate stays missing and uses the safe projection (P-34, P-42). Selection checks are A-PUR-19 and A-CAL-23. The two source lists are separate.
+- **Result** (Calculation owns it; immutable; C7b): order id, sequence unique per order, template version id, engine version, inputs as decimal strings or booleans with provenance (`entered`, `default`, `catalog` with item id and field-version id, `rate` with the version id), rate snapshots (amount, currency, basis text, batch quantity, tax label, version id, the confirmed quantity unit, selected by, selected at), output states, released outputs, calculated by, calculated at, idempotency key. The current result is the highest sequence; there is no mutable "current" marker.
+- **Save.** The request carries the expected latest sequence. A mismatch returns 409. The unique (order, sequence) index resolves races without a row lock. C7b.
+- **Evaluate** writes nothing and returns projected states (A-CAL-21).
+- **Price selection** requires `supplier_price` view, is explicit, and names a version id (A-PUR-19, A-CAL-23). A later quotation revision never changes a saved result (A-PUR-13). A foreign-currency calculation stays in its own currency (A-CAL-18). Q-06 stays open.
+- **Accept as agreed price** (standalone orders only; C7c). It reuses the S1 workflow with source `calculation` and the result id. The caller is a Director (P-35). The result belongs to the order. The released selling-price output is `Value`, unit `AMD`, and a whole amount from 1 through 999,999,999,999 (A-PRC-15); otherwise the request is rejected, never rounded. The Director chooses the tax treatment (A-PRC-16). Expected price sequence and order version follow P-37. The Work check constraint on `source_kind` widens to `manual` and `calculation` with a result-id foreign key.
 - **Projects (A-PRC-19).** A project child can be calculated and its results saved as estimates. It cannot be accepted as a price. The project total is approved separately; no sum of child results is presented as, or turned into, a project price.
+- **Order-type change (A-CAL-22).** Presentation and the review notice belong to C7b. C7a does not change an order type.
 
 ## 13. Permissions and concurrency for C5–C7
 
@@ -202,13 +210,13 @@ Structural limits are checked before evaluation. Value-dependent limits are chec
 | Publish | `calculation.publish_templates` | Catalog sync adds it only to the Director role. It can be granted later. It is not release authorization |
 | Authorize a release | Active Director membership (A-CAL-17) | Not a grantable permission. Release is visibility, not `sales.agree_price` |
 | Maintain unit codes | Active Director membership (A-CAL-16) | Create, rename the label, and retire. No delete |
-| Calculate, evaluate, save results | `calculation.use` (exists, enforced from C7) | Field visibility per §10–§11 |
-| Select a supplier price or internal rate | `purchasing.view_supplier_prices` | Manage is not needed to select |
+| Calculate and evaluate | `calculation.use` (enforced from C7a; A-CAL-20) | Field visibility per §10–§11. This permission does not show estimated costs or supplier prices |
+| Select a supplier quotation version or internal-rate version | `purchasing.view_supplier_prices` | Manage is not needed to select. The two lists stay separate (A-PUR-19) |
 | Accept as agreed price | Director membership (P-35) | Standalone orders only |
 
 - Draft edits carry the draft's version token; stale writes return 409 (P-09).
 - Publish takes the template's advisory lock through the lock helper, re-reads the draft token, validates, retires, and publishes in one runner transaction.
-- Order-type ↔ template link: Work stores the template id on the order type; changing it never alters saved results (A-DET-08, Q-12).
+- Order-type ↔ template link: Work stores the template id on the order type; changing it never alters saved results (A-DET-08, A-CAL-22).
 - Accept-as-price takes the existing P-37 locks; reading the immutable result needs no lock.
 
 ## 14. C4 acceptance checks

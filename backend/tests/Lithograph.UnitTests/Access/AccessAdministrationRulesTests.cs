@@ -84,15 +84,14 @@ public sealed class AccessAdministrationRulesTests
         Assert.True(PermissionCatalog.DesignTemplates.Enforced);
         Assert.True(PermissionCatalog.PublishTemplates.Enforced);
         Assert.False(PermissionCatalog.ViewSellingPrice.Enforced);
-        Assert.False(PermissionCatalog.UseCalculator.Enforced);
+        Assert.True(PermissionCatalog.UseCalculator.Enforced);
         Assert.False(PermissionCatalog.AgreePrice.Enforced);
         Assert.Equal("Shows agreed customer prices. It does not approve a price.", PermissionCatalog.ViewSellingPrice.Description);
-        Assert.Equal("Awaiting the calculator. Not enforced yet.", PermissionCatalog.UseCalculator.Description);
+        Assert.Equal("Calculate from a published template. This does not show estimated costs or supplier prices, and it does not approve a customer price.", PermissionCatalog.UseCalculator.Description);
         Assert.Equal("Director role only. Other roles cannot hold this permission.", PermissionCatalog.AgreePrice.Description);
         Assert.All(
             PermissionCatalog.All.Where(definition => !definition.Enforced
                 && definition.Code is not "sales.view_selling_price"
-                and not "calculation.use"
                 and not "sales.agree_price"
                 and not "purchasing.view_supplier_prices"),
             definition => Assert.Equal("Not used by a screen yet.", definition.Description));

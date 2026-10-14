@@ -1,8 +1,10 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.7 — 12 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.8 — 15 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
 
-Revision 2.7: Q-42(a) is resolved (A-CAL-19). The designer test action is explicit and writes nothing. Order-calculator feedback remains Q-42(b).
+Revision 2.8: Q-26, Q-42(b), and Q-44 are resolved (A-CAL-20, A-CAL-21, A-CAL-23). P-34 is confirmed. C7a evaluates without storing a result.
+
+Revision 2.7: Q-42(a) is resolved (A-CAL-19). The designer test action is explicit and writes nothing. Order-calculator feedback was Q-42(b) at this revision.
 
 Revision 2.6: P-32 is confirmed. Evaluation stays on the server. The designer has no live preview (A-CAL-14). Release authority is A-CAL-17.
 
@@ -496,7 +498,7 @@ Agreed price versus receivable (P-36): the agreed price is a `selling_price` fie
 | Class | Example fields | View permission (working name) |
 |---|---|---|
 | `selling_price` | Agreed prices, calculator-released selling price, client price history | `sales.view_selling_price` — all four employees (A-ACC-06) |
-| `estimated_cost` | Calculator cost fields and totals | `costs.view_estimated` (Q-26) |
+| `estimated_cost` | Calculator cost fields and totals | `costs.view_estimated` (A-CAL-20) |
 | `actual_cost` | Allocations, actual cost totals, purchase amounts | `costs.view_actual` |
 | `supplier_price` | Supplier quotations, internal rates, selected-price snapshots | `purchasing.view_supplier_prices` |
 | `customer_money` | Receivables, receipts, balances, refunds | `finance.view_customer_money` |
@@ -522,15 +524,15 @@ Restricted values (supplier prices, internal rates, cost fields) are often neede
 
 | Channel | Rule |
 |---|---|
-| **Evaluation location** | Server only (P-32, confirmed). Design permission exposes formulas and structure, not restricted values or defaults. The designer has no live preview (A-CAL-14). Order-calculator feedback remains Q-42(b); C5 does not add an evaluate endpoint |
-| **Required permissions of a field** | Sensitivity classes are **independent** permissions, not an ordered scale. A field's requirement is a **set**: the union of its own class and the classes of every field it depends on, transitively, over every IF branch (A-CAL-09). A caller sees the field only when holding every class in the set. A field computed from a supplier rate and an estimated cost requires both `supplier_price` and `estimated_cost`, even if labeled "subtotal" |
+| **Evaluation location** | Server only (P-32, confirmed). Design permission exposes formulas and structure, not restricted values or defaults. The designer has no live preview (A-CAL-14). Order-calculator draft feedback is A-CAL-21. C7a evaluates a published version and writes nothing |
+| **Required permissions of a field** | Sensitivity classes are **independent** permissions, not an ordered scale (A-CAL-20). A field's requirement is a **set**: the union of its own class and the classes of every field it depends on, transitively, over every IF branch (A-CAL-09). A caller sees the field only when holding every class in the set. A field computed from a supplier rate and an estimated cost requires both `supplier_price` and `estimated_cost`, even if labeled "subtotal" |
 | **Released outputs** | The only exception: an explicitly authorized **release** replaces an output's requirement set with `{selling_price}` (for example the proposed selling price). Only an active Director may authorize it, and the authorization matches the exact dependency configuration (A-CAL-17). Publication is rejected when a field shown to `selling_price` users depends on other classes without a current release. Release does not approve a customer price (A-PRC-09) |
 | **Runtime DTO** | Contains only fields (definition, label, value) whose requirement set — or release — the caller satisfies. Restricted elements are omitted entirely, including their labels and keys |
 | **Template / designer DTO** | Design permission exposes template structure and formulas, but **not** restricted rate values, stored defaults or snapshot values: those are returned only when the designer also holds their classes; otherwise they appear as restricted references without values |
 | **Inputs** | The caller may submit values only for input fields it can see and edit; any other key is rejected (prerelease `RejectsManipulatedFields` test). Restricted inputs are filled server-side from the template's configured rate sources or from a price selection made by an authorized user |
-| **Price selection** | Choosing a specific supplier price needs `supplier_price` view. Users without it can calculate when the template binds default rate sources (P-34, subject to Q-26); otherwise the result is "awaiting price selection" without revealing which price is missing |
-| **Validation and calculation errors** | Engine messages never contain keys, labels, values, or formula text (P-42). A state whose origin or missing inputs include a field the caller cannot see is replaced by a generic unavailable state. "Awaiting price selection" is used only when the state is Missing and every hidden id is a rate input the caller may know about (P-42). A hidden rate the caller may not know about, a mixed hidden dependency, or an error whose origin is hidden does not use that phrase. The prerelease `VisibleErrors` filter is not enough: it checks only the failing field, so a visible field could carry a restricted key in its message. Q-26 stays open |
-| **Stored results** | Full inputs, outputs and snapshots are stored; every read projects by the caller's classes |
+| **Price selection** | Choosing a specific supplier price needs `supplier_price` view (A-PUR-19). Users may calculate with an authorized default or previously selected rate without seeing it (P-34, confirmed). Otherwise the result is "awaiting price selection" without revealing which price is missing |
+| **Validation and calculation errors** | Engine messages never contain keys, labels, values, or formula text (P-42). A state whose origin or missing inputs include a field the caller cannot see is replaced by a generic unavailable state. "Awaiting price selection" is used only when the state is Missing and every hidden id is a rate input the caller may know about (P-42). A hidden rate the caller may not know about, a mixed hidden dependency, or an error whose origin is hidden does not use that phrase. The prerelease `VisibleErrors` filter is not enough: it checks only the failing field, so a visible field could carry a restricted key in its message. Permission independence is A-CAL-20 |
+| **Stored results** | C7b stores full inputs, outputs, and snapshots; every read projects by the caller's classes. C7a does not store a result |
 | **Reports and exports** | Calculator fields enter the report field catalog with their requirement set or release; intermediates stay restricted |
 | **Logs** | No restricted input, output or snapshot value is logged |
 

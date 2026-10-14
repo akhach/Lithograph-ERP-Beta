@@ -1,0 +1,95 @@
+using Lithograph.Api.Authentication;
+using Lithograph.Application.Errors;
+using Lithograph.Application.Modules.Access;
+using Lithograph.Application.Modules.Calculation;
+using Lithograph.Domain.Modules.Access;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Lithograph.Api.Modules.Calculation;
+
+[ApiController]
+[Route("api/calculation")]
+public sealed class OrderCalculationController(IOrderCalculation calculation, ICallerAccess callers) : ControllerBase
+{
+    [HttpGet("orders/{orderId:guid}/calculator")]
+    [Authorize(Policy = PermissionCatalog.UseCalculatorCode)]
+    public async Task<RuntimeCalculatorResponse> LoadOrder(Guid orderId, CancellationToken cancellationToken) =>
+        await calculation.LoadForOrderAsync(await RequireCallerAsync(cancellationToken), orderId, cancellationToken);
+
+    [HttpGet("order-types/{orderTypeId:guid}/calculator")]
+    [Authorize(Policy = PermissionCatalog.UseCalculatorCode)]
+    public async Task<RuntimeCalculatorResponse> LoadOrderType(Guid orderTypeId, CancellationToken cancellationToken) =>
+        await calculation.LoadForOrderTypeAsync(await RequireCallerAsync(cancellationToken), orderTypeId, cancellationToken);
+
+    [HttpPost("orders/{orderId:guid}/evaluations")]
+    [Authorize(Policy = PermissionCatalog.UseCalculatorCode)]
+    public async Task<RuntimeEvaluationResponse> EvaluateOrder(Guid orderId, [FromBody] EvaluationBody request, CancellationToken cancellationToken) =>
+        await calculation.EvaluateOrderAsync(await RequireCallerAsync(cancellationToken), orderId, request.ToWrite(), cancellationToken);
+
+    [HttpPost("order-types/{orderTypeId:guid}/evaluations")]
+    [Authorize(Policy = PermissionCatalog.UseCalculatorCode)]
+    public async Task<RuntimeEvaluationResponse> EvaluateOrderType(Guid orderTypeId, [FromBody] EvaluationBody request, CancellationToken cancellationToken) =>
+        await calculation.EvaluateOrderTypeAsync(await RequireCallerAsync(cancellationToken), orderTypeId, request.ToWrite(), cancellationToken);
+
+    [HttpGet("rate-options/quotations")]
+    [Authorize(Policy = PermissionCatalog.UseCalculatorCode)]
+    [Authorize(Policy = PermissionCatalog.ViewSupplierPricesCode)]
+    public async Task<RateOptionPage<QuotationRateOptionResponse>> Quotations(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken cancellationToken = default) =>
+        await calculation.ListQuotationVersionsAsync(await RequireCallerAsync(cancellationToken), page, pageSize, cancellationToken);
+
+    [HttpGet("rate-options/internal-rates")]
+    [Authorize(Policy = PermissionCatalog.UseCalculatorCode)]
+    [Authorize(Policy = PermissionCatalog.ViewSupplierPricesCode)]
+    public async Task<RateOptionPage<InternalRateOptionResponse>> InternalRates(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken cancellationToken = default) =>
+        await calculation.ListInternalRateVersionsAsync(await RequireCallerAsync(cancellationToken), page, pageSize, cancellationToken);
+
+    private async Task<Caller> RequireCallerAsync(CancellationToken cancellationToken) =>
+        await callers.GetAsync(cancellationToken)
+        ?? throw new RequestException(ErrorCodes.Unauthenticated, "Authentication is required.", StatusCodes.Status401Unauthorized);
+
+    public sealed class EvaluationBody
+    {
+        public Guid TemplateVersionId { get; set; }
+
+        public InputBody[]? Inputs { get; set; }
+
+        public SelectionBody[]? Selections { get; set; }
+
+        public RuntimeEvaluationWrite ToWrite() => new(
+            TemplateVersionId,
+            Inputs?.Select(input => new RuntimeInputWrite(input.FieldId, input.Value)).ToArray(),
+            Selections?.Select(selection => new RuntimeRateSelectionWrite(
+                selection.FieldId,
+                selection.SourceKind,
+                selection.VersionId,
+                selection.QuantityUnitConfirmed,
+                selection.CostBasisConfirmed)).ToArray());
+    }
+
+    public sealed class InputBody
+    {
+        public string? FieldId { get; set; }
+
+        public string? Value { get; set; }
+    }
+
+    public sealed class SelectionBody
+    {
+        public string? FieldId { get; set; }
+
+        public string? SourceKind { get; set; }
+
+        public Guid VersionId { get; set; }
+
+        public bool QuantityUnitConfirmed { get; set; }
+
+        public bool CostBasisConfirmed { get; set; }
+    }
+}

@@ -1,10 +1,38 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 15 October 2026 (C6 template-name label).
+Last updated: 15 October 2026 (C7a).
 
 ## Current slice
 
-**C6 — Calculator designer: implemented, corrected, then given one usability pass. Not production-ready.** The Settings → Calculator page is a three-pane designer: components, template layout, and field settings, each scrolling on its own. It reuses the C5 draft, version, unit, binding, permission, and publication mechanisms. The current engine is 3.0 (`modules/calculation.md` §4). A published or retired version keeps the engine major it was published with. Check formula and Test calculation (A-CAL-19) call the server against the identified draft token and write nothing. Sample inputs and results stay in the browser. A dirty draft must be saved or discarded before a test, before a version switch, and before release authorization. Displayed formulas use field keys. Stored formulas keep `{fieldId}`. A key edit follows that field’s identity: clearing and retyping does not rewrite another field’s references, and an empty, duplicate, or reserved key is restored. Server-assigned field ids are unchanged. Saving does not authorize a release. Authorization uses the token returned by the last successful save. A failed or conflicting save marks the draft unconfirmed. Authorize release stays disabled while that mark is set, including after the form is put back to the previously loaded values. Only a successful save or a successful reload or discard clears it. A visible input is part of the test result. An input-only draft no longer comes back with the test flag set and an empty field list. `width * 2` on a millimetre input returns 200 mm. Restricted values stay out of a response the caller cannot see. The usability pass below disables draft-changing controls during Save, Publish, Release, revision creation, and version loading; shows permitted server validation beside the related control; clears a test result when a sample input changes; keeps unit-dialog errors and entered text until the operation succeeds; and saves a new table with its new columns through a request-local parent id. Discard reloads the saved draft. The template-name floating label sits fully in the outline notch. This is not production-ready. C7 is not started. Q-42(b), Q-44, Q-06, Q-12, Q-14 matching, and Q-26 stay open. C7 still waits on W4, Q-12, Q-26, Q-44, Q-14 for matching beyond manual selection, Q-42(b), and P-34. S1 is already complete.
+**C7a — Order-calculator evaluation, permissions, and manual rate selection. Not production-ready.** The server can load a published calculator for an existing order or for an unsaved order type, evaluate a draft, and list supplier-quotation versions and internal-rate versions for manual selection. Evaluation writes nothing. There is no saved calculation, no order or New order calculator screen, and no agreed-price acceptance. C7b is next. C7c is not started.
+
+`calculation.use` is enforced. It does not reveal estimated costs or supplier prices (A-CAL-20). A released selling-price field follows the existing release rules. A required rate with no server-resolved selection stays missing and uses the safe projection (P-34, P-42). No template element stores a default quotation or internal-rate version, a designer pin is not an order rate, and C7b has no saved selection, so C7a cannot yet produce a numeric result from a hidden rate. The caller who may view supplier prices must select a version. The selected version's amount, currency, basis, batch quantity, tax label, and recorded validity dates are used as stored (A-PUR-19, A-CAL-23). A batch total is not divided into a unit rate. A published calculator sealed with an engine major other than 3 is refused and is not run on the 3.0 host. No migration.
+
+Development data was not reset. After the checks, `lithograph_beta_dev` still had 2 calculator templates, 2 drafts, 1 unit code, and 1 active `mm` unit. The guarded test database was reset to setup-required with no users. The C6 keyboard check is still unobserved: the browser tool's Tab events did not move `document.activeElement`.
+
+### Endpoints
+
+| Route | Permission |
+|---|---|
+| `GET /api/calculation/orders/{orderId}/calculator` | `calculation.use` and `work.view_work` |
+| `POST /api/calculation/orders/{orderId}/evaluations` | `calculation.use` and `work.view_work` |
+| `GET /api/calculation/order-types/{orderTypeId}/calculator` | `calculation.use` |
+| `POST /api/calculation/order-types/{orderTypeId}/evaluations` | `calculation.use` |
+| `GET /api/calculation/rate-options/quotations` | `calculation.use` and `purchasing.view_supplier_prices` |
+| `GET /api/calculation/rate-options/internal-rates` | `calculation.use` and `purchasing.view_supplier_prices` |
+
+The service checks those permissions again. Design permission is not required. An unsaved order-type evaluation does not create an order.
+
+### Checks
+
+Frontend checks were not rerun. No frontend file changed.
+
+- `dotnet test backend/Lithograph.slnx --filter "FullyQualifiedName~Calculation|FullyQualifiedName~Work|FullyQualifiedName~Purchasing|FullyQualifiedName~Access|FullyQualifiedName~Employee|FullyQualifiedName~ReviewedWriteSourceTests|FullyQualifiedName~ProjectDependencyTests|FullyQualifiedName~LockPlanTests|FullyQualifiedName~RateSelection"` — exit 0. UnitTests 229 passed. IntegrationTests 108 passed. The run includes the new order-calculation tests, calculation, work, purchasing, authorization, architecture, and lock tests. The solution build inside that command succeeded.
+- `dotnet test` filter `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0. One passed. `lithograph_beta_test` is setup-required with zero users.
+
+### Previous slice
+
+**C6 — Calculator designer: implemented, corrected, then given one usability pass. Not production-ready.** The Settings → Calculator page is a three-pane designer: components, template layout, and field settings, each scrolling on its own. It reuses the C5 draft, version, unit, binding, permission, and publication mechanisms. The current engine is 3.0 (`modules/calculation.md` §4). A published or retired version keeps the engine major it was published with. Check formula and Test calculation (A-CAL-19) call the server against the identified draft token and write nothing. Sample inputs and results stay in the browser. A dirty draft must be saved or discarded before a test, before a version switch, and before release authorization. Displayed formulas use field keys. Stored formulas keep `{fieldId}`. A key edit follows that field’s identity: clearing and retyping does not rewrite another field’s references, and an empty, duplicate, or reserved key is restored. Server-assigned field ids are unchanged. Saving does not authorize a release. Authorization uses the token returned by the last successful save. A failed or conflicting save marks the draft unconfirmed. Authorize release stays disabled while that mark is set, including after the form is put back to the previously loaded values. Only a successful save or a successful reload or discard clears it. A visible input is part of the test result. An input-only draft no longer comes back with the test flag set and an empty field list. `width * 2` on a millimetre input returns 200 mm. Restricted values stay out of a response the caller cannot see. The usability pass below disables draft-changing controls during Save, Publish, Release, revision creation, and version loading; shows permitted server validation beside the related control; clears a test result when a sample input changes; keeps unit-dialog errors and entered text until the operation succeeds; and saves a new table with its new columns through a request-local parent id. Discard reloads the saved draft. The template-name floating label sits fully in the outline notch.
 
 No new migration. Both beta databases stay at `20261012182239_AllowOrderTypeCalculatorLinks`. Backend release checks and release fingerprinting were not changed.
 
