@@ -55,7 +55,17 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         await using var scope = Factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IAccessCatalog>().SynchronizeAsync();
         var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
-        await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligation_adjustments");
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            DO $$
+            BEGIN
+                ALTER TABLE finance.obligation_adjustments DISABLE TRIGGER USER;
+                ALTER TABLE purchasing.purchase_corrections DISABLE TRIGGER USER;
+                ALTER TABLE purchasing.purchase_lines DISABLE TRIGGER USER;
+                ALTER TABLE purchasing.purchases DISABLE TRIGGER USER;
+                DELETE FROM finance.obligation_adjustments;
+            END $$;
+            """);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligations");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.agreed_price_versions");
         await db.Database.ExecuteSqlRawAsync(
@@ -79,8 +89,19 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.cost_allocation_versions");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.cost_allocations");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.cost_allocation_revisions");
-        await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.purchase_lines");
-        await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.purchases");
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            DO $$
+            BEGIN
+                DELETE FROM purchasing.purchase_corrections;
+                DELETE FROM purchasing.purchase_lines;
+                DELETE FROM purchasing.purchases;
+                ALTER TABLE purchasing.purchases ENABLE TRIGGER USER;
+                ALTER TABLE purchasing.purchase_lines ENABLE TRIGGER USER;
+                ALTER TABLE purchasing.purchase_corrections ENABLE TRIGGER USER;
+                ALTER TABLE finance.obligation_adjustments ENABLE TRIGGER USER;
+            END $$;
+            """);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.supplier_quotation_versions");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.supplier_quotations");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.internal_rate_versions");
@@ -112,7 +133,15 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         await db.Database.ExecuteSqlRawAsync("DELETE FROM catalog.field_definition_versions");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM catalog.field_definitions");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM catalog.parameter_categories");
-        await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligation_adjustments");
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            DO $$
+            BEGIN
+                ALTER TABLE finance.obligation_adjustments DISABLE TRIGGER USER;
+                DELETE FROM finance.obligation_adjustments;
+                ALTER TABLE finance.obligation_adjustments ENABLE TRIGGER USER;
+            END $$;
+            """);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligations");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.agreed_price_versions");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.checklist_assignments");
@@ -138,6 +167,7 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         Factory.PurchaseFault.Clear();
         Factory.AllocationFault.Clear();
         Factory.AllocationReadFault.Clear();
+        Factory.CorrectionFault.Clear();
         Factory.CalculationFault.Clear();
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.changes");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.sessions");

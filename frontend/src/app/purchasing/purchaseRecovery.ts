@@ -40,6 +40,25 @@ export const checkAllocationLabel = 'Check whether the allocations were saved';
 
 export const savingAllocationLabel = 'Saving the allocations…';
 
+export const uncertainCorrectionMessage =
+  'This correction may still be saving. Retry the original correction before changing it. This records a correction. It does not record a payment.';
+
+export const correctionNotSavedMessage =
+  'This correction was not saved. Retry the original correction. A new correction was not sent.';
+
+export const correctionReusedMissingMessage =
+  'This correction key was already used. The correction was not found. Check again. A new correction was not sent.';
+
+export const correctionReusedUncheckedMessage =
+  'The correction could not be checked. Check again with the original correction. A new correction was not sent.';
+
+export const correctionUncheckedMessage =
+  'The correction could not be checked. Check again, or retry the original correction. A new correction was not sent.';
+
+export const checkCorrectionLabel = 'Check whether the correction was saved';
+
+export const savingCorrectionLabel = 'Saving the correction…';
+
 export function classifyPurchaseFailure(error: unknown): PurchaseFailureKind {
   if (!(error instanceof ApiRequestError)) {
     return 'uncertain';

@@ -15,9 +15,13 @@ public static class PurchaseRules
 
     public const string AllocateCommand = "purchasing.allocate_purchase_cost";
 
+    public const string CorrectCommand = "purchasing.correct_purchase";
+
     public const string Resource = "purchase";
 
     public const string AllocationResource = "purchase_cost_allocation";
+
+    public const string CorrectionResource = "purchase_correction";
 
     public const int MaximumLines = 50;
 
@@ -37,6 +41,9 @@ public static class PurchaseRules
         "The supplier line total differs from the reference amount. Confirm the difference and enter a reason. The difference is not rounded.";
 
     public const string AboveSupplierTotalMessage = "Recoverable tax cannot be more than the supplier total.";
+
+    public const string BelowAllocatedMessage =
+        "Corrected actual cost is below the allocated cost. Reduce the allocations explicitly first.";
 
     public static bool IsWhole(decimal amount, bool allowZero) =>
         amount == decimal.Truncate(amount)
@@ -97,4 +104,30 @@ public sealed class PurchaseLine : IImmutablePosting
     public decimal LineTotal { get; set; }
 
     public string? DiscrepancyReason { get; set; }
+}
+
+/// <summary>One immutable correction of the current purchase figures. The original purchase stays (A-PUR-25).</summary>
+public sealed class PurchaseCorrection : IImmutablePosting
+{
+    public Guid Id { get; set; }
+
+    public Guid PurchaseId { get; set; }
+
+    public int Sequence { get; set; }
+
+    public decimal SupplierTotal { get; set; }
+
+    public string TaxState { get; set; } = PurchaseRules.Unconfirmed;
+
+    public decimal? RecoverableAmount { get; set; }
+
+    public decimal ActualCost { get; set; }
+
+    public string Reason { get; set; } = "";
+
+    public Guid ActorUserId { get; set; }
+
+    public Guid IdempotencyKey { get; set; }
+
+    public DateTimeOffset RecordedAt { get; set; }
 }

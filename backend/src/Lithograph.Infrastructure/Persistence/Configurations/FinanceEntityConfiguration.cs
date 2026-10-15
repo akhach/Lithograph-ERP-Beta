@@ -47,6 +47,7 @@ public sealed class ObligationAdjustmentConfiguration : IEntityTypeConfiguration
         entity.Property(adjustment => adjustment.Delta).HasColumnName("delta").HasColumnType("numeric(18,2)");
         entity.Property(adjustment => adjustment.Reason).HasColumnName("reason").HasMaxLength(500).IsRequired();
         entity.Property(adjustment => adjustment.PriceVersionId).HasColumnName("price_version_id");
+        entity.Property(adjustment => adjustment.CorrectionId).HasColumnName("correction_id");
         entity.Property(adjustment => adjustment.ActorUserId).HasColumnName("actor_user_id");
         entity.Property(adjustment => adjustment.AdjustedAt).HasColumnName("adjusted_at");
         entity.Property(adjustment => adjustment.IdempotencyKey).HasColumnName("idempotency_key");
@@ -57,6 +58,10 @@ public sealed class ObligationAdjustmentConfiguration : IEntityTypeConfiguration
             .IsUnique()
             .HasFilter("price_version_id IS NOT NULL")
             .HasDatabaseName("finance_obligation_adjustments_price_version_uq");
+        entity.HasIndex(adjustment => adjustment.CorrectionId)
+            .IsUnique()
+            .HasFilter("correction_id IS NOT NULL")
+            .HasDatabaseName("finance_obligation_adjustments_correction_uq");
         entity.HasOne<Obligation>()
             .WithMany()
             .HasForeignKey(adjustment => adjustment.ObligationId)

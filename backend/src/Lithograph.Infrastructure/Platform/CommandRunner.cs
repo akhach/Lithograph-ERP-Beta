@@ -1,3 +1,4 @@
+using System.Data;
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Platform;
@@ -85,6 +86,44 @@ public sealed partial class CommandRunner(
         }
     }
 
+    public async Task<T> ReadSnapshotAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction is not null)
+        {
+            throw new TransactionOwnershipException("A snapshot read cannot start inside an open transaction.");
+        }
+
+        IDbContextTransaction? transaction = null;
+        try
+        {
+            transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
+            var result = await read(cancellationToken);
+            if (db.ChangeTracker.HasChanges())
+            {
+                throw new TransactionOwnershipException("A snapshot read cannot change tracked rows.");
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await RollbackAsync(transaction);
+            }
+
+            throw;
+        }
+        finally
+        {
+            if (transaction is not null)
+            {
+                await transaction.DisposeAsync();
+            }
+        }
+    }
+
     public async Task<T> RunIdempotentAsync<T>(
         IdempotencyScope scope,
         Func<ICommandContext, CancellationToken, Task<IdempotencyOutcome>> command,
@@ -135,6 +174,11 @@ public sealed partial class CommandRunner(
                 }
 
                 await transaction.CommitAsync(cancellationToken);
+                await transaction.DisposeAsync();
+                transaction = null;
+                gate.TransactionOpen = false;
+                gate.Module = null;
+                db.ChangeTracker.Clear();
                 return await replay(outcome.ResourceId, cancellationToken);
             }
             catch (Exception exception)

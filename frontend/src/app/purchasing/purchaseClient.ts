@@ -81,6 +81,22 @@ export type AllocationSave = {
   lines: AllocationLineInput[];
 };
 
+export type PurchaseCorrection = {
+  id: string;
+  sequence: number;
+  supplierTotal: string;
+  previousSupplierTotal: string;
+  taxState: string;
+  previousTaxState: string;
+  recoverableAmount: string | null;
+  previousRecoverableAmount: string | null;
+  actualCost: string;
+  previousActualCost: string;
+  payableDelta: string | null;
+  reason: string;
+  recordedAt: string;
+};
+
 export type PurchaseDetail = {
   id: string;
   supplierId: string;
@@ -99,6 +115,20 @@ export type PurchaseDetail = {
   allocationSequence: number;
   allocatedAmount: string;
   allocations: PurchaseAllocation[];
+  correctionSequence: number;
+  originalSupplierTotal: string;
+  originalTaxState: string;
+  originalRecoverableAmount: string | null;
+  originalActualCost: string;
+  corrections: PurchaseCorrection[];
+};
+
+export type PurchaseCorrectionInput = {
+  supplierTotal: string;
+  taxState: 'unconfirmed' | 'confirmed';
+  recoverableAmount: string | null;
+  reason: string;
+  expectedSequence: number;
 };
 
 export type PurchaseSupplier = {
@@ -134,6 +164,8 @@ export type PurchaseClient = {
   listSuppliers: (search: string, page: number) => Promise<PurchasePage<PurchaseSupplier>>;
   allocate: (purchaseId: string, body: AllocationSave, idempotencyKey: string) => Promise<PurchaseDetail>;
   resolveAllocation: (idempotencyKey: string) => Promise<PurchaseDetail>;
+  correct: (purchaseId: string, body: PurchaseCorrectionInput, idempotencyKey: string) => Promise<PurchaseDetail>;
+  resolveCorrection: (idempotencyKey: string) => Promise<PurchaseDetail>;
   searchTargets: (kind: 'order' | 'project', search: string, page: number) => Promise<PurchasePage<AllocationTarget>>;
 };
 
@@ -156,6 +188,8 @@ export const purchaseClient: PurchaseClient = {
   listSuppliers: (search, page) => apiRequest(`/api/purchasing/purchases/supplier-options?${query({ search, page, pageSize: 50 })}`, 'GET'),
   allocate: (purchaseId, body, idempotencyKey) => apiRequest(`/api/purchasing/purchases/${purchaseId}/allocations`, 'POST', { ...body, idempotencyKey }),
   resolveAllocation: (idempotencyKey) => apiRequest(`/api/purchasing/purchases/allocation-recoveries/${idempotencyKey}`, 'GET'),
+  correct: (purchaseId, body, idempotencyKey) => apiRequest(`/api/purchasing/purchases/${purchaseId}/corrections`, 'POST', { ...body, idempotencyKey }),
+  resolveCorrection: (idempotencyKey) => apiRequest(`/api/purchasing/purchases/correction-recoveries/${idempotencyKey}`, 'GET'),
   searchTargets: (kind, search, page) => apiRequest(`/api/purchasing/purchases/allocation-targets?${query({ kind, search, page, pageSize: 50 })}`, 'GET'),
 };
 

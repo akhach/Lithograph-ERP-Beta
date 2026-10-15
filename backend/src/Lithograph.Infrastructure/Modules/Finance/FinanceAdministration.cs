@@ -168,6 +168,80 @@ public sealed class FinanceAdministration(LithographDbContext db) : IFinanceAdmi
         return new SupplierPayableRead(obligation.Id, amount ?? 0, obligation.Currency);
     }
 
+    public async Task AdjustSupplierPayableAsync(
+        ICommandContext context,
+        Caller actor,
+        Guid purchaseId,
+        Guid correctionId,
+        decimal delta,
+        string reason,
+        Guid idempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (purchaseId == Guid.Empty
+            || correctionId == Guid.Empty
+            || idempotencyKey == Guid.Empty
+            || delta == 0
+            || delta != decimal.Truncate(delta)
+            || delta < -999_999_999_999m
+            || delta > 999_999_999_999m
+            || string.IsNullOrWhiteSpace(reason)
+            || reason.Length > 500)
+        {
+            throw new InvalidOperationException("A supplier payable adjustment requires the supplier-total change.");
+        }
+
+        await context.AcquireAsync(FinanceAdvisoryLocks.Payable(purchaseId), cancellationToken);
+        var obligation = await db.Obligations.SingleOrDefaultAsync(
+            candidate => candidate.Kind == FinanceRules.SupplierPayable && candidate.OwnerId == purchaseId,
+            cancellationToken);
+        if (obligation is null)
+        {
+            throw new InvalidOperationException("This purchase has no supplier payable.");
+        }
+
+        var current = await db.ObligationAdjustments
+            .Where(adjustment => adjustment.ObligationId == obligation.Id)
+            .SumAsync(adjustment => adjustment.Delta, cancellationToken);
+        var next = current + delta;
+        if (next < 1 || next > 999_999_999_999m || next != decimal.Truncate(next))
+        {
+            throw new InvalidOperationException("The supplier payable would leave the whole-AMD supplier total.");
+        }
+
+        db.ObligationAdjustments.Add(new ObligationAdjustment
+        {
+            Id = Guid.CreateVersion7(),
+            ObligationId = obligation.Id,
+            Delta = delta,
+            Reason = reason.Trim(),
+            PriceVersionId = null,
+            CorrectionId = correctionId,
+            ActorUserId = actor.UserId,
+            AdjustedAt = context.UtcNow,
+            IdempotencyKey = idempotencyKey,
+        });
+        await context.FlushAsync(ModuleNames.Finance, cancellationToken);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, decimal>> ReadCorrectionDeltasAsync(Guid purchaseId, CancellationToken cancellationToken = default)
+    {
+        var obligationId = await db.Obligations.AsNoTracking()
+            .Where(candidate => candidate.Kind == FinanceRules.SupplierPayable && candidate.OwnerId == purchaseId)
+            .Select(candidate => (Guid?)candidate.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (obligationId is null)
+        {
+            return new Dictionary<Guid, decimal>();
+        }
+
+        var rows = await db.ObligationAdjustments.AsNoTracking()
+            .Where(adjustment => adjustment.ObligationId == obligationId && adjustment.CorrectionId != null)
+            .Select(adjustment => new { CorrectionId = adjustment.CorrectionId!.Value, adjustment.Delta })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.CorrectionId, row => row.Delta);
+    }
+
     public Task<bool> IsCancellationPendingAsync(Guid orderId, CancellationToken cancellationToken = default) =>
         db.Obligations.AsNoTracking().AnyAsync(
             candidate => candidate.Kind == FinanceRules.CustomerReceivable

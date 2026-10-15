@@ -89,10 +89,12 @@ public static class DependencyInjection
         services.AddSingleton<IRecordPurchaseFault, NoRecordPurchaseFault>();
         services.AddSingleton<IAllocatePurchaseFault, NoAllocatePurchaseFault>();
         services.AddSingleton<IPurchaseAllocationReadFault, NoPurchaseAllocationReadFault>();
+        services.AddSingleton<ICorrectPurchaseFault, NoCorrectPurchaseFault>();
         services.AddSingleton<ICalculationSaveFault, NoCalculationSaveFault>();
         services.AddScoped<ICatalogAdministration, CatalogAdministration>();
         services.AddScoped<IPurchasingAdministration, PurchasingAdministration>();
         services.AddScoped<IPurchaseRecords, PurchaseAdministration>();
+        services.AddScoped<IPurchaseCorrections, PurchaseCorrectionAdministration>();
         services.AddScoped<ICostAllocations, CostAllocationAdministration>();
         services.AddScoped<ICalculationAdministration, CalculationAdministration>();
         services.AddScoped<IOrderCalculation, OrderCalculation>();
@@ -101,6 +103,7 @@ public static class DependencyInjection
         services.AddScoped<OrderPriceWorkflow>();
         services.AddScoped<RecordPurchaseWorkflow>();
         services.AddScoped<AllocatePurchaseWorkflow>();
+        services.AddScoped<CorrectPurchaseWorkflow>();
         services.AddScoped<ProjectView>();
         services.AddScoped<ProjectPriceWorkflow>();
         services.AddScoped<OrderTypeTemplateWorkflow>();

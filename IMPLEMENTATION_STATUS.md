@@ -1,8 +1,53 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 15 October 2026 (B1b allocation read consistency).
+Last updated: 15 October 2026 (B1c purchase corrections).
 
 ## Current slice
+
+**B1c — Immutable purchase corrections and later recoverable-tax confirmation. Not production-ready.** Only an active Director may post a correction or confirm recoverable tax. The check runs on posting, replay, and recovery. A correction is appended. The original purchase and its original lines stay. Current supplier total, tax state, recoverable amount, and actual cost come from the latest correction, or from the original purchase when none exists. The unallocated remainder is that actual cost minus the effective allocations. Existing allocation amounts are not redistributed, removed, or scaled. A correction whose actual cost would fall below the allocated total is rejected and tells the caller to reduce the allocations explicitly first. A supplier-total change adjusts the existing supplier payable by the new total minus the previous total and links that one adjustment to the correction. A tax-only confirmation changes actual cost and writes no payable adjustment. AMD-only whole supplier totals and recoverable amounts stay. Confirmed recoverable tax may be zero and cannot exceed the supplier total. Unconfirmed stays distinct from confirmed zero. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged. B1d, B2, and payments are not started. Quantity-break matching, basis conversion, and Q-06 stay open.
+
+`purchasing.correct_purchase` is one financial command. Purchasing appends the correction. Finance adjusts the existing payable only when the supplier total changes. Both commit or roll back together. The command runner owns the transaction. The same permanent idempotency key and payload returns the stored purchase. A different payload returns 422 `IDEMPOTENCY_KEY_REUSED`. An overlapping request returns 409 `IDEMPOTENCY_IN_PROGRESS`. A lost response keeps the original key, and recovery looks up that key. A stale expected correction sequence returns 409 `CONCURRENCY_CONFLICT`. After the purchase and cost-allocation locks, the command re-reads the current figures and the effective allocations. The finance payable lock is taken only when the supplier total changes, and it follows those purchasing locks. Allocation saves use the same purchase and cost-allocation locks and cap the allocated total against the current actual cost.
+
+Purchase list and detail reads take one repeatable-read snapshot in the command runner. That snapshot covers the purchase, its lines, its corrections, the effective allocations, the allocation sequence, and, for a detail, the supplier payable and the correction deltas. The B1b pause still sits between the allocation rows and the allocation sequence, inside that snapshot. A details read paused across a tax-only correction stays on the earlier supplier total, actual cost, allocated total, remainder, payable, and history. The later read shows the confirmed actual cost and the new correction sequence.
+
+The Purchases details panel keeps the original lines labeled as original facts. A Director opens Correct purchase in that panel. The draft shows the current and proposed supplier total, recoverable-tax state and amount, actual cost, allocated total, remainder, and payable change. A reason is required. Tax-only confirmation uses this same draft. Confirm correction opens an explicit dialog, and Post this correction sends the original key. Cancel correction is outlined. A dirty draft asks before the details are closed. While a correction is saving, the draft is locked and the button says it is saving. An uncertain response keeps the original request and offers retry and an authorized lookup. There is no Paid now, payment, refund, purchase-sourced price, or order or project cost card.
+
+Migration `20261015180649_AddPurchaseCorrections` adds `purchasing.purchase_corrections` and a nullable `finance.obligation_adjustments.correction_id`. The correction checks keep whole AMD supplier totals, actual cost within that total, the two tax states, a required reason, and a positive sequence. Foreign keys are Restrict. One adjustment can link to one correction. The migration also seals update and delete of purchases, purchase lines, purchase corrections, and payable adjustments. It was reviewed before it was applied to `lithograph_beta_dev`. It seeds nothing and does not convert existing purchases. The development database was not reset and was not re-counted. The last recorded development counts remain those from C7a. `D:\Lithograph ERP` was not changed.
+
+### Endpoints
+
+| Route | Authorization |
+|---|---|
+| `GET /api/purchasing/purchases/correction-recoveries/{idempotencyKey}` | active Director, rechecked before lookup |
+| `POST /api/purchasing/purchases/{purchaseId}/corrections` | active Director, rechecked on the command and on replay |
+
+### Checks
+
+- `dotnet test tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj -c Release` — exit 0. 284 passed, including architecture, lock-plan, purchase validation, and allocation validation tests.
+- `dotnet test tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj -c Release --filter "FullyQualifiedName~PurchaseCorrectionTests|FullyQualifiedName~PurchaseAllocationTests|FullyQualifiedName~PurchaseRecordingTests"` — exit 0. 8 passed. The first run of that filter failed in reset because the new seals reject delete. The guarded reset now disables those user triggers for its own delete and enables them again, as it already does for sealed calculation rows. A recording fixture that stores a historical line without a quantity unit or price basis disables only `purchasing_purchase_lines_seal` for that write and enables it again.
+- `dotnet test tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj -c Release` — exit 0. 191 passed. That run includes the correction, allocation, recording, architecture-sensitive, and lock behavior covered by the integration suite.
+- `dotnet build src/Lithograph.Api/Lithograph.Api.csproj -c Release` — exit 0. 0 warnings, 0 errors.
+- `npm run typecheck` (`tsc -b`) — exit 0. It was run again after the history-line punctuation fix.
+- `npm run lint` (`eslint . --max-warnings 0`) — exit 0, including the second run.
+- `npm test` — 33 files, 213 tests passed, including the second run after the history-line fix.
+- `npm run build` (`tsc -b && vite build`) — exit 0. The main chunk is `dist/assets/index-B_NSQ7lJ.js`, 971.23 kB, gzip 278.57 kB. The existing chunk-size warning remains.
+- The reviewed migration SQL creates the correction table, its checks, Restrict foreign keys, the nullable correction link, and the update/delete seals. It does not seed or convert rows. `dotnet ef database update` applied `20261015180649_AddPurchaseCorrections` to `lithograph_beta_dev` only.
+- `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0, 226 ms before the browser session and 224 ms after it. `lithograph_beta_test` is setup-required with zero users. The development database was not reset and was not re-counted.
+- Development API restarted with `dotnet run --launch-profile http -c Release --no-build`. Hosting environment Development, listening on `http://localhost:5180`. `/health/live` 200, `/health/ready` 200, and anonymous `GET /api/purchasing/purchases` 401. No development purchase was created. Vite on port 5173 was left running.
+
+The next slice is not started. B1d, B2, and payments remain out of scope. Q-06, quantity-break matching, and basis conversion stay open.
+
+### Isolated browser session
+
+`http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only). Vite on port 5173 was left running. The session created a director, the supplier Board mill, and one 100,000 AMD purchase on that database only, then allocated 40,000 AMD to company overhead.
+
+The Director details showed Correct purchase, the original line total of 100,000 AMD, and the sentence that those lines are the original purchase facts. A proposed supplier total of 30,000 AMD showed the alert that corrected actual cost is below the allocated cost and left Confirm correction disabled. Closing that dirty draft opened “You have unsaved changes”; Stay kept the draft. Cancel correction uses the outlined button style. The confirmation dialog’s Cancel is also outlined. Posting 130,000 AMD with the reason “Supplier revised the invoice.” left the original line at 100,000 AMD, the supplier payable at 130,000 AMD, the allocation at 40,000 AMD, and the remainder at 90,000 AMD. The history line shows the 30,000 AMD payable increase. A second correction confirmed 10,000 AMD of recoverable tax with no supplier-total change. The payable stayed 130,000 AMD, actual cost became 120,000 AMD, the allocation stayed 40,000 AMD, and the remainder became 80,000 AMD. The history says there was no payable change. While each post was in flight, the draft fields were disabled, Cancel correction was disabled, and the button read “Saving the correction…”. The page has no Paid now control.
+
+At 1366×768 the document content width was 1351 and the scroll width was 1351, so there was no horizontal overflow. The page scroll height was 1487 against a 768 client height. At 1920×1080 the content width was 1905 and the scroll width was 1905. The page scroll height was 1445 against a 1080 client height. After scrolling, the second correction line was inside the viewport and Correct purchase was still present. These are DOM measurements. No screenshot was captured. A lost response was not induced in the browser; the frontend test and the integration tests cover same-key retry and recovery. A non-director was not signed in during this session; the component test shows that a recorder does not see Correct purchase, and the API still enforces the Director check.
+
+The test servers were stopped afterward and the test database was reset. No development purchase was created.
+
+## Previous slice
 
 **B1b — Allocate a purchase's actual cost. Not production-ready.** Allocations use the purchase's current actual cost. Each row has one target: an order, a project, or company overhead. Amounts are positive whole AMD. The effective total cannot exceed actual cost. The unallocated remainder is actual cost minus that total. An optional source line must belong to the same purchase and is not a second cap. Cancelled work and finished work can receive an allocation. An allocation does not change work status, an agreed price, a receivable, the supplier payable, a payment, or a warehouse quantity. A-PUR-26 and A-PUR-27 still govern B1c and are not implemented. B1c, B1d, B2, and payments are not started. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged. Quantity-break matching, basis conversion, and Q-06 stay open.
 

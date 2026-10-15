@@ -14,6 +14,7 @@ import { ErrorState, LoadingState } from '../../shared/states/AsyncStates';
 import { tokens } from '../../theme/tokens';
 import { decimalsDiffer, multiplyDecimals, subtractWhole, sumWhole } from './decimalText';
 import { AllocationSection } from './AllocationDraft';
+import { CorrectionSection } from './CorrectionDraft';
 import { viewWorkPermission } from '../work/workClient';
 import {
   allocatePurchaseCostsPermission,
@@ -194,10 +195,11 @@ export function PurchasesPage({ user, client = purchaseClient, onDirtyChange }: 
           ) : null}
           {!creating && opened ? (
             <PurchaseDetails
-              key={`${opened.id}:${opened.allocationSequence}`}
+              key={`${opened.id}:${opened.allocationSequence}:${opened.correctionSequence}`}
               client={client}
               detail={opened}
               canAllocate={canAllocate}
+              canCorrect={canConfirm}
               onDirtyChange={setDraftDirty}
               onClose={() => {
                 if (draftDirty) {
@@ -602,6 +604,7 @@ function PurchaseDetails({
   client,
   detail,
   canAllocate,
+  canCorrect,
   onDirtyChange,
   onClose,
   onAllocated,
@@ -609,19 +612,30 @@ function PurchaseDetails({
   client: PurchaseClient;
   detail: PurchaseDetail;
   canAllocate: boolean;
+  canCorrect: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onClose: () => void;
   onAllocated: (detail: PurchaseDetail) => void;
 }) {
+  const [allocationDirty, setAllocationDirty] = useState(false);
+  const [correctionDirty, setCorrectionDirty] = useState(false);
+  useEffect(() => {
+    onDirtyChange(allocationDirty || correctionDirty);
+  }, [allocationDirty, correctionDirty, onDirtyChange]);
+
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, alignItems: 'center' }}>
         <Typography component="h2" sx={{ fontSize: 16, fontWeight: 700 }}>Purchase</Typography>
         <Button size="small" variant="outlined" aria-label="Close" onClick={onClose}>Close</Button>
       </Box>
-      <Typography sx={{ fontSize: tokens.size.body }}>Purchase totals, tax, and the supplier payable are not edited here.</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier: ${detail.supplierActive ? detail.supplierName : `${detail.supplierName} (inactive)`}`}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Purchase date: ${detail.purchasedOn}`}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier total: ${money(detail.supplierTotal)}`}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{taxRecoveryLabel(detail.taxState, detail.recoverableAmount)}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier payable: ${money(detail.payable.amount)}`}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>Original purchase lines</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>These lines are the original purchase facts. A correction does not change them.</Typography>
       {detail.lines.map((line) => (
         <Box key={line.id} sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
           <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>{`Line ${line.sortOrder}`}</Typography>
@@ -634,10 +648,8 @@ function PurchaseDetails({
           {line.discrepancyReason ? <Typography sx={{ fontSize: tokens.size.body }}>{`Difference reason: ${line.discrepancyReason}`}</Typography> : null}
         </Box>
       ))}
-      <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier total: ${money(detail.supplierTotal)}`}</Typography>
-      <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier payable: ${money(detail.payable.amount)}`}</Typography>
-      <Typography sx={{ fontSize: tokens.size.body }}>{taxRecoveryLabel(detail.taxState, detail.recoverableAmount)}</Typography>
-      <AllocationSection client={client} detail={detail} canEdit={canAllocate} onDirtyChange={onDirtyChange} onSaved={onAllocated} />
+      <CorrectionSection client={client} detail={detail} canCorrect={canCorrect} onDirtyChange={setCorrectionDirty} onSaved={onAllocated} />
+      <AllocationSection client={client} detail={detail} canEdit={canAllocate} onDirtyChange={setAllocationDirty} onSaved={onAllocated} />
     </Box>
   );
 }

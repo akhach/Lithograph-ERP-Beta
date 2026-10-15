@@ -43,6 +43,8 @@ public sealed class LithographApiFactory(
 
     public PurchaseAllocationReadFaultGate AllocationReadFault { get; } = new();
 
+    public CorrectPurchaseFaultGate CorrectionFault { get; } = new();
+
     public CalculationSaveFaultGate CalculationFault { get; } = new();
 
     public QuickClientFaultGate QuickClientFault { get; } = new();
@@ -106,6 +108,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<IAllocatePurchaseFault>(AllocationFault));
             services.AddSingleton(AllocationReadFault);
             services.Replace(ServiceDescriptor.Singleton<IPurchaseAllocationReadFault>(AllocationReadFault));
+            services.AddSingleton(CorrectionFault);
+            services.Replace(ServiceDescriptor.Singleton<ICorrectPurchaseFault>(CorrectionFault));
             services.AddSingleton(CalculationFault);
             services.Replace(ServiceDescriptor.Singleton<ICalculationSaveFault>(CalculationFault));
             services.AddSingleton(QuickClientFault);
@@ -332,6 +336,65 @@ public sealed class PurchaseAllocationReadFaultGate : IPurchaseAllocationReadFau
     }
 
     public async Task AfterAllocationsLoadedAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref pendingEntry, null);
+        if (entered is null || release is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await release.WaitAsync(cancellationToken);
+    }
+}
+
+public sealed class CorrectPurchaseFaultGate : ICorrectPurchaseFault
+{
+    private TaskCompletionSource? pendingEntry;
+
+    private Task? release;
+
+    public int AfterCorrection { get; set; }
+
+    public int AfterPayable { get; set; }
+
+    public void ArmLock(TaskCompletionSource entered, Task releaseLock)
+    {
+        release = releaseLock;
+        pendingEntry = entered;
+    }
+
+    public void Clear()
+    {
+        AfterCorrection = 0;
+        AfterPayable = 0;
+        release = null;
+        Interlocked.Exchange(ref pendingEntry, null);
+    }
+
+    public void AfterCorrectionFlush()
+    {
+        if (AfterCorrection <= 0)
+        {
+            return;
+        }
+
+        AfterCorrection--;
+        throw new InvalidOperationException("Injected correction failure.");
+    }
+
+    public void AfterPayableFlush()
+    {
+        if (AfterPayable <= 0)
+        {
+            return;
+        }
+
+        AfterPayable--;
+        throw new InvalidOperationException("Injected payable adjustment failure.");
+    }
+
+    public async Task AfterCorrectionHeldAsync(CancellationToken cancellationToken)
     {
         var entered = Interlocked.Exchange(ref pendingEntry, null);
         if (entered is null || release is null)

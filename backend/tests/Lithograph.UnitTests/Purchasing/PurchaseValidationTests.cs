@@ -156,6 +156,24 @@ public sealed class PurchaseValidationTests
         Assert.Equal(PurchaseValidation.Fingerprint(first), PurchaseValidation.Fingerprint(first));
     }
 
+    [Fact]
+    public void NormalizeCorrection_KeepsUnresolvedTaxDistinctFromConfirmedZero()
+    {
+        var purchaseId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        var unresolved = PurchaseValidation.NormalizeCorrection(purchaseId, new PurchaseCorrectionInput("80", PurchaseRules.Unconfirmed, null, "Supplier revised the invoice.", 0));
+        Assert.Null(unresolved.RecoverableAmount);
+        Assert.Equal(80m, unresolved.ActualCost);
+
+        var zero = PurchaseValidation.NormalizeCorrection(purchaseId, new PurchaseCorrectionInput("80", PurchaseRules.Confirmed, "0", "None of this tax is recoverable.", 1));
+        Assert.Equal(0m, zero.RecoverableAmount);
+        Assert.Equal(80m, zero.ActualCost);
+
+        var above = Assert.Throws<RequestException>(() => PurchaseValidation.NormalizeCorrection(
+            purchaseId,
+            new PurchaseCorrectionInput("80", PurchaseRules.Confirmed, "81", "Too much tax.", 1)));
+        Assert.True(above.Errors!.ContainsKey("recoverableAmount"));
+    }
+
     private static string IndependentProduct(string left, string right)
     {
         var (leftDigits, leftScale) = Scaled(left);

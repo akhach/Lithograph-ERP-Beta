@@ -28,6 +28,18 @@ public interface IFinanceAdministration
         CancellationToken cancellationToken = default);
 
     Task<SupplierPayableRead?> ReadSupplierPayableAsync(Guid purchaseId, CancellationToken cancellationToken = default);
+
+    Task AdjustSupplierPayableAsync(
+        ICommandContext context,
+        Caller actor,
+        Guid purchaseId,
+        Guid correctionId,
+        decimal delta,
+        string reason,
+        Guid idempotencyKey,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyDictionary<Guid, decimal>> ReadCorrectionDeltasAsync(Guid purchaseId, CancellationToken cancellationToken = default);
 }
 
 public sealed record SupplierPayableRead(Guid ObligationId, decimal Amount, string Currency);

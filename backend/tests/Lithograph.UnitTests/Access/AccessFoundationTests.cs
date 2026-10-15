@@ -146,12 +146,14 @@ public sealed class AccessModelTests
                 $"company.profile.{nameof(CompanyProfile.LogoFileId)}->files.stored_files",
                 $"files.stored_files.{nameof(StoredFile.UploadedByUserId)}->access.users",
                 $"finance.obligation_adjustments.{nameof(ObligationAdjustment.ActorUserId)}->access.users",
+                $"finance.obligation_adjustments.{nameof(ObligationAdjustment.CorrectionId)}->purchasing.purchase_corrections",
                 $"finance.obligation_adjustments.{nameof(ObligationAdjustment.PriceVersionId)}->work.agreed_price_versions",
                 $"people.employees.{nameof(Employee.UserId)}->access.users",
                 $"platform.idempotency_records.{nameof(IdempotencyRecord.ActorUserId)}->access.users",
                 $"purchasing.cost_allocation_revisions.{nameof(CostAllocationRevision.ActorUserId)}->access.users",
                 $"purchasing.cost_allocations.{nameof(CostAllocation.OrderId)}->work.orders",
                 $"purchasing.cost_allocations.{nameof(CostAllocation.ProjectId)}->work.projects",
+                $"purchasing.purchase_corrections.{nameof(PurchaseCorrection.ActorUserId)}->access.users",
                 $"purchasing.purchases.{nameof(Purchase.ActorUserId)}->access.users",
                 $"purchasing.purchases.{nameof(Purchase.SupplierId)}->partners.companies",
                 $"purchasing.supplier_quotations.{nameof(SupplierQuotation.CatalogItemId)}->catalog.catalog_items",
@@ -186,7 +188,7 @@ public sealed class AccessModelTests
         Assert.DoesNotContain(typeof(ChecklistAssignment).GetProperties(), property => property.PropertyType == typeof(Employee) || property.PropertyType == typeof(ChecklistItem));
         Assert.DoesNotContain(typeof(ChecklistItem).GetProperties(), property => property.PropertyType == typeof(WorkOrder) || property.PropertyType == typeof(ChecklistItem));
         Assert.DoesNotContain(typeof(AgreedPriceVersion).GetProperties(), property => property.PropertyType == typeof(UserAccount) || property.PropertyType == typeof(WorkOrder));
-        Assert.DoesNotContain(typeof(ObligationAdjustment).GetProperties(), property => property.PropertyType == typeof(UserAccount) || property.PropertyType == typeof(AgreedPriceVersion) || property.PropertyType == typeof(Obligation));
+        Assert.DoesNotContain(typeof(ObligationAdjustment).GetProperties(), property => property.PropertyType == typeof(UserAccount) || property.PropertyType == typeof(AgreedPriceVersion) || property.PropertyType == typeof(Obligation) || property.PropertyType == typeof(PurchaseCorrection));
     }
 
     [Fact]

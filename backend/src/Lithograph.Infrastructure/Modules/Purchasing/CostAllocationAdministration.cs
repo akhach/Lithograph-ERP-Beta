@@ -48,7 +48,7 @@ public sealed class CostAllocationAdministration(LithographDbContext db) : ICost
 
         await context.AcquireAsync(PurchasingAdvisoryLocks.CostAllocation(draft.PurchaseId), cancellationToken);
 
-        var purchase = await db.Purchases.AsNoTracking().SingleAsync(row => row.Id == draft.PurchaseId, cancellationToken);
+        var currentCost = await PurchaseFigures.CurrentAsync(db, draft.PurchaseId, cancellationToken);
         var sequence = await AllocationSet.SequenceAsync(db, draft.PurchaseId, cancellationToken);
         if (sequence != draft.ExpectedSequence)
         {
@@ -77,7 +77,7 @@ public sealed class CostAllocationAdministration(LithographDbContext db) : ICost
             sum += line.Amount;
         }
 
-        if (sum > purchase.ActualCost)
+        if (sum > currentCost.ActualCost)
         {
             throw RequestException.Validation("lines", "Allocations cannot exceed the actual cost.");
         }

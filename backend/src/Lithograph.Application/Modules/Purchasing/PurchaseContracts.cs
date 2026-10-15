@@ -92,7 +92,58 @@ public sealed record PurchaseRecord(
     DateTimeOffset RecordedAt,
     int AllocationSequence,
     string AllocatedAmount,
-    IReadOnlyList<PurchaseAllocationResponse> Allocations);
+    IReadOnlyList<PurchaseAllocationResponse> Allocations,
+    int CorrectionSequence,
+    string OriginalSupplierTotal,
+    string OriginalTaxState,
+    string? OriginalRecoverableAmount,
+    string OriginalActualCost,
+    IReadOnlyList<PurchaseCorrectionResponse> Corrections);
+
+public sealed record PurchaseCorrectionResponse(
+    Guid Id,
+    int Sequence,
+    string SupplierTotal,
+    string PreviousSupplierTotal,
+    string TaxState,
+    string PreviousTaxState,
+    string? RecoverableAmount,
+    string? PreviousRecoverableAmount,
+    string ActualCost,
+    string PreviousActualCost,
+    string? PayableDelta,
+    string Reason,
+    DateTimeOffset RecordedAt);
+
+public sealed record PurchaseCorrectionInput(
+    string? SupplierTotal,
+    string? TaxState,
+    string? RecoverableAmount,
+    string? Reason,
+    int ExpectedSequence);
+
+public sealed record PurchaseCorrectionDraft(
+    Guid PurchaseId,
+    decimal SupplierTotal,
+    string TaxState,
+    decimal? RecoverableAmount,
+    decimal ActualCost,
+    string Reason,
+    int ExpectedSequence);
+
+public sealed record RecordedPurchaseCorrection(Guid CorrectionId, decimal PayableDelta, string Reason);
+
+public interface IPurchaseCorrections
+{
+    Task<RecordedPurchaseCorrection> CorrectAsync(
+        ICommandContext context,
+        Caller actor,
+        PurchaseCorrectionDraft draft,
+        Guid idempotencyKey,
+        CancellationToken cancellationToken = default);
+
+    Task<Guid?> FindPurchaseIdAsync(Guid correctionId, CancellationToken cancellationToken = default);
+}
 
 public sealed record AllocationLineInput(
     Guid? AllocationId,
@@ -177,4 +228,10 @@ public sealed record PurchaseDetailResponse(
     PurchasePayableResponse Payable,
     int AllocationSequence,
     string AllocatedAmount,
-    IReadOnlyList<PurchaseAllocationResponse> Allocations);
+    IReadOnlyList<PurchaseAllocationResponse> Allocations,
+    int CorrectionSequence,
+    string OriginalSupplierTotal,
+    string OriginalTaxState,
+    string? OriginalRecoverableAmount,
+    string OriginalActualCost,
+    IReadOnlyList<PurchaseCorrectionResponse> Corrections);

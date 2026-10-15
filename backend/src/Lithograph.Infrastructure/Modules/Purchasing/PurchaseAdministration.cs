@@ -1,4 +1,3 @@
-using System.Data;
 using Lithograph.Application.Coordination;
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
@@ -11,7 +10,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Lithograph.Infrastructure.Modules.Purchasing;
 
-public sealed class PurchaseAdministration(LithographDbContext db, IPurchaseAllocationReadFault allocationReads) : IPurchaseRecords
+public sealed class PurchaseAdministration(
+    LithographDbContext db,
+    ICommandRunner runner,
+    IPurchaseAllocationReadFault allocationReads) : IPurchaseRecords
 {
     public async Task<Guid> CreateAsync(
         ICommandContext context,
@@ -76,50 +78,62 @@ public sealed class PurchaseAdministration(LithographDbContext db, IPurchaseAllo
     {
         RequireRead(actor);
         var list = PurchasingValidation.CleanPage(search, page, pageSize);
-        var filtered =
-            from purchase in db.Purchases.AsNoTracking()
-            join supplier in db.PartnerCompanies.AsNoTracking() on purchase.SupplierId equals supplier.Id
-            select new { purchase, supplier };
-        if (list.Pattern is not null)
-        {
-            var pattern = list.Pattern;
-            filtered = filtered.Where(row => EF.Functions.ILike(row.supplier.Name, pattern, "\\"));
-        }
-
-        var total = await filtered.CountAsync(cancellationToken);
-        var rows = await filtered
-            .OrderByDescending(row => row.purchase.PurchasedOn)
-            .ThenByDescending(row => row.purchase.RecordedAt)
-            .ThenBy(row => row.purchase.Id)
-            .Skip((list.Page - 1) * list.PageSize)
-            .Take(list.PageSize)
-            .Select(row => new
+        return await runner.ReadSnapshotAsync(
+            async token =>
             {
-                row.purchase.Id,
-                row.supplier.Name,
-                row.supplier.IsActive,
-                row.purchase.PurchasedOn,
-                row.purchase.SupplierTotal,
-                row.purchase.ActualCost,
-                row.purchase.TaxState,
-                row.purchase.RecoverableAmount,
-            })
-            .ToListAsync(cancellationToken);
-        var allocated = await AllocatedTotalsAsync(rows.Select(row => row.Id).ToArray(), cancellationToken);
-        return new PurchasingPage<PurchaseSummaryResponse>(
-            rows.Select(row => new PurchaseSummaryResponse(
-                row.Id,
-                row.Name,
-                row.IsActive,
-                row.PurchasedOn,
-                PurchaseValidation.FormatWhole(row.SupplierTotal),
-                PurchaseValidation.FormatWhole(row.ActualCost),
-                row.TaxState,
-                row.RecoverableAmount is decimal recoverable ? PurchaseValidation.FormatWhole(recoverable) : null,
-                PurchaseValidation.FormatWhole(row.ActualCost - allocated.GetValueOrDefault(row.Id)))).ToArray(),
-            list.Page,
-            list.PageSize,
-            total);
+                var filtered =
+                    from purchase in db.Purchases.AsNoTracking()
+                    join supplier in db.PartnerCompanies.AsNoTracking() on purchase.SupplierId equals supplier.Id
+                    select new { purchase, supplier };
+                if (list.Pattern is not null)
+                {
+                    var pattern = list.Pattern;
+                    filtered = filtered.Where(row => EF.Functions.ILike(row.supplier.Name, pattern, "\\"));
+                }
+
+                var total = await filtered.CountAsync(token);
+                var rows = await filtered
+                    .OrderByDescending(row => row.purchase.PurchasedOn)
+                    .ThenByDescending(row => row.purchase.RecordedAt)
+                    .ThenBy(row => row.purchase.Id)
+                    .Skip((list.Page - 1) * list.PageSize)
+                    .Take(list.PageSize)
+                    .Select(row => new
+                    {
+                        row.purchase.Id,
+                        row.supplier.Name,
+                        row.supplier.IsActive,
+                        row.purchase.PurchasedOn,
+                        row.purchase.SupplierTotal,
+                        row.purchase.ActualCost,
+                        row.purchase.TaxState,
+                        row.purchase.RecoverableAmount,
+                    })
+                    .ToListAsync(token);
+                var latest = await PurchaseFigures.LatestAsync(db, rows.Select(row => row.Id).ToArray(), token);
+                var allocated = await AllocatedTotalsAsync(rows.Select(row => row.Id).ToArray(), token);
+                return new PurchasingPage<PurchaseSummaryResponse>(
+                    rows.Select(row =>
+                    {
+                        var figures = latest.TryGetValue(row.Id, out var current)
+                            ? current
+                            : new PurchaseFigures.Snapshot(row.SupplierTotal, row.TaxState, row.RecoverableAmount, row.ActualCost, 0);
+                        return new PurchaseSummaryResponse(
+                            row.Id,
+                            row.Name,
+                            row.IsActive,
+                            row.PurchasedOn,
+                            PurchaseValidation.FormatWhole(figures.SupplierTotal),
+                            PurchaseValidation.FormatWhole(figures.ActualCost),
+                            figures.TaxState,
+                            figures.RecoverableAmount is decimal recoverable ? PurchaseValidation.FormatWhole(recoverable) : null,
+                            PurchaseValidation.FormatWhole(figures.ActualCost - allocated.GetValueOrDefault(row.Id)));
+                    }).ToArray(),
+                    list.Page,
+                    list.PageSize,
+                    total);
+            },
+            cancellationToken);
     }
 
     public async Task<PurchaseRecord> ReadAsync(Guid purchaseId, bool includeWorkLabels, CancellationToken cancellationToken = default)
@@ -138,11 +152,17 @@ public sealed class PurchaseAdministration(LithographDbContext db, IPurchaseAllo
             .Where(line => line.PurchaseId == purchaseId)
             .OrderBy(line => line.SortOrder)
             .ToListAsync(cancellationToken);
+        var corrections = await db.PurchaseCorrections.AsNoTracking()
+            .Where(correction => correction.PurchaseId == purchaseId)
+            .OrderBy(correction => correction.Sequence)
+            .ToListAsync(cancellationToken);
         var (effective, sequence) = await ReadAllocationsAsync(purchaseId, cancellationToken);
         var active = effective.Where(allocation => !allocation.Removed).ToArray();
         var allocated = active.Sum(allocation => allocation.Amount);
         var labels = includeWorkLabels ? await WorkLabelsAsync(active, cancellationToken) : WorkLabels.Empty;
         var sortOrders = lines.ToDictionary(line => line.Id, line => line.SortOrder);
+        var original = PurchaseFigures.FromPurchase(row.purchase);
+        var current = corrections.Count == 0 ? original : PurchaseFigures.FromCorrection(corrections[^1]);
         return new PurchaseRecord(
             row.purchase.Id,
             row.purchase.SupplierId,
@@ -150,11 +170,11 @@ public sealed class PurchaseAdministration(LithographDbContext db, IPurchaseAllo
             row.supplier.IsActive,
             row.purchase.PurchasedOn,
             row.purchase.Currency,
-            PurchaseValidation.FormatWhole(row.purchase.SupplierTotal),
-            row.purchase.TaxState,
-            row.purchase.RecoverableAmount is decimal recoverable ? PurchaseValidation.FormatWhole(recoverable) : null,
-            PurchaseValidation.FormatWhole(row.purchase.ActualCost),
-            PurchaseValidation.FormatWhole(row.purchase.ActualCost - allocated),
+            PurchaseValidation.FormatWhole(current.SupplierTotal),
+            current.TaxState,
+            FormatOptional(current.RecoverableAmount),
+            PurchaseValidation.FormatWhole(current.ActualCost),
+            PurchaseValidation.FormatWhole(current.ActualCost - allocated),
             lines.Select(line => new PurchaseLineResponse(
                 line.Id,
                 line.SortOrder,
@@ -173,7 +193,13 @@ public sealed class PurchaseAdministration(LithographDbContext db, IPurchaseAllo
                 .OrderBy(allocation => allocation.TargetKind, StringComparer.Ordinal)
                 .ThenBy(allocation => allocation.AllocationId)
                 .Select(allocation => ToAllocation(allocation, labels, sortOrders, includeWorkLabels))
-                .ToArray());
+                .ToArray(),
+            current.Sequence,
+            PurchaseValidation.FormatWhole(original.SupplierTotal),
+            original.TaxState,
+            FormatOptional(original.RecoverableAmount),
+            PurchaseValidation.FormatWhole(original.ActualCost),
+            History(original, corrections));
     }
 
     public async Task<PurchasingPage<SupplierOptionResponse>> ListSuppliersAsync(
@@ -269,13 +295,41 @@ public sealed class PurchaseAdministration(LithographDbContext db, IPurchaseAllo
         Guid purchaseId,
         CancellationToken cancellationToken)
     {
-        // One snapshot: a commit between the row query and the sequence query must not pair the older rows with the newer sequence.
-        await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
         var rows = await AllocationSet.LoadAsync(db, [purchaseId], cancellationToken);
         await allocationReads.AfterAllocationsLoadedAsync(cancellationToken);
         var sequence = await AllocationSet.SequenceAsync(db, purchaseId, cancellationToken);
-        await snapshot.CommitAsync(cancellationToken);
         return (rows, sequence);
+    }
+
+    private static string? FormatOptional(decimal? amount) =>
+        amount is decimal value ? PurchaseValidation.FormatWhole(value) : null;
+
+    private static PurchaseCorrectionResponse[] History(PurchaseFigures.Snapshot original, IReadOnlyList<PurchaseCorrection> corrections)
+    {
+        var previous = original;
+        var history = new PurchaseCorrectionResponse[corrections.Count];
+        for (var index = 0; index < corrections.Count; index++)
+        {
+            var correction = corrections[index];
+            var current = PurchaseFigures.FromCorrection(correction);
+            history[index] = new PurchaseCorrectionResponse(
+                correction.Id,
+                correction.Sequence,
+                PurchaseValidation.FormatWhole(current.SupplierTotal),
+                PurchaseValidation.FormatWhole(previous.SupplierTotal),
+                current.TaxState,
+                previous.TaxState,
+                FormatOptional(current.RecoverableAmount),
+                FormatOptional(previous.RecoverableAmount),
+                PurchaseValidation.FormatWhole(current.ActualCost),
+                PurchaseValidation.FormatWhole(previous.ActualCost),
+                null,
+                correction.Reason,
+                correction.RecordedAt);
+            previous = current;
+        }
+
+        return history;
     }
 
     private async Task<Dictionary<Guid, decimal>> AllocatedTotalsAsync(IReadOnlyCollection<Guid> purchaseIds, CancellationToken cancellationToken)

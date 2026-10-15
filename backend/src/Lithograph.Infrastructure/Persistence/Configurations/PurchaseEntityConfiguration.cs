@@ -96,3 +96,47 @@ public sealed class PurchaseLineConfiguration : IEntityTypeConfiguration<Purchas
             .HasConstraintName("purchasing_purchase_lines_purchase_id_fkey");
     }
 }
+
+public sealed class PurchaseCorrectionConfiguration : IEntityTypeConfiguration<PurchaseCorrection>
+{
+    public void Configure(EntityTypeBuilder<PurchaseCorrection> entity)
+    {
+        entity.ToTable("purchase_corrections", LithographSchema.Purchasing, table =>
+        {
+            table.HasCheckConstraint("purchasing_purchase_corrections_sequence_ck", "sequence > 0");
+            table.HasCheckConstraint(
+                "purchasing_purchase_corrections_supplier_total_ck",
+                "supplier_total = trunc(supplier_total) AND supplier_total BETWEEN 1 AND 999999999999");
+            table.HasCheckConstraint(
+                "purchasing_purchase_corrections_actual_cost_ck",
+                "actual_cost = trunc(actual_cost) AND actual_cost BETWEEN 0 AND supplier_total");
+            table.HasCheckConstraint(
+                "purchasing_purchase_corrections_tax_ck",
+                "(tax_state = 'unconfirmed' AND recoverable_amount IS NULL AND actual_cost = supplier_total) OR (tax_state = 'confirmed' AND recoverable_amount IS NOT NULL AND recoverable_amount = trunc(recoverable_amount) AND recoverable_amount BETWEEN 0 AND supplier_total AND actual_cost = supplier_total - recoverable_amount)");
+            table.HasCheckConstraint("purchasing_purchase_corrections_reason_ck", "char_length(reason) BETWEEN 1 AND 500");
+        });
+        entity.HasKey(correction => correction.Id);
+        entity.Property(correction => correction.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(correction => correction.PurchaseId).HasColumnName("purchase_id");
+        entity.Property(correction => correction.Sequence).HasColumnName("sequence");
+        entity.Property(correction => correction.SupplierTotal).HasColumnName("supplier_total").HasColumnType("numeric(18,2)");
+        entity.Property(correction => correction.TaxState).HasColumnName("tax_state").HasMaxLength(20).IsRequired();
+        entity.Property(correction => correction.RecoverableAmount).HasColumnName("recoverable_amount").HasColumnType("numeric(18,2)");
+        entity.Property(correction => correction.ActualCost).HasColumnName("actual_cost").HasColumnType("numeric(18,2)");
+        entity.Property(correction => correction.Reason).HasColumnName("reason").HasMaxLength(500).IsRequired();
+        entity.Property(correction => correction.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(correction => correction.IdempotencyKey).HasColumnName("idempotency_key");
+        entity.Property(correction => correction.RecordedAt).HasColumnName("recorded_at");
+        entity.HasIndex(correction => new { correction.PurchaseId, correction.Sequence })
+            .IsUnique()
+            .HasDatabaseName("purchasing_purchase_corrections_purchase_sequence_uq");
+        entity.HasIndex(correction => new { correction.ActorUserId, correction.IdempotencyKey })
+            .IsUnique()
+            .HasDatabaseName("purchasing_purchase_corrections_actor_key_uq");
+        entity.HasOne<Purchase>()
+            .WithMany()
+            .HasForeignKey(correction => correction.PurchaseId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("purchasing_purchase_corrections_purchase_id_fkey");
+    }
+}

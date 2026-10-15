@@ -261,6 +261,18 @@ public static class CrossModuleForeignKeys
             .HasForeignKey(purchase => purchase.ActorUserId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("purchasing_purchases_actor_user_id_fkey");
+        modelBuilder.Entity<PurchaseCorrection>()
+            .HasOne<UserAccount>()
+            .WithMany()
+            .HasForeignKey(correction => correction.ActorUserId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("purchasing_purchase_corrections_actor_user_id_fkey");
+        modelBuilder.Entity<ObligationAdjustment>()
+            .HasOne<PurchaseCorrection>()
+            .WithMany()
+            .HasForeignKey(adjustment => adjustment.CorrectionId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_obligation_adjustments_correction_id_fkey");
         modelBuilder.Entity<CostAllocationRevision>()
             .HasOne<UserAccount>()
             .WithMany()

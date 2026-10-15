@@ -48,6 +48,8 @@ public sealed class ObligationAdjustment : IImmutablePosting
 
     public Guid? PriceVersionId { get; set; }
 
+    public Guid? CorrectionId { get; set; }
+
     public Guid ActorUserId { get; set; }
 
     public DateTimeOffset AdjustedAt { get; set; }

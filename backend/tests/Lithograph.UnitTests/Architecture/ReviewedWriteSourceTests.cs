@@ -26,6 +26,8 @@ public sealed class ReviewedWriteSourceTests
 
     private static readonly (string FileSuffix, string Method, string Token)[] Allowed =
     [
+        ("Platform/CommandRunner.cs", "ReadSnapshotAsync", ".BeginTransactionAsync"),
+        ("Platform/CommandRunner.cs", "ReadSnapshotAsync", ".CommitAsync("),
         ("Platform/CommandRunner.cs", "RunAsync", ".BeginTransactionAsync"),
         ("Platform/CommandRunner.cs", "RunAsync", ".CommitAsync("),
         ("Platform/CommandRunner.cs", "RollbackAsync", ".RollbackAsync("),

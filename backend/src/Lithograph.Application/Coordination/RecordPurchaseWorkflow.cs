@@ -106,43 +106,61 @@ public sealed class RecordPurchaseWorkflow(
         return detail;
     }
 
-    private async Task<PurchaseDetailResponse> ComposeAsync(Guid purchaseId, bool includeWorkLabels, CancellationToken cancellationToken)
-    {
-        PurchaseRecord record;
-        try
-        {
-            record = await purchases.ReadAsync(purchaseId, includeWorkLabels, cancellationToken);
-        }
-        catch (RequestException exception) when (exception.Code == ErrorCodes.NotFound)
-        {
-            throw NotMatched();
-        }
+    private Task<PurchaseDetailResponse> ComposeAsync(Guid purchaseId, bool includeWorkLabels, CancellationToken cancellationToken) =>
+        runner.ReadSnapshotAsync(
+            async token =>
+            {
+                PurchaseRecord record;
+                try
+                {
+                    record = await purchases.ReadAsync(purchaseId, includeWorkLabels, token);
+                }
+                catch (RequestException exception) when (exception.Code == ErrorCodes.NotFound)
+                {
+                    throw NotMatched();
+                }
 
-        var payable = await finance.ReadSupplierPayableAsync(purchaseId, cancellationToken);
-        if (payable is null)
-        {
-            throw NotMatched();
-        }
+                var payable = await finance.ReadSupplierPayableAsync(purchaseId, token);
+                if (payable is null)
+                {
+                    throw NotMatched();
+                }
 
-        return new PurchaseDetailResponse(
-            record.Id,
-            record.SupplierId,
-            record.SupplierName,
-            record.SupplierActive,
-            record.PurchasedOn,
-            record.Currency,
-            record.SupplierTotal,
-            record.TaxState,
-            record.RecoverableAmount,
-            record.ActualCost,
-            record.UnallocatedAmount,
-            record.Lines,
-            record.RecordedAt,
-            new PurchasePayableResponse(payable.ObligationId, PurchaseValidation.FormatWhole(payable.Amount), payable.Currency),
-            record.AllocationSequence,
-            record.AllocatedAmount,
-            record.Allocations);
-    }
+                var deltas = await finance.ReadCorrectionDeltasAsync(purchaseId, token);
+                var corrections = record.Corrections
+                    .Select(correction => correction with
+                    {
+                        PayableDelta = deltas.TryGetValue(correction.Id, out var delta)
+                            ? PurchaseValidation.FormatWhole(delta)
+                            : null,
+                    })
+                    .ToArray();
+                return new PurchaseDetailResponse(
+                    record.Id,
+                    record.SupplierId,
+                    record.SupplierName,
+                    record.SupplierActive,
+                    record.PurchasedOn,
+                    record.Currency,
+                    record.SupplierTotal,
+                    record.TaxState,
+                    record.RecoverableAmount,
+                    record.ActualCost,
+                    record.UnallocatedAmount,
+                    record.Lines,
+                    record.RecordedAt,
+                    new PurchasePayableResponse(payable.ObligationId, PurchaseValidation.FormatWhole(payable.Amount), payable.Currency),
+                    record.AllocationSequence,
+                    record.AllocatedAmount,
+                    record.Allocations,
+                    record.CorrectionSequence,
+                    record.OriginalSupplierTotal,
+                    record.OriginalTaxState,
+                    record.OriginalRecoverableAmount,
+                    record.OriginalActualCost,
+                    corrections);
+            },
+            cancellationToken);
 
     private async Task RequireConfirmationAuthorityAsync(Caller caller, string taxState, CancellationToken cancellationToken)
     {

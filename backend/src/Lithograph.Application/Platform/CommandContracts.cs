@@ -40,6 +40,11 @@ public interface ICommandRunner
     /// Pending and missing keys return null. Another actor's key is not visible because the actor id is part of the lookup.
     /// </summary>
     Task<CommittedResource?> ReadCommittedResourceAsync(Guid actorUserId, string commandType, Guid key, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Runs a read in one repeatable-read snapshot. The runner begins and commits that transaction.
+    /// </summary>
+    Task<T> ReadSnapshotAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken cancellationToken);
 }
 
 /// <summary>A committed create's resource. No request body or response body is included.</summary>

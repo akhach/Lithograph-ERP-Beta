@@ -1714,6 +1714,10 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("adjusted_at");
 
+                    b.Property<Guid?>("CorrectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("correction_id");
+
                     b.Property<decimal>("Delta")
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("delta");
@@ -1737,6 +1741,11 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnName("reason");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CorrectionId")
+                        .IsUnique()
+                        .HasDatabaseName("finance_obligation_adjustments_correction_uq")
+                        .HasFilter("correction_id IS NOT NULL");
 
                     b.HasIndex("ObligationId");
 
@@ -2346,6 +2355,80 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("purchasing_purchases_supplier_total_ck", "supplier_total = trunc(supplier_total) AND supplier_total BETWEEN 1 AND 999999999999");
 
                             t.HasCheckConstraint("purchasing_purchases_tax_ck", "(tax_state = 'unconfirmed' AND recoverable_amount IS NULL AND actual_cost = supplier_total) OR (tax_state = 'confirmed' AND recoverable_amount IS NOT NULL AND recoverable_amount = trunc(recoverable_amount) AND recoverable_amount BETWEEN 0 AND supplier_total AND actual_cost = supplier_total - recoverable_amount)");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.PurchaseCorrection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<decimal>("ActualCost")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("actual_cost");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<Guid>("PurchaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<decimal?>("RecoverableAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("recoverable_amount");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.Property<decimal>("SupplierTotal")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("supplier_total");
+
+                    b.Property<string>("TaxState")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tax_state");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("purchasing_purchase_corrections_actor_key_uq");
+
+                    b.HasIndex("PurchaseId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("purchasing_purchase_corrections_purchase_sequence_uq");
+
+                    b.ToTable("purchase_corrections", "purchasing", t =>
+                        {
+                            t.HasCheckConstraint("purchasing_purchase_corrections_actual_cost_ck", "actual_cost = trunc(actual_cost) AND actual_cost BETWEEN 0 AND supplier_total");
+
+                            t.HasCheckConstraint("purchasing_purchase_corrections_reason_ck", "char_length(reason) BETWEEN 1 AND 500");
+
+                            t.HasCheckConstraint("purchasing_purchase_corrections_sequence_ck", "sequence > 0");
+
+                            t.HasCheckConstraint("purchasing_purchase_corrections_supplier_total_ck", "supplier_total = trunc(supplier_total) AND supplier_total BETWEEN 1 AND 999999999999");
+
+                            t.HasCheckConstraint("purchasing_purchase_corrections_tax_ck", "(tax_state = 'unconfirmed' AND recoverable_amount IS NULL AND actual_cost = supplier_total) OR (tax_state = 'confirmed' AND recoverable_amount IS NOT NULL AND recoverable_amount = trunc(recoverable_amount) AND recoverable_amount BETWEEN 0 AND supplier_total AND actual_cost = supplier_total - recoverable_amount)");
                         });
                 });
 
@@ -3632,6 +3715,12 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasConstraintName("finance_obligation_adjustments_actor_user_id_fkey");
 
+                    b.HasOne("Lithograph.Domain.Modules.Purchasing.PurchaseCorrection", null)
+                        .WithMany()
+                        .HasForeignKey("CorrectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("finance_obligation_adjustments_correction_id_fkey");
+
                     b.HasOne("Lithograph.Domain.Modules.Finance.Obligation", null)
                         .WithMany()
                         .HasForeignKey("ObligationId")
@@ -3761,6 +3850,23 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("purchasing_purchases_supplier_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.PurchaseCorrection", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_purchase_corrections_actor_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Purchasing.Purchase", null)
+                        .WithMany()
+                        .HasForeignKey("PurchaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_purchase_corrections_purchase_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.PurchaseLine", b =>

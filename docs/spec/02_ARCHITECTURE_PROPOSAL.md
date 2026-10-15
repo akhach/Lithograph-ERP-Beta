@@ -1,8 +1,10 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.14 — 15 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.15 — 15 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
 
-Revision 2.14: B1b is implemented. It allocates a purchase's actual cost. B1c, B1d, and B2 are not implemented. A-PUR-26 and A-PUR-27 still govern B1c.
+Revision 2.15: B1c is implemented. It appends an immutable purchase correction and adjusts the existing supplier payable only when the supplier total changes. B1d and B2 are not implemented.
+
+Revision 2.14: B1b is implemented. It allocates a purchase's actual cost. B1c, B1d, and B2 were not implemented at that revision. A-PUR-26 and A-PUR-27 govern B1c.
 
 Revision 2.13: B1a is implemented. It records a purchase and one supplier payable. B1b, B1c, and B1d were not implemented at that revision. A-PUR-26 and A-PUR-27 still govern B1c.
 
@@ -410,12 +412,12 @@ Consequences to weigh: per-order revenue reporting (A, C1, C2 have it; B does no
 
 ### 8.6 Purchases and supplier payables
 
-Approved rules: A-PUR-20…29. The mechanism is `modules/purchasing.md`. B1a records the purchase and one supplier payable. B1b allocates that purchase's actual cost. B1c and B1d are not implemented.
+Approved rules: A-PUR-20…29. The mechanism is `modules/purchasing.md`. B1a records the purchase and one supplier payable. B1b allocates that purchase's actual cost. B1c appends a correction. B1d is not implemented.
 
 - *Record purchase* creates the purchase and its payable in one transaction (§4.4). If the payable cannot be created, the purchase is not saved (A-PUR-09).
 - B1 records no payment and no warehouse movement (A-PUR-24). Paid now is M5. When M5 adds it, the movement and its allocation to the payable join that same transaction; a failure leaves nothing (A-PUR-07).
 - Later payments, advance applications and expense-advance settlements are allocations to the payable; they never add cost (A-FIN-13).
-- A purchase correction appends history and a linked payable adjustment (A-PUR-25, A-PUR-26, A-PUR-27). It does not overwrite the original. B1c is not implemented.
+- A purchase correction appends history and a linked payable adjustment when the supplier total changes (A-PUR-25, A-PUR-26, A-PUR-27, A-PUR-29). It does not overwrite the original. B1c is implemented.
 
 ### 8.7 Project cost aggregation without double counting
 

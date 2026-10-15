@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Npgsql;
 using Lithograph.Application.Errors;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Finance;
@@ -137,9 +138,26 @@ public sealed class PurchaseRecordingTests(AccessDatabaseFixture fixture)
         Assert.Equal(3, await db.Obligations.CountAsync(row => row.Kind == FinanceRules.SupplierPayable, TestContext.Current.CancellationToken));
         Assert.Equal(0, await db.Obligations.CountAsync(row => row.Kind == FinanceRules.CustomerReceivable, TestContext.Current.CancellationToken));
         Assert.True(await MissingMoneyTablesAsync(db));
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE purchasing.purchase_lines SET quantity_unit = NULL, price_basis = NULL WHERE purchase_id = {unknown.Id}",
-            TestContext.Current.CancellationToken);
+        await using (var connection = new NpgsqlConnection(fixture.ConnectionString))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using var disable = connection.CreateCommand();
+            disable.CommandText = "ALTER TABLE purchasing.purchase_lines DISABLE TRIGGER purchasing_purchase_lines_seal";
+            await disable.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+            try
+            {
+                await using var update = connection.CreateCommand();
+                update.CommandText = "UPDATE purchasing.purchase_lines SET quantity_unit = NULL, price_basis = NULL WHERE purchase_id = @id";
+                update.Parameters.AddWithValue("id", unknown.Id);
+                await update.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+            }
+            finally
+            {
+                await using var enable = connection.CreateCommand();
+                enable.CommandText = "ALTER TABLE purchasing.purchase_lines ENABLE TRIGGER purchasing_purchase_lines_seal";
+                await enable.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+            }
+        }
         var historical = await director.GetFromJsonAsync<PurchaseDetail>($"/api/purchasing/purchases/{unknown.Id}", TestContext.Current.CancellationToken);
         Assert.All(historical!.Lines, line => Assert.Null(line.QuantityUnit));
         Assert.All(historical.Lines, line => Assert.Null(line.PriceBasis));

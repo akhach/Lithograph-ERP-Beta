@@ -14,6 +14,7 @@ namespace Lithograph.Api.Modules.Purchasing;
 public sealed class PurchasesController(
     RecordPurchaseWorkflow purchases,
     AllocatePurchaseWorkflow allocations,
+    CorrectPurchaseWorkflow corrections,
     IPurchaseRecords records,
     ICallerAccess callers) : ControllerBase
 {
@@ -89,6 +90,34 @@ public sealed class PurchasesController(
     public async Task<PurchaseDetailResponse> ResolveAllocation(Guid idempotencyKey, CancellationToken cancellationToken) =>
         await allocations.ResolveAsync(await RequireCallerAsync(cancellationToken), idempotencyKey, cancellationToken);
 
+    [HttpGet("correction-recoveries/{idempotencyKey:guid}")]
+    [Authorize]
+    public async Task<PurchaseDetailResponse> ResolveCorrection(Guid idempotencyKey, CancellationToken cancellationToken) =>
+        await corrections.ResolveAsync(await RequireCallerAsync(cancellationToken), idempotencyKey, cancellationToken);
+
+    [HttpPost("{purchaseId:guid}/corrections")]
+    [Authorize]
+    public async Task<PurchaseDetailResponse> Correct(Guid purchaseId, [FromBody] CorrectionBody request, CancellationToken cancellationToken)
+    {
+        if (request.IdempotencyKey is not Guid idempotencyKey || idempotencyKey == Guid.Empty)
+        {
+            throw RequestException.Validation("idempotencyKey", "Enter an idempotency key.");
+        }
+
+        return await corrections.CorrectAsync(
+            await RequireCallerAsync(cancellationToken),
+            PurchaseValidation.NormalizeCorrection(
+                purchaseId,
+                new PurchaseCorrectionInput(
+                    request.SupplierTotal,
+                    request.TaxState,
+                    request.RecoverableAmount,
+                    request.Reason,
+                    request.ExpectedSequence)),
+            idempotencyKey,
+            cancellationToken);
+    }
+
     [HttpPost("{purchaseId:guid}/allocations")]
     [Authorize(Policy = PermissionCatalog.AllocatePurchaseCostsCode)]
     public async Task<PurchaseDetailResponse> Allocate(Guid purchaseId, [FromBody] AllocationBody request, CancellationToken cancellationToken)
@@ -150,6 +179,21 @@ public sealed class PurchasesController(
         public bool ConfirmDiscrepancy { get; set; }
 
         public string? DiscrepancyReason { get; set; }
+    }
+
+    public sealed class CorrectionBody
+    {
+        public string? SupplierTotal { get; set; }
+
+        public string? TaxState { get; set; }
+
+        public string? RecoverableAmount { get; set; }
+
+        public string? Reason { get; set; }
+
+        public int ExpectedSequence { get; set; }
+
+        public Guid? IdempotencyKey { get; set; }
     }
 
     public sealed class AllocationBody

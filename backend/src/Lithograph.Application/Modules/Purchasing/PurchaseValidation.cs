@@ -94,6 +94,50 @@ public static class PurchaseValidation
     public static IdempotencyScope Scope(Guid actorUserId, Guid idempotencyKey, PurchaseDraft draft) =>
         new(actorUserId, PurchaseRules.RecordCommand, idempotencyKey, Fingerprint(draft), IdempotencyRecord.Financial);
 
+    public static PurchaseCorrectionDraft NormalizeCorrection(Guid purchaseId, PurchaseCorrectionInput input)
+    {
+        if (purchaseId == Guid.Empty)
+        {
+            throw RequestException.Validation("purchaseId", "Choose a purchase.");
+        }
+
+        if (input.ExpectedSequence < 0)
+        {
+            throw RequestException.Validation("expectedSequence", "The purchase changed. Reload it and try again.");
+        }
+
+        var supplierTotal = ParseWhole(input.SupplierTotal, "supplierTotal", allowZero: false, PurchaseRules.WholeAmountMessage);
+        var taxState = CleanTaxState(input.TaxState);
+        var recoverable = CleanRecoverable(taxState, input.RecoverableAmount, supplierTotal);
+        var actualCost = taxState == PurchaseRules.Confirmed ? supplierTotal - recoverable!.Value : supplierTotal;
+        return new PurchaseCorrectionDraft(
+            purchaseId,
+            supplierTotal,
+            taxState,
+            recoverable,
+            actualCost,
+            CleanCorrectionReason(input.Reason),
+            input.ExpectedSequence);
+    }
+
+    public static string CorrectionFingerprint(PurchaseCorrectionDraft draft)
+    {
+        var fields = new Dictionary<string, string?>
+        {
+            ["purchaseId"] = draft.PurchaseId.ToString("D"),
+            ["supplierTotal"] = FormatWhole(draft.SupplierTotal),
+            ["taxState"] = draft.TaxState,
+            ["recoverableAmount"] = draft.RecoverableAmount is decimal recoverable ? FormatWhole(recoverable) : null,
+            ["actualCost"] = FormatWhole(draft.ActualCost),
+            ["reason"] = draft.Reason,
+            ["expectedSequence"] = draft.ExpectedSequence.ToString(CultureInfo.InvariantCulture),
+        };
+        return RequestFingerprint.Of(fields);
+    }
+
+    public static IdempotencyScope CorrectionScope(Guid actorUserId, Guid idempotencyKey, PurchaseCorrectionDraft draft) =>
+        new(actorUserId, PurchaseRules.CorrectCommand, idempotencyKey, CorrectionFingerprint(draft), IdempotencyRecord.Financial);
+
     public static string FormatWhole(decimal amount)
     {
         if (amount != decimal.Truncate(amount))
@@ -198,6 +242,22 @@ public static class PurchaseValidation
         }
 
         return amount;
+    }
+
+    private static string CleanCorrectionReason(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw RequestException.Validation("reason", "Enter the reason for this correction.");
+        }
+
+        var trimmed = value.Trim();
+        if (trimmed.Length > PurchaseRules.ReasonMax || trimmed.Any(char.IsControl))
+        {
+            throw RequestException.Validation("reason", $"Enter a reason up to {PurchaseRules.ReasonMax} characters.");
+        }
+
+        return trimmed;
     }
 
     private static string? CleanReason(string? value, bool required, string field)

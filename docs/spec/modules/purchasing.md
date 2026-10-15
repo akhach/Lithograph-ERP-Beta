@@ -1,8 +1,8 @@
 # Purchasing — purchases and actual cost (B1)
 
-Status: Revision 1.4 — 15 October 2026. Business rules are A-PUR-20…29 in `03_DECISION_REGISTER.md`. B1a and B1b are implemented. B1c, B1d, and payments are not this slice. Quotation rules A-PUR-10…19 and calculation rules A-CAL-04 and A-CAL-23 stay as they are. Customer agreed prices stay A-PRC-08 and A-PRC-15…19.
+Status: Revision 1.5 — 15 October 2026. Business rules are A-PUR-20…29 in `03_DECISION_REGISTER.md`. B1a, B1b, and B1c are implemented. B1d and payments are not this slice. Quotation rules A-PUR-10…19 and calculation rules A-CAL-04 and A-CAL-23 stay as they are. Customer agreed prices stay A-PRC-08 and A-PRC-15…19.
 
-Q-45 and Q-46 are A-PUR-26 and A-PUR-27. They govern B1c and are not implemented here. Proportional redistribution, currency conversion, tax-eligibility calculation, and silent rounding are not approved.
+Q-45 and Q-46 are A-PUR-26 and A-PUR-27. B1c implements them. Proportional redistribution, currency conversion, tax-eligibility calculation, and silent rounding are not approved.
 
 ## 1. Checkpoints
 
@@ -12,7 +12,7 @@ The atomic purchase and supplier-payable posting is one checkpoint. It is not sp
 |---|---|---|
 | **B1a** | One purchase, its lines, its tax-confirmation state, its actual cost, and exactly one supplier payable, in one financial command. Compact Purchases list and the shared create/details panel. No payment and no warehouse movement. | A-PUR-28, A-PUR-29. This slice. |
 | **B1b** | Cost allocations against that purchase's actual cost, including an unallocated remainder. | B1a. Implemented. |
-| **B1c** | An immutable purchase correction and the linked payable adjustment. A later recoverable-tax confirmation uses this same history (A-PUR-26, A-PUR-27). | B1a. Not this slice. |
+| **B1c** | An immutable purchase correction and the linked payable adjustment. A later recoverable-tax confirmation uses this same history (A-PUR-26, A-PUR-27). | B1a. Implemented. |
 | **B1d** | An optional supplier-price version sourced from the purchase, with its amount and price basis stored explicitly. | B1a, A-PUR-29. Not this slice. |
 
 B2 waits for B1b. M5 adds Paid now (A-PUR-07). B1 does not.
@@ -68,9 +68,9 @@ Cancelled and finished work can receive an allocation. The allocation does not c
 
 `CorrectPurchaseWorkflow` calls `Purchasing.CorrectPurchase`, then `Finance.AdjustSupplierPayable` when the supplier total changes. Command type `purchasing.correct_purchase`, class `financial`.
 
-The correction row is appended. The original purchase and its original lines stay. The payable adjustment equals the new supplier total minus the previous supplier total and links to the correction. A tax-only correction has a zero payable delta and still writes the purchase-history row, so the confirmed amount is not an invisible edit.
+The correction row is appended. The original purchase and its original lines stay. The payable adjustment equals the new supplier total minus the previous supplier total and links to the correction. A tax-only correction writes the purchase-history row and no payable adjustment, so the confirmed amount is not an invisible edit.
 
-A-PUR-26 and A-PUR-27 govern this checkpoint. B1c is not part of B1a. The design must not scale allocations, delete them, or reduce them because a confirmation or a correction changed actual cost.
+A-PUR-26 and A-PUR-27 govern this checkpoint. B1c is implemented. It is not part of B1a. The design must not scale allocations, delete them, or reduce them because a confirmation or a correction changed actual cost.
 
 A later confirmation is the same correction history with an unchanged supplier total. It is not a second kind of editable field on the original row.
 
@@ -109,4 +109,4 @@ The tax state uses two labels: "Recoverable tax not confirmed" and "Recoverable 
 
 ## 10. Approved follow-on rules
 
-A-PUR-26…29 are the decisions. B1a implements recording under A-PUR-28 and A-PUR-29. B1b implements allocations under A-PUR-06, A-PUR-23, A-PUR-28, and A-PUR-29. Neither implements A-PUR-26 or A-PUR-27; those govern B1c.
+A-PUR-26…29 are the decisions. B1a implements recording under A-PUR-28 and A-PUR-29. B1b implements allocations under A-PUR-06, A-PUR-23, A-PUR-28, and A-PUR-29. B1c implements corrections under A-PUR-25, A-PUR-26, A-PUR-27, A-PUR-28, and A-PUR-29. B1d is not implemented.

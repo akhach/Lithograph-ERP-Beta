@@ -15,6 +15,7 @@ import {
   viewActualCostPermission,
   type AllocationSave,
   type PurchaseClient,
+  type PurchaseCorrectionInput,
   type PurchaseCreate,
   type PurchaseDetail,
 } from './purchaseClient';
@@ -50,6 +51,12 @@ const posted: PurchaseDetail = {
   allocationSequence: 0,
   allocatedAmount: '0',
   allocations: [],
+  correctionSequence: 0,
+  originalSupplierTotal: '120000',
+  originalTaxState: 'unconfirmed',
+  originalRecoverableAmount: null,
+  originalActualCost: '120000',
+  corrections: [],
   lines: [
     {
       id: 'line-1',
@@ -88,6 +95,8 @@ function client(create: PurchaseClient['create'] = vi.fn(async () => posted)): P
     listSuppliers: vi.fn(async () => ({ items: [{ id: 'supplier-1', name: 'Board mill', active: true }], page: 1, pageSize: 50, total: 1 })),
     allocate: vi.fn(async () => posted),
     resolveAllocation: vi.fn(async () => posted),
+    correct: vi.fn(async () => posted),
+    resolveCorrection: vi.fn(async () => posted),
     searchTargets: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
   };
 }
@@ -125,7 +134,7 @@ describe('Purchases', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Confirm the difference for line 1' }));
     await user.type(screen.getByRole('textbox', { name: 'Reason for the difference on line 1' }), 'Supplier invoice says 26.');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Purchase totals, tax, and the supplier payable are not edited here.');
+    await screen.findByText('These lines are the original purchase facts. A correction does not change them.');
     expect(bodies[0]?.lines[0]).toMatchObject({
       quantityUnit: 'sheet',
       priceBasis: 'per sheet',
@@ -187,7 +196,7 @@ describe('Purchases', () => {
     expect(screen.getByText('Supplier total: 120,000 AMD')).toBeInTheDocument();
     expect(screen.getByText('Actual cost: 100,000 AMD')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Purchase totals, tax, and the supplier payable are not edited here.');
+    await screen.findByText('These lines are the original purchase facts. A correction does not change them.');
     expect(bodies[0]?.taxState).toBe('confirmed');
     expect(bodies[0]?.recoverableAmount).toBe('20000');
     expect(screen.getByText('Recoverable tax confirmed: 20,000 AMD')).toBeInTheDocument();
@@ -215,7 +224,7 @@ describe('Purchases', () => {
     await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '60000');
     await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '120000');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Purchase totals, tax, and the supplier payable are not edited here.');
+    await screen.findByText('These lines are the original purchase facts. A correction does not change them.');
     expect(bodies[0]?.taxState).toBe('unconfirmed');
     expect(bodies[0]?.recoverableAmount).toBeNull();
   });
@@ -255,7 +264,7 @@ describe('Purchases', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('may still be saving');
     expect(screen.getByRole('button', { name: 'Retry the original save' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Check whether the purchase was recorded' }));
-    await screen.findByText('Purchase totals, tax, and the supplier payable are not edited here.');
+    await screen.findByText('These lines are the original purchase facts. A correction does not change them.');
     expect(api.create).toHaveBeenCalledTimes(1);
     expect(api.resolve).toHaveBeenCalledWith(keys[0]);
   });
@@ -273,7 +282,7 @@ describe('Purchases', () => {
     await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '60000');
     await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '120000');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Purchase totals, tax, and the supplier payable are not edited here.');
+    await screen.findByText('These lines are the original purchase facts. A correction does not change them.');
     expect(api.create).toHaveBeenCalledTimes(1);
     expect(api.resolve).toHaveBeenCalledTimes(1);
   });
@@ -298,7 +307,7 @@ describe('Purchases', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('at most 6 decimal places');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Purchase totals, tax, and the supplier payable are not edited here.');
+    await screen.findByText('These lines are the original purchase facts. A correction does not change them.');
     expect(keys).toHaveLength(2);
     expect(keys[0]).not.toBe(keys[1]);
   });
@@ -485,6 +494,104 @@ describe('Purchases', () => {
       expect(screen.queryByRole('dialog', { name: 'You have unsaved changes' })).not.toBeInTheDocument();
     });
     expect(screen.getByRole('textbox', { name: 'Amount for allocation 1' })).toHaveValue('5');
+  });
+
+  it('lets a Director confirm a correction and keeps the original key after an uncertain response', async () => {
+    const user = userEvent.setup();
+    const keys: string[] = [];
+    const bodies: PurchaseCorrectionInput[] = [];
+    const api = client();
+    api.list = vi.fn(async () => ({
+      items: [{
+        id: 'purchase-1',
+        supplierName: 'Board mill',
+        supplierActive: true,
+        purchasedOn: '2026-10-15',
+        supplierTotal: '120000',
+        actualCost: '120000',
+        taxState: 'unconfirmed',
+        recoverableAmount: null,
+        unallocatedAmount: '120000',
+      }],
+      page: 1,
+      pageSize: 50,
+      total: 1,
+    }));
+    api.correct = vi.fn(async (_id: string, body: PurchaseCorrectionInput, key: string) => {
+      keys.push(key);
+      bodies.push(body);
+      if (keys.length === 1) {
+        throw new ApiRequestError(0, 'UNAVAILABLE', 'The server could not be reached.');
+      }
+      return {
+        ...posted,
+        supplierTotal: '100000',
+        actualCost: '100000',
+        unallocatedAmount: '100000',
+        correctionSequence: 1,
+        corrections: [{
+          id: 'correction-1',
+          sequence: 1,
+          supplierTotal: '100000',
+          previousSupplierTotal: '120000',
+          taxState: 'unconfirmed',
+          previousTaxState: 'unconfirmed',
+          recoverableAmount: null,
+          previousRecoverableAmount: null,
+          actualCost: '100000',
+          previousActualCost: '120000',
+          payableDelta: '-20000',
+          reason: 'Supplier revised the invoice.',
+          recordedAt: '2026-10-15T13:00:00Z',
+        }],
+      };
+    });
+    renderPage(director, api);
+    await user.click(await screen.findByRole('button', { name: 'Board mill' }));
+    expect(await screen.findByText('Original purchase lines')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Correct purchase' }));
+    const total = screen.getByRole('textbox', { name: 'Proposed supplier total' });
+    await user.clear(total);
+    await user.type(total, '100000');
+    await user.type(screen.getByRole('textbox', { name: 'Correction reason' }), 'Supplier revised the invoice.');
+    expect(screen.getByText('Payable change: decreases by 20,000 AMD')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel correction' })).toHaveClass('MuiButton-outlined');
+    await user.click(screen.getByRole('button', { name: 'Confirm correction' }));
+    await user.click(screen.getByRole('button', { name: 'Post this correction' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('may still be saving');
+    await user.click(screen.getByRole('button', { name: 'Retry the original correction' }));
+    expect(await screen.findByText(/Correction 1: supplier total/)).toBeInTheDocument();
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+    expect(bodies[0]?.expectedSequence).toBe(0);
+    expect(bodies[0]?.supplierTotal).toBe('100000');
+    expect(bodies[0]?.reason).toBe('Supplier revised the invoice.');
+    expect(bodies[1]).toEqual(bodies[0]);
+  });
+
+  it('hides purchase correction from a user who is not a Director', async () => {
+    const user = userEvent.setup();
+    const api = client();
+    api.list = vi.fn(async () => ({
+      items: [{
+        id: 'purchase-1',
+        supplierName: 'Board mill',
+        supplierActive: true,
+        purchasedOn: '2026-10-15',
+        supplierTotal: '120000',
+        actualCost: '120000',
+        taxState: 'unconfirmed',
+        recoverableAmount: null,
+        unallocatedAmount: '120000',
+      }],
+      page: 1,
+      pageSize: 50,
+      total: 1,
+    }));
+    renderPage(recorder, api);
+    await user.click(await screen.findByRole('button', { name: 'Board mill' }));
+    expect(await screen.findByText('Original purchase lines')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Correct purchase' })).not.toBeInTheDocument();
   });
 });
 
