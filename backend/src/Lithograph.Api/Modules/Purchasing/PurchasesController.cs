@@ -11,7 +11,11 @@ namespace Lithograph.Api.Modules.Purchasing;
 
 [ApiController]
 [Route("api/purchasing/purchases")]
-public sealed class PurchasesController(RecordPurchaseWorkflow purchases, IPurchaseRecords records, ICallerAccess callers) : ControllerBase
+public sealed class PurchasesController(
+    RecordPurchaseWorkflow purchases,
+    AllocatePurchaseWorkflow allocations,
+    IPurchaseRecords records,
+    ICallerAccess callers) : ControllerBase
 {
     [HttpGet]
     [Authorize(Policy = PurchasingPolicies.ReadPurchases)]
@@ -70,6 +74,46 @@ public sealed class PurchasesController(RecordPurchaseWorkflow purchases, IPurch
             cancellationToken);
     }
 
+    [HttpGet("allocation-targets")]
+    [Authorize(Policy = PermissionCatalog.AllocatePurchaseCostsCode)]
+    public async Task<PurchasingPage<AllocationTargetOption>> Targets(
+        [FromQuery] string? kind,
+        [FromQuery] string? search,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken cancellationToken = default) =>
+        await allocations.SearchAsync(await RequireCallerAsync(cancellationToken), kind, search, page, pageSize, cancellationToken);
+
+    [HttpGet("allocation-recoveries/{idempotencyKey:guid}")]
+    [Authorize(Policy = PermissionCatalog.AllocatePurchaseCostsCode)]
+    public async Task<PurchaseDetailResponse> ResolveAllocation(Guid idempotencyKey, CancellationToken cancellationToken) =>
+        await allocations.ResolveAsync(await RequireCallerAsync(cancellationToken), idempotencyKey, cancellationToken);
+
+    [HttpPost("{purchaseId:guid}/allocations")]
+    [Authorize(Policy = PermissionCatalog.AllocatePurchaseCostsCode)]
+    public async Task<PurchaseDetailResponse> Allocate(Guid purchaseId, [FromBody] AllocationBody request, CancellationToken cancellationToken)
+    {
+        if (request.IdempotencyKey is not Guid idempotencyKey || idempotencyKey == Guid.Empty)
+        {
+            throw RequestException.Validation("idempotencyKey", "Enter an idempotency key.");
+        }
+
+        return await allocations.AllocateAsync(
+            await RequireCallerAsync(cancellationToken),
+            AllocationValidation.Normalize(
+                purchaseId,
+                request.ExpectedSequence,
+                request.Lines?.Select(line => new AllocationLineInput(
+                    line.AllocationId,
+                    line.TargetKind,
+                    line.OrderId,
+                    line.ProjectId,
+                    line.PurchaseLineId,
+                    line.Amount)).ToArray()),
+            idempotencyKey,
+            cancellationToken);
+    }
+
     private async Task<Caller> RequireCallerAsync(CancellationToken cancellationToken) =>
         await callers.GetAsync(cancellationToken)
         ?? throw new RequestException(ErrorCodes.Unauthenticated, "Authentication is required.", StatusCodes.Status401Unauthorized);
@@ -106,5 +150,29 @@ public sealed class PurchasesController(RecordPurchaseWorkflow purchases, IPurch
         public bool ConfirmDiscrepancy { get; set; }
 
         public string? DiscrepancyReason { get; set; }
+    }
+
+    public sealed class AllocationBody
+    {
+        public int ExpectedSequence { get; set; }
+
+        public Guid? IdempotencyKey { get; set; }
+
+        public AllocationLineBody[]? Lines { get; set; }
+    }
+
+    public sealed class AllocationLineBody
+    {
+        public Guid? AllocationId { get; set; }
+
+        public string? TargetKind { get; set; }
+
+        public Guid? OrderId { get; set; }
+
+        public Guid? ProjectId { get; set; }
+
+        public Guid? PurchaseLineId { get; set; }
+
+        public string? Amount { get; set; }
     }
 }

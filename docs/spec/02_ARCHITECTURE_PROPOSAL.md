@@ -1,8 +1,10 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.13 — 15 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.14 — 15 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
 
-Revision 2.13: B1a is implemented. It records a purchase and one supplier payable. B1b, B1c, and B1d are not implemented. A-PUR-26 and A-PUR-27 still govern B1c.
+Revision 2.14: B1b is implemented. It allocates a purchase's actual cost. B1c, B1d, and B2 are not implemented. A-PUR-26 and A-PUR-27 still govern B1c.
+
+Revision 2.13: B1a is implemented. It records a purchase and one supplier payable. B1b, B1c, and B1d were not implemented at that revision. A-PUR-26 and A-PUR-27 still govern B1c.
 
 Revision 2.12: Q-45…Q-48 are resolved (A-PUR-26…29). B1a was the authorized purchase-and-payable slice at that revision. B1b, B1c, and B1d were not implemented. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged.
 
@@ -408,7 +410,7 @@ Consequences to weigh: per-order revenue reporting (A, C1, C2 have it; B does no
 
 ### 8.6 Purchases and supplier payables
 
-Approved rules: A-PUR-20…29. The mechanism is `modules/purchasing.md`. B1a records the purchase and one supplier payable. B1b, B1c, and B1d are not implemented.
+Approved rules: A-PUR-20…29. The mechanism is `modules/purchasing.md`. B1a records the purchase and one supplier payable. B1b allocates that purchase's actual cost. B1c and B1d are not implemented.
 
 - *Record purchase* creates the purchase and its payable in one transaction (§4.4). If the payable cannot be created, the purchase is not saved (A-PUR-09).
 - B1 records no payment and no warehouse movement (A-PUR-24). Paid now is M5. When M5 adds it, the movement and its allocation to the payable join that same transaction; a failure leaves nothing (A-PUR-07).

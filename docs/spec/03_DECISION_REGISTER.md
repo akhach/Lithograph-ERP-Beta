@@ -1,8 +1,10 @@
 # 03 — Decision register
 
-Status: Draft for user review, revision 3.9 — 15 October 2026
+Status: Draft for user review, revision 3.11 — 15 October 2026
 
-Revision 3.10: the B1a task resolved Q-45, Q-46, Q-47, and Q-48 (A-PUR-26…29). B1a records a purchase and one supplier payable. B1b, B1c, B1d, and payments are not implemented. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged. Quantity-break matching, basis conversion, and Q-06 stay open.
+Revision 3.11: the B1b task implemented cost allocations under the approved rules. It adds no business rule. B1c, B1d, B2, and payments are not implemented. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged. Quantity-break matching, basis conversion, and Q-06 stay open.
+
+Revision 3.10: the B1a task resolved Q-45, Q-46, Q-47, and Q-48 (A-PUR-26…29). B1a records a purchase and one supplier payable. B1b, B1c, B1d, and payments were not implemented at that revision. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged. Quantity-break matching, basis conversion, and Q-06 stay open.
 
 Revision 3.9: the B1 preparation task resolved the purchase part of Q-05 (A-PUR-20…25). Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged. Later confirmation against existing allocations (Q-45), a correction below existing allocations (Q-46), who may confirm recoverable tax and post corrections (Q-47), and purchase currency, scale, and rounding (Q-48) stay open. Quantity-break matching, basis conversion, and Q-06 stay open. No implementation and no migration.
 
@@ -51,6 +53,7 @@ Source abbreviations:
 - **C7a task** — the user's C7a instruction (15 October 2026), rank 1. It resolved Q-12, Q-26, Q-42(b), and Q-44 (A-CAL-20…23), confirmed P-34, and recorded the C7 portion of Q-14 (A-PUR-19). It did not resolve recoverable-tax treatment, quantity-break matching, basis conversion, or Q-06. C7b and C7c were not authorized.
 - **B1 preparation task** — the user's B1 preparation instruction (15 October 2026), rank 1. It resolved the purchase part of Q-05 (A-PUR-20…25). It did not approve Q-45, Q-46, Q-47, or Q-48, and it did not change quotation semantics, saved calculation snapshots, or customer agreed prices. It did not authorize implementation.
 - **B1a task** — the user's B1a instruction (15 October 2026), rank 1. It resolved Q-45, Q-46, Q-47, and Q-48 (A-PUR-26…29) and authorized B1a only. It did not authorize B1b, B1c, B1d, or payments. It did not change quotation semantics, saved calculation snapshots, or customer agreed prices.
+- **B1b task** — the user's B1b instruction (15 October 2026), rank 1. It implemented cost allocations under the approved rules. It did not authorize B1c, B1d, B2, or payments. It did not change quotation semantics, saved calculation snapshots, or customer agreed prices. It did not resolve quantity-break matching, basis conversion, or Q-06.
 - **BP00…BP07** — `docs/beta-blueprint/00_…` to `07_…`, rank 2–3. **BP06** is the screenshot register.
 
 Slice IDs (for example `W3`, `M4`) refer to `04_IMPLEMENTATION_PLAN.md`.

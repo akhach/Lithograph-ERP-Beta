@@ -1,10 +1,59 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 15 October 2026 (B1a basis and exact reference).
+Last updated: 15 October 2026 (B1b purchase-cost allocations).
 
 ## Current slice
 
-**B1a — Record a purchase and one supplier payable. Not production-ready.** Q-45…Q-48 are recorded as A-PUR-26…29. B1a implements A-PUR-28 and A-PUR-29. A-PUR-26 and A-PUR-27 govern B1c and are not implemented. B1b, B1c, B1d, and payments are not started. This correction adds the quantity unit and price basis required by A-PUR-14 and stores the reference as the exact product required by A-PUR-29. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged. Quantity-break matching, basis conversion, and Q-06 stay open. Nothing converts one basis into another.
+**B1b — Allocate a purchase's actual cost. Not production-ready.** Allocations use the purchase's current actual cost. Each row has one target: an order, a project, or company overhead. Amounts are positive whole AMD. The effective total cannot exceed actual cost. The unallocated remainder is actual cost minus that total. An optional source line must belong to the same purchase and is not a second cap. Cancelled work and finished work can receive an allocation. An allocation does not change work status, an agreed price, a receivable, the supplier payable, a payment, or a warehouse quantity. A-PUR-26 and A-PUR-27 still govern B1c and are not implemented. B1c, B1d, B2, and payments are not started. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged. Quantity-break matching, basis conversion, and Q-06 stay open.
+
+One financial command, `purchasing.allocate_purchase_cost`, appends an allocation revision and the versions for the desired active set. The command runner owns the transaction. The caller sends the sequence it read. A stale sequence returns 409 `CONCURRENCY_CONFLICT` and writes nothing. Reducing an amount or omitting a row appends a version and keeps the earlier amount. The same key and payload returns the stored purchase. A different payload returns 422 `IDEMPOTENCY_KEY_REUSED`. An overlapping request returns 409 `IDEMPOTENCY_IN_PROGRESS`. A lost response keeps the original key. Locks are the Work projects, then the Work orders, then the purchase, its lines, and one cost-allocation lock, in that order. A request accepts at most 50 rows. That cap is technical and is not a business rule.
+
+`purchasing.allocate_purchase_costs` is enforced on the command, on replay, and on recovery. `costs.view_actual` and `purchasing.record_purchases` do not allocate. Target search also requires `work.view_work`. A caller who cannot view work does not receive order or project titles or references. Director receives the enforced permission through the existing catalog sync. No other role was granted it.
+
+An order allocation counts toward that order. A project total is its direct allocations plus allocations to its child orders, once each. Overhead and the unallocated remainder are not job costs. The integration test allocates 140,000 and 100,000 AMD to two child orders and 20,000 AMD directly to their project. The project total is 260,000 AMD. There is no order or project cost card.
+
+The Purchases details panel shows actual cost, the allocated total, and the unallocated remainder. A caller who may allocate and view work edits a draft and saves it. Cancel is outlined. A dirty draft asks before it is discarded. Posted purchase totals, tax, and the supplier payable stay as B1a recorded them.
+
+Migration `20261015153133_AddPurchaseCostAllocations` creates `purchasing.cost_allocation_revisions`, `purchasing.cost_allocations`, and `purchasing.cost_allocation_versions`, with Restrict foreign keys and the one-target check. It was reviewed before it was applied to `lithograph_beta_dev`. It seeds nothing and does not convert existing purchases. The development database was not reset and was not re-counted. The last recorded development counts remain those from C7a. The development API on port 5180 was restarted on this build. `D:\Lithograph ERP` was not changed.
+
+### Endpoints
+
+| Route | Authorization |
+|---|---|
+| `GET /api/purchasing/purchases/allocation-targets` | `purchasing.allocate_purchase_costs` and `work.view_work` |
+| `GET /api/purchasing/purchases/allocation-recoveries/{idempotencyKey}` | `purchasing.allocate_purchase_costs` |
+| `POST /api/purchasing/purchases/{purchaseId}/allocations` | `purchasing.allocate_purchase_costs` |
+
+Purchase list and detail reads stay on `costs.view_actual` or `purchasing.record_purchases`. They now include the allocation sequence, the allocated total, the remainder, and the active rows.
+
+### Checks
+
+- `dotnet test tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj -c Release` — exit 0. 283 passed.
+- `dotnet test tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj -c Release --filter "FullyQualifiedName~PurchaseRecordingTests|FullyQualifiedName~PurchaseAllocationTests"` — exit 0. 4 passed. The allocation tests cover a partial allocation, a full allocation, overhead, the unallocated remainder, over-allocation, a stale sequence, reduction and removal history, one target per row, a source line from another purchase, the 260,000 AMD project total counted once, a finished child order, a cancelled project, view and record users refused, target search without view work refused, labels hidden from a cost viewer, an agreed price absent from search, unchanged purchase totals, tax, payable, and agreed-price rows, rollback, same-key retry, a changed payload, lost-response recovery, and two concurrent requests. The first two allocation runs failed in the test harness: login ran before the first-run director setup, and removing an order row was rejected because the existence check counted the row being removed. Both were fixed before this passing run. Purchase recording stayed at 2 passed.
+- `npm run typecheck` (`tsc -b`) — exit 0.
+- `npm run lint` (`eslint . --max-warnings 0`) — exit 0. An earlier run failed because an effect wrote the allocation draft during render. The details panel now remounts when the saved sequence changes, and that effect was removed.
+- `npm test` — 33 files, 211 tests passed.
+- `npm run build` (`tsc -b && vite build`) — exit 0. The main chunk is `dist/assets/index-Bf7qxfS4.js`, 961.21 kB, gzip 276.78 kB. The existing chunk-size warning remains.
+- The reviewed migration SQL only creates the three allocation tables, their checks, Restrict foreign keys, and indexes. `dotnet ef database update` applied `20261015153133_AddPurchaseCostAllocations` to `lithograph_beta_dev` only. It seeds nothing. The development database was not reset and was not re-counted.
+- `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0, 197 ms before the browser session and 228 ms after it. `lithograph_beta_test` is setup-required with zero users. The development database was not reset.
+- Development API restarted with `dotnet run --launch-profile http -c Release`. Hosting environment Development, listening on `http://localhost:5180`. `/health/live` 200, `/health/ready` 200, and anonymous `GET /api/purchasing/purchases` 401. No development purchase was created.
+
+The next slice is not started. B1c, B1d, B2, and payments remain out of scope. Q-06, quantity-break matching, and basis conversion stay open.
+
+### Isolated browser session
+
+`http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only). Vite on port 5173 was left running. The session created a director, the supplier Board mill, one project, one child order, and one purchase on that database only. The test servers were stopped afterward and the test database was reset. No screenshot was captured.
+
+- A purchase of 100 AMD opened with actual cost 100 AMD, allocated 0 AMD, and unallocated remainder 100 AMD. Save allocations was disabled before a draft. Adding company overhead of 150 AMD showed “This draft is more than the actual cost.” and Save showed “Allocations cannot exceed the actual cost.” The figures stayed at 0 allocated. An amount of 40.5 showed “Enter a whole AMD amount from 1 through 999,999,999,999. Fractions are not rounded.”
+- An amount of 40 AMD showed “Draft total: 40 AMD. Unallocated remainder after save: 60 AMD.” and “This draft is not saved.” Cancel is `MuiButton-outlined` and opened “You have unsaved changes.” Stay kept 40. Saving with source line 1 stored allocated 40 AMD and remainder 60 AMD. The supplier payable stayed 100 AMD.
+- A second row searched orders for “Banner” and offered `ORD-2026-000001 Banner child (open)`, with no agreed price. Saving 60 AMD on that order, also referencing line 1, stored allocated 100 AMD and remainder 0 AMD. The payable, supplier total, and actual cost stayed 100 AMD. The source-line text says it does not limit the amount.
+- Changing the overhead amount from 40 to 20 and discarding the response after the server accepted it left “These allocations may still be saving.” and “Check whether the allocations were saved.” The browser sent one allocation POST. The check refreshed allocated 80 AMD and remainder 20 AMD. The payable stayed 100 AMD.
+- A cost viewer, signed in through the page, saw the list remainder of 20 AMD and the same figures, with “Order · 60 AMD” and “Company overhead · 20 AMD.” The page did not show Save allocations, the order reference, or “Banner child.” It also did not show New purchase.
+- At an emulated 1366×768 viewport the page reported innerWidth 1366 and innerHeight 768. The purchase heading started at left 757 and the list ended at 731, so they were side by side. The document scroll width was 1351. At an emulated 1920×1080 viewport the page reported innerWidth 1920 and innerHeight 1080. The heading started at left 1070 and the list ended at 1044. The document scroll width was 1920, and the unallocated remainder was inside the viewport.
+
+## B1a record
+
+**B1a — Record a purchase and one supplier payable. Not production-ready.** This record is from before B1b. Q-45…Q-48 are recorded as A-PUR-26…29. B1a implements A-PUR-28 and A-PUR-29. A-PUR-26 and A-PUR-27 govern B1c and are not implemented. This correction adds the quantity unit and price basis required by A-PUR-14 and stores the reference as the exact product required by A-PUR-29. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged. Quantity-break matching, basis conversion, and Q-06 stay open. Nothing converts one basis into another.
 
 One financial command, `purchasing.record_purchase`, creates the purchase, its lines, the tax-confirmation state, the server-computed actual cost, and exactly one supplier payable. The command runner owns the transaction. A failure after the purchase write or the Finance write leaves neither row. The idempotency class is financial and does not expire. The same key and payload returns the stored purchase. A different payload returns 422 `IDEMPOTENCY_KEY_REUSED` and writes nothing. An overlapping request returns 409 `IDEMPOTENCY_IN_PROGRESS`. A lost response keeps the original key and is read back by that key.
 
@@ -14,7 +63,7 @@ The reference is the exact product of those operands, kept as a canonical decima
 
 `purchasing.record_purchases` and `costs.view_actual` are enforced. Both are granted to Director and can be delegated. View access does not record or confirm. `purchasing.allocate_purchase_costs` is in the catalog, is not enforced, and has no action. Confirming recoverable tax requires active Director membership on the command, on replay, and on recovery. A non-Director with record permission can post only with tax recovery unresolved. Recording creates no payment, cash movement, or warehouse movement.
 
-The Purchases tab lists supplier, date, supplier total, actual cost, tax state, and the unallocated remainder. Until B1b that remainder equals actual cost. The same panel creates a purchase and shows the posted purchase. The draft states what the quantity measures and what one unit price applies to. Posted amounts are not edited. There is no Paid now, allocation, correction, or purchase-to-quotation action. Save, outlined Cancel, and Close use the existing dirty-draft guard.
+The Purchases tab lists supplier, date, supplier total, actual cost, tax state, and the unallocated remainder. At the end of B1a that remainder equalled actual cost. The same panel creates a purchase and shows the posted purchase. The draft states what the quantity measures and what one unit price applies to. Posted amounts are not edited. There is no Paid now, correction, or purchase-to-quotation action. Save, outlined Cancel, and Close use the existing dirty-draft guard.
 
 Migrations `20261015125721_AddPurchases` and `20261015131314_AddPurchaseActorForeignKey` were already applied and were not edited. Migration `20261015140503_RecordPurchaseLineBasis` converts `reference_amount` with `USING reference_amount::text`, adds nullable `quantity_unit` and `price_basis`, and replaces the reference and difference checks. It is applied to `lithograph_beta_dev` only. It seeds nothing. The development database was not reset and was not re-counted. The last recorded development counts remain those from C7a. The development API on port 5180 was restarted on this build. `D:\Lithograph ERP` was not changed.
 
@@ -40,7 +89,7 @@ Migrations `20261015125721_AddPurchases` and `20261015131314_AddPurchaseActorFor
 - `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0, 206 ms before the browser session and 199 ms after it. `lithograph_beta_test` is setup-required with zero users. The development database was not reset.
 - Development API restarted with `dotnet run --launch-profile http -c Release`. Hosting environment Development, listening on `http://localhost:5180`. `/health/live` 200, `/health/ready` 200, and anonymous `GET /api/purchasing/purchases` 401. No development purchase was created.
 
-The next slice is not started. B1b, B1c, B1d, and payments remain out of scope. Q-06, quantity-break matching, and basis conversion stay open.
+At the end of B1a, B1b, B1c, B1d, and payments were out of scope. Q-06, quantity-break matching, and basis conversion stay open.
 
 ### Isolated browser session
 

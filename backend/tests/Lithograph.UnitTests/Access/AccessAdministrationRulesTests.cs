@@ -83,7 +83,10 @@ public sealed class AccessAdministrationRulesTests
         Assert.True(PermissionCatalog.ManageSupplierPrices.Enforced);
         Assert.True(PermissionCatalog.ViewActualCost.Enforced);
         Assert.True(PermissionCatalog.RecordPurchases.Enforced);
-        Assert.False(PermissionCatalog.AllocatePurchaseCosts.Enforced);
+        Assert.True(PermissionCatalog.AllocatePurchaseCosts.Enforced);
+        Assert.Equal(
+            "Allocate a purchase's actual cost to an order, a project, or company overhead. This does not record a purchase, confirm tax, change a payable, or record a payment.",
+            PermissionCatalog.AllocatePurchaseCosts.Description);
         Assert.True(PermissionCatalog.DesignTemplates.Enforced);
         Assert.True(PermissionCatalog.PublishTemplates.Enforced);
         Assert.False(PermissionCatalog.ViewSellingPrice.Enforced);

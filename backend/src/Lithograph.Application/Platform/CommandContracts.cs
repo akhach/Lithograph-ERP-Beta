@@ -106,6 +106,19 @@ public static class PurchasingAdvisoryLocks
         var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.PurchasingPurchase, purchaseId);
         return new AdvisoryLock(ModuleRank.Purchasing, PurchasingEntityOrder.Purchase, keys.Key1, keys.Key2);
     }
+
+    public static AdvisoryLock PurchaseLine(Guid lineId)
+    {
+        var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.PurchasingPurchaseLine, lineId);
+        return new AdvisoryLock(ModuleRank.Purchasing, PurchasingEntityOrder.PurchaseLine, keys.Key1, keys.Key2);
+    }
+
+    /// <summary>One lock per purchase so concurrent allocation sets cannot pass the actual-cost cap.</summary>
+    public static AdvisoryLock CostAllocation(Guid purchaseId)
+    {
+        var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.PurchasingCostAllocation, purchaseId);
+        return new AdvisoryLock(ModuleRank.Purchasing, PurchasingEntityOrder.CostAllocation, keys.Key1, keys.Key2);
+    }
 }
 
 public static class CatalogAdvisoryLocks
@@ -188,6 +201,10 @@ public static class AdvisoryLockKeys
     public const int FinanceObligation = 2_000_002;
 
     public const int PurchasingPurchase = 1_900_003;
+
+    public const int PurchasingPurchaseLine = 1_900_004;
+
+    public const int PurchasingCostAllocation = 1_900_005;
 
     public static (int Key1, int Key2) For(int entityNamespace, Guid id)
     {

@@ -13,9 +13,15 @@ public static class PurchaseRules
 
     public const string RecordCommand = "purchasing.record_purchase";
 
+    public const string AllocateCommand = "purchasing.allocate_purchase_cost";
+
     public const string Resource = "purchase";
 
+    public const string AllocationResource = "purchase_cost_allocation";
+
     public const int MaximumLines = 50;
+
+    public const int MaximumAllocations = 50;
 
     public const int ReasonMax = 500;
 

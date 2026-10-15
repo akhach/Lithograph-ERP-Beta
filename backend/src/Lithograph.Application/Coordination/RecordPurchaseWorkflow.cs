@@ -76,8 +76,11 @@ public sealed class RecordPurchaseWorkflow(
     public async Task<PurchaseDetailResponse> ReadAsync(Caller caller, Guid purchaseId, CancellationToken cancellationToken = default)
     {
         RequireRead(caller);
-        return await ComposeAsync(purchaseId, cancellationToken);
+        return await ComposeForCallerAsync(caller, purchaseId, cancellationToken);
     }
+
+    public Task<PurchaseDetailResponse> ComposeForCallerAsync(Caller caller, Guid purchaseId, CancellationToken cancellationToken = default) =>
+        ComposeAsync(purchaseId, PurchaseValidation.CanViewWork(caller), cancellationToken);
 
     public async Task<PurchaseDetailResponse> ResolveAsync(Caller caller, Guid idempotencyKey, CancellationToken cancellationToken = default)
     {
@@ -94,7 +97,7 @@ public sealed class RecordPurchaseWorkflow(
     private async Task<PurchaseDetailResponse> ReadForActorAsync(Caller caller, Guid purchaseId, CancellationToken cancellationToken)
     {
         RequireRead(caller);
-        var detail = await ComposeAsync(purchaseId, cancellationToken);
+        var detail = await ComposeForCallerAsync(caller, purchaseId, cancellationToken);
         if (detail.TaxState == PurchaseRules.Confirmed)
         {
             await RequireConfirmationAuthorityAsync(caller, detail.TaxState, cancellationToken);
@@ -103,12 +106,12 @@ public sealed class RecordPurchaseWorkflow(
         return detail;
     }
 
-    private async Task<PurchaseDetailResponse> ComposeAsync(Guid purchaseId, CancellationToken cancellationToken)
+    private async Task<PurchaseDetailResponse> ComposeAsync(Guid purchaseId, bool includeWorkLabels, CancellationToken cancellationToken)
     {
         PurchaseRecord record;
         try
         {
-            record = await purchases.ReadAsync(purchaseId, cancellationToken);
+            record = await purchases.ReadAsync(purchaseId, includeWorkLabels, cancellationToken);
         }
         catch (RequestException exception) when (exception.Code == ErrorCodes.NotFound)
         {
@@ -135,7 +138,10 @@ public sealed class RecordPurchaseWorkflow(
             record.UnallocatedAmount,
             record.Lines,
             record.RecordedAt,
-            new PurchasePayableResponse(payable.ObligationId, PurchaseValidation.FormatWhole(payable.Amount), payable.Currency));
+            new PurchasePayableResponse(payable.ObligationId, PurchaseValidation.FormatWhole(payable.Amount), payable.Currency),
+            record.AllocationSequence,
+            record.AllocatedAmount,
+            record.Allocations);
     }
 
     private async Task RequireConfirmationAuthorityAsync(Caller caller, string taxState, CancellationToken cancellationToken)

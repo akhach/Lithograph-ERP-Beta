@@ -1,6 +1,6 @@
 # Purchasing — purchases and actual cost (B1)
 
-Status: Revision 1.3 — 15 October 2026. Business rules are A-PUR-20…29 in `03_DECISION_REGISTER.md`. B1a is implemented. B1b, B1c, B1d, and payments are not this slice. Quotation rules A-PUR-10…19 and calculation rules A-CAL-04 and A-CAL-23 stay as they are. Customer agreed prices stay A-PRC-08 and A-PRC-15…19.
+Status: Revision 1.4 — 15 October 2026. Business rules are A-PUR-20…29 in `03_DECISION_REGISTER.md`. B1a and B1b are implemented. B1c, B1d, and payments are not this slice. Quotation rules A-PUR-10…19 and calculation rules A-CAL-04 and A-CAL-23 stay as they are. Customer agreed prices stay A-PRC-08 and A-PRC-15…19.
 
 Q-45 and Q-46 are A-PUR-26 and A-PUR-27. They govern B1c and are not implemented here. Proportional redistribution, currency conversion, tax-eligibility calculation, and silent rounding are not approved.
 
@@ -11,7 +11,7 @@ The atomic purchase and supplier-payable posting is one checkpoint. It is not sp
 | Checkpoint | Posts | Waits for |
 |---|---|---|
 | **B1a** | One purchase, its lines, its tax-confirmation state, its actual cost, and exactly one supplier payable, in one financial command. Compact Purchases list and the shared create/details panel. No payment and no warehouse movement. | A-PUR-28, A-PUR-29. This slice. |
-| **B1b** | Cost allocations against that purchase's actual cost, including an unallocated remainder. | B1a. Not this slice. |
+| **B1b** | Cost allocations against that purchase's actual cost, including an unallocated remainder. | B1a. Implemented. |
 | **B1c** | An immutable purchase correction and the linked payable adjustment. A later recoverable-tax confirmation uses this same history (A-PUR-26, A-PUR-27). | B1a. Not this slice. |
 | **B1d** | An optional supplier-price version sourced from the purchase, with its amount and price basis stored explicitly. | B1a, A-PUR-29. Not this slice. |
 
@@ -56,7 +56,7 @@ The request carries no account and no payment amount. The panel has no Paid now 
 
 ## 4. Allocations (B1b)
 
-Allocations are a separate financial command, `purchasing.allocate_purchase_cost`, after the purchase exists. They do not create a second payable and they do not change the supplier total.
+Allocations are a separate financial command, `purchasing.allocate_purchase_cost`, after the purchase exists. B1b implements it. They do not create a second payable and they do not change the supplier total. A save sends the desired active set and the sequence the caller read. A stale sequence returns 409 and writes nothing. Reducing an amount or omitting a row appends a version; the earlier amount stays readable. A request accepts at most 50 rows. That cap is technical and is not a business rule.
 
 The server rejects a set whose amounts sum to more than the current actual cost, including two concurrent requests. Each row has one target. A project total reads project-target rows plus order-target rows whose order belongs to that project, once each (`02` §8.7, A-RPT-05). The acceptance figure 240,000 on child orders plus 20,000 on the project is 260,000 counted once. Those figures are allocation amounts. They are not a tax calculation.
 
@@ -90,13 +90,13 @@ Financial idempotency does not expire (A-PRC-12, P-27). The same actor, command 
 
 The purchase row and the payable's opening adjustment each store the actor and the key, with a unique index on that pair. A lost response keeps the original key. A read by that key, authorized again under A-PUR-28, returns the committed purchase when the payable belongs to it. A failed lookup leaves the key in place for another read. It does not mint a new key and it does not post another purchase.
 
-`costs.view_actual` or `purchasing.record_purchases` may read a purchase. Hiding the panel is not the enforcement. `purchasing.view_supplier_prices` covers the optional price in B1d. Neither that code, nor `purchasing.manage_supplier_prices`, records a purchase or allocates cost (A-PUR-28). `purchasing.allocate_purchase_costs` is in the catalog for role administration and has no action until B1b.
+`costs.view_actual` or `purchasing.record_purchases` may read a purchase. Hiding the panel is not the enforcement. `purchasing.view_supplier_prices` covers the optional price in B1d. Neither that code, nor `purchasing.manage_supplier_prices`, records a purchase or allocates cost (A-PUR-28). `purchasing.allocate_purchase_costs` is enforced on the allocation command, on replay, and on recovery. View or record permission does not allocate. Target search also requires `work.view_work`.
 
 Lock acquisition stays one helper, before the first write, in module rank, then entity order, then id (`02` §5.4). Purchasing entity order for these commands is supplier-price version, then purchase, then purchase line, then cost allocation. Finance then locks the supplier obligation. An allocation to an order or a project also locks that Work project, when the order has one, and that Work order, before the Purchasing locks. Business write order stays Purchasing, then Finance. Create-if-absent races use the existing advisory key for the idempotency record. Deadlock and lock timeout roll back and return a retryable 409.
 
 ## 8. Purchases list and panel
 
-Purchasing has the Purchases tab (A-PUR-01). The list is compact: supplier, date, supplier total, actual cost, tax state, and unallocated remainder. Until B1b, the remainder equals actual cost because no allocation rows exist. The same panel creates a purchase and opens an existing one. Create shows each line's quantity unit, quantity, price basis, unit price, reference amount, and supplier line total, and asks for confirmation and a reason when those amounts differ (A-PUR-14, A-PUR-29). The recoverable amount is entered only when an active Director confirms one. Details shows the posted purchase and its payable. It does not edit posted amounts. Corrections and allocations are not offered. Neither view shows an account, a payment amount, Paid now, or a purchase-to-quotation action. Save, outlined Cancel, and Close follow the other purchasing panels, including the dirty-draft leave guard.
+Purchasing has the Purchases tab (A-PUR-01). The list is compact: supplier, date, supplier total, actual cost, tax state, and unallocated remainder. The remainder is actual cost minus the effective allocations. The same panel creates a purchase and opens an existing one. Create shows each line's quantity unit, quantity, price basis, unit price, reference amount, and supplier line total, and asks for confirmation and a reason when those amounts differ (A-PUR-14, A-PUR-29). The recoverable amount is entered only when an active Director confirms one. Details shows the posted purchase, its payable, actual cost, the allocated total, and the unallocated remainder. A caller who may allocate and view work can edit an allocation draft and save it. Posted purchase totals, tax, and the supplier payable are not edited. Corrections are not offered. Neither view shows an account, a payment amount, Paid now, or a purchase-to-quotation action. Save, outlined Cancel, and Close follow the other purchasing panels, including the dirty-draft leave guard.
 
 The tax state uses two labels: "Recoverable tax not confirmed" and "Recoverable tax confirmed", with the confirmed amount on the second. The first label is not "0 tax". Confirmed zero is shown as a confirmed amount of 0.
 
@@ -109,4 +109,4 @@ The tax state uses two labels: "Recoverable tax not confirmed" and "Recoverable 
 
 ## 10. Approved follow-on rules
 
-A-PUR-26…29 are the decisions. B1a implements recording under A-PUR-28 and A-PUR-29. It does not implement A-PUR-26 or A-PUR-27; those govern B1c.
+A-PUR-26…29 are the decisions. B1a implements recording under A-PUR-28 and A-PUR-29. B1b implements allocations under A-PUR-06, A-PUR-23, A-PUR-28, and A-PUR-29. Neither implements A-PUR-26 or A-PUR-27; those govern B1c.

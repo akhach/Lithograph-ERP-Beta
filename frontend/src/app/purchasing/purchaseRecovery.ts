@@ -21,6 +21,25 @@ export const checkPurchaseLabel = 'Check whether the purchase was recorded';
 
 export const savingPurchaseLabel = 'Saving the purchase…';
 
+export const uncertainAllocationMessage =
+  'These allocations may still be saving. Retry the original save before changing them. This allocates cost. It does not change the purchase, the supplier payable, or a payment.';
+
+export const allocationNotSavedMessage =
+  'These allocations were not saved. Retry the original save. A new allocation save was not sent.';
+
+export const allocationReusedMissingMessage =
+  'This allocation key was already used. The allocation was not found. Check again. A new allocation save was not sent.';
+
+export const allocationReusedUncheckedMessage =
+  'The allocations could not be checked. Check again with the original save. A new allocation save was not sent.';
+
+export const allocationUncheckedMessage =
+  'The allocations could not be checked. Check again, or retry the original save. A new allocation save was not sent.';
+
+export const checkAllocationLabel = 'Check whether the allocations were saved';
+
+export const savingAllocationLabel = 'Saving the allocations…';
+
 export function classifyPurchaseFailure(error: unknown): PurchaseFailureKind {
   if (!(error instanceof ApiRequestError)) {
     return 'uncertain';

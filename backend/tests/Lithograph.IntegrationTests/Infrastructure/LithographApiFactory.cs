@@ -39,6 +39,8 @@ public sealed class LithographApiFactory(
 
     public RecordPurchaseFaultGate PurchaseFault { get; } = new();
 
+    public AllocatePurchaseFaultGate AllocationFault { get; } = new();
+
     public CalculationSaveFaultGate CalculationFault { get; } = new();
 
     public QuickClientFaultGate QuickClientFault { get; } = new();
@@ -98,6 +100,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<IAgreedPriceFault>(PriceFault));
             services.AddSingleton(PurchaseFault);
             services.Replace(ServiceDescriptor.Singleton<IRecordPurchaseFault>(PurchaseFault));
+            services.AddSingleton(AllocationFault);
+            services.Replace(ServiceDescriptor.Singleton<IAllocatePurchaseFault>(AllocationFault));
             services.AddSingleton(CalculationFault);
             services.Replace(ServiceDescriptor.Singleton<ICalculationSaveFault>(CalculationFault));
             services.AddSingleton(QuickClientFault);
@@ -293,6 +297,51 @@ public sealed class RecordPurchaseFaultGate : IRecordPurchaseFault
     }
 
     public async Task AfterPurchaseHeldAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref pendingEntry, null);
+        if (entered is null || release is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await release.WaitAsync(cancellationToken);
+    }
+}
+
+public sealed class AllocatePurchaseFaultGate : IAllocatePurchaseFault
+{
+    private TaskCompletionSource? pendingEntry;
+
+    private Task? release;
+
+    public int AfterAllocation { get; set; }
+
+    public void ArmLock(TaskCompletionSource entered, Task releaseLock)
+    {
+        release = releaseLock;
+        pendingEntry = entered;
+    }
+
+    public void Clear()
+    {
+        AfterAllocation = 0;
+        release = null;
+        Interlocked.Exchange(ref pendingEntry, null);
+    }
+
+    public void AfterAllocationFlush()
+    {
+        if (AfterAllocation <= 0)
+        {
+            return;
+        }
+
+        AfterAllocation--;
+        throw new InvalidOperationException("Injected allocation failure.");
+    }
+
+    public async Task AfterAllocationHeldAsync(CancellationToken cancellationToken)
     {
         var entered = Interlocked.Exchange(ref pendingEntry, null);
         if (entered is null || release is null)

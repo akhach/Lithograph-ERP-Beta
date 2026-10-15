@@ -1,8 +1,10 @@
 # 04 — Implementation plan
 
-Status: **Proposed**, revision 2.23 — 15 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected. C7a, C7b, and C7c are implemented. B1a is implemented. B1b, B1c, and B1d are not started. Layout was checked against measured 1366×768 and 1920×1080 screenshots (`IMPLEMENTATION_STATUS.md`). It is not production-ready. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). Q-05 is resolved (A-PRC-08, A-PUR-10, A-PUR-11, A-CAL-23, A-PUR-20…25). Q-45…Q-48 are resolved (A-PUR-26…29). Quantity-break matching, basis conversion, and Q-06 stay open (current state: `IMPLEMENTATION_STATUS.md`).
+Status: **Proposed**, revision 2.24 — 15 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected. C7a, C7b, and C7c are implemented. B1a and B1b are implemented. B1c and B1d are not started. Layout was checked against measured 1366×768 and 1920×1080 screenshots (`IMPLEMENTATION_STATUS.md`). It is not production-ready. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). Q-05 is resolved (A-PRC-08, A-PUR-10, A-PUR-11, A-CAL-23, A-PUR-20…25). Q-45…Q-48 are resolved (A-PUR-26…29). Quantity-break matching, basis conversion, and Q-06 stay open (current state: `IMPLEMENTATION_STATUS.md`).
 
-Revision 2.23: B1a is implemented. B1b, B1c, B1d, and payments are not started.
+Revision 2.24: B1b is implemented. B1c, B1d, B2, and payments are not started.
+
+Revision 2.23: B1a is implemented. B1b, B1c, B1d, and payments were not started at that revision.
 
 Revision 2.22: the B1a task records A-PUR-26…29 and authorizes B1a only. B1b, B1c, B1d, and payments stay out of this slice.
 
@@ -363,10 +365,10 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 ## Stage B — Purchasing and actual costs
 
 ### B1 — Purchases and cost allocations
-- **Status:** B1a is implemented. B1b, B1c, and B1d are not started.
+- **Status:** B1a and B1b are implemented. B1c and B1d are not started.
 - **Prerequisites:** C2, C3, W1, P1, S1. Q-05 is answered (A-PUR-20…25). Q-04 is resolved (A-PRC-07). Q-45…Q-48 are answered (A-PUR-26…29).
 - **Design:** `modules/purchasing.md`. Quotation semantics, saved calculation snapshots, and customer agreed prices stay unchanged.
-- **Exclusions:** payments and Paid now (M5, A-PUR-07); stock (A-PUR-24); OCR/import; proportional redistribution (A-PUR-26, A-PUR-27); currency conversion (Q-06); tax-eligibility calculation (A-PUR-21); silent purchase rounding (A-PUR-29); B1b, B1c, and B1d.
+- **Exclusions:** payments and Paid now (M5, A-PUR-07); stock (A-PUR-24); OCR/import; proportional redistribution (A-PUR-26, A-PUR-27); currency conversion (Q-06); tax-eligibility calculation (A-PUR-21); silent purchase rounding (A-PUR-29); B1c and B1d; order and project cost cards (B2).
 
 #### B1a — Atomic purchase and supplier payable
 - **Status:** implemented. Not production-ready. A-PUR-26 and A-PUR-27 are not implemented; they govern B1c.
@@ -374,7 +376,7 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 - **Acceptance:** every saved purchase has exactly one payable equal to its supplier total, with no payment; a fault after the purchase insert leaves neither purchase nor payable; the same idempotency key creates one purchase and one payable; a different payload for that key writes nothing; an unconfirmed recoverable amount is not stored or shown as zero tax; a confirmed zero stays distinct from unconfirmed.
 
 #### B1b — Cost allocations
-- **Status:** not started.
+- **Status:** implemented. Not production-ready. Order and project cost cards (B2) are not built.
 - **Prerequisites:** B1a. The actor is A-PUR-28.
 - **Scope:** allocations to an order, a project, or overhead, with the remainder unallocated (A-PUR-06, A-PUR-23).
 - **Acceptance:** concurrent requests cannot allocate more than the actual cost; one row cannot target both a project and its child; scenario B counts 240,000 on child orders plus 20,000 on the project as 260,000 once. Those figures are allocation amounts, not a tax calculation.

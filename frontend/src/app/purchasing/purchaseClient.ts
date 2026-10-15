@@ -5,6 +5,8 @@ export const viewActualCostPermission = 'costs.view_actual';
 
 export const recordPurchasesPermission = 'purchasing.record_purchases';
 
+export const allocatePurchaseCostsPermission = 'purchasing.allocate_purchase_costs';
+
 export type PurchasePage<T> = {
   items: T[];
   page: number;
@@ -43,6 +45,42 @@ export type PurchasePayable = {
   currency: string;
 };
 
+export type PurchaseAllocation = {
+  id: string;
+  targetKind: string;
+  orderId: string | null;
+  projectId: string | null;
+  orderReference: string | null;
+  orderTitle: string | null;
+  projectReference: string | null;
+  projectTitle: string | null;
+  purchaseLineId: string | null;
+  purchaseLineSortOrder: number | null;
+  amount: string;
+};
+
+export type AllocationTarget = {
+  id: string;
+  kind: string;
+  referenceNumber: string;
+  title: string;
+  status: string;
+};
+
+export type AllocationLineInput = {
+  allocationId: string | null;
+  targetKind: 'order' | 'project' | 'overhead';
+  orderId: string | null;
+  projectId: string | null;
+  purchaseLineId: string | null;
+  amount: string;
+};
+
+export type AllocationSave = {
+  expectedSequence: number;
+  lines: AllocationLineInput[];
+};
+
 export type PurchaseDetail = {
   id: string;
   supplierId: string;
@@ -58,6 +96,9 @@ export type PurchaseDetail = {
   lines: PurchaseLine[];
   recordedAt: string;
   payable: PurchasePayable;
+  allocationSequence: number;
+  allocatedAmount: string;
+  allocations: PurchaseAllocation[];
 };
 
 export type PurchaseSupplier = {
@@ -91,6 +132,9 @@ export type PurchaseClient = {
   create: (body: PurchaseCreate, idempotencyKey: string) => Promise<PurchaseDetail>;
   resolve: (idempotencyKey: string) => Promise<PurchaseDetail>;
   listSuppliers: (search: string, page: number) => Promise<PurchasePage<PurchaseSupplier>>;
+  allocate: (purchaseId: string, body: AllocationSave, idempotencyKey: string) => Promise<PurchaseDetail>;
+  resolveAllocation: (idempotencyKey: string) => Promise<PurchaseDetail>;
+  searchTargets: (kind: 'order' | 'project', search: string, page: number) => Promise<PurchasePage<AllocationTarget>>;
 };
 
 function query(values: Record<string, string | number | null | undefined>) {
@@ -110,6 +154,9 @@ export const purchaseClient: PurchaseClient = {
   create: (body, idempotencyKey) => apiRequest('/api/purchasing/purchases', 'POST', { ...body, idempotencyKey }),
   resolve: (idempotencyKey) => apiRequest(`/api/purchasing/purchases/recoveries/${idempotencyKey}`, 'GET'),
   listSuppliers: (search, page) => apiRequest(`/api/purchasing/purchases/supplier-options?${query({ search, page, pageSize: 50 })}`, 'GET'),
+  allocate: (purchaseId, body, idempotencyKey) => apiRequest(`/api/purchasing/purchases/${purchaseId}/allocations`, 'POST', { ...body, idempotencyKey }),
+  resolveAllocation: (idempotencyKey) => apiRequest(`/api/purchasing/purchases/allocation-recoveries/${idempotencyKey}`, 'GET'),
+  searchTargets: (kind, search, page) => apiRequest(`/api/purchasing/purchases/allocation-targets?${query({ kind, search, page, pageSize: 50 })}`, 'GET'),
 };
 
 export function taxRecoveryLabel(state: string, amount: string | null): string {

@@ -2040,6 +2040,131 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.CostAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<Guid>("PurchaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_id");
+
+                    b.Property<string>("TargetKind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("target_kind");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId")
+                        .HasDatabaseName("purchasing_cost_allocations_order_id_idx");
+
+                    b.HasIndex("ProjectId")
+                        .HasDatabaseName("purchasing_cost_allocations_project_id_idx");
+
+                    b.HasIndex("PurchaseId")
+                        .HasDatabaseName("purchasing_cost_allocations_purchase_id_idx");
+
+                    b.ToTable("cost_allocations", "purchasing", t =>
+                        {
+                            t.HasCheckConstraint("purchasing_cost_allocations_target_ck", "(target_kind = 'order' AND order_id IS NOT NULL AND project_id IS NULL) OR (target_kind = 'project' AND project_id IS NOT NULL AND order_id IS NULL) OR (target_kind = 'overhead' AND order_id IS NULL AND project_id IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.CostAllocationRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<Guid>("PurchaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_id");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("purchasing_cost_allocation_revisions_actor_key_uq");
+
+                    b.HasIndex("PurchaseId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("purchasing_cost_allocation_revisions_sequence_uq");
+
+                    b.ToTable("cost_allocation_revisions", "purchasing", t =>
+                        {
+                            t.HasCheckConstraint("purchasing_cost_allocation_revisions_sequence_ck", "sequence > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.CostAllocationVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AllocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("allocation_id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid?>("PurchaseLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_line_id");
+
+                    b.Property<bool>("Removed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("removed");
+
+                    b.Property<Guid>("RevisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revision_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PurchaseLineId");
+
+                    b.HasIndex("RevisionId");
+
+                    b.HasIndex("AllocationId", "RevisionId")
+                        .IsUnique()
+                        .HasDatabaseName("purchasing_cost_allocation_versions_revision_uq");
+
+                    b.ToTable("cost_allocation_versions", "purchasing", t =>
+                        {
+                            t.HasCheckConstraint("purchasing_cost_allocation_versions_amount_ck", "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
+                        });
+                });
+
             modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.InternalRate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3547,6 +3672,68 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("idempotency_records_actor_user_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.CostAllocation", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Work.WorkOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("purchasing_cost_allocations_order_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Work.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("purchasing_cost_allocations_project_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Purchasing.Purchase", null)
+                        .WithMany()
+                        .HasForeignKey("PurchaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_cost_allocations_purchase_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.CostAllocationRevision", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_cost_allocation_revisions_actor_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Purchasing.Purchase", null)
+                        .WithMany()
+                        .HasForeignKey("PurchaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_cost_allocation_revisions_purchase_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.CostAllocationVersion", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Purchasing.CostAllocation", null)
+                        .WithMany()
+                        .HasForeignKey("AllocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_cost_allocation_versions_allocation_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Purchasing.PurchaseLine", null)
+                        .WithMany()
+                        .HasForeignKey("PurchaseLineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("purchasing_cost_allocation_versions_purchase_line_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Purchasing.CostAllocationRevision", null)
+                        .WithMany()
+                        .HasForeignKey("RevisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_cost_allocation_versions_revision_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.InternalRateVersion", b =>

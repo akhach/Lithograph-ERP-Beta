@@ -17,6 +17,15 @@ public static class PurchaseValidation
     public static bool CanRecord(Caller actor) =>
         actor.Permissions.Contains(PermissionCatalog.RecordPurchasesCode);
 
+    public static bool CanAllocate(Caller actor) =>
+        actor.Permissions.Contains(PermissionCatalog.AllocatePurchaseCostsCode);
+
+    public static bool CanViewWork(Caller actor) =>
+        actor.Permissions.Contains(PermissionCatalog.ViewWorkCode);
+
+    public static decimal RequirePositiveWhole(string? text, string field) =>
+        ParseWhole(text, field, false, PurchaseRules.WholeAmountMessage);
+
     public static PurchaseDraft Normalize(PurchaseInput input)
     {
         if (input.SupplierId == Guid.Empty)

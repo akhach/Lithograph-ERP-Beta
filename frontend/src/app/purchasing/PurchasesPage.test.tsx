@@ -10,12 +10,15 @@ import { PurchasingPage } from '../catalog/MaterialsPage';
 import { viewParametersPermission, type MaterialsClient } from '../catalog/catalogClient';
 import type { PurchasingClient } from './purchasingClient';
 import {
+  allocatePurchaseCostsPermission,
   recordPurchasesPermission,
   viewActualCostPermission,
+  type AllocationSave,
   type PurchaseClient,
   type PurchaseCreate,
   type PurchaseDetail,
 } from './purchaseClient';
+import { viewWorkPermission } from '../work/workClient';
 import { PurchasesPage } from './PurchasesPage';
 
 const director: CurrentUser = {
@@ -44,6 +47,9 @@ const posted: PurchaseDetail = {
   recoverableAmount: null,
   actualCost: '120000',
   unallocatedAmount: '120000',
+  allocationSequence: 0,
+  allocatedAmount: '0',
+  allocations: [],
   lines: [
     {
       id: 'line-1',
@@ -80,6 +86,9 @@ function client(create: PurchaseClient['create'] = vi.fn(async () => posted)): P
     create,
     resolve: vi.fn(async () => posted),
     listSuppliers: vi.fn(async () => ({ items: [{ id: 'supplier-1', name: 'Board mill', active: true }], page: 1, pageSize: 50, total: 1 })),
+    allocate: vi.fn(async () => posted),
+    resolveAllocation: vi.fn(async () => posted),
+    searchTargets: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
   };
 }
 
@@ -116,7 +125,7 @@ describe('Purchases', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Confirm the difference for line 1' }));
     await user.type(screen.getByRole('textbox', { name: 'Reason for the difference on line 1' }), 'Supplier invoice says 26.');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Posted purchases are not edited here.');
+    await screen.findByText('Purchase totals, tax, and the supplier payable are not edited here.');
     expect(bodies[0]?.lines[0]).toMatchObject({
       quantityUnit: 'sheet',
       priceBasis: 'per sheet',
@@ -178,7 +187,7 @@ describe('Purchases', () => {
     expect(screen.getByText('Supplier total: 120,000 AMD')).toBeInTheDocument();
     expect(screen.getByText('Actual cost: 100,000 AMD')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Posted purchases are not edited here.');
+    await screen.findByText('Purchase totals, tax, and the supplier payable are not edited here.');
     expect(bodies[0]?.taxState).toBe('confirmed');
     expect(bodies[0]?.recoverableAmount).toBe('20000');
     expect(screen.getByText('Recoverable tax confirmed: 20,000 AMD')).toBeInTheDocument();
@@ -206,7 +215,7 @@ describe('Purchases', () => {
     await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '60000');
     await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '120000');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Posted purchases are not edited here.');
+    await screen.findByText('Purchase totals, tax, and the supplier payable are not edited here.');
     expect(bodies[0]?.taxState).toBe('unconfirmed');
     expect(bodies[0]?.recoverableAmount).toBeNull();
   });
@@ -246,7 +255,7 @@ describe('Purchases', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('may still be saving');
     expect(screen.getByRole('button', { name: 'Retry the original save' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Check whether the purchase was recorded' }));
-    await screen.findByText('Posted purchases are not edited here.');
+    await screen.findByText('Purchase totals, tax, and the supplier payable are not edited here.');
     expect(api.create).toHaveBeenCalledTimes(1);
     expect(api.resolve).toHaveBeenCalledWith(keys[0]);
   });
@@ -264,7 +273,7 @@ describe('Purchases', () => {
     await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '60000');
     await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '120000');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Posted purchases are not edited here.');
+    await screen.findByText('Purchase totals, tax, and the supplier payable are not edited here.');
     expect(api.create).toHaveBeenCalledTimes(1);
     expect(api.resolve).toHaveBeenCalledTimes(1);
   });
@@ -289,7 +298,7 @@ describe('Purchases', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('at most 6 decimal places');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Posted purchases are not edited here.');
+    await screen.findByText('Purchase totals, tax, and the supplier payable are not edited here.');
     expect(keys).toHaveLength(2);
     expect(keys[0]).not.toBe(keys[1]);
   });
@@ -370,6 +379,112 @@ describe('Purchases', () => {
       expect(screen.queryByRole('dialog', { name: 'You have unsaved changes' })).not.toBeInTheDocument();
     });
     expect(screen.getByRole('textbox', { name: 'Specifications for line 1' })).toHaveValue('Boards');
+  });
+
+  it('saves an allocation draft and keeps the original key after an uncertain response', async () => {
+    const user = userEvent.setup();
+    const keys: string[] = [];
+    const bodies: AllocationSave[] = [];
+    const api = client();
+    api.list = vi.fn(async () => ({
+      items: [{
+        id: 'purchase-1',
+        supplierName: 'Board mill',
+        supplierActive: true,
+        purchasedOn: '2026-10-15',
+        supplierTotal: '120000',
+        actualCost: '120000',
+        taxState: 'unconfirmed',
+        recoverableAmount: null,
+        unallocatedAmount: '120000',
+      }],
+      page: 1,
+      pageSize: 50,
+      total: 1,
+    }));
+    api.allocate = vi.fn(async (_id: string, body: AllocationSave, key: string) => {
+      keys.push(key);
+      bodies.push(body);
+      if (keys.length === 1) {
+        throw new ApiRequestError(0, 'UNAVAILABLE', 'The server could not be reached.');
+      }
+      return {
+        ...posted,
+        allocationSequence: 1,
+        allocatedAmount: '10000',
+        unallocatedAmount: '110000',
+        allocations: [{
+          id: 'allocation-1',
+          targetKind: 'overhead',
+          orderId: null,
+          projectId: null,
+          orderReference: null,
+          orderTitle: null,
+          projectReference: null,
+          projectTitle: null,
+          purchaseLineId: null,
+          purchaseLineSortOrder: null,
+          amount: '10000',
+        }],
+      };
+    });
+    renderPage({ ...director, permissions: [...director.permissions, allocatePurchaseCostsPermission, viewWorkPermission] }, api);
+    await user.click(await screen.findByRole('button', { name: 'Board mill' }));
+    expect(await screen.findByText('Actual cost: 120,000 AMD')).toBeInTheDocument();
+    expect(screen.getByText('Allocated: 0 AMD')).toBeInTheDocument();
+    expect(screen.getByText('Unallocated remainder: 120,000 AMD')).toBeInTheDocument();
+    expect(screen.getByText(/does not limit the amount/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add allocation' }));
+    expect(screen.getByRole('combobox', { name: 'Target type for allocation 1' })).toHaveValue('overhead');
+    await user.type(screen.getByRole('textbox', { name: 'Amount for allocation 1' }), '10000');
+    await user.click(screen.getByRole('button', { name: 'Save allocations' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('may still be saving');
+    await user.click(screen.getByRole('button', { name: 'Retry the original allocation save' }));
+    expect(await screen.findByText('Allocated: 10,000 AMD')).toBeInTheDocument();
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+    expect(bodies[0]?.expectedSequence).toBe(0);
+    expect(bodies[0]?.lines[0]?.targetKind).toBe('overhead');
+    expect(bodies[0]?.lines[0]?.amount).toBe('10000');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('MuiButton-outlined');
+  });
+
+  it('asks before discarding an allocation draft and hides editing without permission', async () => {
+    const user = userEvent.setup();
+    const api = client();
+    api.list = vi.fn(async () => ({
+      items: [{
+        id: 'purchase-1',
+        supplierName: 'Board mill',
+        supplierActive: true,
+        purchasedOn: '2026-10-15',
+        supplierTotal: '120000',
+        actualCost: '120000',
+        taxState: 'unconfirmed',
+        recoverableAmount: null,
+        unallocatedAmount: '120000',
+      }],
+      page: 1,
+      pageSize: 50,
+      total: 1,
+    }));
+    const view = renderPage(director, api);
+    await user.click(await screen.findByRole('button', { name: 'Board mill' }));
+    expect(await screen.findByText('Unallocated remainder: 120,000 AMD')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save allocations' })).not.toBeInTheDocument();
+    view.unmount();
+
+    renderPage({ ...director, permissions: [...director.permissions, allocatePurchaseCostsPermission, viewWorkPermission] }, api);
+    await user.click(await screen.findByRole('button', { name: 'Board mill' }));
+    await user.click(await screen.findByRole('button', { name: 'Add allocation' }));
+    await user.type(screen.getByRole('textbox', { name: 'Amount for allocation 1' }), '5');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('dialog', { name: 'You have unsaved changes' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'You have unsaved changes' })).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('textbox', { name: 'Amount for allocation 1' })).toHaveValue('5');
   });
 });
 

@@ -13,7 +13,10 @@ import { DataTable } from '../../shared/table/DataTable';
 import { ErrorState, LoadingState } from '../../shared/states/AsyncStates';
 import { tokens } from '../../theme/tokens';
 import { decimalsDiffer, multiplyDecimals, subtractWhole, sumWhole } from './decimalText';
+import { AllocationSection } from './AllocationDraft';
+import { viewWorkPermission } from '../work/workClient';
 import {
+  allocatePurchaseCostsPermission,
   purchaseClient,
   recordPurchasesPermission,
   taxRecoveryLabel,
@@ -78,6 +81,7 @@ export function PurchasesPage({ user, client = purchaseClient, onDirtyChange }: 
   const canRead = user.permissions.includes(viewActualCostPermission) || user.permissions.includes(recordPurchasesPermission);
   const canRecord = user.permissions.includes(recordPurchasesPermission);
   const canConfirm = user.roles.includes('Director');
+  const canAllocate = user.permissions.includes(allocatePurchaseCostsPermission) && user.permissions.includes(viewWorkPermission);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<PurchaseSummary[] | null>(null);
@@ -188,7 +192,26 @@ export function PurchasesPage({ user, client = purchaseClient, onDirtyChange }: 
               }}
             />
           ) : null}
-          {!creating && opened ? <PurchaseDetails detail={opened} onClose={() => setOpened(null)} /> : null}
+          {!creating && opened ? (
+            <PurchaseDetails
+              key={`${opened.id}:${opened.allocationSequence}`}
+              client={client}
+              detail={opened}
+              canAllocate={canAllocate}
+              onDirtyChange={setDraftDirty}
+              onClose={() => {
+                if (draftDirty) {
+                  setPendingOpen('');
+                  return;
+                }
+                setOpened(null);
+              }}
+              onAllocated={(detail) => {
+                setOpened(detail);
+                setReload((value) => value + 1);
+              }}
+            />
+          ) : null}
           {!creating && !opened ? (
             <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
               {canRecord ? 'Select a purchase, or record a new one.' : 'Select a purchase.'}
@@ -209,8 +232,11 @@ export function PurchasesPage({ user, client = purchaseClient, onDirtyChange }: 
               const id = pendingOpen;
               setPendingOpen(null);
               setCreating(false);
+              setDraftDirty(false);
               if (id) {
                 void load(id);
+              } else {
+                setOpened(null);
               }
             }}
           >
@@ -572,14 +598,28 @@ function PurchaseDraftPanel({
   }
 }
 
-function PurchaseDetails({ detail, onClose }: { detail: PurchaseDetail; onClose: () => void }) {
+function PurchaseDetails({
+  client,
+  detail,
+  canAllocate,
+  onDirtyChange,
+  onClose,
+  onAllocated,
+}: {
+  client: PurchaseClient;
+  detail: PurchaseDetail;
+  canAllocate: boolean;
+  onDirtyChange: (dirty: boolean) => void;
+  onClose: () => void;
+  onAllocated: (detail: PurchaseDetail) => void;
+}) {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, alignItems: 'center' }}>
         <Typography component="h2" sx={{ fontSize: 16, fontWeight: 700 }}>Purchase</Typography>
         <Button size="small" variant="outlined" aria-label="Close" onClick={onClose}>Close</Button>
       </Box>
-      <Typography sx={{ fontSize: tokens.size.body }}>Posted purchases are not edited here.</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>Purchase totals, tax, and the supplier payable are not edited here.</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier: ${detail.supplierActive ? detail.supplierName : `${detail.supplierName} (inactive)`}`}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Purchase date: ${detail.purchasedOn}`}</Typography>
       {detail.lines.map((line) => (
@@ -596,9 +636,8 @@ function PurchaseDetails({ detail, onClose }: { detail: PurchaseDetail; onClose:
       ))}
       <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier total: ${money(detail.supplierTotal)}`}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier payable: ${money(detail.payable.amount)}`}</Typography>
-      <Typography sx={{ fontSize: tokens.size.body }}>{`Actual cost: ${money(detail.actualCost)}`}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{taxRecoveryLabel(detail.taxState, detail.recoverableAmount)}</Typography>
-      <Typography sx={{ fontSize: tokens.size.body }}>{`Unallocated: ${money(detail.unallocatedAmount)}. No cost is allocated yet.`}</Typography>
+      <AllocationSection client={client} detail={detail} canEdit={canAllocate} onDirtyChange={onDirtyChange} onSaved={onAllocated} />
     </Box>
   );
 }

@@ -70,6 +70,12 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
 
     public DbSet<PurchaseLine> PurchaseLines => Set<PurchaseLine>();
 
+    public DbSet<CostAllocationRevision> CostAllocationRevisions => Set<CostAllocationRevision>();
+
+    public DbSet<CostAllocation> CostAllocations => Set<CostAllocation>();
+
+    public DbSet<CostAllocationVersion> CostAllocationVersions => Set<CostAllocationVersion>();
+
     public DbSet<OrderType> OrderTypes => Set<OrderType>();
 
     public DbSet<Project> Projects => Set<Project>();

@@ -103,6 +103,7 @@ public sealed class PurchaseAdministration(LithographDbContext db) : IPurchaseRe
                 row.purchase.RecoverableAmount,
             })
             .ToListAsync(cancellationToken);
+        var allocated = await AllocatedTotalsAsync(rows.Select(row => row.Id).ToArray(), cancellationToken);
         return new PurchasingPage<PurchaseSummaryResponse>(
             rows.Select(row => new PurchaseSummaryResponse(
                 row.Id,
@@ -113,13 +114,13 @@ public sealed class PurchaseAdministration(LithographDbContext db) : IPurchaseRe
                 PurchaseValidation.FormatWhole(row.ActualCost),
                 row.TaxState,
                 row.RecoverableAmount is decimal recoverable ? PurchaseValidation.FormatWhole(recoverable) : null,
-                PurchaseValidation.FormatWhole(row.ActualCost))).ToArray(),
+                PurchaseValidation.FormatWhole(row.ActualCost - allocated.GetValueOrDefault(row.Id)))).ToArray(),
             list.Page,
             list.PageSize,
             total);
     }
 
-    public async Task<PurchaseRecord> ReadAsync(Guid purchaseId, CancellationToken cancellationToken = default)
+    public async Task<PurchaseRecord> ReadAsync(Guid purchaseId, bool includeWorkLabels, CancellationToken cancellationToken = default)
     {
         var row = await (
             from purchase in db.Purchases.AsNoTracking()
@@ -135,6 +136,12 @@ public sealed class PurchaseAdministration(LithographDbContext db) : IPurchaseRe
             .Where(line => line.PurchaseId == purchaseId)
             .OrderBy(line => line.SortOrder)
             .ToListAsync(cancellationToken);
+        var effective = await AllocationSet.LoadAsync(db, [purchaseId], cancellationToken);
+        var active = effective.Where(allocation => !allocation.Removed).ToArray();
+        var allocated = active.Sum(allocation => allocation.Amount);
+        var labels = includeWorkLabels ? await WorkLabelsAsync(active, cancellationToken) : WorkLabels.Empty;
+        var sortOrders = lines.ToDictionary(line => line.Id, line => line.SortOrder);
+        var sequence = await AllocationSet.SequenceAsync(db, purchaseId, cancellationToken);
         return new PurchaseRecord(
             row.purchase.Id,
             row.purchase.SupplierId,
@@ -146,7 +153,7 @@ public sealed class PurchaseAdministration(LithographDbContext db) : IPurchaseRe
             row.purchase.TaxState,
             row.purchase.RecoverableAmount is decimal recoverable ? PurchaseValidation.FormatWhole(recoverable) : null,
             PurchaseValidation.FormatWhole(row.purchase.ActualCost),
-            PurchaseValidation.FormatWhole(row.purchase.ActualCost),
+            PurchaseValidation.FormatWhole(row.purchase.ActualCost - allocated),
             lines.Select(line => new PurchaseLineResponse(
                 line.Id,
                 line.SortOrder,
@@ -158,7 +165,14 @@ public sealed class PurchaseAdministration(LithographDbContext db) : IPurchaseRe
                 line.ReferenceAmount,
                 PurchaseValidation.FormatWhole(line.LineTotal),
                 line.DiscrepancyReason)).ToArray(),
-            row.purchase.RecordedAt);
+            row.purchase.RecordedAt,
+            sequence,
+            PurchaseValidation.FormatWhole(allocated),
+            active
+                .OrderBy(allocation => allocation.TargetKind, StringComparer.Ordinal)
+                .ThenBy(allocation => allocation.AllocationId)
+                .Select(allocation => ToAllocation(allocation, labels, sortOrders, includeWorkLabels))
+                .ToArray());
     }
 
     public async Task<PurchasingPage<SupplierOptionResponse>> ListSuppliersAsync(
@@ -248,6 +262,76 @@ public sealed class PurchaseAdministration(LithographDbContext db) : IPurchaseRe
         {
             throw RequestException.Validation("supplierId", "This supplier is not active.");
         }
+    }
+
+    private async Task<Dictionary<Guid, decimal>> AllocatedTotalsAsync(IReadOnlyCollection<Guid> purchaseIds, CancellationToken cancellationToken)
+    {
+        var rows = await AllocationSet.LoadAsync(db, purchaseIds, cancellationToken);
+        return rows
+            .Where(row => !row.Removed)
+            .GroupBy(row => row.PurchaseId)
+            .ToDictionary(group => group.Key, group => group.Sum(row => row.Amount));
+    }
+
+    private async Task<WorkLabels> WorkLabelsAsync(IReadOnlyList<AllocationSet.Row> active, CancellationToken cancellationToken)
+    {
+        var orderIds = active.Where(row => row.OrderId is Guid).Select(row => row.OrderId!.Value).Distinct().ToArray();
+        var projectIds = active.Where(row => row.ProjectId is Guid).Select(row => row.ProjectId!.Value).Distinct().ToArray();
+        var orders = orderIds.Length == 0
+            ? []
+            : await db.WorkOrders.AsNoTracking()
+                .Where(order => orderIds.Contains(order.Id))
+                .Select(order => new WorkLabel(order.Id, order.ReferenceNumber, order.Title))
+                .ToListAsync(cancellationToken);
+        var projects = projectIds.Length == 0
+            ? []
+            : await db.Projects.AsNoTracking()
+                .Where(project => projectIds.Contains(project.Id))
+                .Select(project => new WorkLabel(project.Id, project.ReferenceNumber, project.Title))
+                .ToListAsync(cancellationToken);
+        return new WorkLabels(
+            orders.ToDictionary(label => label.Id),
+            projects.ToDictionary(label => label.Id));
+    }
+
+    private static PurchaseAllocationResponse ToAllocation(
+        AllocationSet.Row allocation,
+        WorkLabels labels,
+        IReadOnlyDictionary<Guid, int> sortOrders,
+        bool includeWorkLabels)
+    {
+        WorkLabel? order = null;
+        WorkLabel? project = null;
+        if (includeWorkLabels && allocation.OrderId is Guid orderId)
+        {
+            labels.Orders.TryGetValue(orderId, out order);
+        }
+
+        if (includeWorkLabels && allocation.ProjectId is Guid projectId)
+        {
+            labels.Projects.TryGetValue(projectId, out project);
+        }
+
+        int? sortOrder = allocation.PurchaseLineId is Guid lineId && sortOrders.TryGetValue(lineId, out var found) ? found : null;
+        return new PurchaseAllocationResponse(
+            allocation.AllocationId,
+            allocation.TargetKind,
+            includeWorkLabels ? allocation.OrderId : null,
+            includeWorkLabels ? allocation.ProjectId : null,
+            order?.ReferenceNumber,
+            order?.Title,
+            project?.ReferenceNumber,
+            project?.Title,
+            allocation.PurchaseLineId,
+            sortOrder,
+            PurchaseValidation.FormatWhole(allocation.Amount));
+    }
+
+    private sealed record WorkLabel(Guid Id, string ReferenceNumber, string Title);
+
+    private sealed record WorkLabels(Dictionary<Guid, WorkLabel> Orders, Dictionary<Guid, WorkLabel> Projects)
+    {
+        public static WorkLabels Empty { get; } = new([], []);
     }
 
     private static void RequireRead(Caller actor)

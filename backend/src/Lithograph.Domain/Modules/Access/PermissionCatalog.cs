@@ -69,8 +69,8 @@ public static class PermissionCatalog
         "Allocate purchase costs",
         "purchasing",
         null,
-        false,
-        "Not used by a screen yet.");
+        true,
+        "Allocate a purchase's actual cost to an order, a project, or company overhead. This does not record a purchase, confirm tax, change a payable, or record a payment.");
 
     public static readonly PermissionDefinition ViewCustomerMoney = new(
         "finance.view_customer_money",

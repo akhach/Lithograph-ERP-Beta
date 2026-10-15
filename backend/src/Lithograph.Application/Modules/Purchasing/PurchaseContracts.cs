@@ -9,7 +9,7 @@ public interface IPurchaseRecords
 
     Task<PurchasingPage<PurchaseSummaryResponse>> ListAsync(Caller actor, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 
-    Task<PurchaseRecord> ReadAsync(Guid purchaseId, CancellationToken cancellationToken = default);
+    Task<PurchaseRecord> ReadAsync(Guid purchaseId, bool includeWorkLabels, CancellationToken cancellationToken = default);
 
     Task<PurchasingPage<SupplierOptionResponse>> ListSuppliersAsync(Caller actor, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 }
@@ -63,6 +63,19 @@ public sealed record PurchaseLineResponse(
     string LineTotal,
     string? DiscrepancyReason);
 
+public sealed record PurchaseAllocationResponse(
+    Guid Id,
+    string TargetKind,
+    Guid? OrderId,
+    Guid? ProjectId,
+    string? OrderReference,
+    string? OrderTitle,
+    string? ProjectReference,
+    string? ProjectTitle,
+    Guid? PurchaseLineId,
+    int? PurchaseLineSortOrder,
+    string Amount);
+
 public sealed record PurchaseRecord(
     Guid Id,
     Guid SupplierId,
@@ -76,7 +89,63 @@ public sealed record PurchaseRecord(
     string ActualCost,
     string UnallocatedAmount,
     IReadOnlyList<PurchaseLineResponse> Lines,
-    DateTimeOffset RecordedAt);
+    DateTimeOffset RecordedAt,
+    int AllocationSequence,
+    string AllocatedAmount,
+    IReadOnlyList<PurchaseAllocationResponse> Allocations);
+
+public sealed record AllocationLineInput(
+    Guid? AllocationId,
+    string? TargetKind,
+    Guid? OrderId,
+    Guid? ProjectId,
+    Guid? PurchaseLineId,
+    string? Amount);
+
+public sealed record AllocationLineDraft(
+    int Index,
+    Guid? AllocationId,
+    string TargetKind,
+    Guid? OrderId,
+    Guid? ProjectId,
+    Guid? PurchaseLineId,
+    decimal Amount);
+
+public sealed record AllocationDraft(
+    Guid PurchaseId,
+    int ExpectedSequence,
+    IReadOnlyList<AllocationLineDraft> Lines);
+
+public sealed record AllocationTargetOption(
+    Guid Id,
+    string Kind,
+    string ReferenceNumber,
+    string Title,
+    string Status);
+
+public interface ICostAllocations
+{
+    Task<Guid> ReplaceAsync(
+        ICommandContext context,
+        Caller actor,
+        AllocationDraft draft,
+        Guid idempotencyKey,
+        CancellationToken cancellationToken = default);
+
+    Task<PurchasingPage<AllocationTargetOption>> SearchTargetsAsync(
+        Caller actor,
+        string? kind,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    Task<Guid?> FindPurchaseIdAsync(Guid revisionId, CancellationToken cancellationToken = default);
+
+    Task<decimal> OrderAllocatedCostAsync(Guid orderId, CancellationToken cancellationToken = default);
+
+    Task<decimal> ProjectAllocatedCostAsync(Guid projectId, CancellationToken cancellationToken = default);
+}
 
 public sealed record PurchaseSummaryResponse(
     Guid Id,
@@ -105,4 +174,7 @@ public sealed record PurchaseDetailResponse(
     string UnallocatedAmount,
     IReadOnlyList<PurchaseLineResponse> Lines,
     DateTimeOffset RecordedAt,
-    PurchasePayableResponse Payable);
+    PurchasePayableResponse Payable,
+    int AllocationSequence,
+    string AllocatedAmount,
+    IReadOnlyList<PurchaseAllocationResponse> Allocations);
