@@ -1,8 +1,10 @@
 # 03 — Decision register
 
-Status: Draft for user review, revision 3.6 — 15 October 2026
+Status: Draft for user review, revision 3.7 — 15 October 2026
 
-Revision 3.6: the C7b integrity correction adds no business rule. C7c is not implemented. Quantity-break matching, basis conversion, recoverable-tax treatment, and Q-06 stay open.
+Revision 3.7: C7c is implemented. It adds no business rule. Whether an earlier calculation or a calculation for a previous order type may be accepted is not decided. Quantity-break matching, basis conversion, recoverable-tax treatment, and Q-06 stay open.
+
+Revision 3.6: the C7b integrity correction adds no business rule. C7c was not implemented at that revision. Quantity-break matching, basis conversion, recoverable-tax treatment, and Q-06 stay open.
 
 Revision 3.5: C7b is implemented. It adds no business rule. C7c is not implemented. Quantity-break matching, basis conversion, recoverable-tax treatment, and Q-06 stay open.
 

@@ -2385,6 +2385,10 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("amount");
 
+                    b.Property<Guid?>("CalculationResultId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("calculation_result_id");
+
                     b.Property<string>("Currency")
                         .IsRequired()
                         .HasMaxLength(3)
@@ -2398,6 +2402,11 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("OrderId")
                         .HasColumnType("uuid")
                         .HasColumnName("order_id");
+
+                    b.Property<string>("OutputFieldId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("output_field_id");
 
                     b.Property<Guid?>("ProjectId")
                         .HasColumnType("uuid")
@@ -2426,6 +2435,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CalculationResultId");
+
                     b.HasIndex("ActorUserId", "IdempotencyKey")
                         .IsUnique()
                         .HasDatabaseName("work_agreed_price_versions_actor_key_uq");
@@ -2452,7 +2463,7 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("work_agreed_price_versions_sequence_ck", "sequence > 0");
 
-                            t.HasCheckConstraint("work_agreed_price_versions_source_ck", "source_kind = 'manual'");
+                            t.HasCheckConstraint("work_agreed_price_versions_source_ck", "(source_kind = 'manual' AND calculation_result_id IS NULL AND output_field_id IS NULL) OR (source_kind = 'calculation' AND calculation_result_id IS NOT NULL AND output_field_id IS NOT NULL AND char_length(output_field_id) BETWEEN 1 AND 64)");
 
                             t.HasCheckConstraint("work_agreed_price_versions_tax_ck", "tax_treatment IN ('includes_tax', 'no_tax', 'not_recorded')");
                         });
@@ -3456,6 +3467,12 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("work_agreed_price_versions_actor_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Calculation.CalculationResult", null)
+                        .WithMany()
+                        .HasForeignKey("CalculationResultId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("work_agreed_price_versions_calculation_result_id_fkey");
 
                     b.HasOne("Lithograph.Domain.Modules.Work.WorkOrder", null)
                         .WithMany()

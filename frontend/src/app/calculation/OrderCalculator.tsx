@@ -37,6 +37,7 @@ import {
   readCalculatorDraft,
   type CalculatorDraft,
 } from './orderCalculatorDraft';
+import { AcceptSavedPrice, type PriceAcceptance } from './AcceptSavedPrice';
 
 const copiedMessage = 'Entries that do not belong to this order type were not copied.';
 const dirtyMessage = 'Save or discard order changes before saving a calculation.';
@@ -54,6 +55,7 @@ export function OrderCalculator({
   hasAgreedPrice = false,
   canChooseRates,
   client = orderCalculatorClient,
+  priceAcceptance,
   onDraftChange,
   onStale,
 }: {
@@ -66,6 +68,7 @@ export function OrderCalculator({
   hasAgreedPrice?: boolean;
   canChooseRates: boolean;
   client?: OrderCalculatorClient;
+  priceAcceptance?: PriceAcceptance;
   onDraftChange?: (draft: CalculatorDraft) => void;
   onStale?: () => void;
 }) {
@@ -90,6 +93,8 @@ export function OrderCalculator({
   const selectionsRef = useRef(selections);
   const saveKey = useRef(crypto.randomUUID());
   const handoffOrder = useRef<string | null>(null);
+  const pinnedSequence = useRef<number | null>(null);
+  const pinnedOrder = useRef<string | null>(null);
 
   useEffect(() => {
     closed.current = false;
@@ -184,22 +189,33 @@ export function OrderCalculator({
       return undefined;
     }
     let cancelled = false;
+    if (pinnedOrder.current !== orderId) {
+      pinnedOrder.current = orderId;
+      pinnedSequence.current = null;
+    }
     void client.history(orderId, 1).then(
       (page) => {
         if (cancelled) {
           return;
         }
         setHistory(page);
-        const current = page.items.find((item) => item.isCurrent);
-        if (!current) {
+        const sequence = pinnedSequence.current ?? page.items.find((item) => item.isCurrent)?.sequence;
+        if (sequence == null) {
           setSaved(null);
           return;
         }
-        void client.read(orderId, current.sequence).then(
+        void client.read(orderId, sequence).then(
           (result) => {
-            if (!cancelled && result.orderId === orderId) {
-              setSaved(result);
+            if (cancelled || result.orderId !== orderId || result.sequence !== sequence) {
+              return;
             }
+            if (pinnedSequence.current !== null && pinnedSequence.current !== result.sequence) {
+              return;
+            }
+            if (pinnedSequence.current === null) {
+              pinnedSequence.current = result.sequence;
+            }
+            setSaved(result);
           },
           (error) => {
             if (!cancelled) {
@@ -305,6 +321,7 @@ export function OrderCalculator({
       setPendingSave(null);
       setUncertain(false);
       clearCalculatorDraft(orderId);
+      pinnedSequence.current = result.sequence;
       setSaved(result);
       setHistoryToken((value) => value + 1);
     } catch (error) {
@@ -333,6 +350,7 @@ export function OrderCalculator({
     if (!orderId) {
       return;
     }
+    pinnedSequence.current = sequence;
     try {
       const result = await client.read(orderId, sequence);
       if (!closed.current && result.orderId === orderId && result.sequence === sequence) {
@@ -453,6 +471,7 @@ export function OrderCalculator({
                 {`Saved calculation ${saved.sequence}${saved.previousType ? ` for previous order type ${saved.orderTypeName}` : ''}`}
               </Typography>
               <ResultList fields={saved.fields} />
+              {priceAcceptance ? <AcceptSavedPrice key={saved.resultId} saved={saved} acceptance={priceAcceptance} /> : null}
             </Box>
           ) : null}
         </Box>

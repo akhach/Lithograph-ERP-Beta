@@ -42,6 +42,7 @@ import {
   type OrderDetail,
   type OrderDetailsClient,
   type OrderTypeOption,
+  type AcceptCalculationPriceInput,
   type AgreedPriceInput,
   type OrderUpdate,
 } from './workClient';
@@ -103,6 +104,44 @@ export function OrderDetailsPage({ user, client = workClient }: OrderDetailsPage
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 422) {
         priceKey.current = crypto.randomUUID();
+      }
+      throw error;
+    }
+  }
+
+  async function acceptCalculation(input: AcceptCalculationPriceInput, idempotencyKey: string) {
+    if (!order || !client.acceptCalculationPrice) {
+      throw new Error('This price cannot be accepted.');
+    }
+    const saved = await client.acceptCalculationPrice(order.id, input, idempotencyKey);
+    setOrder(saved);
+    if (saved.version !== order.version) {
+      setDraft(draftFromOrder(saved));
+      setBaseVersion(saved.version);
+      setConflict(false);
+    }
+  }
+
+  async function resolveAcceptance(idempotencyKey: string) {
+    if (!order || !client.resolvePriceApproval) {
+      return false;
+    }
+    try {
+      const found = await client.resolvePriceApproval(idempotencyKey);
+      if (found.orderId !== order.id) {
+        return false;
+      }
+      const saved = await client.getOrder(order.id);
+      setOrder(saved);
+      if (saved.version !== order.version) {
+        setDraft(draftFromOrder(saved));
+        setBaseVersion(saved.version);
+        setConflict(false);
+      }
+      return true;
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 404) {
+        return false;
       }
       throw error;
     }
@@ -454,6 +493,14 @@ export function OrderDetailsPage({ user, client = workClient }: OrderDetailsPage
             savedTypeDiffers={draft.orderTypeId !== order.orderTypeId}
             hasAgreedPrice={Boolean(order.agreedPrice)}
             canChooseRates={user.permissions.includes(viewSupplierPricesPermission)}
+            priceAcceptance={order.kind === 'standalone' && order.canApprovePrice && client.acceptCalculationPrice ? {
+              enabled: true,
+              blocked: priceChangesPending,
+              priceSequence: order.agreedPrice?.sequence ?? 0,
+              orderVersion: order.version,
+              accept: acceptCalculation,
+              resolve: resolveAcceptance,
+            } : undefined}
             onStale={() => setReloadToken((value) => value + 1)}
           />
         ) : undefined}

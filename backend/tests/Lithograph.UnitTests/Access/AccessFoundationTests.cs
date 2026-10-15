@@ -153,6 +153,7 @@ public sealed class AccessModelTests
                 $"purchasing.supplier_quotations.{nameof(SupplierQuotation.SupplierId)}->partners.companies",
                 $"work.activity.{nameof(ActivityEntry.ActorUserId)}->access.users",
                 $"work.agreed_price_versions.{nameof(AgreedPriceVersion.ActorUserId)}->access.users",
+                $"work.agreed_price_versions.{nameof(AgreedPriceVersion.CalculationResultId)}->calculation.results",
                 $"work.checklist_assignments.{nameof(ChecklistAssignment.EmployeeId)}->people.employees",
                 $"work.image_attachments.{nameof(ImageAttachment.FileId)}->files.stored_files",
                 $"work.order_types.{nameof(OrderType.CalculatorTemplateId)}->calculation.templates",

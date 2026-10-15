@@ -188,6 +188,12 @@ public static class CrossModuleForeignKeys
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("work_order_types_calculator_template_id_fkey");
 
+        modelBuilder.Entity<AgreedPriceVersion>()
+            .HasOne<CalculationResult>()
+            .WithMany()
+            .HasForeignKey(version => version.CalculationResultId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("work_agreed_price_versions_calculation_result_id_fkey");
         modelBuilder.Entity<CalculationResult>()
             .HasOne<WorkOrder>()
             .WithMany()

@@ -82,6 +82,7 @@ export type CalculationState = {
   provenance: string | null;
   rate: RateFact | null;
   released?: boolean | null;
+  agreedPriceEligible?: boolean;
 };
 
 export type EvaluationResult = {
@@ -148,6 +149,7 @@ export type SaveCalculationRequest = {
 
 export type SavedCalculation = {
   orderId: string;
+  resultId: string;
   sequence: number;
   isCurrent: boolean;
   orderTypeId: string;

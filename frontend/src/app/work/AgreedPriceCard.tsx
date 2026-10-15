@@ -107,6 +107,7 @@ export function AgreedPriceCard({
                 <Typography sx={{ fontSize: tokens.size.body }}>
                   {`Version ${version.sequence}: ${formatAgreedAmount(version.amount, version.currency)} · ${taxLabel(version.taxTreatment)}`}
                 </Typography>
+                {version.sourceKind === 'calculation' ? <Typography sx={{ fontSize: tokens.size.body }}>Saved calculation</Typography> : null}
                 {version.reason ? <Typography sx={{ fontSize: tokens.size.body, overflowWrap: 'anywhere' }}>{version.reason}</Typography> : null}
               </Box>
             ))}

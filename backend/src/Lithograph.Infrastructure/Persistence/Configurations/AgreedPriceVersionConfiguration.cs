@@ -18,7 +18,9 @@ public sealed class AgreedPriceVersionConfiguration : IEntityTypeConfiguration<A
             table.HasCheckConstraint(
                 "work_agreed_price_versions_tax_ck",
                 "tax_treatment IN ('includes_tax', 'no_tax', 'not_recorded')");
-            table.HasCheckConstraint("work_agreed_price_versions_source_ck", "source_kind = 'manual'");
+            table.HasCheckConstraint(
+                "work_agreed_price_versions_source_ck",
+                "(source_kind = 'manual' AND calculation_result_id IS NULL AND output_field_id IS NULL) OR (source_kind = 'calculation' AND calculation_result_id IS NOT NULL AND output_field_id IS NOT NULL AND char_length(output_field_id) BETWEEN 1 AND 64)");
             table.HasCheckConstraint(
                 "work_agreed_price_versions_reason_ck",
                 "(sequence = 1 AND (reason IS NULL OR char_length(reason) BETWEEN 1 AND 500)) OR (sequence > 1 AND char_length(reason) BETWEEN 1 AND 500)");
@@ -35,6 +37,8 @@ public sealed class AgreedPriceVersionConfiguration : IEntityTypeConfiguration<A
         entity.Property(version => version.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
         entity.Property(version => version.TaxTreatment).HasColumnName("tax_treatment").HasMaxLength(40).IsRequired();
         entity.Property(version => version.SourceKind).HasColumnName("source_kind").HasMaxLength(20).IsRequired();
+        entity.Property(version => version.CalculationResultId).HasColumnName("calculation_result_id");
+        entity.Property(version => version.OutputFieldId).HasColumnName("output_field_id").HasMaxLength(64);
         entity.Property(version => version.Reason).HasColumnName("reason").HasMaxLength(500);
         entity.Property(version => version.ActorUserId).HasColumnName("actor_user_id");
         entity.Property(version => version.AgreedAt).HasColumnName("agreed_at");

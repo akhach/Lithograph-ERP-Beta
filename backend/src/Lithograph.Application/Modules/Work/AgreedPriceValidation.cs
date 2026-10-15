@@ -77,6 +77,87 @@ public static class AgreedPriceValidation
     public static IdempotencyScope Scope(Guid actorUserId, Guid orderId, Guid idempotencyKey, AgreedPriceCommand command) =>
         new(actorUserId, WorkCommands.AgreeOrderPrice, idempotencyKey, Fingerprint(orderId, command), IdempotencyRecord.Financial);
 
+    public static AgreedPriceCommand NormalizeCalculation(
+        int expectedSequence,
+        int expectedOrderVersion,
+        Guid calculationResultId,
+        string? outputFieldId,
+        string? taxTreatment,
+        string? reason)
+    {
+        if (expectedSequence < 0)
+        {
+            throw RequestException.Validation("expectedSequence", "Reload this order before approving a price.");
+        }
+
+        if (expectedOrderVersion < 1)
+        {
+            throw RequestException.Validation("expectedOrderVersion", "Reload this order before approving a price.");
+        }
+
+        if (calculationResultId == Guid.Empty)
+        {
+            throw RequestException.Validation("calculationResultId", "Choose a saved calculation.");
+        }
+
+        if (string.IsNullOrWhiteSpace(outputFieldId) || outputFieldId.Trim() != outputFieldId || outputFieldId.Length > 64)
+        {
+            throw RequestException.Validation("outputFieldId", "Choose a released selling price.");
+        }
+
+        if (!AgreedPriceRules.IsTaxTreatment(taxTreatment))
+        {
+            throw RequestException.Validation("taxTreatment", "Choose a tax treatment.");
+        }
+
+        var cleaned = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        if (cleaned is not null && !WorkText.IsWithin(cleaned, WorkText.ReasonMax))
+        {
+            throw RequestException.Validation("reason", "Enter a reason.");
+        }
+
+        if (expectedSequence > 0 && cleaned is null)
+        {
+            throw RequestException.Validation("reason", "Enter a reason for this price change.");
+        }
+
+        return new AgreedPriceCommand(
+            expectedSequence,
+            expectedOrderVersion,
+            0m,
+            AgreedPriceRules.Amd,
+            taxTreatment!,
+            cleaned,
+            reason);
+    }
+
+    public static string CalculationFingerprint(Guid orderId, Guid calculationResultId, string outputFieldId, AgreedPriceCommand command) =>
+        RequestFingerprint.Of(new Dictionary<string, string?>
+        {
+            ["source"] = AgreedPriceRules.Calculation,
+            ["orderId"] = orderId.ToString("D"),
+            ["expectedSequence"] = command.ExpectedSequence.ToString(CultureInfo.InvariantCulture),
+            ["expectedOrderVersion"] = command.ExpectedOrderVersion.ToString(CultureInfo.InvariantCulture),
+            ["calculationResultId"] = calculationResultId.ToString("D"),
+            ["outputFieldId"] = outputFieldId,
+            ["taxTreatment"] = command.TaxTreatment,
+            ["reason"] = command.RawReason,
+        });
+
+    public static IdempotencyScope CalculationScope(
+        Guid actorUserId,
+        Guid orderId,
+        Guid idempotencyKey,
+        Guid calculationResultId,
+        string outputFieldId,
+        AgreedPriceCommand command) =>
+        new(
+            actorUserId,
+            WorkCommands.AgreeOrderPrice,
+            idempotencyKey,
+            CalculationFingerprint(orderId, calculationResultId, outputFieldId, command),
+            IdempotencyRecord.Financial);
+
     public static AgreedPriceCommand NormalizeProject(
         int expectedSequence,
         int expectedProjectVersion,

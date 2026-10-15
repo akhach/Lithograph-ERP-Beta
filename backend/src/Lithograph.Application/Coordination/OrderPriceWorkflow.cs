@@ -1,5 +1,6 @@
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
+using Lithograph.Application.Modules.Calculation;
 using Lithograph.Application.Modules.Finance;
 using Lithograph.Application.Modules.Work;
 using Lithograph.Application.Platform;
@@ -39,6 +40,7 @@ public sealed class OrderPriceWorkflow(
     ICommandRunner runner,
     IWorkAdministration work,
     IFinanceAdministration finance,
+    IOrderCalculation calculations,
     IDirectorMembership directors,
     OrderView views,
     IAgreedPriceFault faults)
@@ -73,6 +75,73 @@ public sealed class OrderPriceWorkflow(
                 await RequireDirectorAsync(caller, token);
                 var located = await work.ReadPriceVersionAsync(versionId, token);
                 if (located.OrderId is not Guid orderId)
+                {
+                    throw NotMatched();
+                }
+
+                return await views.ReadAsync(caller, orderId, token);
+            },
+            cancellationToken);
+    }
+
+    public async Task<OrderResponse> AcceptCalculationAsync(
+        Caller caller,
+        Guid orderId,
+        int expectedSequence,
+        int expectedOrderVersion,
+        Guid calculationResultId,
+        string? outputFieldId,
+        string? taxTreatment,
+        string? reason,
+        Guid idempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        await RequireDirectorAsync(caller, cancellationToken);
+        var command = AgreedPriceValidation.NormalizeCalculation(
+            expectedSequence,
+            expectedOrderVersion,
+            calculationResultId,
+            outputFieldId,
+            taxTreatment,
+            reason);
+        var scope = AgreedPriceValidation.CalculationScope(
+            caller.UserId,
+            orderId,
+            idempotencyKey,
+            calculationResultId,
+            outputFieldId!,
+            command);
+        return await runner.RunIdempotentAsync(
+            scope,
+            async (context, token) =>
+            {
+                var recorded = await work.RecordCalculatedAgreedPriceAsync(
+                    context,
+                    caller,
+                    orderId,
+                    command,
+                    idempotencyKey,
+                    async priceToken =>
+                    {
+                        var price = await calculations.ReadReleasedSellingPriceAsync(
+                            caller,
+                            orderId,
+                            calculationResultId,
+                            outputFieldId!,
+                            priceToken);
+                        return new CalculatedPriceAmount(price.ResultId, price.FieldId, price.Amount);
+                    },
+                    token);
+                faults.AfterPriceVersion();
+                await finance.EstablishOrAdjustReceivableAsync(context, caller, recorded, idempotencyKey, token);
+                faults.AfterReceivableWrite();
+                return new IdempotencyOutcome(WorkResources.AgreedPriceVersion, recorded.VersionId);
+            },
+            async (versionId, token) =>
+            {
+                await RequireDirectorAsync(caller, token);
+                var located = await work.ReadPriceVersionAsync(versionId, token);
+                if (located.OrderId != orderId)
                 {
                     throw NotMatched();
                 }

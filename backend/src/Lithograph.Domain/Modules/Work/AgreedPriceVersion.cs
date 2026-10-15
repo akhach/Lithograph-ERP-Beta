@@ -18,6 +18,8 @@ public static class AgreedPriceRules
 
     public const string Manual = "manual";
 
+    public const string Calculation = "calculation";
+
     public static bool IsWholeAmount(decimal amount) =>
         amount == decimal.Truncate(amount) && amount >= MinimumAmount && amount <= MaximumAmount;
 
@@ -43,6 +45,10 @@ public sealed class AgreedPriceVersion : IImmutablePosting
     public string TaxTreatment { get; set; } = string.Empty;
 
     public string SourceKind { get; set; } = AgreedPriceRules.Manual;
+
+    public Guid? CalculationResultId { get; set; }
+
+    public string? OutputFieldId { get; set; }
 
     public string? Reason { get; set; }
 

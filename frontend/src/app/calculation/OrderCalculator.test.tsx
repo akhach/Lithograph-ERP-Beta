@@ -5,7 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
 import { theme } from '../../theme/theme';
+import { ApiRequestError } from '../api/client';
 import { OrderCalculator } from './OrderCalculator';
+import type { PriceAcceptance } from './AcceptSavedPrice';
 import type {
   CalculatorDefinition,
   EvaluationResult,
@@ -51,6 +53,7 @@ function evaluation(value: string, versionId = templateVersionId): EvaluationRes
 function savedResult(): SavedCalculation {
   return {
     orderId: 'order-1',
+    resultId: 'result-1',
     sequence: 1,
     isCurrent: true,
     orderTypeId,
@@ -121,7 +124,8 @@ describe('Order calculator', () => {
     expect(screen.getByText('Not saved')).toBeInTheDocument();
     expect(await screen.findByText('Saved calculation 1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save calculation' })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: /accept price/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Accept as agreed price' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Draft calculation' }).querySelector('button[type="submit"]')).toBeNull();
   });
 
   it('disables calculation save while order edits are unconfirmed', async () => {
@@ -205,4 +209,143 @@ describe('Order calculator', () => {
     expect(await screen.findByRole('button', { name: 'Choose supplier quotation' })).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Sheet rate' })).not.toBeInTheDocument();
   });
+
+  it('accepts only the selected saved output and keeps that result selected', async () => {
+    const user = userEvent.setup({ delay: null });
+    const accept = vi.fn(async () => undefined);
+    const history = vi.fn()
+      .mockResolvedValueOnce(historyPage([1, 2], 2))
+      .mockResolvedValue(historyPage([1, 2, 3], 3));
+    const read = vi.fn(async (_orderId: string, sequence: number) => priced(sequence, false));
+    const save = vi.fn(async () => {
+      throw new ApiRequestError(409, 'CONCURRENCY_CONFLICT', 'Reload this order.');
+    });
+    renderCalculator(client({ history, read, save }), { priceAcceptance: acceptance({ accept }) });
+    expect(await screen.findByText('Saved calculation 2')).toBeInTheDocument();
+    expect(screen.getByText('Calculation 2, Selling price, 150000 AMD')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Accept as agreed price' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Earlier calculation 1' }));
+    expect(await screen.findByText('Saved calculation 1')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save calculation' }));
+    await screen.findByRole('alert');
+    expect(screen.getByText('Saved calculation 1')).toBeInTheDocument();
+    expect(screen.queryByText('Saved calculation 3')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('combobox', { name: 'Tax treatment' }));
+    await user.click(screen.getByRole('option', { name: 'Includes tax' }));
+    await user.click(screen.getByRole('button', { name: 'Accept as agreed price' }));
+    await waitFor(() => expect(accept).toHaveBeenCalledTimes(1));
+    expect(accept).toHaveBeenCalledWith({
+      expectedSequence: 0,
+      expectedOrderVersion: 3,
+      calculationResultId: 'result-1',
+      outputFieldId: 'price-1',
+      taxTreatment: 'includes_tax',
+      reason: null,
+    }, expect.any(String));
+  });
+
+  it('requires an explicit output when more than one selling price can be accepted', async () => {
+    const user = userEvent.setup({ delay: null });
+    const accept = vi.fn(async () => undefined);
+    const saved = priced(1, false);
+    saved.fields.push({ ...saved.fields[0], fieldId: 'price-2', label: 'Second price', value: '80000' });
+    renderCalculator(client({
+      history: vi.fn(async () => historyPage([1], 1)),
+      read: vi.fn(async () => saved),
+    }), { priceAcceptance: acceptance({ accept }) });
+    expect(await screen.findByRole('combobox', { name: 'Selling price' })).toBeInTheDocument();
+    expect(screen.queryByText(/Calculation 1, Selling price/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Accept as agreed price' })).toBeDisabled();
+    await user.click(screen.getByRole('combobox', { name: 'Selling price' }));
+    await user.click(screen.getByRole('option', { name: 'Second price: 80000 AMD' }));
+    expect(screen.getByText('Calculation 1, Second price, 80000 AMD')).toBeInTheDocument();
+    expect(accept).not.toHaveBeenCalled();
+  });
+
+  it('disables acceptance while the order draft is unconfirmed', async () => {
+    const accept = vi.fn(async () => undefined);
+    renderCalculator(client({
+      history: vi.fn(async () => historyPage([1], 1)),
+      read: vi.fn(async () => priced(1, false)),
+    }), { priceAcceptance: acceptance({ accept, blocked: true }) });
+    expect(await screen.findByRole('button', { name: 'Accept as agreed price' })).toBeDisabled();
+    expect(screen.getByText('Save or discard order changes before approving a price.')).toBeInTheDocument();
+    expect(accept).not.toHaveBeenCalled();
+  });
+
+  it('retries an uncertain acceptance with the original key', async () => {
+    const user = userEvent.setup({ delay: null });
+    const accept = vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(503, 'UNAVAILABLE', 'Try again.'))
+      .mockResolvedValueOnce(undefined);
+    renderCalculator(client({
+      history: vi.fn(async () => historyPage([1], 1)),
+      read: vi.fn(async () => priced(1, false)),
+    }), { priceAcceptance: acceptance({ accept }) });
+    await user.click(await screen.findByRole('combobox', { name: 'Tax treatment' }));
+    await user.click(screen.getByRole('option', { name: 'Includes tax' }));
+    await user.click(screen.getByRole('button', { name: 'Accept as agreed price' }));
+    expect(await screen.findByRole('button', { name: 'Retry the original acceptance' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry the original acceptance' }));
+    await waitFor(() => expect(accept).toHaveBeenCalledTimes(2));
+    expect(accept.mock.calls[0][1]).toBe(accept.mock.calls[1][1]);
+    expect(accept.mock.calls[0][0]).toEqual(accept.mock.calls[1][0]);
+  });
 });
+
+function acceptance(overrides: Partial<PriceAcceptance> = {}): PriceAcceptance {
+  return {
+    enabled: true,
+    blocked: false,
+    priceSequence: 0,
+    orderVersion: 3,
+    accept: vi.fn(async () => undefined),
+    resolve: vi.fn(async () => false),
+    ...overrides,
+  };
+}
+
+function historyPage(sequences: number[], current: number) {
+  return {
+    items: sequences.map((sequence) => ({
+      sequence,
+      isCurrent: sequence === current,
+      orderTypeId,
+      orderTypeName: 'Brochure',
+      previousType: false,
+      templateVersionId,
+      engineMajor: 3,
+      engineMinor: 0,
+      engineVersion: '3.0',
+      calculatedAt: '2026-10-15T00:00:00Z',
+    })),
+    page: 1,
+    pageSize: 50,
+    total: sequences.length,
+    latestSequence: current,
+  };
+}
+
+function priced(sequence: number, previousType: boolean): SavedCalculation {
+  return {
+    ...savedResult(),
+    resultId: `result-${sequence}`,
+    sequence,
+    isCurrent: !previousType,
+    previousType,
+    fields: [{
+      fieldId: 'price-1',
+      key: 'price',
+      label: 'Selling price',
+      role: 'calculated',
+      state: 'value',
+      value: '150000',
+      unit: 'AMD',
+      code: null,
+      message: null,
+      provenance: null,
+      rate: null,
+      agreedPriceEligible: !previousType,
+    }],
+  };
+}

@@ -289,6 +289,20 @@ public sealed class WorkController(
             RequireKey(),
             cancellationToken);
 
+    [HttpPost("orders/{orderId:guid}/agreed-price/calculation")]
+    public async Task<OrderResponse> AcceptCalculation(Guid orderId, [FromBody] AcceptCalculationBody request, CancellationToken cancellationToken) =>
+        await prices.AcceptCalculationAsync(
+            await RequireCallerAsync(cancellationToken),
+            orderId,
+            request.ExpectedSequence,
+            request.ExpectedOrderVersion,
+            request.CalculationResultId,
+            request.OutputFieldId,
+            request.TaxTreatment,
+            request.Reason,
+            RequireKey(),
+            cancellationToken);
+
     [HttpGet("price-approvals/{idempotencyKey:guid}")]
     public async Task<AgreedPriceCommit> ResolvePriceApproval(Guid idempotencyKey, CancellationToken cancellationToken)
     {
@@ -491,6 +505,21 @@ public sealed class WorkController(
     public sealed class ImageBody
     {
         public Guid FileId { get; set; }
+    }
+
+    public sealed class AcceptCalculationBody
+    {
+        public int ExpectedSequence { get; set; }
+
+        public int ExpectedOrderVersion { get; set; }
+
+        public Guid CalculationResultId { get; set; }
+
+        public string? OutputFieldId { get; set; }
+
+        public string? TaxTreatment { get; set; }
+
+        public string? Reason { get; set; }
     }
 
     public sealed class AgreedPriceBody

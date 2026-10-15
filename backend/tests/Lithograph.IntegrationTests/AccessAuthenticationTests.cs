@@ -55,6 +55,9 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         await using var scope = Factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IAccessCatalog>().SynchronizeAsync();
         var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligation_adjustments");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligations");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM work.agreed_price_versions");
         await db.Database.ExecuteSqlRawAsync(
             """
             DO $$

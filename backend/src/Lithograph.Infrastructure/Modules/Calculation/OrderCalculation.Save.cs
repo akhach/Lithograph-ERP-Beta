@@ -8,6 +8,7 @@ using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Calculation;
+using Lithograph.Domain.Modules.Work;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -381,6 +382,11 @@ public sealed partial class OrderCalculation
             .Where(rate => rate.ResultId == result.Id)
             .ToListAsync(cancellationToken);
         var visible = await VisibleIdsAsync(actor, result.TemplateVersionId, elements, cancellationToken);
+        var currentType = result.Sequence == latest && result.OrderTypeId == orderTypeId;
+        var director = currentType && await directors.IsActiveDirectorAsync(actor.UserId, cancellationToken);
+        var releasedIds = director
+            ? await ReleasedIdsAsync(result.TemplateVersionId, elements, cancellationToken)
+            : new HashSet<string>(StringComparer.Ordinal);
         var knownRates = elements
             .Where(element => element.Role == CalculationRules.RateValue)
             .Select(element => element.FieldId)
@@ -406,11 +412,16 @@ public sealed partial class OrderCalculation
                 continue;
             }
 
-            fields.Add(projected with { Released = output.Released });
+            fields.Add(projected with
+            {
+                Released = output.Released,
+                AgreedPriceEligible = director && PriceCandidate(element, output, releasedIds),
+            });
         }
 
         return new SavedCalculationResponse(
             result.OrderId,
+            result.Id,
             result.Sequence,
             result.Sequence == latest,
             result.OrderTypeId,
@@ -423,6 +434,100 @@ public sealed partial class OrderCalculation
             result.CalculatedAt,
             fields.ToArray());
     }
+
+    public async Task<ReleasedSellingPrice> ReadReleasedSellingPriceAsync(
+        Caller actor,
+        Guid orderId,
+        Guid resultId,
+        string outputFieldId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!actor.Permissions.Contains(PermissionCatalog.ViewSellingPrice.Code))
+        {
+            throw Forbidden();
+        }
+
+        var result = await db.CalculationResults.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == resultId, cancellationToken)
+            ?? throw NotFound("calculation");
+        if (result.OrderId != orderId)
+        {
+            throw RequestException.Validation("calculationResultId", CalculationAcceptance.WrongOrder);
+        }
+
+        var orderTypeId = await db.WorkOrders.AsNoTracking()
+            .Where(order => order.Id == orderId)
+            .Select(order => order.OrderTypeId)
+            .SingleAsync(cancellationToken);
+        var latest = await db.CalculationResults.AsNoTracking()
+            .Where(item => item.OrderId == orderId)
+            .MaxAsync(item => item.Sequence, cancellationToken);
+        if (result.Sequence != latest || result.OrderTypeId != orderTypeId)
+        {
+            throw RequestException.Validation("calculationResultId", CalculationAcceptance.EarlierResultNotDecided);
+        }
+
+        var element = await db.TemplateElements.AsNoTracking()
+            .SingleOrDefaultAsync(
+                item => item.VersionId == result.TemplateVersionId && item.FieldId == outputFieldId,
+                cancellationToken);
+        var output = await db.CalculationResultOutputs.AsNoTracking()
+            .SingleOrDefaultAsync(
+                item => item.ResultId == result.Id && item.FieldId == outputFieldId,
+                cancellationToken);
+        if (element is null || output is null)
+        {
+            throw RequestException.Validation("outputFieldId", CalculationAcceptance.MissingOutput);
+        }
+
+        if (element.Role != CalculationRules.Calculated || element.SensitivityClass != CalculationRules.SellingPrice)
+        {
+            throw RequestException.Validation("outputFieldId", CalculationAcceptance.NotSellingPrice);
+        }
+
+        var elements = await db.TemplateElements.AsNoTracking()
+            .Where(item => item.VersionId == result.TemplateVersionId)
+            .ToListAsync(cancellationToken);
+        var released = await ReleasedIdsAsync(result.TemplateVersionId, elements, cancellationToken);
+        if (!released.Contains(element.FieldId))
+        {
+            throw RequestException.Validation("outputFieldId", CalculationAcceptance.NotReleased);
+        }
+
+        if (output.State == CalculationResultRules.MissingState)
+        {
+            throw RequestException.Validation("outputFieldId", CalculationAcceptance.NoValue);
+        }
+
+        if (output.State == CalculationResultRules.ErrorState)
+        {
+            throw RequestException.Validation("outputFieldId", CalculationAcceptance.NotCalculated);
+        }
+
+        if (output.State != CalculationResultRules.ValueState || output.ValueText is null || !TryExactStoredDecimal(output.ValueText, out var amount))
+        {
+            throw RequestException.Validation("amount", CalculationAcceptance.NotWholeAmount);
+        }
+
+        if (!string.Equals(element.Unit, AgreedPriceRules.Amd, StringComparison.Ordinal))
+        {
+            throw RequestException.Validation("currency", CalculationAcceptance.NotAmd);
+        }
+
+        if (!AgreedPriceRules.IsWholeAmount(amount))
+        {
+            throw RequestException.Validation("amount", CalculationAcceptance.NotWholeAmount);
+        }
+
+        return new ReleasedSellingPrice(result.Id, element.FieldId, amount);
+    }
+
+    private static bool PriceCandidate(TemplateElement element, CalculationResultOutput output, HashSet<string> released) =>
+        element.Role == CalculationRules.Calculated
+        && element.SensitivityClass == CalculationRules.SellingPrice
+        && released.Contains(element.FieldId)
+        && output.State == CalculationResultRules.ValueState
+        && output.ValueText is not null;
 
     private async Task<Guid> RequireOrderTypeAsync(Caller actor, Guid orderId, CancellationToken cancellationToken)
     {

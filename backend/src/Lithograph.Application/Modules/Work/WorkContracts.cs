@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Platform;
+using Lithograph.Domain.Modules.Work;
 
 namespace Lithograph.Application.Modules.Work;
 
@@ -361,7 +362,12 @@ public sealed record AgreedPriceVersionResponse(
     string Currency,
     string TaxTreatment,
     string? Reason,
-    DateTimeOffset AgreedAt);
+    DateTimeOffset AgreedAt,
+    string SourceKind = AgreedPriceRules.Manual,
+    Guid? CalculationResultId = null,
+    string? OutputFieldId = null);
+
+public sealed record CalculatedPriceAmount(Guid ResultId, string OutputFieldId, decimal Amount);
 
 public sealed record AgreedPriceResponse(
     int Sequence,
@@ -515,6 +521,15 @@ public interface IWorkAdministration
         Guid orderId,
         AgreedPriceCommand command,
         Guid idempotencyKey,
+        CancellationToken cancellationToken = default);
+
+    Task<RecordedAgreedPrice> RecordCalculatedAgreedPriceAsync(
+        ICommandContext context,
+        Caller actor,
+        Guid orderId,
+        AgreedPriceCommand command,
+        Guid idempotencyKey,
+        Func<CancellationToken, Task<CalculatedPriceAmount>> calculationPrice,
         CancellationToken cancellationToken = default);
 
     Task<RecordedAgreedPrice> RecordProjectAgreedPriceAsync(

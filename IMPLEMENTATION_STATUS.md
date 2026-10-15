@@ -1,10 +1,51 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 15 October 2026 (C7b integrity correction).
+Last updated: 15 October 2026 (C7c).
 
 ## Current slice
 
-**C7b — Saved calculation history and the order and New order calculator. Not production-ready.** A save evaluates on the server and stores an immutable result for that order. The highest sequence is the current result. There is no mutable current flag. C7c, including Accept price, is not started.
+**C7c — Accept a saved calculation as the agreed price of a standalone order. Not production-ready.** The action reuses the S1 Work and Finance workflow. It does not add a second price or receivable implementation. The request names the saved result and the output field. It does not send an amount, a currency, a release flag, or an authorization. The server reads the immutable result after the existing order lock, rechecks that the caller is an active Director, and rechecks the current release rules. The selected output must be a released selling-price output in state Value, with unit AMD and a whole amount from 1 through 999,999,999,999. Any other amount is rejected and is not rounded. The first acceptance creates the existing receivable. A later amount change creates the existing delta adjustment. A tax-only change creates a price version and no monetary adjustment. Saving or evaluating a calculation still changes no agreed price and no receivable. Manual approval is unchanged.
+
+The price version records `source_kind = calculation`, the result id, and the output field id. The foreign key to `calculation.results` is `ON DELETE RESTRICT`. A manual version keeps `source_kind = manual` and both references null. The Director chooses the tax treatment. A change to an approved price still requires the existing reason. The command type is the existing `work.agree_order_price`, so recovery uses the existing price-approval read. The calculation fingerprint includes the result and output and does not include an amount. The same key and payload returns the one stored version. A different payload with that key returns 422. An uncertain response keeps the original key. A replay or recovery rechecks that the caller is still an active Director. A replay of an already committed acceptance does not read the selling price again. A stale order version or price sequence returns 409. Approval does not increment the order version. A cancelled order is rejected. Finished work can still be priced. A project child is rejected and does not change the project total.
+
+Specifications do not say whether a result that is not the highest sequence, or a result stored for a previous order type, may be accepted. C7c refuses both, with the message “Whether an earlier calculation or a calculation for a previous order type can be accepted is not decided.” The order page does not offer acceptance for those results and does not replace the opened result with a newer one. That refusal is a slice guard. It is not a new decision-register rule.
+
+The action is in the saved-result area of Order details column 3. A draft evaluation and New order do not offer it. The form shows the calculation sequence, the selected output, the amount, and the currency. More than one eligible output requires an explicit choice. The eligible flag is set only for a current, same-type, released selling-price value when the caller is an active Director. The amount and unit are still checked on the server, so a fractional or non-AMD released price can be offered and then rejected. Acceptance is disabled while the order draft is dirty or its last save is unconfirmed. Saving the order does not accept a calculation. Migration `20261015061030_AddCalculationPriceSource` is applied to `lithograph_beta_dev`. It seeds nothing. The development database was not reset and was not re-counted. The last recorded development counts remain those from C7a.
+
+### Endpoint
+
+| Route | Authorization |
+|---|---|
+| `POST /api/work/orders/{orderId}/agreed-price/calculation` | Active Director membership, rechecked on the command, on replay, and on recovery. The body is the expected price sequence, expected order version, calculation result id, output field id, tax treatment, and optional reason. |
+
+`GET /api/work/price-approvals/{key}` is unchanged and finds a committed calculation acceptance because it uses the same command type.
+
+### Checks
+
+- `dotnet test backend/Lithograph.slnx` — exit 0. UnitTests 269 passed. IntegrationTests 183 passed. `CalculationAcceptanceTests` covers the first approval and a later amount change, the selected output, a tax-only change, an unchanged manual approval, fractional, zero, negative, oversized, and non-AMD rejection, missing, error, and unreleased outputs, another order’s result, a project child, a restricted user and loss of Director membership, stale versions, concurrent acceptance, manual approval, and cancellation, rollback after the Work and Finance writes, same-key retry, a changed payload, and uncertain-response recovery. The stored calculation value stays unchanged.
+- `dotnet build backend/Lithograph.slnx` — exit 0, 0 warnings, 0 errors, after the API process that had locked the build outputs was stopped.
+- `npm run typecheck` (`tsc -b`) — exit 0.
+- `npm run lint` (`eslint . --max-warnings 0`) — exit 0.
+- `npm test` — 31 files, 186 tests passed. The calculator tests cover accepting the opened saved output after a 409 refresh, an explicit choice when several outputs are eligible, the dirty-order block, and an uncertain retry that keeps the original key and body.
+- `npm run build` (`tsc -b && vite build`) — exit 0. The main chunk is `dist/assets/index-Dl60Spix.js`, 929.49 kB, gzip 270.06 kB. The existing chunk-size warning remains.
+- `dotnet ef database update` applied `20261015061030_AddCalculationPriceSource` to `lithograph_beta_dev`. That database was not reset and was not re-counted.
+- `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0, after the isolated browser session. One passed. `lithograph_beta_test` is setup-required with zero users.
+
+The C6 keyboard check is still unobserved. Q-05, Q-06, and the deferred matching and conversion remainder of Q-14 stay open. Purchasing, payments, and the next module are not started. Whether an earlier or previous-type calculation may be accepted is not decided.
+
+### Isolated browser session
+
+`http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only). The session created a director, a clerk with calculator, work, and selling-price permission, one published calculator, one order type, one company, and two standalone orders on that database only.
+
+- The director opened the saved result for 150000 AMD and saw “Calculation 1, Selling price, 150000 AMD.” Accepting it with Includes tax stored version 1 at 150,000 AMD, labeled “Saved calculation,” and the activity “Accepted the saved calculation as the agreed price.”
+- Editing the order title disabled Accept and showed “Save or discard order changes before approving a price.” Saving the order kept version 1 and enabled Accept again.
+- The saved result 10.5 AMD was offered as “Calculation 1, Selling price, 10.5 AMD.” Accepting it showed “Enter a whole AMD amount from 1 to 999,999,999,999.” The page still said “No agreed price yet.”
+- The draft area had Save calculation and no Accept control. The clerk saw the 10.5 AMD selling price and Save calculation, and neither Accept nor Approve price. A calculation-acceptance request from that signed-in clerk returned 403.
+- At an emulated 1366×768 viewport the three columns were side by side. Column 3 had client height 621 and scroll height 830, and `scrollTop` 180, while columns 1 and 2 stayed at `scrollTop` 0. At an emulated 1920×1080 viewport the same clerk page fit: the columns were 581, 668, and 639 wide, and each scroll height equalled its client height of 933. Adding a 500px child made only column 3 scroll (`scrollTop` 260). The same child did not increase the scroll height of columns 1 and 2, so their independent overflow was not shown again at 1920. The one screenshot file is 1262×733, the IDE pane, not the emulated viewport. It was not retried and is not in the repository.
+
+## C7b record
+
+**C7b — Saved calculation history and the order and New order calculator. Not production-ready.** A save evaluates on the server and stores an immutable result for that order. The highest sequence is the current result. There is no mutable current flag. This record is from before C7c.
 
 The result stores the order, the order type id and name at save, the template version, engine 3.0, the entered, default, and rate inputs with provenance, the selected rate snapshot and its authorization, both confirmations, the raw output states, and whether a matching release existed. A later read projects those states with the current caller's permissions and the stored template version. A caller who cannot view supplier prices does not receive the rate amount, supplier identity, version id, or rate field identity, including on an older result. The same caller can reuse the latest saved selection on this order and this order type by omitting selections. A version id from that caller, or a selection taken from another order, is rejected. A caller who can view supplier prices must choose a version. No template element stores a default rate, and a designer pin is not an order rate. Catalog provenance columns exist; this slice does not bind an order to a catalog item, so a save writes only the provenance the evaluator produces.
 
@@ -32,7 +73,7 @@ The service checks those permissions again. The C7a load, evaluation, and rate-o
 - `dotnet ef database update` for `20261014223550_AddCalculationResults`, with `LITHOGRAPH_MIGRATION_TARGET=Development` — applied. `lithograph_beta_dev` was not reset and was not re-counted. The earlier C7a counts remain the last recorded development counts: 2 calculator templates, 2 drafts, 1 unit code, and 1 active `mm` unit.
 - `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0, after the isolated browser session. One passed. `lithograph_beta_test` is setup-required with zero users.
 
-The C6 keyboard check is still unobserved. Q-05, Q-06, and the deferred matching and conversion remainder of Q-14 stay open. C7c is not started.
+The C6 keyboard check is still unobserved. Q-05, Q-06, and the deferred matching and conversion remainder of Q-14 stay open. C7c had not started when this record was written.
 
 ### Integrity correction
 
@@ -46,7 +87,7 @@ The save now takes the Work locks and re-reads the order. Stored outputs use an 
 
 After that change, the same three tests passed. The lock test's first draft expected one input row; the saved result has two, the entered width and the rate. The assertion is two. `dotnet test backend/Lithograph.slnx --filter "FullyQualifiedName~Calculation|FullyQualifiedName~Work|FullyQualifiedName~ReviewedWriteSourceTests|FullyQualifiedName~ProjectDependencyTests|FullyQualifiedName~LockPlanTests|FullyQualifiedName~AccessFoundation|FullyQualifiedName~RateSelection"` — exit 0. UnitTests 185 passed. IntegrationTests 84 passed. `dotnet build backend/Lithograph.slnx` — exit 0, 0 warnings, 0 errors. Frontend checks were not run. No frontend file changed.
 
-`dotnet ef database update` applied `20261015052247_SealCalculationResultChildren` to `lithograph_beta_dev`. That database was not reset and was not re-counted. The integration fixture applied the same migration to `lithograph_beta_test`. Development business data and `D:\Lithograph ERP` were not changed. C7c is not started.
+`dotnet ef database update` applied `20261015052247_SealCalculationResultChildren` to `lithograph_beta_dev`. That database was not reset and was not re-counted. The integration fixture applied the same migration to `lithograph_beta_test`. Development business data and `D:\Lithograph ERP` were not changed. C7c had not started when this record was written.
 
 ### Isolated browser session
 

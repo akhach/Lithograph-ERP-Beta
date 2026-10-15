@@ -442,7 +442,10 @@ public sealed partial class WorkAdministration(
                 version.Currency,
                 version.TaxTreatment,
                 version.Reason,
-                version.AgreedAt))
+                version.AgreedAt,
+                version.SourceKind,
+                version.CalculationResultId,
+                version.OutputFieldId))
             .ToArrayAsync(cancellationToken);
         if (history.Length == 0)
         {

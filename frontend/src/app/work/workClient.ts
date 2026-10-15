@@ -215,6 +215,9 @@ export type AgreedPriceVersion = {
   taxTreatment: string;
   reason: string | null;
   agreedAt: string;
+  sourceKind?: string;
+  calculationResultId?: string | null;
+  outputFieldId?: string | null;
 };
 
 export type AgreedPrice = {
@@ -233,6 +236,22 @@ export type AgreedPriceInput = {
   currency: string;
   taxTreatment: string;
   reason: string | null;
+};
+
+export type AcceptCalculationPriceInput = {
+  expectedSequence: number;
+  expectedOrderVersion: number;
+  calculationResultId: string;
+  outputFieldId: string;
+  taxTreatment: string;
+  reason: string | null;
+};
+
+export type PriceApproval = {
+  versionId: string;
+  orderId: string | null;
+  projectId: string | null;
+  sequence: number;
 };
 
 export type ProjectAgreedPriceInput = {
@@ -331,6 +350,8 @@ export type OrderDetailsClient = {
   reopenOrder: (orderId: string, version: number, reason: string) => Promise<OrderDetail>;
   cancelOrder: (orderId: string, version: number, reason: string) => Promise<OrderDetail>;
   agreePrice?: (orderId: string, body: AgreedPriceInput, idempotencyKey: string) => Promise<OrderDetail>;
+  acceptCalculationPrice?: (orderId: string, body: AcceptCalculationPriceInput, idempotencyKey: string) => Promise<OrderDetail>;
+  resolvePriceApproval?: (idempotencyKey: string) => Promise<PriceApproval>;
   listOrderTypes: () => Promise<OrderTypeOption[]>;
   listAssignmentCandidates: () => Promise<AssignmentCandidate[]>;
   searchCompanyContacts: (companyId: string, search: string, page: number, pageSize: number) => Promise<CompanyContactPage>;
@@ -499,6 +520,10 @@ export const workClient: WorkClient & NewOrderClient & OrderTypeClient & Project
   cancelOrder: (orderId, version, reason) => apiRequest<OrderDetail>(`/api/work/orders/${orderId}/cancel`, 'POST', { reason, version }),
   agreePrice: (orderId, body, idempotencyKey) =>
     apiRequest<OrderDetail>(`/api/work/orders/${orderId}/agreed-price`, 'POST', body, { 'Idempotency-Key': idempotencyKey }),
+  acceptCalculationPrice: (orderId, body, idempotencyKey) =>
+    apiRequest<OrderDetail>(`/api/work/orders/${orderId}/agreed-price/calculation`, 'POST', body, { 'Idempotency-Key': idempotencyKey }),
+  resolvePriceApproval: (idempotencyKey) =>
+    apiRequest<PriceApproval>(`/api/work/price-approvals/${idempotencyKey}`, 'GET'),
   listOrderTypes: () => apiRequest<OrderTypeOption[]>('/api/work/order-types', 'GET'),
   listAssignmentCandidates: () => apiRequest<AssignmentCandidate[]>('/api/work/assignment-candidates', 'GET'),
   searchCompanyContacts: (companyId, search, page, pageSize) => {

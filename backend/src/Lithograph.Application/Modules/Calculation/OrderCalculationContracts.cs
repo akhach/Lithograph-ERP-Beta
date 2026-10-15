@@ -65,7 +65,8 @@ public sealed record RuntimeStateResponse(
     string? Message,
     string? Provenance,
     RuntimeRateFactResponse? Rate,
-    bool? Released = null);
+    bool? Released = null,
+    bool AgreedPriceEligible = false);
 
 /// <summary>
 /// Facts a caller who may view supplier prices can see. Validity dates are the recorded dates.
@@ -153,6 +154,38 @@ public interface IOrderCalculation
     Task<CalculationHistoryPage> ListResultsAsync(Caller actor, Guid orderId, int page, int pageSize, CancellationToken cancellationToken = default);
 
     Task<SavedCalculationResponse> ReadResultAsync(Caller actor, Guid orderId, int sequence, CancellationToken cancellationToken = default);
+
+    Task<ReleasedSellingPrice> ReadReleasedSellingPriceAsync(
+        Caller actor,
+        Guid orderId,
+        Guid resultId,
+        string outputFieldId,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>The exact amount read from one immutable saved output. The client does not supply it.</summary>
+public sealed record ReleasedSellingPrice(Guid ResultId, string FieldId, decimal Amount);
+
+public static class CalculationAcceptance
+{
+    public const string WrongOrder = "This calculation does not belong to this order.";
+
+    public const string MissingOutput = "This calculation does not have that output.";
+
+    public const string NotSellingPrice = "Choose a released selling price.";
+
+    public const string NotReleased = "This selling price is not released.";
+
+    public const string NoValue = "This selling price has no value.";
+
+    public const string NotCalculated = "This selling price could not be calculated.";
+
+    public const string NotWholeAmount = "Enter a whole AMD amount from 1 to 999,999,999,999.";
+
+    public const string NotAmd = "Agreed prices are in AMD.";
+
+    public const string EarlierResultNotDecided =
+        "Whether an earlier calculation or a calculation for a previous order type can be accepted is not decided.";
 }
 
 /// <summary>The client names inputs and stored rate versions. It does not send results, amounts, or authorization.</summary>
@@ -184,6 +217,7 @@ public sealed record CalculationHistoryItemResponse(
 
 public sealed record SavedCalculationResponse(
     Guid OrderId,
+    Guid ResultId,
     int Sequence,
     bool IsCurrent,
     Guid OrderTypeId,

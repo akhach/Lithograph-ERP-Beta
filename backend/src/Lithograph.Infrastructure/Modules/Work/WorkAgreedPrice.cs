@@ -11,13 +11,33 @@ namespace Lithograph.Infrastructure.Modules.Work;
 
 public sealed partial class WorkAdministration
 {
-    public async Task<RecordedAgreedPrice> RecordAgreedPriceAsync(
+    public Task<RecordedAgreedPrice> RecordAgreedPriceAsync(
         ICommandContext context,
         Caller actor,
         Guid orderId,
         AgreedPriceCommand command,
         Guid idempotencyKey,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        RecordPriceAsync(context, actor, orderId, command, idempotencyKey, null, cancellationToken);
+
+    public Task<RecordedAgreedPrice> RecordCalculatedAgreedPriceAsync(
+        ICommandContext context,
+        Caller actor,
+        Guid orderId,
+        AgreedPriceCommand command,
+        Guid idempotencyKey,
+        Func<CancellationToken, Task<CalculatedPriceAmount>> calculationPrice,
+        CancellationToken cancellationToken = default) =>
+        RecordPriceAsync(context, actor, orderId, command, idempotencyKey, calculationPrice, cancellationToken);
+
+    private async Task<RecordedAgreedPrice> RecordPriceAsync(
+        ICommandContext context,
+        Caller actor,
+        Guid orderId,
+        AgreedPriceCommand command,
+        Guid idempotencyKey,
+        Func<CancellationToken, Task<CalculatedPriceAmount>>? calculationPrice,
+        CancellationToken cancellationToken)
     {
         var order = await db.WorkOrders.SingleOrDefaultAsync(candidate => candidate.Id == orderId, cancellationToken)
             ?? throw NotFound("order");
@@ -47,7 +67,26 @@ public sealed partial class WorkAdministration
             throw Conflict();
         }
 
-        if (current is not null && current.Amount == command.Amount && current.TaxTreatment == command.TaxTreatment)
+        var amount = command.Amount;
+        var currency = command.Currency;
+        var sourceKind = AgreedPriceRules.Manual;
+        Guid? resultId = null;
+        string? outputFieldId = null;
+        if (calculationPrice is not null)
+        {
+            var price = await calculationPrice(cancellationToken);
+            amount = price.Amount;
+            currency = AgreedPriceRules.Amd;
+            sourceKind = AgreedPriceRules.Calculation;
+            resultId = price.ResultId;
+            outputFieldId = price.OutputFieldId;
+            if (!AgreedPriceRules.IsWholeAmount(amount))
+            {
+                throw RequestException.Validation("amount", "Enter a whole AMD amount from 1 to 999,999,999,999.");
+            }
+        }
+
+        if (current is not null && current.Amount == amount && current.TaxTreatment == command.TaxTreatment)
         {
             throw RequestException.Validation("amount", "This price is already approved.");
         }
@@ -57,17 +96,21 @@ public sealed partial class WorkAdministration
             Id = Guid.CreateVersion7(),
             OrderId = order.Id,
             Sequence = sequence + 1,
-            Amount = command.Amount,
-            Currency = command.Currency,
+            Amount = amount,
+            Currency = currency,
             TaxTreatment = command.TaxTreatment,
-            SourceKind = AgreedPriceRules.Manual,
+            SourceKind = sourceKind,
+            CalculationResultId = resultId,
+            OutputFieldId = outputFieldId,
             Reason = command.Reason,
             ActorUserId = actor.UserId,
             AgreedAt = context.UtcNow,
             IdempotencyKey = idempotencyKey,
         };
         db.AgreedPriceVersions.Add(next);
-        var summary = sequence == 0 ? "Approved the agreed price." : "Changed the agreed price.";
+        var summary = sourceKind == AgreedPriceRules.Calculation
+            ? sequence == 0 ? "Accepted the saved calculation as the agreed price." : "Changed the agreed price."
+            : sequence == 0 ? "Approved the agreed price." : "Changed the agreed price.";
         AddActivity(order.Id, null, actor.UserId, WorkActions.PriceApproved, summary, context.UtcNow);
         await context.FlushAsync(ModuleNames.Work, cancellationToken);
         return new RecordedAgreedPrice(next.Id, order.Id, next.Sequence, next.Amount, current?.Amount, command.Reason);
@@ -147,7 +190,10 @@ public sealed partial class WorkAdministration
                 version.Currency,
                 version.TaxTreatment,
                 version.Reason,
-                version.AgreedAt))
+                version.AgreedAt,
+                version.SourceKind,
+                version.CalculationResultId,
+                version.OutputFieldId))
             .ToArrayAsync(cancellationToken);
         if (history.Length == 0)
         {

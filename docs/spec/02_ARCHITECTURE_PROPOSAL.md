@@ -1,6 +1,8 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.8 — 15 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.9 — 15 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+
+Revision 2.9: C7c uses the existing agreed-price workflow. It adds no business rule. Whether an earlier or previous-type result may be accepted is not decided.
 
 Revision 2.8: Q-26, Q-42(b), and Q-44 are resolved (A-CAL-20, A-CAL-21, A-CAL-23). P-34 is confirmed. C7a evaluates without storing a result.
 
@@ -363,7 +365,7 @@ Whether a price may be approved on a cancelled or finished order is Q-37.
 
 - **Calculate** → new CalculationResult. If an agreed price exists, the UI shows "calculation differs from agreed price by X" to users who may see both; nothing else changes.
 - **Agree price, manual** → workflow *Agree order price*: Work writes `AgreedPriceVersion` (source manual) → Finance establishes the receivable (first version) or adds an adjustment equal to the delta. Works with no calculator at all (A-PRC-02).
-- **Accept calculation as agreed price** → the same workflow with source = result id. The workflow verifies the result belongs to the order and the caller may see its selling-price output.
+- **Accept calculation as agreed price** → the same workflow with source = result id and the selected output field id. The workflow verifies the result belongs to the order and the caller may see its selling-price output. Whether a result that is not the highest sequence, or a result for a previous order type, may be accepted is not decided.
 - **Change agreed price** → new version with mandatory reason (A-CAL-05) + receivable adjustment with the delta, linked to the version, in one transaction.
 - Only the Director approves or changes a price (A-PRC-09); viewing and calculating (A-ACC-06) never include it. Enforcement is proposed in P-35.
 - Project child orders do not get a receivable (A-CMP-02); whether they get agreed prices depends on Q-07.
