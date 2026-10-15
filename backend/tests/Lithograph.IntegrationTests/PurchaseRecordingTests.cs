@@ -30,6 +30,10 @@ public sealed class PurchaseRecordingTests(AccessDatabaseFixture fixture)
         var inactive = await CreateCompanyAsync(director, "Closed mill", supplier: true, active: false);
         var clientOnly = await CreateCompanyAsync(director, "Client only", supplier: false, active: true);
 
+        var missingUnit = await PostAsync(director, supplier.Id, PurchaseRules.Unconfirmed, null, Guid.NewGuid(), Line("2", "60000", "120000", quantityUnit: null));
+        Assert.Equal("lines[0].quantityUnit", (await AuthClient.AssertErrorAsync(missingUnit, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed)).Errors!.Keys.Single());
+        var missingBasis = await PostAsync(director, supplier.Id, PurchaseRules.Unconfirmed, null, Guid.NewGuid(), Line("2", "60000", "120000", priceBasis: " "));
+        Assert.Equal("lines[0].priceBasis", (await AuthClient.AssertErrorAsync(missingBasis, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed)).Errors!.Keys.Single());
         var excess = await PostAsync(director, supplier.Id, PurchaseRules.Unconfirmed, null, Guid.NewGuid(), Line("1.1234567", "1", "1"));
         Assert.Equal("lines[0].quantity", (await AuthClient.AssertErrorAsync(excess, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed)).Errors!.Keys.Single());
         var fraction = await PostAsync(director, supplier.Id, PurchaseRules.Unconfirmed, null, Guid.NewGuid(), Line("2", "10.5", "21.0"));
@@ -82,6 +86,8 @@ public sealed class PurchaseRecordingTests(AccessDatabaseFixture fixture)
         Assert.Equal("AMD", unknown.Payable.Currency);
         Assert.Equal(3, unknown.Lines.Length);
         Assert.Equal("2.5", unknown.Lines[0].Quantity);
+        Assert.Equal("sheet", unknown.Lines[0].QuantityUnit);
+        Assert.Equal("per sheet", unknown.Lines[0].PriceBasis);
         Assert.Equal("10.50", unknown.Lines[0].UnitPrice);
         Assert.Equal("26.25", unknown.Lines[0].ReferenceAmount);
         Assert.Equal("26", unknown.Lines[0].LineTotal);
@@ -116,7 +122,9 @@ public sealed class PurchaseRecordingTests(AccessDatabaseFixture fixture)
         var stored = await db.PurchaseLines.SingleAsync(line => line.PurchaseId == unknown.Id && line.SortOrder == 1, TestContext.Current.CancellationToken);
         Assert.Equal(2.5m, stored.Quantity);
         Assert.Equal(10.50m, stored.UnitPrice);
-        Assert.Equal(26.25m, stored.ReferenceAmount);
+        Assert.Equal("26.25", stored.ReferenceAmount);
+        Assert.Equal("sheet", stored.QuantityUnit);
+        Assert.Equal("per sheet", stored.PriceBasis);
         Assert.Equal(26m, stored.LineTotal);
         var payable = await db.Obligations.SingleAsync(row => row.OwnerId == positive.Id, TestContext.Current.CancellationToken);
         Assert.Equal(FinanceRules.SupplierPayable, payable.Kind);
@@ -129,6 +137,32 @@ public sealed class PurchaseRecordingTests(AccessDatabaseFixture fixture)
         Assert.Equal(3, await db.Obligations.CountAsync(row => row.Kind == FinanceRules.SupplierPayable, TestContext.Current.CancellationToken));
         Assert.Equal(0, await db.Obligations.CountAsync(row => row.Kind == FinanceRules.CustomerReceivable, TestContext.Current.CancellationToken));
         Assert.True(await MissingMoneyTablesAsync(db));
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE purchasing.purchase_lines SET quantity_unit = NULL, price_basis = NULL WHERE purchase_id = {unknown.Id}",
+            TestContext.Current.CancellationToken);
+        var historical = await director.GetFromJsonAsync<PurchaseDetail>($"/api/purchasing/purchases/{unknown.Id}", TestContext.Current.CancellationToken);
+        Assert.All(historical!.Lines, line => Assert.Null(line.QuantityUnit));
+        Assert.All(historical.Lines, line => Assert.Null(line.PriceBasis));
+        Assert.Equal("26.25", historical.Lines[0].ReferenceAmount);
+
+        const string quantity = "999999999999";
+        const string unitPrice = "999999999999.999999";
+        var precise = await CreateAsync(director, supplier.Id, PurchaseRules.Unconfirmed, null, Guid.NewGuid(), null, Line(quantity, unitPrice, "1", confirm: true, reason: "The supplier total is whole AMD."));
+        Assert.Equal("999999999998999999000000.000001", precise.Lines[0].ReferenceAmount);
+        Assert.Equal("sheet", precise.Lines[0].QuantityUnit);
+        await using (var preciseScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var preciseDb = preciseScope.ServiceProvider.GetRequiredService<LithographDbContext>();
+            var storedReference = await preciseDb.PurchaseLines.SingleAsync(
+                line => line.PurchaseId == precise.Id,
+                TestContext.Current.CancellationToken);
+            Assert.Equal(precise.Lines[0].ReferenceAmount, storedReference.ReferenceAmount);
+            Assert.Equal(999999999999m, storedReference.Quantity);
+            Assert.Equal(999999999999.999999m, storedReference.UnitPrice);
+        }
+        Assert.Equal(4, await CountAsync("purchasing.purchases"));
+        Assert.Equal(4, await CountAsync("finance.obligations"));
+        Assert.True(await MissingMoneyTablesAsync());
     }
 
     [Fact]
@@ -156,6 +190,8 @@ public sealed class PurchaseRecordingTests(AccessDatabaseFixture fixture)
         Assert.Equal(saved.Payable.ObligationId, replay.Payable.ObligationId);
         var changed = await PostAsync(director, supplier.Id, PurchaseRules.Confirmed, "0", failedKey, Line("2", "60000", "120000"));
         await AuthClient.AssertErrorAsync(changed, HttpStatusCode.UnprocessableEntity, ErrorCodes.IdempotencyKeyReused);
+        var changedBasis = await PostAsync(director, supplier.Id, PurchaseRules.Unconfirmed, null, failedKey, Line("2", "60000", "120000", priceBasis: "per 1000 sheets"));
+        await AuthClient.AssertErrorAsync(changedBasis, HttpStatusCode.UnprocessableEntity, ErrorCodes.IdempotencyKeyReused);
         Assert.Equal(1, await CountAsync("purchasing.purchases"));
         Assert.Equal(1, await CountAsync("finance.obligation_adjustments"));
 
@@ -290,8 +326,16 @@ public sealed class PurchaseRecordingTests(AccessDatabaseFixture fixture)
         return AuthClient.PostAsync(client, "/api/purchasing/purchases", body);
     }
 
-    private static object Line(string quantity, string unitPrice, string lineTotal, bool confirm = false, string? reason = null, string? specifications = "Boards") =>
-        new { specifications, quantity, unitPrice, lineTotal, confirmDiscrepancy = confirm, discrepancyReason = reason };
+    private static object Line(
+        string quantity,
+        string unitPrice,
+        string lineTotal,
+        bool confirm = false,
+        string? reason = null,
+        string? specifications = "Boards",
+        string? quantityUnit = "sheet",
+        string? priceBasis = "per sheet") =>
+        new { specifications, quantityUnit, priceBasis, quantity, unitPrice, lineTotal, confirmDiscrepancy = confirm, discrepancyReason = reason };
 
     private static async Task<CompanyBody> CreateCompanyAsync(HttpClient client, string name, bool supplier, bool active)
     {
@@ -387,7 +431,7 @@ public sealed class PurchaseRecordingTests(AccessDatabaseFixture fixture)
         PurchaseLine[] Lines,
         PurchasePayable Payable);
 
-    private sealed record PurchaseLine(string Quantity, string UnitPrice, string ReferenceAmount, string LineTotal);
+    private sealed record PurchaseLine(string Quantity, string UnitPrice, string ReferenceAmount, string LineTotal, string? QuantityUnit, string? PriceBasis);
 
     private sealed record PurchasePayable(Guid ObligationId, string Amount, string Currency);
 }

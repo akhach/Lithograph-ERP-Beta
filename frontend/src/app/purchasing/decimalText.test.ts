@@ -7,6 +7,7 @@ describe('purchase decimal text', () => {
     expect(multiplyDecimals('2', '60000')).toBe('120000');
     expect(multiplyDecimals('2.000000', '60000.000000')).toBe('120000');
     expect(multiplyDecimals('1.123456', '1.000001')).toBe('1.123457123456');
+    expect(multiplyDecimals('999999999999', '999999999999.999999')).toBe('999999999998999999000000.000001');
     expect(multiplyDecimals('0.000001', '0.000001')).toBe('0.000000000001');
     expect(multiplyDecimals('1.1234567', '1')).toBe('1.1234567');
     expect(decimalsDiffer('26.25', '26')).toBe(true);

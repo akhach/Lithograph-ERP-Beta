@@ -60,7 +60,7 @@ public sealed class PurchaseLineConfiguration : IEntityTypeConfiguration<Purchas
                 "unit_price > 0 AND unit_price <= 999999999999.999999 AND scale(unit_price) <= 6");
             table.HasCheckConstraint(
                 "purchasing_purchase_lines_reference_ck",
-                "reference_amount > 0 AND scale(reference_amount) <= 12");
+                "reference_amount ~ '^(0|[1-9][0-9]*)(\\.[0-9]{1,12})?$' AND reference_amount::numeric > 0");
             table.HasCheckConstraint(
                 "purchasing_purchase_lines_total_ck",
                 "line_total = trunc(line_total) AND line_total BETWEEN 1 AND 999999999999");
@@ -68,17 +68,22 @@ public sealed class PurchaseLineConfiguration : IEntityTypeConfiguration<Purchas
                 "purchasing_purchase_lines_text_ck",
                 "specifications IS NULL OR char_length(specifications) BETWEEN 1 AND 2000");
             table.HasCheckConstraint(
+                "purchasing_purchase_lines_basis_ck",
+                "(quantity_unit IS NULL AND price_basis IS NULL) OR (char_length(quantity_unit) BETWEEN 1 AND 80 AND char_length(price_basis) BETWEEN 1 AND 80)");
+            table.HasCheckConstraint(
                 "purchasing_purchase_lines_difference_ck",
-                "(discrepancy_reason IS NULL AND line_total = reference_amount) OR (discrepancy_reason IS NOT NULL AND char_length(discrepancy_reason) BETWEEN 1 AND 500 AND line_total <> reference_amount)");
+                "(discrepancy_reason IS NULL AND line_total = reference_amount::numeric) OR (discrepancy_reason IS NOT NULL AND char_length(discrepancy_reason) BETWEEN 1 AND 500 AND line_total <> reference_amount::numeric)");
         });
         entity.HasKey(line => line.Id);
         entity.Property(line => line.Id).HasColumnName("id").ValueGeneratedNever();
         entity.Property(line => line.PurchaseId).HasColumnName("purchase_id");
         entity.Property(line => line.SortOrder).HasColumnName("sort_order");
         entity.Property(line => line.Specifications).HasColumnName("specifications");
+        entity.Property(line => line.QuantityUnit).HasColumnName("quantity_unit").HasMaxLength(80);
+        entity.Property(line => line.PriceBasis).HasColumnName("price_basis").HasMaxLength(80);
         entity.Property(line => line.Quantity).HasColumnName("quantity").HasColumnType("numeric");
         entity.Property(line => line.UnitPrice).HasColumnName("unit_price").HasColumnType("numeric");
-        entity.Property(line => line.ReferenceAmount).HasColumnName("reference_amount").HasColumnType("numeric");
+        entity.Property(line => line.ReferenceAmount).HasColumnName("reference_amount").HasColumnType("text").IsRequired();
         entity.Property(line => line.LineTotal).HasColumnName("line_total").HasColumnType("numeric(18,2)");
         entity.Property(line => line.DiscrepancyReason).HasColumnName("discrepancy_reason").HasMaxLength(500);
         entity.HasIndex(line => new { line.PurchaseId, line.SortOrder })

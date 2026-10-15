@@ -370,7 +370,7 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 
 #### B1a — Atomic purchase and supplier payable
 - **Status:** implemented. Not production-ready. A-PUR-26 and A-PUR-27 are not implemented; they govern B1c.
-- **Scope:** one financial command creates the purchase, its lines, the tax-confirmation state, the actual cost, and exactly one supplier payable (A-PUR-09, A-PUR-20…24, A-PUR-28, A-PUR-29). Compact Purchases list and the shared create/details panel. No Paid now control. Reference `08` is the visual reference; its Paid now control is not built.
+- **Scope:** one financial command creates the purchase, its lines, the tax-confirmation state, the actual cost, and exactly one supplier payable (A-PUR-09, A-PUR-20…24, A-PUR-28, A-PUR-29). Each new line stores the entered quantity unit and price basis, and the exact reference product (A-PUR-14, A-PUR-29). Compact Purchases list and the shared create/details panel. No Paid now control. Reference `08` is the visual reference; its Paid now control is not built.
 - **Acceptance:** every saved purchase has exactly one payable equal to its supplier total, with no payment; a fault after the purchase insert leaves neither purchase nor payable; the same idempotency key creates one purchase and one payable; a different payload for that key writes nothing; an unconfirmed recoverable amount is not stored or shown as zero tax; a confirmed zero stays distinct from unconfirmed.
 
 #### B1b — Cost allocations

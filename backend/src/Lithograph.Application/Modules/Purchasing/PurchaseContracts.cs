@@ -16,6 +16,8 @@ public interface IPurchaseRecords
 
 public sealed record PurchaseLineInput(
     string? Specifications,
+    string? QuantityUnit,
+    string? PriceBasis,
     string? Quantity,
     string? UnitPrice,
     string? LineTotal,
@@ -31,9 +33,11 @@ public sealed record PurchaseInput(
 
 public sealed record PurchaseLineDraft(
     string? Specifications,
+    string QuantityUnit,
+    string PriceBasis,
     decimal Quantity,
     decimal UnitPrice,
-    decimal ReferenceAmount,
+    string ReferenceAmount,
     decimal LineTotal,
     bool DiscrepancyConfirmed,
     string? DiscrepancyReason);
@@ -51,6 +55,8 @@ public sealed record PurchaseLineResponse(
     Guid Id,
     int SortOrder,
     string? Specifications,
+    string? QuantityUnit,
+    string? PriceBasis,
     string Quantity,
     string UnitPrice,
     string ReferenceAmount,

@@ -14,12 +14,14 @@ public static class PurchasingValidation
 
     public const string SpecificationMessage = "Choose an item or enter a specification.";
 
-    public static string CleanBasis(string? value)
+    public static string CleanBasis(string? value) => CleanBasis(value, "priceBasis", "price basis");
+
+    public static string CleanBasis(string? value, string field, string label)
     {
         var trimmed = value?.Trim() ?? string.Empty;
         if (trimmed.Length is 0 or > PurchasingRules.BasisMax || HasForbiddenControl(trimmed))
         {
-            throw RequestException.Validation("priceBasis", $"Enter a price basis up to {PurchasingRules.BasisMax} characters.");
+            throw RequestException.Validation(field, $"Enter a {label} up to {PurchasingRules.BasisMax} characters.");
         }
 
         return trimmed;

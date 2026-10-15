@@ -75,11 +75,18 @@ public sealed class PurchaseLine : IImmutablePosting
 
     public string? Specifications { get; set; }
 
+    /// <summary>What <see cref="Quantity"/> measures. Null on a line recorded before this text was stored.</summary>
+    public string? QuantityUnit { get; set; }
+
+    /// <summary>What quantity one <see cref="UnitPrice"/> applies to. Null on a line recorded before this text was stored.</summary>
+    public string? PriceBasis { get; set; }
+
     public decimal Quantity { get; set; }
 
     public decimal UnitPrice { get; set; }
 
-    public decimal ReferenceAmount { get; set; }
+    /// <summary>Exact quantity times unit price, as a canonical decimal string (A-PUR-29).</summary>
+    public string ReferenceAmount { get; set; } = "";
 
     public decimal LineTotal { get; set; }
 

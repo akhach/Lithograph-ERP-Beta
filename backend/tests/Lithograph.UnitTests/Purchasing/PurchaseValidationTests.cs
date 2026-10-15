@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Numerics;
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Purchasing;
 using Lithograph.Domain.Modules.Purchasing;
@@ -17,22 +19,23 @@ public sealed class PurchaseValidationTests
             Line("2.5", "10.50", "26", confirm: true, reason: "Supplier invoice says 26.")));
 
         var line = Assert.Single(draft.Lines);
+        Assert.Equal("sheet", line.QuantityUnit);
+        Assert.Equal("per sheet", line.PriceBasis);
         Assert.Equal(2.5m, line.Quantity);
         Assert.Equal(10.50m, line.UnitPrice);
-        Assert.Equal(26.25m, line.ReferenceAmount);
+        Assert.Equal("26.25", line.ReferenceAmount);
         Assert.Equal(26m, line.LineTotal);
         Assert.Equal("Supplier invoice says 26.", line.DiscrepancyReason);
         Assert.Equal(26m, draft.SupplierTotal);
         Assert.Null(draft.RecoverableAmount);
         Assert.Equal(26m, draft.ActualCost);
-        Assert.Equal("26.25", PurchaseValidation.FormatExact(line.ReferenceAmount));
     }
 
     [Fact]
     public void Normalize_AcceptsAnExactWholeLine_AndRejectsSilentRounding()
     {
         var exact = PurchaseValidation.Normalize(Input(PurchaseRules.Unconfirmed, null, Line("2", "60000", "120000")));
-        Assert.Equal(120000m, Assert.Single(exact.Lines).ReferenceAmount);
+        Assert.Equal("120000", Assert.Single(exact.Lines).ReferenceAmount);
         Assert.Null(Assert.Single(exact.Lines).DiscrepancyReason);
 
         var difference = Assert.Throws<RequestException>(() => PurchaseValidation.Normalize(Input(
@@ -102,7 +105,42 @@ public sealed class PurchaseValidationTests
     }
 
     [Fact]
-    public void Fingerprint_ChangesWhenTheLineTotalChanges()
+    public void Normalize_KeepsAProductThatDecimalMultiplicationLoses()
+    {
+        const string quantity = "999999999999";
+        const string unitPrice = "999999999999.999999";
+        var exact = IndependentProduct(quantity, unitPrice);
+        Assert.Equal("999999999998999999000000.000001", exact);
+        var rounded = (decimal.Parse(quantity, CultureInfo.InvariantCulture) * decimal.Parse(unitPrice, CultureInfo.InvariantCulture))
+            .ToString(CultureInfo.InvariantCulture);
+        Assert.NotEqual(exact, rounded.TrimEnd('0').TrimEnd('.'));
+
+        var draft = PurchaseValidation.Normalize(Input(
+            PurchaseRules.Unconfirmed,
+            null,
+            Line(quantity, unitPrice, "1", confirm: true, reason: "The supplier total is whole AMD.")));
+        Assert.Equal(exact, Assert.Single(draft.Lines).ReferenceAmount);
+        Assert.Equal(PurchaseValidation.ReferenceAmount(decimal.Parse(quantity, CultureInfo.InvariantCulture), decimal.Parse(unitPrice, CultureInfo.InvariantCulture)), exact);
+    }
+
+    [Fact]
+    public void Normalize_RequiresTheQuantityUnitAndPriceBasis()
+    {
+        var missingUnit = Assert.Throws<RequestException>(() => PurchaseValidation.Normalize(Input(
+            PurchaseRules.Unconfirmed,
+            null,
+            Line("2", "60000", "120000", quantityUnit: " "))));
+        Assert.Equal("lines[0].quantityUnit", missingUnit.Errors!.Keys.Single());
+
+        var missingBasis = Assert.Throws<RequestException>(() => PurchaseValidation.Normalize(Input(
+            PurchaseRules.Unconfirmed,
+            null,
+            Line("2", "60000", "120000", priceBasis: ""))));
+        Assert.Equal("lines[0].priceBasis", missingBasis.Errors!.Keys.Single());
+    }
+
+    [Fact]
+    public void Fingerprint_ChangesWhenTheLineTotalOrBasisChanges()
     {
         var first = PurchaseValidation.Normalize(Input(PurchaseRules.Unconfirmed, null, Line("2", "60000", "120000")));
         var second = PurchaseValidation.Normalize(Input(
@@ -110,12 +148,57 @@ public sealed class PurchaseValidationTests
             null,
             Line("2", "60000", "120001", confirm: true, reason: "Invoice differs")));
         Assert.NotEqual(PurchaseValidation.Fingerprint(first), PurchaseValidation.Fingerprint(second));
+        var basis = PurchaseValidation.Normalize(Input(
+            PurchaseRules.Unconfirmed,
+            null,
+            Line("2", "60000", "120000", priceBasis: "per 1000 sheets")));
+        Assert.NotEqual(PurchaseValidation.Fingerprint(first), PurchaseValidation.Fingerprint(basis));
         Assert.Equal(PurchaseValidation.Fingerprint(first), PurchaseValidation.Fingerprint(first));
+    }
+
+    private static string IndependentProduct(string left, string right)
+    {
+        var (leftDigits, leftScale) = Scaled(left);
+        var (rightDigits, rightScale) = Scaled(right);
+        var digits = leftDigits * rightDigits;
+        var scale = leftScale + rightScale;
+        while (scale > 0 && digits % 10 == 0)
+        {
+            digits /= 10;
+            scale--;
+        }
+
+        var text = digits.ToString(CultureInfo.InvariantCulture);
+        if (scale == 0)
+        {
+            return text;
+        }
+
+        if (text.Length <= scale)
+        {
+            text = text.PadLeft(scale + 1, '0');
+        }
+
+        return string.Concat(text.AsSpan(0, text.Length - scale), ".", text.AsSpan(text.Length - scale));
+    }
+
+    private static (BigInteger Digits, int Scale) Scaled(string text)
+    {
+        var dot = text.IndexOf('.');
+        var scale = dot < 0 ? 0 : text.Length - dot - 1;
+        return (BigInteger.Parse(text.Replace(".", "", StringComparison.Ordinal), CultureInfo.InvariantCulture), scale);
     }
 
     private static PurchaseInput Input(string taxState, string? recoverable, params PurchaseLineInput[] lines) =>
         new(Supplier, new DateOnly(2026, 10, 15), taxState, recoverable, lines);
 
-    private static PurchaseLineInput Line(string quantity, string unitPrice, string lineTotal, bool confirm = false, string? reason = null) =>
-        new("Boards", quantity, unitPrice, lineTotal, confirm, reason);
+    private static PurchaseLineInput Line(
+        string quantity,
+        string unitPrice,
+        string lineTotal,
+        bool confirm = false,
+        string? reason = null,
+        string? quantityUnit = "sheet",
+        string? priceBasis = "per sheet") =>
+        new("Boards", quantityUnit, priceBasis, quantity, unitPrice, lineTotal, confirm, reason);
 }

@@ -49,6 +49,8 @@ const posted: PurchaseDetail = {
       id: 'line-1',
       sortOrder: 1,
       specifications: 'Boards',
+      quantityUnit: 'sheet',
+      priceBasis: 'per sheet',
       quantity: '2',
       unitPrice: '60000',
       referenceAmount: '120000',
@@ -85,6 +87,11 @@ async function chooseSupplier(user: ReturnType<typeof userEvent.setup>) {
   await user.selectOptions(await screen.findByRole('combobox', { name: 'Supplier' }), 'supplier-1');
 }
 
+async function enterBasis(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(screen.getByRole('textbox', { name: 'What the quantity measures for line 1' }), 'sheet');
+  await user.type(screen.getByRole('textbox', { name: 'What one unit price applies to for line 1' }), 'per sheet');
+}
+
 describe('Purchases', () => {
   it('shows the reference beside the supplier line total and requires a difference reason', async () => {
     const user = userEvent.setup();
@@ -96,6 +103,7 @@ describe('Purchases', () => {
     renderPage(director, api);
     await user.click(screen.getByRole('button', { name: 'New purchase' }));
     await chooseSupplier(user);
+    await enterBasis(user);
     await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), '2.5');
     await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '10.5');
     expect(screen.getByLabelText('Reference amount for line 1')).toHaveTextContent('26.25 AMD');
@@ -110,12 +118,16 @@ describe('Purchases', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Posted purchases are not edited here.');
     expect(bodies[0]?.lines[0]).toMatchObject({
+      quantityUnit: 'sheet',
+      priceBasis: 'per sheet',
       quantity: '2.5',
       unitPrice: '10.5',
       lineTotal: '26',
       confirmDiscrepancy: true,
       discrepancyReason: 'Supplier invoice says 26.',
     });
+    expect(screen.getByText('Quantity measures: sheet')).toBeInTheDocument();
+    expect(screen.getByText('One unit price applies to: per sheet')).toBeInTheDocument();
     expect(bodies[0]?.taxState).toBe('unconfirmed');
     expect(bodies[0]?.recoverableAmount).toBeNull();
     expect(bodies[0]).not.toHaveProperty('actualCost');
@@ -130,6 +142,9 @@ describe('Purchases', () => {
     renderPage(director, api);
     await user.click(screen.getByRole('button', { name: 'New purchase' }));
     await chooseSupplier(user);
+    await enterBasis(user);
+    expect(screen.getByLabelText('Quantity unit for line 1')).toHaveTextContent('Quantity measures: sheet');
+    expect(screen.getByLabelText('Price basis for line 1')).toHaveTextContent('One unit price applies to: per sheet');
     await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), '2');
     await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '60000');
     await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '120000');
@@ -154,6 +169,7 @@ describe('Purchases', () => {
     renderPage(director, api);
     await user.click(screen.getByRole('button', { name: 'New purchase' }));
     await chooseSupplier(user);
+    await enterBasis(user);
     await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), '2');
     await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '60000');
     await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '120000');
@@ -182,6 +198,10 @@ describe('Purchases', () => {
     expect(screen.getByText('Confirming recoverable tax requires the Director role.')).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'Recoverable tax confirmed' })).not.toBeInTheDocument();
     await chooseSupplier(user);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter what the quantity measures.');
+    expect(api.create).not.toHaveBeenCalled();
+    await enterBasis(user);
     await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), '2');
     await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '60000');
     await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '120000');
@@ -218,6 +238,7 @@ describe('Purchases', () => {
     renderPage(director, api);
     await user.click(screen.getByRole('button', { name: 'New purchase' }));
     await chooseSupplier(user);
+    await enterBasis(user);
     await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), '2');
     await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '60000');
     await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '120000');
@@ -238,6 +259,7 @@ describe('Purchases', () => {
     renderPage(director, api);
     await user.click(screen.getByRole('button', { name: 'New purchase' }));
     await chooseSupplier(user);
+    await enterBasis(user);
     await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), '2');
     await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '60000');
     await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '120000');
@@ -260,6 +282,7 @@ describe('Purchases', () => {
     renderPage(director, api);
     await user.click(screen.getByRole('button', { name: 'New purchase' }));
     await chooseSupplier(user);
+    await enterBasis(user);
     await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), '2');
     await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '60000');
     await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '120000');
@@ -269,6 +292,48 @@ describe('Purchases', () => {
     await screen.findByText('Posted purchases are not edited here.');
     expect(keys).toHaveLength(2);
     expect(keys[0]).not.toBe(keys[1]);
+  });
+
+  it('shows the exact reference for a high-precision product and a missing historical basis', async () => {
+    const user = userEvent.setup();
+    const quantity = '999999999999';
+    const unitPrice = '999999999999.999999';
+    const reference = '999999999998999999000000.000001';
+    const historical: PurchaseDetail = {
+      ...posted,
+      id: 'historical',
+      lines: [{ ...posted.lines[0], quantityUnit: null, priceBasis: null, referenceAmount: '26.25' }],
+    };
+    const api = client();
+    api.list = vi.fn(async () => ({
+      items: [{
+        id: 'historical',
+        supplierName: 'Old mill',
+        supplierActive: true,
+        purchasedOn: '2026-10-01',
+        supplierTotal: '26',
+        actualCost: '26',
+        taxState: 'unconfirmed',
+        recoverableAmount: null,
+        unallocatedAmount: '26',
+      }],
+      page: 1,
+      pageSize: 50,
+      total: 1,
+    }));
+    api.get = vi.fn(async () => historical);
+    renderPage(director, api);
+    await user.click(await screen.findByRole('button', { name: 'Old mill' }));
+    expect(await screen.findByText('Quantity unit not recorded')).toBeInTheDocument();
+    expect(screen.getByText('Price basis not recorded')).toBeInTheDocument();
+    expect(screen.getByText('Reference amount 26.25 AMD')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'New purchase' }));
+    await chooseSupplier(user);
+    await enterBasis(user);
+    await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), quantity);
+    await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), unitPrice);
+    expect(screen.getByLabelText('Reference amount for line 1').textContent?.replaceAll(',', '')).toContain(`${reference} AMD`);
   });
 
   it('does not list purchases without view or record permission', () => {

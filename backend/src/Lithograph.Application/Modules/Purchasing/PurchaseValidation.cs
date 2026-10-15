@@ -69,9 +69,11 @@ public static class PurchaseValidation
         {
             var line = draft.Lines[index];
             fields[$"line.{index}.specifications"] = line.Specifications;
+            fields[$"line.{index}.quantityUnit"] = line.QuantityUnit;
+            fields[$"line.{index}.priceBasis"] = line.PriceBasis;
             fields[$"line.{index}.quantity"] = PurchasingValidation.FormatAmount(line.Quantity);
             fields[$"line.{index}.unitPrice"] = PurchasingValidation.FormatAmount(line.UnitPrice);
-            fields[$"line.{index}.referenceAmount"] = FormatExact(line.ReferenceAmount);
+            fields[$"line.{index}.referenceAmount"] = line.ReferenceAmount;
             fields[$"line.{index}.lineTotal"] = FormatWhole(line.LineTotal);
             fields[$"line.{index}.confirmDiscrepancy"] = line.DiscrepancyConfirmed ? "true" : "false";
             fields[$"line.{index}.reason"] = line.DiscrepancyReason;
@@ -93,37 +95,23 @@ public static class PurchaseValidation
         return decimal.Truncate(amount).ToString(CultureInfo.InvariantCulture);
     }
 
-    public static string FormatExact(decimal amount)
-    {
-        var text = amount.ToString(CultureInfo.InvariantCulture);
-        var dot = text.IndexOf('.');
-        if (dot < 0)
-        {
-            return text;
-        }
+    public static ExactDecimal ReferenceProduct(decimal quantity, decimal unitPrice) =>
+        ExactDecimal.Multiply(ExactDecimal.FromDecimal(quantity), ExactDecimal.FromDecimal(unitPrice));
 
-        var end = text.Length;
-        while (end > dot + 1 && text[end - 1] == '0')
-        {
-            end--;
-        }
-
-        if (end == dot + 1)
-        {
-            end = dot;
-        }
-
-        return text[..end];
-    }
+    public static string ReferenceAmount(decimal quantity, decimal unitPrice) =>
+        ReferenceProduct(quantity, unitPrice).ToCanonicalString();
 
     private static PurchaseLineDraft NormalizeLine(PurchaseLineInput input, int index)
     {
         var prefix = $"lines[{index}]";
+        var quantityUnit = PurchasingValidation.CleanBasis(input.QuantityUnit, $"{prefix}.quantityUnit", "quantity unit");
+        var priceBasis = PurchasingValidation.CleanBasis(input.PriceBasis, $"{prefix}.priceBasis", "price basis");
         var quantity = ParseBounded(input.Quantity, $"{prefix}.quantity", PurchasingRules.IsQuantity, PurchasingRules.QuantityMessage);
         var unitPrice = ParseBounded(input.UnitPrice, $"{prefix}.unitPrice", PurchasingRules.IsAmount, PurchasingRules.AmountMessage);
         var lineTotal = ParseWhole(input.LineTotal, $"{prefix}.lineTotal", allowZero: false, PurchaseRules.WholeAmountMessage);
-        var reference = quantity * unitPrice;
-        var differs = reference != lineTotal;
+        var product = ReferenceProduct(quantity, unitPrice);
+        var reference = product.ToCanonicalString();
+        var differs = !product.Equals(ExactDecimal.FromDecimal(lineTotal));
         if (differs && !input.ConfirmDiscrepancy)
         {
             throw RequestException.Validation($"{prefix}.lineTotal", PurchaseRules.DiscrepancyMessage);
@@ -136,7 +124,7 @@ public static class PurchaseValidation
 
         var reason = CleanReason(input.DiscrepancyReason, differs, $"{prefix}.discrepancyReason");
         var specifications = PurchasingValidation.CleanOptional(input.Specifications, $"{prefix}.specifications");
-        return new PurchaseLineDraft(specifications, quantity, unitPrice, reference, lineTotal, differs, reason);
+        return new PurchaseLineDraft(specifications, quantityUnit, priceBasis, quantity, unitPrice, reference, lineTotal, differs, reason);
     }
 
     private static string CleanTaxState(string? value)

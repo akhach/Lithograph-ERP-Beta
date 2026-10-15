@@ -28,6 +28,8 @@ export type PurchaseLine = {
   id: string;
   sortOrder: number;
   specifications: string | null;
+  quantityUnit: string | null;
+  priceBasis: string | null;
   quantity: string;
   unitPrice: string;
   referenceAmount: string;
@@ -66,6 +68,8 @@ export type PurchaseSupplier = {
 
 export type PurchaseLineInput = {
   specifications: string | null;
+  quantityUnit: string;
+  priceBasis: string;
   quantity: string;
   unitPrice: string;
   lineTotal: string;

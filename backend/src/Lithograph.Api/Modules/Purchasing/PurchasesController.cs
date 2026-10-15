@@ -59,6 +59,8 @@ public sealed class PurchasesController(RecordPurchaseWorkflow purchases, IPurch
                 request.RecoverableAmount,
                 request.Lines?.Select(line => new PurchaseLineInput(
                     line.Specifications,
+                    line.QuantityUnit,
+                    line.PriceBasis,
                     line.Quantity,
                     line.UnitPrice,
                     line.LineTotal,
@@ -90,6 +92,10 @@ public sealed class PurchasesController(RecordPurchaseWorkflow purchases, IPurch
     public sealed class PurchaseLineBody
     {
         public string? Specifications { get; set; }
+
+        public string? QuantityUnit { get; set; }
+
+        public string? PriceBasis { get; set; }
 
         public string? Quantity { get; set; }
 

@@ -43,6 +43,8 @@ type PurchasesPageProps = {
 
 type LineDraft = {
   specifications: string;
+  quantityUnit: string;
+  priceBasis: string;
   quantity: string;
   unitPrice: string;
   lineTotal: string;
@@ -365,6 +367,16 @@ function PurchaseDraftPanel({
     }
     const lines = [];
     for (const line of draft.lines) {
+      const quantityUnit = line.quantityUnit.trim();
+      const priceBasis = line.priceBasis.trim();
+      if (!quantityUnit) {
+        setError('Enter what the quantity measures.');
+        return null;
+      }
+      if (!priceBasis) {
+        setError('Enter what one unit price applies to.');
+        return null;
+      }
       const reference = multiplyDecimals(line.quantity, line.unitPrice);
       const differs = reference ? decimalsDiffer(reference, line.lineTotal.trim()) : null;
       if (differs === true && (!line.confirmDiscrepancy || line.discrepancyReason.trim() === '')) {
@@ -373,6 +385,8 @@ function PurchaseDraftPanel({
       }
       lines.push({
         specifications: line.specifications.trim() || null,
+        quantityUnit,
+        priceBasis,
         quantity: line.quantity.trim(),
         unitPrice: line.unitPrice.trim(),
         lineTotal: line.lineTotal.trim(),
@@ -463,7 +477,15 @@ function PurchaseDraftPanel({
               ) : null}
             </Box>
             <Field label={`Specifications for line ${index + 1}`} value={line.specifications} disabled={locked} onChange={(value) => updateLine(index, { specifications: value })} />
+            <Field label={`What the quantity measures for line ${index + 1}`} value={line.quantityUnit} disabled={locked} onChange={(value) => updateLine(index, { quantityUnit: value })} />
+            <Typography sx={{ fontSize: tokens.size.body }} aria-label={`Quantity unit for line ${index + 1}`}>
+              {line.quantityUnit.trim() ? `Quantity measures: ${line.quantityUnit.trim()}` : 'Enter what the quantity measures.'}
+            </Typography>
             <Field label={`Quantity for line ${index + 1}`} value={line.quantity} disabled={locked} onChange={(value) => updateLine(index, { quantity: value })} />
+            <Field label={`What one unit price applies to for line ${index + 1}`} value={line.priceBasis} disabled={locked} onChange={(value) => updateLine(index, { priceBasis: value })} />
+            <Typography sx={{ fontSize: tokens.size.body }} aria-label={`Price basis for line ${index + 1}`}>
+              {line.priceBasis.trim() ? `One unit price applies to: ${line.priceBasis.trim()}` : 'Enter what one unit price applies to.'}
+            </Typography>
             <Field label={`Unit price for line ${index + 1}`} value={line.unitPrice} disabled={locked} onChange={(value) => updateLine(index, { unitPrice: value })} />
             <Typography sx={{ fontSize: tokens.size.body }} aria-label={`Reference amount for line ${index + 1}`}>
               {`Reference amount: ${reference ? money(reference) : 'Enter a quantity and a unit price.'}`}
@@ -564,7 +586,9 @@ function PurchaseDetails({ detail, onClose }: { detail: PurchaseDetail; onClose:
         <Box key={line.id} sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
           <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>{`Line ${line.sortOrder}`}</Typography>
           <Typography sx={{ fontSize: tokens.size.body }}>{line.specifications ?? 'No specifications'}</Typography>
+          <Typography sx={{ fontSize: tokens.size.body }}>{line.quantityUnit ? `Quantity measures: ${line.quantityUnit}` : 'Quantity unit not recorded'}</Typography>
           <Typography sx={{ fontSize: tokens.size.body }}>{`Quantity ${line.quantity} · Unit price ${line.unitPrice} AMD`}</Typography>
+          <Typography sx={{ fontSize: tokens.size.body }}>{line.priceBasis ? `One unit price applies to: ${line.priceBasis}` : 'Price basis not recorded'}</Typography>
           <Typography sx={{ fontSize: tokens.size.body }}>{`Reference amount ${money(line.referenceAmount)}`}</Typography>
           <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier line total ${money(line.lineTotal)}`}</Typography>
           {line.discrepancyReason ? <Typography sx={{ fontSize: tokens.size.body }}>{`Difference reason: ${line.discrepancyReason}`}</Typography> : null}
@@ -604,7 +628,7 @@ function LeaveDialog({ open, onStay, onLeave }: { open: boolean; onStay: () => v
 }
 
 function emptyLine(): LineDraft {
-  return { specifications: '', quantity: '', unitPrice: '', lineTotal: '', confirmDiscrepancy: false, discrepancyReason: '' };
+  return { specifications: '', quantityUnit: '', priceBasis: '', quantity: '', unitPrice: '', lineTotal: '', confirmDiscrepancy: false, discrepancyReason: '' };
 }
 
 function emptyDraft(): Draft {

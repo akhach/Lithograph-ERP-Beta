@@ -2239,6 +2239,11 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("line_total");
 
+                    b.Property<string>("PriceBasis")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("price_basis");
+
                     b.Property<Guid>("PurchaseId")
                         .HasColumnType("uuid")
                         .HasColumnName("purchase_id");
@@ -2247,8 +2252,14 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric")
                         .HasColumnName("quantity");
 
-                    b.Property<decimal>("ReferenceAmount")
-                        .HasColumnType("numeric")
+                    b.Property<string>("QuantityUnit")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("quantity_unit");
+
+                    b.Property<string>("ReferenceAmount")
+                        .IsRequired()
+                        .HasColumnType("text")
                         .HasColumnName("reference_amount");
 
                     b.Property<int>("SortOrder")
@@ -2271,11 +2282,13 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                     b.ToTable("purchase_lines", "purchasing", t =>
                         {
-                            t.HasCheckConstraint("purchasing_purchase_lines_difference_ck", "(discrepancy_reason IS NULL AND line_total = reference_amount) OR (discrepancy_reason IS NOT NULL AND char_length(discrepancy_reason) BETWEEN 1 AND 500 AND line_total <> reference_amount)");
+                            t.HasCheckConstraint("purchasing_purchase_lines_basis_ck", "(quantity_unit IS NULL AND price_basis IS NULL) OR (char_length(quantity_unit) BETWEEN 1 AND 80 AND char_length(price_basis) BETWEEN 1 AND 80)");
+
+                            t.HasCheckConstraint("purchasing_purchase_lines_difference_ck", "(discrepancy_reason IS NULL AND line_total = reference_amount::numeric) OR (discrepancy_reason IS NOT NULL AND char_length(discrepancy_reason) BETWEEN 1 AND 500 AND line_total <> reference_amount::numeric)");
 
                             t.HasCheckConstraint("purchasing_purchase_lines_quantity_ck", "quantity >= 0.000001 AND quantity <= 999999999999 AND scale(quantity) <= 6");
 
-                            t.HasCheckConstraint("purchasing_purchase_lines_reference_ck", "reference_amount > 0 AND scale(reference_amount) <= 12");
+                            t.HasCheckConstraint("purchasing_purchase_lines_reference_ck", "reference_amount ~ '^(0|[1-9][0-9]*)(\\.[0-9]{1,12})?$' AND reference_amount::numeric > 0");
 
                             t.HasCheckConstraint("purchasing_purchase_lines_sort_ck", "sort_order > 0");
 

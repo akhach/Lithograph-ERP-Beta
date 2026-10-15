@@ -1,6 +1,6 @@
 # Purchasing — purchases and actual cost (B1)
 
-Status: Revision 1.2 — 15 October 2026. Business rules are A-PUR-20…29 in `03_DECISION_REGISTER.md`. B1a is implemented. B1b, B1c, B1d, and payments are not this slice. Quotation rules A-PUR-10…19 and calculation rules A-CAL-04 and A-CAL-23 stay as they are. Customer agreed prices stay A-PRC-08 and A-PRC-15…19.
+Status: Revision 1.3 — 15 October 2026. Business rules are A-PUR-20…29 in `03_DECISION_REGISTER.md`. B1a is implemented. B1b, B1c, B1d, and payments are not this slice. Quotation rules A-PUR-10…19 and calculation rules A-CAL-04 and A-CAL-23 stay as they are. Customer agreed prices stay A-PRC-08 and A-PRC-15…19.
 
 Q-45 and Q-46 are A-PUR-26 and A-PUR-27. They govern B1c and are not implemented here. Proportional redistribution, currency conversion, tax-eligibility calculation, and silent rounding are not approved.
 
@@ -23,7 +23,7 @@ Purchasing owns the purchase. Finance owns the supplier payable. A coordination 
 
 **Purchase.** Supplier, purchase date, currency, supplier total, recoverable-tax state, confirmed recoverable amount when the state is confirmed, actual cost, and an immutable original. The original is never overwritten (A-PUR-25).
 
-**Purchase line.** Quantity, unit price, specifications, the reference amount, the supplier line total, and the discrepancy reason when those amounts differ (A-PUR-29). The supplier total is the amount owed for the whole purchase (A-PUR-05, A-PUR-20).
+**Purchase line.** Quantity, the quantity unit, unit price, the price basis, specifications, the reference amount, the supplier line total, and the discrepancy reason when those amounts differ (A-PUR-14, A-PUR-29). The quantity unit says what the quantity measures. The price basis says what quantity one unit price applies to. Both are text the user enters. Nothing converts one into the other. A line stored before those texts existed keeps them empty, and the panel says they were not recorded. The reference amount is the exact product of quantity and unit price. The supplier total is the amount owed for the whole purchase (A-PUR-05, A-PUR-20).
 
 **Tax-confirmation state.** `unconfirmed` or `confirmed`.
 
@@ -96,7 +96,7 @@ Lock acquisition stays one helper, before the first write, in module rank, then 
 
 ## 8. Purchases list and panel
 
-Purchasing has the Purchases tab (A-PUR-01). The list is compact: supplier, date, supplier total, actual cost, tax state, and unallocated remainder. Until B1b, the remainder equals actual cost because no allocation rows exist. The same panel creates a purchase and opens an existing one. Create shows each line's quantity, unit price, reference amount, and supplier line total, and asks for confirmation and a reason when those amounts differ (A-PUR-29). The recoverable amount is entered only when an active Director confirms one. Details shows the posted purchase and its payable. It does not edit posted amounts. Corrections and allocations are not offered. Neither view shows an account, a payment amount, Paid now, or a purchase-to-quotation action. Save, outlined Cancel, and Close follow the other purchasing panels, including the dirty-draft leave guard.
+Purchasing has the Purchases tab (A-PUR-01). The list is compact: supplier, date, supplier total, actual cost, tax state, and unallocated remainder. Until B1b, the remainder equals actual cost because no allocation rows exist. The same panel creates a purchase and opens an existing one. Create shows each line's quantity unit, quantity, price basis, unit price, reference amount, and supplier line total, and asks for confirmation and a reason when those amounts differ (A-PUR-14, A-PUR-29). The recoverable amount is entered only when an active Director confirms one. Details shows the posted purchase and its payable. It does not edit posted amounts. Corrections and allocations are not offered. Neither view shows an account, a payment amount, Paid now, or a purchase-to-quotation action. Save, outlined Cancel, and Close follow the other purchasing panels, including the dirty-draft leave guard.
 
 The tax state uses two labels: "Recoverable tax not confirmed" and "Recoverable tax confirmed", with the confirmed amount on the second. The first label is not "0 tax". Confirmed zero is shown as a confirmed amount of 0.
 

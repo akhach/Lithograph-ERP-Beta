@@ -51,6 +51,8 @@ public sealed class PurchaseAdministration(LithographDbContext db) : IPurchaseRe
                 PurchaseId = purchaseId,
                 SortOrder = index + 1,
                 Specifications = line.Specifications,
+                QuantityUnit = line.QuantityUnit,
+                PriceBasis = line.PriceBasis,
                 Quantity = line.Quantity,
                 UnitPrice = line.UnitPrice,
                 ReferenceAmount = line.ReferenceAmount,
@@ -149,9 +151,11 @@ public sealed class PurchaseAdministration(LithographDbContext db) : IPurchaseRe
                 line.Id,
                 line.SortOrder,
                 line.Specifications,
+                line.QuantityUnit,
+                line.PriceBasis,
                 PurchasingValidation.FormatAmount(line.Quantity),
                 PurchasingValidation.FormatAmount(line.UnitPrice),
-                PurchaseValidation.FormatExact(line.ReferenceAmount),
+                line.ReferenceAmount,
                 PurchaseValidation.FormatWhole(line.LineTotal),
                 line.DiscrepancyReason)).ToArray(),
             row.purchase.RecordedAt);
@@ -199,12 +203,15 @@ public sealed class PurchaseAdministration(LithographDbContext db) : IPurchaseRe
         decimal supplierTotal = 0;
         foreach (var line in draft.Lines)
         {
-            if (line.Quantity * line.UnitPrice != line.ReferenceAmount)
+            var product = PurchaseValidation.ReferenceProduct(line.Quantity, line.UnitPrice);
+            if (product.ToCanonicalString() != line.ReferenceAmount
+                || string.IsNullOrWhiteSpace(line.QuantityUnit)
+                || string.IsNullOrWhiteSpace(line.PriceBasis))
             {
                 throw new InvalidOperationException("The purchase reference amount was not computed by the server.");
             }
 
-            var differs = line.ReferenceAmount != line.LineTotal;
+            var differs = !product.Equals(ExactDecimal.FromDecimal(line.LineTotal));
             if (differs != line.DiscrepancyConfirmed || differs != (line.DiscrepancyReason is not null))
             {
                 throw new InvalidOperationException("The purchase line difference was not confirmed.");
