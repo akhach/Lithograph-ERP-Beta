@@ -1,3 +1,4 @@
+using System.Data;
 using System.Net;
 using System.Net.Http.Json;
 using Lithograph.Application.Errors;
@@ -118,6 +119,182 @@ public sealed class CalculationHistoryTests(AccessDatabaseFixture fixture)
         Assert.Equal(1, (await CountsAsync()).Results);
         var recovered = await SaveAsync(director, order.Id, world, quotation.Current.Id, order.Version, 1, "2", Guid.NewGuid());
         Assert.Equal(2, recovered.Sequence);
+    }
+
+    [Fact]
+    public async Task Save_WaitsForTheOrderEditLock_AndKeepsTheAgreedPrice()
+    {
+        await fixture.ResetAsync();
+        using var director = await DirectorClientAsync();
+        using var editor = await DirectorSessionAsync();
+        var world = await PublishAsync(director);
+        var brochure = await CreateOrderTypeAsync(director, "Brochure");
+        var poster = await CreateOrderTypeAsync(director, "Poster");
+        await LinkAsync(director, brochure, world.Template.Id);
+        await LinkAsync(director, poster, world.Template.Id);
+        var company = await CreateCompanyAsync(director, "North client", supplier: false);
+        var supplier = await CreateCompanyAsync(director, "Paper mill", supplier: true);
+        var quotation = await CreateQuotationAsync(director, supplier.Id, "10.125");
+
+        var rejected = await CreateOrderAsync(director, company.Id, brochure.Id, "Poster");
+        var rejectedPrice = await AgreeAsync(director, rejected.Id, rejected.Version, 150_000m);
+        var obligations = await CountObligationsAsync(rejected.Id);
+        var (editEntered, editRelease) = ArmOrderEdit();
+        try
+        {
+            var edit = UpdateTypeResponseAsync(editor, rejected.Id, company.Id, poster.Id, rejectedPrice.Version);
+            await editEntered.Task.WaitAsync(TimeSpan.FromSeconds(4), TestContext.Current.CancellationToken);
+            var save = PostSaveAsync(director, rejected.Id, world, quotation.Current.Id, rejectedPrice.Version, 0, "2", Guid.NewGuid());
+            await WaitForWaitingAdvisoryLockAsync();
+            editRelease.TrySetResult();
+            var edited = await edit;
+            var saved = await save;
+            Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+            await AuthClient.AssertErrorAsync(saved, HttpStatusCode.Conflict, ErrorCodes.ConcurrencyConflict);
+        }
+        finally
+        {
+            editRelease.TrySetResult();
+            fixture.Factory.PriceFault.Clear();
+        }
+
+        Assert.Equal(0, await ResultCountAsync(rejected.Id));
+        var rejectedOrder = await GetOrderAsync(director, rejected.Id);
+        Assert.Equal(poster.Id, rejectedOrder.OrderTypeId);
+        Assert.Equal(150_000m, rejectedOrder.AgreedPrice!.Amount);
+        Assert.Equal(obligations, await CountObligationsAsync(rejected.Id));
+
+        var kept = await CreateOrderAsync(director, company.Id, brochure.Id, "Cover");
+        var keptPrice = await AgreeAsync(director, kept.Id, kept.Version, 150_000m);
+        var keptObligations = await CountObligationsAsync(kept.Id);
+        var (saveEntered, saveRelease) = ArmCalculationHold();
+        HttpResponseMessage? changedResponse = null;
+        try
+        {
+            var save = PostSaveAsync(director, kept.Id, world, quotation.Current.Id, keptPrice.Version, 0, "2", Guid.NewGuid());
+            await saveEntered.Task.WaitAsync(TimeSpan.FromSeconds(4), TestContext.Current.CancellationToken);
+            var edit = UpdateTypeResponseAsync(editor, kept.Id, company.Id, poster.Id, keptPrice.Version);
+            await WaitForWaitingAdvisoryLockAsync();
+            saveRelease.TrySetResult();
+            var saved = await ReadResultAsync(await save, world);
+            changedResponse = await edit;
+            Assert.Equal(1, saved.Sequence);
+            Assert.Equal(HttpStatusCode.OK, changedResponse.StatusCode);
+        }
+        finally
+        {
+            saveRelease.TrySetResult();
+            fixture.Factory.CalculationFault.Clear();
+            changedResponse?.Dispose();
+        }
+
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+            var result = await db.CalculationResults.SingleAsync(item => item.OrderId == kept.Id, TestContext.Current.CancellationToken);
+            Assert.Equal(brochure.Id, result.OrderTypeId);
+            Assert.Equal("Brochure", result.OrderTypeName);
+            Assert.Equal(2, await db.CalculationResultInputs.CountAsync(item => item.ResultId == result.Id, TestContext.Current.CancellationToken));
+            Assert.Equal(1, await db.CalculationResultRates.CountAsync(item => item.ResultId == result.Id, TestContext.Current.CancellationToken));
+            Assert.True(await db.CalculationResultOutputs.AnyAsync(item => item.ResultId == result.Id, TestContext.Current.CancellationToken));
+        }
+
+        var keptOrder = await GetOrderAsync(director, kept.Id);
+        Assert.Equal(poster.Id, keptOrder.OrderTypeId);
+        Assert.Equal(keptPrice.Version + 1, keptOrder.Version);
+        Assert.Equal(150_000m, keptOrder.AgreedPrice!.Amount);
+        Assert.Equal(keptObligations, await CountObligationsAsync(kept.Id));
+        Assert.Equal(0, await ResultCountAsync(rejected.Id));
+    }
+
+    [Fact]
+    public async Task SavedPower_RoundTripsTheExactTwentyNineDigitDecimal()
+    {
+        await fixture.ResetAsync();
+        using var director = await DirectorClientAsync();
+        const string exact = "39614081257132168796771975168";
+        var published = await PublishPowerAsync(director);
+        var orderType = await CreateOrderTypeAsync(director, "Brochure");
+        await LinkAsync(director, orderType, published.TemplateId);
+        var company = await CreateCompanyAsync(director, "North client", supplier: false);
+        var order = await CreateOrderAsync(director, company.Id, orderType.Id, "Poster");
+        var priceId = published.Version.Elements.Single(element => element.Key == "price").FieldId!;
+
+        var evaluated = await ReadFieldAsync(await AuthClient.PostAsync(director, $"/api/calculation/orders/{order.Id}/evaluations", PowerBody(published.Version.VersionId)), priceId);
+        Assert.Equal("value", evaluated.State);
+        Assert.Equal(exact, evaluated.Value);
+        Assert.Equal(0, (await CountsAsync()).Results);
+
+        var key = Guid.NewGuid();
+        var saved = await ReadFieldAsync(await PostPowerAsync(director, order.Id, published.Version.VersionId, order.Version, key), priceId);
+        Assert.Equal("value", saved.State);
+        Assert.Equal(exact, saved.Value);
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+            var output = await db.CalculationResultOutputs.SingleAsync(TestContext.Current.CancellationToken);
+            Assert.Equal("value", output.State);
+            Assert.Equal(exact, output.ValueText);
+        }
+
+        var read = await ReadFieldAsync(await director.GetAsync($"/api/calculation/orders/{order.Id}/results/1", TestContext.Current.CancellationToken), priceId);
+        Assert.Equal("value", read.State);
+        Assert.Equal(exact, read.Value);
+        var replay = await ReadFieldAsync(await PostPowerAsync(director, order.Id, published.Version.VersionId, order.Version, key), priceId);
+        Assert.Equal("value", replay.State);
+        Assert.Equal(exact, replay.Value);
+        Assert.Equal(1, (await CountsAsync()).Results);
+    }
+
+    [Fact]
+    public async Task CommittedResult_RejectsALaterChildInsert()
+    {
+        await fixture.ResetAsync();
+        using var director = await DirectorClientAsync();
+        var world = await PublishAsync(director);
+        var orderType = await CreateOrderTypeAsync(director, "Brochure");
+        await LinkAsync(director, orderType, world.Template.Id);
+        var company = await CreateCompanyAsync(director, "North client", supplier: false);
+        var supplier = await CreateCompanyAsync(director, "Paper mill", supplier: true);
+        var quotation = await CreateQuotationAsync(director, supplier.Id, "10.125");
+        var order = await CreateOrderAsync(director, company.Id, orderType.Id, "Poster");
+        await SaveAsync(director, order.Id, world, quotation.Current.Id, order.Version, 0, "2", Guid.NewGuid());
+
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+            var resultId = await db.CalculationResults.Select(result => result.Id).SingleAsync(TestContext.Current.CancellationToken);
+            var inputs = await db.CalculationResultInputs.CountAsync(TestContext.Current.CancellationToken);
+            var rates = await db.CalculationResultRates.CountAsync(TestContext.Current.CancellationToken);
+            var outputs = await db.CalculationResultOutputs.CountAsync(TestContext.Current.CancellationToken);
+            await AssertSealedAsync(db, $"INSERT INTO calculation.result_inputs (id, result_id, field_id, sort_order, value_kind, value_text, provenance) SELECT '{Guid.CreateVersion7()}', id, 'late-input', 9, 'number', '1', 'entered' FROM calculation.results WHERE id = '{resultId}'");
+            await AssertSealedAsync(db, $"INSERT INTO calculation.result_rates (id, result_id, field_id, source_kind, quotation_version_id, internal_rate_version_id, version_sequence, amount, currency, price_basis, quoted_batch_quantity, quantity_from, quantity_to, tax_treatment, valid_from, valid_to, quantity_unit_confirmed, cost_basis_confirmed, supplier_id, supplier_name, supplier_active, item_id, item_name, rate_name, authorized_by_user_id, authorized_at, reused_from_result_id) SELECT '{Guid.CreateVersion7()}', result_id, 'late-rate', source_kind, quotation_version_id, internal_rate_version_id, version_sequence, amount, currency, price_basis, quoted_batch_quantity, quantity_from, quantity_to, tax_treatment, valid_from, valid_to, quantity_unit_confirmed, cost_basis_confirmed, supplier_id, supplier_name, supplier_active, item_id, item_name, rate_name, authorized_by_user_id, authorized_at, reused_from_result_id FROM calculation.result_rates WHERE result_id = '{resultId}'");
+            await AssertSealedAsync(db, $"INSERT INTO calculation.result_outputs (id, result_id, field_id, role, sort_order, state, value_text, code, message, origin_field_id, missing_field_ids, provenance, released) SELECT '{Guid.CreateVersion7()}', result_id, 'late-output', role, sort_order, state, value_text, code, message, origin_field_id, missing_field_ids, provenance, released FROM calculation.result_outputs WHERE result_id = '{resultId}' LIMIT 1");
+            await AssertSealedAsync(db, "UPDATE calculation.result_outputs SET released = released");
+            await AssertSealedAsync(db, "DELETE FROM calculation.result_rates");
+            Assert.Equal(inputs, await db.CalculationResultInputs.CountAsync(TestContext.Current.CancellationToken));
+            Assert.Equal(rates, await db.CalculationResultRates.CountAsync(TestContext.Current.CancellationToken));
+            Assert.Equal(outputs, await db.CalculationResultOutputs.CountAsync(TestContext.Current.CancellationToken));
+        }
+
+        fixture.Factory.CalculationFault.ThrowAfterFlush = true;
+        try
+        {
+            var failed = await PostSaveAsync(director, order.Id, world, quotation.Current.Id, order.Version, 1, "4", Guid.NewGuid());
+            Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        }
+        finally
+        {
+            fixture.Factory.CalculationFault.Clear();
+        }
+
+        Assert.Equal(1, await ResultCountAsync(order.Id));
+        var retryKey = Guid.NewGuid();
+        var retried = await SaveAsync(director, order.Id, world, quotation.Current.Id, order.Version, 1, "4", retryKey);
+        Assert.Equal(2, retried.Sequence);
+        var replay = await SaveAsync(director, order.Id, world, quotation.Current.Id, order.Version, 1, "4", retryKey);
+        Assert.Equal(2, replay.Sequence);
+        Assert.Equal(2, await ResultCountAsync(order.Id));
     }
 
     [Fact]
@@ -250,6 +427,129 @@ public sealed class CalculationHistoryTests(AccessDatabaseFixture fixture)
         Assert.Equal(0, await CountObligationsAsync(child.Id));
         var childJson = await director.GetStringAsync($"/api/work/orders/{child.Id}", TestContext.Current.CancellationToken);
         Assert.DoesNotContain("agreedPrice", childJson, StringComparison.Ordinal);
+    }
+
+    private async Task<HttpClient> DirectorSessionAsync()
+    {
+        var client = fixture.Factory.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await AuthClient.PostAsync(client, "/api/auth/login", new { username = "director", password = Password })).StatusCode);
+        return client;
+    }
+
+    private (TaskCompletionSource Entered, TaskCompletionSource Release) ArmOrderEdit()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Factory.PriceFault.ArmLock(entered, release.Task);
+        return (entered, release);
+    }
+
+    private (TaskCompletionSource Entered, TaskCompletionSource Release) ArmCalculationHold()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Factory.CalculationFault.ArmHold(entered, release.Task);
+        return (entered, release);
+    }
+
+    private async Task WaitForWaitingAdvisoryLockAsync()
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(4);
+        while (DateTime.UtcNow < deadline)
+        {
+            await using var scope = fixture.Factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+            var connection = db.Database.GetDbConnection();
+            if (connection.State != ConnectionState.Open)
+            {
+                await connection.OpenAsync(TestContext.Current.CancellationToken);
+            }
+
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted";
+            var waiting = Convert.ToInt64(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken));
+            if (waiting > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        throw new TimeoutException("Timed out waiting for the order lock.");
+    }
+
+    private static async Task<HttpResponseMessage> UpdateTypeResponseAsync(HttpClient client, Guid orderId, Guid companyId, Guid orderTypeId, int version) =>
+        await AuthClient.SendAsync(client, HttpMethod.Put, $"/api/work/orders/{orderId}", new
+        {
+            kind = "standalone",
+            customerKind = "company",
+            customerId = companyId,
+            orderTypeId,
+            title = "Poster",
+            quantity = 1,
+            workState = "needs_clarification",
+            version,
+        });
+
+    private async Task<int> ResultCountAsync(Guid orderId)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+        return await db.CalculationResults.CountAsync(result => result.OrderId == orderId, TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<PowerTemplate> PublishPowerAsync(HttpClient client)
+    {
+        var created = await ReadDraftAsync(await AuthClient.PostAsync(client, "/api/calculation/templates", new
+        {
+            name = "Power calculator",
+            elements = new object[]
+            {
+                new { key = "price", label = "Power", role = "calculated", kind = "number", formula = "POWER(2, 95)", sortOrder = 0 },
+            },
+        }));
+        var published = await ReadDraftAsync(await AuthClient.PostAsync(client, $"/api/calculation/templates/{created.Id}/publish", new { token = created.Token }));
+        return new PowerTemplate(created.Id, published);
+    }
+
+    private sealed record PowerTemplate(Guid TemplateId, Draft Version);
+
+    private static object PowerBody(Guid templateVersionId) => new
+    {
+        expectedSequence = 0,
+        expectedOrderVersion = 0,
+        templateVersionId,
+        inputs = Array.Empty<object>(),
+        selections = Array.Empty<object>(),
+    };
+
+    private static Task<HttpResponseMessage> PostPowerAsync(HttpClient client, Guid orderId, Guid templateVersionId, int orderVersion, Guid key) =>
+        AuthClient.PostAsync(
+            client,
+            $"/api/calculation/orders/{orderId}/results",
+            new
+            {
+                expectedSequence = 0,
+                expectedOrderVersion = orderVersion,
+                templateVersionId,
+                inputs = Array.Empty<object>(),
+                selections = Array.Empty<object>(),
+            },
+            headers: new Dictionary<string, string> { ["Idempotency-Key"] = key.ToString() });
+
+    private static async Task<StateItem> ReadFieldAsync(HttpResponseMessage response, string fieldId)
+    {
+        var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, json);
+        var body = (await response.Content.ReadFromJsonAsync<ResultBody>(TestContext.Current.CancellationToken))!;
+        return body.Fields.Single(field => field.FieldId == fieldId);
+    }
+
+    private static async Task AssertSealedAsync(LithographDbContext db, string sql)
+    {
+        var failure = await Record.ExceptionAsync(() => db.Database.ExecuteSqlRawAsync(sql, TestContext.Current.CancellationToken));
+        Assert.Contains("sealed calculation result", failure?.ToString(), StringComparison.Ordinal);
     }
 
     private async Task<HttpClient> DirectorClientAsync()

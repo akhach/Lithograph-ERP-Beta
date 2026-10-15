@@ -87,6 +87,17 @@ public sealed partial class OrderCalculation
         ICommandContext context,
         CancellationToken cancellationToken)
     {
+        var located = await db.WorkOrders.AsNoTracking()
+            .Where(item => item.Id == orderId)
+            .Select(item => new { item.ProjectId })
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw NotFound("order");
+        if (located.ProjectId is Guid projectId)
+        {
+            await context.AcquireAsync(WorkAdvisoryLocks.Project(projectId), cancellationToken);
+        }
+
+        await context.AcquireAsync(WorkAdvisoryLocks.Order(orderId), cancellationToken);
         var order = await db.WorkOrders.AsNoTracking().SingleOrDefaultAsync(item => item.Id == orderId, cancellationToken)
             ?? throw NotFound("order");
         if (order.Version != command.ExpectedOrderVersion)
@@ -96,11 +107,11 @@ public sealed partial class OrderCalculation
 
         var request = new RuntimeEvaluationWrite(command.TemplateVersionId, command.Inputs, command.Selections);
         var built = await BuildEvaluationAsync(actor, orderId, null, request, cancellationToken);
-        var currentVersion = await db.WorkOrders.AsNoTracking()
+        var current = await db.WorkOrders.AsNoTracking()
             .Where(item => item.Id == orderId)
-            .Select(item => item.Version)
+            .Select(item => new { item.Version, item.OrderTypeId })
             .SingleAsync(cancellationToken);
-        if (currentVersion != command.ExpectedOrderVersion || built.Context.OrderTypeId != order.OrderTypeId)
+        if (current.Version != command.ExpectedOrderVersion || built.Context.OrderTypeId != current.OrderTypeId)
         {
             throw Stale();
         }
@@ -115,7 +126,7 @@ public sealed partial class OrderCalculation
         }
 
         var typeName = await db.OrderTypes.AsNoTracking()
-            .Where(type => type.Id == order.OrderTypeId)
+            .Where(type => type.Id == current.OrderTypeId)
             .Select(type => type.Name)
             .SingleAsync(cancellationToken);
         var resultId = Guid.CreateVersion7();
@@ -125,7 +136,7 @@ public sealed partial class OrderCalculation
             Id = resultId,
             OrderId = orderId,
             Sequence = latest + 1,
-            OrderTypeId = order.OrderTypeId,
+            OrderTypeId = current.OrderTypeId,
             OrderTypeName = typeName,
             TemplateVersionId = built.Context.Version.Id,
             EngineMajor = built.Context.Version.EngineMajor,
@@ -141,6 +152,7 @@ public sealed partial class OrderCalculation
         {
             await context.FlushAsync(ModuleNames.Calculation, cancellationToken);
             faults.AfterResultFlush();
+            await faults.AfterResultHeldAsync(cancellationToken);
         }
         catch (DbUpdateException exception) when (IsUnique(exception, "calculation_results_order_sequence_uq"))
         {
@@ -504,7 +516,7 @@ public sealed partial class OrderCalculation
                 return new FieldState.Value(new EngineValue.Boolean(output.ValueText == "true"));
             }
 
-            if (output.ValueText is not null && TryDecimal(output.ValueText, out var amount))
+            if (output.ValueText is not null && TryExactStoredDecimal(output.ValueText, out var amount))
             {
                 return new FieldState.Value(new EngineValue.Number(amount, EngineUnit(element.Unit)));
             }
@@ -524,6 +536,33 @@ public sealed partial class OrderCalculation
             output.Code ?? EngineCodes.CalculationUnavailable,
             output.Message ?? EngineMessages.Unavailable,
             output.OriginFieldId);
+    }
+
+    /// <summary>
+    /// Parses a decimal written by the engine. It accepts every representable <see cref="decimal"/>,
+    /// including 29 significant digits, and rejects a text that <see cref="decimal.TryParse(string, out decimal)"/> would round.
+    /// Caller input and formula literals keep the 28-digit limit.
+    /// </summary>
+    private static bool TryExactStoredDecimal(string text, out decimal value)
+    {
+        value = 0m;
+        if (text.Length == 0 || text.Contains('e') || text.Contains('E') || text.Contains(','))
+        {
+            return false;
+        }
+
+        if (!decimal.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var parsed))
+        {
+            return false;
+        }
+
+        if (!string.Equals(parsed.ToString(CultureInfo.InvariantCulture), text, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        value = parsed;
+        return true;
     }
 
     private static string InputText(EngineInput input) =>

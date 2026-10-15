@@ -56,6 +56,7 @@ public sealed class CalculationResultInputConfiguration : IEntityTypeConfigurati
                 OR (provenance IN ('entered', 'default') AND catalog_item_id IS NULL AND catalog_field_version_id IS NULL AND rate_version_id IS NULL)
                 """);
             table.HasTrigger("calculation_result_inputs_seal");
+            table.HasTrigger("calculation_result_inputs_insert_seal");
         });
         entity.HasKey(input => input.Id);
         entity.Property(input => input.Id).HasColumnName("id").ValueGeneratedNever();
@@ -118,6 +119,7 @@ public sealed class CalculationResultRateConfiguration : IEntityTypeConfiguratio
                 "calculation_result_rates_item_ck",
                 "(item_id IS NULL AND item_name IS NULL) OR (item_id IS NOT NULL AND item_name IS NOT NULL AND char_length(item_name) BETWEEN 1 AND 200)");
             table.HasTrigger("calculation_result_rates_seal");
+            table.HasTrigger("calculation_result_rates_insert_seal");
         });
         entity.HasKey(rate => rate.Id);
         entity.Property(rate => rate.Id).HasColumnName("id").ValueGeneratedNever();
@@ -180,6 +182,7 @@ public sealed class CalculationResultOutputConfiguration : IEntityTypeConfigurat
                 "calculation_result_outputs_missing_ck",
                 "missing_field_ids IS NULL OR char_length(missing_field_ids) BETWEEN 1 AND 4000");
             table.HasTrigger("calculation_result_outputs_seal");
+            table.HasTrigger("calculation_result_outputs_insert_seal");
         });
         entity.HasKey(output => output.Id);
         entity.Property(output => output.Id).HasColumnName("id").ValueGeneratedNever();

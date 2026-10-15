@@ -446,6 +446,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                     b.ToTable("result_inputs", "calculation", t =>
                         {
+                            t.HasTrigger("calculation_result_inputs_insert_seal");
+
                             t.HasTrigger("calculation_result_inputs_seal");
 
                             t.HasCheckConstraint("calculation_result_inputs_catalog_ck", "(provenance = 'catalog' AND catalog_item_id IS NOT NULL AND catalog_field_version_id IS NOT NULL AND rate_version_id IS NULL)\nOR (provenance = 'rate' AND rate_version_id IS NOT NULL AND catalog_item_id IS NULL AND catalog_field_version_id IS NULL)\nOR (provenance IN ('entered', 'default') AND catalog_item_id IS NULL AND catalog_field_version_id IS NULL AND rate_version_id IS NULL)");
@@ -536,6 +538,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                     b.ToTable("result_outputs", "calculation", t =>
                         {
+                            t.HasTrigger("calculation_result_outputs_insert_seal");
+
                             t.HasTrigger("calculation_result_outputs_seal");
 
                             t.HasCheckConstraint("calculation_result_outputs_field_ck", "char_length(field_id) BETWEEN 1 AND 64");
@@ -694,6 +698,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                     b.ToTable("result_rates", "calculation", t =>
                         {
+                            t.HasTrigger("calculation_result_rates_insert_seal");
+
                             t.HasTrigger("calculation_result_rates_seal");
 
                             t.HasCheckConstraint("calculation_result_rates_amount_ck", "amount > 0 AND amount <= 999999999999.999999 AND scale(amount) <= 6");

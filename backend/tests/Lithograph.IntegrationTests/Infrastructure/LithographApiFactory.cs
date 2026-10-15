@@ -202,9 +202,24 @@ public sealed class MutableClock : TimeProvider
 
 public sealed class CalculationSaveFaultGate : ICalculationSaveFault
 {
+    private TaskCompletionSource? pendingEntry;
+
+    private Task? release;
+
     public bool ThrowAfterFlush { get; set; }
 
-    public void Clear() => ThrowAfterFlush = false;
+    public void ArmHold(TaskCompletionSource entered, Task releaseLock)
+    {
+        release = releaseLock;
+        pendingEntry = entered;
+    }
+
+    public void Clear()
+    {
+        ThrowAfterFlush = false;
+        release = null;
+        Interlocked.Exchange(ref pendingEntry, null);
+    }
 
     public void AfterResultFlush()
     {
@@ -212,6 +227,18 @@ public sealed class CalculationSaveFaultGate : ICalculationSaveFault
         {
             throw new InvalidOperationException("Calculation save fault.");
         }
+    }
+
+    public async Task AfterResultHeldAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref pendingEntry, null);
+        if (entered is null || release is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await release.WaitAsync(cancellationToken);
     }
 }
 

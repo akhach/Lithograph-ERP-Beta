@@ -642,6 +642,16 @@ public sealed class CalculationEngineTests
     }
 
     [Fact]
+    public void Power_TwoToTheNinetyFive_IsAnExactTwentyNineDigitDecimal()
+    {
+        const string exact = "39614081257132168796771975168";
+        var expected = decimal.Parse(exact, CultureInfo.InvariantCulture);
+        var actual = Number("POWER(2, 95)");
+        Assert.Equal(expected, actual);
+        Assert.Equal(exact, actual.ToString(CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
     public void Tokenizer_ReadsNumbersIdentifiersAndOperators()
     {
         var tokens = FormulaTokenizer.Tokenize("10.5 + width_mm >= 1");

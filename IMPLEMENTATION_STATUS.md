@@ -1,6 +1,6 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 15 October 2026 (C7b).
+Last updated: 15 October 2026 (C7b integrity correction).
 
 ## Current slice
 
@@ -8,7 +8,7 @@ Last updated: 15 October 2026 (C7b).
 
 The result stores the order, the order type id and name at save, the template version, engine 3.0, the entered, default, and rate inputs with provenance, the selected rate snapshot and its authorization, both confirmations, the raw output states, and whether a matching release existed. A later read projects those states with the current caller's permissions and the stored template version. A caller who cannot view supplier prices does not receive the rate amount, supplier identity, version id, or rate field identity, including on an older result. The same caller can reuse the latest saved selection on this order and this order type by omitting selections. A version id from that caller, or a selection taken from another order, is rejected. A caller who can view supplier prices must choose a version. No template element stores a default rate, and a designer pin is not an order rate. Catalog provenance columns exist; this slice does not bind an order to a catalog item, so a save writes only the provenance the evaluator produces.
 
-Saving uses the command runner and does not change the order, the agreed price, a receivable, finished work, or a payment. A stale sequence, order version, or template version returns 409. The unique order-and-sequence index resolves a race without an order lock. The same idempotency key and payload returns the stored result. A different payload with that key returns 422. An uncertain response keeps the original key. Rows are insert-only: the entity marker and a PostgreSQL trigger both reject a later update or delete. Migration `20261014223550_AddCalculationResults` is applied to `lithograph_beta_dev` and to `lithograph_beta_test`. It seeds nothing.
+Saving uses the command runner and does not change the order, the agreed price, a receivable, finished work, or a payment. Before it evaluates, it takes the same Work advisory locks as an order edit: the project lock and then the order lock for a project child, or the order lock for a standalone order. It re-reads the order after the lock. A stale sequence, order version, or template version returns 409. The unique order-and-sequence index remains the sequence constraint. There is no separate sequence lock. The same idempotency key and payload returns the stored result. A different payload with that key returns 422. An uncertain response keeps the original key. The entity marker and a PostgreSQL trigger reject a later update or delete. A second trigger rejects a later insert into the inputs, rates, or outputs of a committed result. The initial rows are inserted in the same transaction. Migrations `20261014223550_AddCalculationResults` and `20261015052247_SealCalculationResultChildren` are applied to `lithograph_beta_dev` and to `lithograph_beta_test`. They seed nothing.
 
 The existing three-column Order details page keeps the calculator in column 3. Draft evaluation waits 400 ms and ignores a response for older inputs, another order, type, or template, or a closed view. Decimal values stay strings. Save calculation is separate from Save on the order and stays disabled while the order draft is dirty. New order evaluates without creating an order or a history row. After Create order, a compatible draft remains and Save calculation is explicit. An order-type change keeps the earlier result marked with the previous type and does not copy incompatible inputs. When an agreed price exists, the page shows “Order type changed—review agreed price.” A project child can save an estimate and has no customer agreed price; the project total is unchanged.
 
@@ -33,6 +33,20 @@ The service checks those permissions again. The C7a load, evaluation, and rate-o
 - `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0, after the isolated browser session. One passed. `lithograph_beta_test` is setup-required with zero users.
 
 The C6 keyboard check is still unobserved. Q-05, Q-06, and the deferred matching and conversion remainder of Q-14 stay open. C7c is not started.
+
+### Integrity correction
+
+Three gaps were reproduced before the fix, on `lithograph_beta_test` only:
+
+- `Save_WaitsForTheOrderEditLock_AndKeepsTheAgreedPrice` failed with `System.TimeoutException: Timed out waiting for the order lock.` The save did not take the order lock, so an order-type change did not wait.
+- `SavedPower_RoundTripsTheExactTwentyNineDigitDecimal` evaluated `POWER(2, 95)` as state `value` and text `39614081257132168796771975168`. The save response was state `error`. `RestoreState` used the 28-significant-digit input parser.
+- `CommittedResult_RejectsALaterChildInsert` inserted a child input after the result had committed. The exception was null. The existing triggers covered update and delete only.
+
+The save now takes the Work locks and re-reads the order. Stored outputs use an exact decimal parser that accepts every representable `decimal` and rejects a text that would be rounded. Caller inputs and formula literals still stop at 28 significant digits. Migration `20261015052247_SealCalculationResultChildren` adds `calculation.results.creation_xid` and `BEFORE INSERT` triggers on the three child tables. A child row is allowed only in the transaction that inserted its result.
+
+After that change, the same three tests passed. The lock test's first draft expected one input row; the saved result has two, the entered width and the rate. The assertion is two. `dotnet test backend/Lithograph.slnx --filter "FullyQualifiedName~Calculation|FullyQualifiedName~Work|FullyQualifiedName~ReviewedWriteSourceTests|FullyQualifiedName~ProjectDependencyTests|FullyQualifiedName~LockPlanTests|FullyQualifiedName~AccessFoundation|FullyQualifiedName~RateSelection"` — exit 0. UnitTests 185 passed. IntegrationTests 84 passed. `dotnet build backend/Lithograph.slnx` — exit 0, 0 warnings, 0 errors. Frontend checks were not run. No frontend file changed.
+
+`dotnet ef database update` applied `20261015052247_SealCalculationResultChildren` to `lithograph_beta_dev`. That database was not reset and was not re-counted. The integration fixture applied the same migration to `lithograph_beta_test`. Development business data and `D:\Lithograph ERP` were not changed. C7c is not started.
 
 ### Isolated browser session
 

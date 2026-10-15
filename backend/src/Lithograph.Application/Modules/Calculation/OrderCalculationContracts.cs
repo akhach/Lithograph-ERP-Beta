@@ -200,6 +200,8 @@ public sealed record SavedCalculationResponse(
 public interface ICalculationSaveFault
 {
     void AfterResultFlush();
+
+    Task AfterResultHeldAsync(CancellationToken cancellationToken);
 }
 
 public sealed class NoCalculationSaveFault : ICalculationSaveFault
@@ -207,4 +209,6 @@ public sealed class NoCalculationSaveFault : ICalculationSaveFault
     public void AfterResultFlush()
     {
     }
+
+    public Task AfterResultHeldAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
