@@ -156,6 +156,86 @@ export type PurchaseCreate = {
   lines: PurchaseLineInput[];
 };
 
+export type PurchasePriceVersion = {
+  id: string;
+  sequence: number;
+  isCurrent: boolean;
+  sourceKind: string;
+  amount: string;
+  currency: string;
+  priceBasis: string;
+  quantityUnit: string;
+  quotedBatchQuantity: string | null;
+  quantityFrom: string | null;
+  quantityTo: string | null;
+  taxTreatment: string;
+  sourceLineSortOrder: number;
+  sourceQuantity: string;
+  sourceQuantityUnit: string | null;
+  sourcePriceBasis: string | null;
+  sourceUnitPrice: string;
+  sourceLineTotal: string;
+  sourceSpecifications: string | null;
+  purchasedOn: string;
+  purchaseHadCorrection: boolean;
+  recordedAt: string;
+};
+
+export type PurchasePriceSummary = {
+  id: string;
+  version: number;
+  sequence: number;
+  purchaseId: string;
+  purchaseLineId: string;
+  supplierId: string;
+  supplierName: string;
+  supplierActive: boolean;
+  purchasedOn: string;
+  sourceLineSortOrder: number;
+  sourceSpecifications: string | null;
+  amount: string;
+  currency: string;
+  priceBasis: string;
+  quantityUnit: string;
+  quotedBatchQuantity: string | null;
+  quantityFrom: string | null;
+  quantityTo: string | null;
+  taxTreatment: string;
+  purchaseHadCorrection: boolean;
+  sourceKind: string;
+};
+
+export type PurchasePriceDetail = {
+  id: string;
+  version: number;
+  purchaseId: string;
+  purchaseLineId: string;
+  supplierId: string;
+  supplierName: string;
+  supplierActive: boolean;
+  current: PurchasePriceVersion;
+};
+
+export type PurchasePriceSave = {
+  purchaseId: string;
+  purchaseLineId: string;
+  expectedVersion: number;
+  amount: string;
+  currency: string;
+  priceBasis: string;
+  quantityUnit: string;
+  quotedBatchQuantity: string | null;
+  quantityFrom: string | null;
+  quantityTo: string | null;
+  taxTreatment: string;
+};
+
+export type PurchasePriceClient = {
+  getByLine: (purchaseLineId: string) => Promise<PurchasePriceDetail>;
+  save: (body: PurchasePriceSave, idempotencyKey: string) => Promise<PurchasePriceDetail>;
+  resolve: (idempotencyKey: string) => Promise<PurchasePriceDetail>;
+};
+
 export type PurchaseClient = {
   list: (search: string, page: number) => Promise<PurchasePage<PurchaseSummary>>;
   get: (id: string) => Promise<PurchaseDetail>;
@@ -191,6 +271,12 @@ export const purchaseClient: PurchaseClient = {
   correct: (purchaseId, body, idempotencyKey) => apiRequest(`/api/purchasing/purchases/${purchaseId}/corrections`, 'POST', { ...body, idempotencyKey }),
   resolveCorrection: (idempotencyKey) => apiRequest(`/api/purchasing/purchases/correction-recoveries/${idempotencyKey}`, 'GET'),
   searchTargets: (kind, search, page) => apiRequest(`/api/purchasing/purchases/allocation-targets?${query({ kind, search, page, pageSize: 50 })}`, 'GET'),
+};
+
+export const purchasePriceClient: PurchasePriceClient = {
+  getByLine: (purchaseLineId) => apiRequest(`/api/purchasing/purchase-prices/by-line/${purchaseLineId}`, 'GET'),
+  save: (body, idempotencyKey) => apiRequest('/api/purchasing/purchase-prices', 'POST', { ...body, idempotencyKey }),
+  resolve: (idempotencyKey) => apiRequest(`/api/purchasing/purchase-prices/recoveries/${idempotencyKey}`, 'GET'),
 };
 
 export function taxRecoveryLabel(state: string, amount: string | null): string {

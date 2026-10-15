@@ -118,6 +118,13 @@ public static class PurchasingAdvisoryLocks
         return new AdvisoryLock(ModuleRank.Purchasing, PurchasingEntityOrder.PurchaseLine, keys.Key1, keys.Key2);
     }
 
+    /// <summary>One lock per purchase line for its supplier-price versions. Entity order stays the supplier-price version.</summary>
+    public static AdvisoryLock PurchasePrice(Guid lineId)
+    {
+        var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.PurchasingPurchasePrice, lineId);
+        return new AdvisoryLock(ModuleRank.Purchasing, PurchasingEntityOrder.Quotation, keys.Key1, keys.Key2);
+    }
+
     /// <summary>One lock per purchase so concurrent allocation sets cannot pass the actual-cost cap.</summary>
     public static AdvisoryLock CostAllocation(Guid purchaseId)
     {
@@ -210,6 +217,8 @@ public static class AdvisoryLockKeys
     public const int PurchasingPurchaseLine = 1_900_004;
 
     public const int PurchasingCostAllocation = 1_900_005;
+
+    public const int PurchasingPurchasePrice = 1_900_006;
 
     public static (int Key1, int Key2) For(int entityNamespace, Guid id)
     {

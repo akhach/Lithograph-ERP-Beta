@@ -1,8 +1,10 @@
 # 04 — Implementation plan
 
-Status: **Proposed**, revision 2.25 — 15 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected. C7a, C7b, and C7c are implemented. B1a, B1b, and B1c are implemented. B1d is not started. Layout was checked against measured 1366×768 and 1920×1080 screenshots (`IMPLEMENTATION_STATUS.md`). It is not production-ready. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). Q-05 is resolved (A-PRC-08, A-PUR-10, A-PUR-11, A-CAL-23, A-PUR-20…25). Q-45…Q-48 are resolved (A-PUR-26…29). Quantity-break matching, basis conversion, and Q-06 stay open (current state: `IMPLEMENTATION_STATUS.md`).
+Status: **Proposed**, revision 2.26 — 15 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected. C7a, C7b, and C7c are implemented. B1a, B1b, B1c, and B1d are implemented. B2 and payments are not started. Layout was checked against measured 1366×768 and 1920×1080 screenshots (`IMPLEMENTATION_STATUS.md`). It is not production-ready. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). Q-05 is resolved (A-PRC-08, A-PUR-10, A-PUR-11, A-CAL-23, A-PUR-20…25). Q-45…Q-48 are resolved (A-PUR-26…29). Quantity-break matching, basis conversion, and Q-06 stay open (current state: `IMPLEMENTATION_STATUS.md`).
 
-Revision 2.25: B1c is implemented. B1d, B2, and payments are not started.
+Revision 2.26: B1d is implemented. B2 and payments are not started. Calculator rate selection is unchanged.
+
+Revision 2.25: B1c is implemented. B1d, B2, and payments were not started at that revision.
 
 Revision 2.24: B1b is implemented. B1c, B1d, B2, and payments were not started at that revision.
 
@@ -367,10 +369,10 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 ## Stage B — Purchasing and actual costs
 
 ### B1 — Purchases and cost allocations
-- **Status:** B1a, B1b, and B1c are implemented. B1d is not started.
+- **Status:** B1a, B1b, B1c, and B1d are implemented. B2 and payments are not started.
 - **Prerequisites:** C2, C3, W1, P1, S1. Q-05 is answered (A-PUR-20…25). Q-04 is resolved (A-PRC-07). Q-45…Q-48 are answered (A-PUR-26…29).
 - **Design:** `modules/purchasing.md`. Quotation semantics, saved calculation snapshots, and customer agreed prices stay unchanged.
-- **Exclusions:** payments and Paid now (M5, A-PUR-07); stock (A-PUR-24); OCR/import; proportional redistribution (A-PUR-26, A-PUR-27); currency conversion (Q-06); tax-eligibility calculation (A-PUR-21); silent purchase rounding (A-PUR-29); B1d; order and project cost cards (B2).
+- **Exclusions:** payments and Paid now (M5, A-PUR-07); stock (A-PUR-24); OCR/import; proportional redistribution (A-PUR-26, A-PUR-27); currency conversion (Q-06); tax-eligibility calculation (A-PUR-21); silent purchase rounding (A-PUR-29); order and project cost cards (B2).
 
 #### B1a — Atomic purchase and supplier payable
 - **Status:** implemented. Not production-ready. A-PUR-26 and A-PUR-27 are not implemented; they govern B1c.
@@ -389,7 +391,7 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 - **Acceptance:** the original purchase remains readable; the payable changes only by the supplier-total delta; a tax-only correction does not change the payable amount. No acceptance criterion may depend on redistribution, silent deletion, or silent reduction of allocations.
 
 #### B1d — Purchase-sourced supplier price
-- **Status:** not started.
+- **Status:** implemented. Not production-ready. It adds no business rule. Calculator rate selection is unchanged.
 - **Prerequisites:** B1a. The amount and basis use A-PUR-29.
 - **Scope:** an optional explicit supplier-price version linked to the purchase line (A-PUR-02). It does not revise a quotation or a saved calculation.
 - **Acceptance:** the stored amount and price basis are the values submitted; a saved calculation snapshot is unchanged; the purchase and the payable are unchanged.

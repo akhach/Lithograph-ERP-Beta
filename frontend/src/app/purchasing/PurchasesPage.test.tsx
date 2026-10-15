@@ -610,5 +610,11 @@ function pricesStub(): PurchasingClient {
     reviseInternalRate: vi.fn(),
     listSupplierOptions: vi.fn(page),
     listItemOptions: vi.fn(page),
+    listPurchasePrices: vi.fn(page),
+    getPurchasePrice: vi.fn(),
+    listPurchasePriceVersions: vi.fn(page),
+    savePurchasePrice: vi.fn(),
+    resolvePurchasePrice: vi.fn(),
+    getPurchasePriceByLine: vi.fn(),
   };
 }

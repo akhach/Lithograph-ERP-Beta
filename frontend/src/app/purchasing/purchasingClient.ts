@@ -1,4 +1,5 @@
 import { apiRequest } from '../api/client';
+import type { PurchasePriceDetail, PurchasePriceSave, PurchasePriceSummary, PurchasePriceVersion } from './purchaseClient';
 import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
 
 export const viewSupplierPricesPermission = 'purchasing.view_supplier_prices';
@@ -186,6 +187,12 @@ export type PurchasingClient = {
   reviseInternalRate: (id: string, expectedVersion: number, draft: RateDraft) => Promise<InternalRateDetail>;
   listSupplierOptions: (search: string, includeInactive: boolean, page: number) => Promise<PurchasingPage<SupplierOption>>;
   listItemOptions: (search: string, page: number) => Promise<PurchasingPage<ItemOption>>;
+  listPurchasePrices: (query: { search: string; page: number; pageSize: 50 | 100 }) => Promise<PurchasingPage<PurchasePriceSummary>>;
+  getPurchasePrice: (id: string) => Promise<PurchasePriceDetail>;
+  listPurchasePriceVersions: (id: string, page: number) => Promise<PurchasingPage<PurchasePriceVersion>>;
+  savePurchasePrice: (body: PurchasePriceSave, idempotencyKey: string) => Promise<PurchasePriceDetail>;
+  resolvePurchasePrice: (idempotencyKey: string) => Promise<PurchasePriceDetail>;
+  getPurchasePriceByLine: (purchaseLineId: string) => Promise<PurchasePriceDetail>;
 };
 
 function blankToNull(value: string) {
@@ -258,6 +265,13 @@ export const purchasingClient: PurchasingClient = {
   listSupplierOptions: (search, includeInactive, page) =>
     apiRequest(`/api/purchasing/supplier-options?${queryString({ search, includeInactive, page, pageSize: 50 })}`, 'GET'),
   listItemOptions: (search, page) => apiRequest(`/api/purchasing/item-options?${queryString({ search, page, pageSize: 50 })}`, 'GET'),
+  listPurchasePrices: (query) =>
+    apiRequest(`/api/purchasing/purchase-prices?${queryString({ search: query.search, page: query.page, pageSize: query.pageSize })}`, 'GET'),
+  getPurchasePrice: (id) => apiRequest(`/api/purchasing/purchase-prices/${id}`, 'GET'),
+  listPurchasePriceVersions: (id, page) => apiRequest(`/api/purchasing/purchase-prices/${id}/versions?${queryString({ page, pageSize: 50 })}`, 'GET'),
+  savePurchasePrice: (body, idempotencyKey) => apiRequest('/api/purchasing/purchase-prices', 'POST', { ...body, idempotencyKey }),
+  resolvePurchasePrice: (idempotencyKey) => apiRequest(`/api/purchasing/purchase-prices/recoveries/${idempotencyKey}`, 'GET'),
+  getPurchasePriceByLine: (purchaseLineId) => apiRequest(`/api/purchasing/purchase-prices/by-line/${purchaseLineId}`, 'GET'),
 };
 
 export type PricePresentation = {

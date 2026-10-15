@@ -1,6 +1,6 @@
 # Purchasing — purchases and actual cost (B1)
 
-Status: Revision 1.5 — 15 October 2026. Business rules are A-PUR-20…29 in `03_DECISION_REGISTER.md`. B1a, B1b, and B1c are implemented. B1d and payments are not this slice. Quotation rules A-PUR-10…19 and calculation rules A-CAL-04 and A-CAL-23 stay as they are. Customer agreed prices stay A-PRC-08 and A-PRC-15…19.
+Status: Revision 1.6 — 15 October 2026. Business rules are A-PUR-20…29 in `03_DECISION_REGISTER.md`. B1a, B1b, B1c, and B1d are implemented. Payments are not this slice. Quotation rules A-PUR-10…19 and calculation rules A-CAL-04 and A-CAL-23 stay as they are. Customer agreed prices stay A-PRC-08 and A-PRC-15…19.
 
 Q-45 and Q-46 are A-PUR-26 and A-PUR-27. B1c implements them. Proportional redistribution, currency conversion, tax-eligibility calculation, and silent rounding are not approved.
 
@@ -13,7 +13,7 @@ The atomic purchase and supplier-payable posting is one checkpoint. It is not sp
 | **B1a** | One purchase, its lines, its tax-confirmation state, its actual cost, and exactly one supplier payable, in one financial command. Compact Purchases list and the shared create/details panel. No payment and no warehouse movement. | A-PUR-28, A-PUR-29. This slice. |
 | **B1b** | Cost allocations against that purchase's actual cost, including an unallocated remainder. | B1a. Implemented. |
 | **B1c** | An immutable purchase correction and the linked payable adjustment. A later recoverable-tax confirmation uses this same history (A-PUR-26, A-PUR-27). | B1a. Implemented. |
-| **B1d** | An optional supplier-price version sourced from the purchase, with its amount and price basis stored explicitly. | B1a, A-PUR-29. Not this slice. |
+| **B1d** | An optional supplier-price version sourced from the purchase, with its amount and price basis stored explicitly. | B1a, A-PUR-29. Implemented. |
 
 B2 waits for B1b. M5 adds Paid now (A-PUR-07). B1 does not.
 
@@ -84,6 +84,8 @@ The version does not change the purchase, the payable, or the actual cost. It do
 
 Saved calculation snapshots keep the rate version they already selected (A-CAL-04, A-PUR-13). This action does not rewrite them and does not select itself into an existing calculation.
 
+B1d is implemented. The save is its own financial command and uses the idempotency class in §7. It does not add `purchase` to calculator rate selection. That selection still lists supplier quotations and internal rates only (A-PUR-19). The specifications do not say whether a purchase-sourced price may later be offered there.
+
 ## 7. Duplicates, recovery, permissions, and locks
 
 Financial idempotency does not expire (A-PRC-12, P-27). The same actor, command type, and key, with the same canonical payload, returns the stored result and does not post again. The same key with a different payload returns 422 `IDEMPOTENCY_KEY_REUSED` and writes nothing. An overlapping request returns 409 `IDEMPOTENCY_IN_PROGRESS`. A committed replay does not create a second purchase or a second payable.
@@ -96,7 +98,7 @@ Lock acquisition stays one helper, before the first write, in module rank, then 
 
 ## 8. Purchases list and panel
 
-Purchasing has the Purchases tab (A-PUR-01). The list is compact: supplier, date, supplier total, actual cost, tax state, and unallocated remainder. The remainder is actual cost minus the effective allocations. The same panel creates a purchase and opens an existing one. Create shows each line's quantity unit, quantity, price basis, unit price, reference amount, and supplier line total, and asks for confirmation and a reason when those amounts differ (A-PUR-14, A-PUR-29). The recoverable amount is entered only when an active Director confirms one. Details shows the posted purchase, its payable, actual cost, the allocated total, and the unallocated remainder. A caller who may allocate and view work can edit an allocation draft and save it. Posted purchase totals, tax, and the supplier payable are not edited. Corrections are not offered. Neither view shows an account, a payment amount, Paid now, or a purchase-to-quotation action. Save, outlined Cancel, and Close follow the other purchasing panels, including the dirty-draft leave guard.
+Purchasing has the Purchases tab (A-PUR-01). The list is compact: supplier, date, supplier total, actual cost, tax state, and unallocated remainder. The remainder is actual cost minus the effective allocations. The same panel creates a purchase and opens an existing one. Create shows each line's quantity unit, quantity, price basis, unit price, reference amount, and supplier line total, and asks for confirmation and a reason when those amounts differ (A-PUR-14, A-PUR-29). The recoverable amount is entered only when an active Director confirms one. Details shows the posted purchase, its payable, actual cost, the allocated total, and the unallocated remainder. A caller who may allocate and view work can edit an allocation draft and save it. Posted purchase totals, tax, and the supplier payable are not edited in place. A Director may append a correction. A caller who may manage supplier prices may save a purchase-sourced price from an original line. Neither view shows an account, a payment amount, Paid now, or a purchase-to-quotation action. Save, outlined Cancel, and Close follow the other purchasing panels, including the dirty-draft leave guard.
 
 The tax state uses two labels: "Recoverable tax not confirmed" and "Recoverable tax confirmed", with the confirmed amount on the second. The first label is not "0 tax". Confirmed zero is shown as a confirmed amount of 0.
 
@@ -109,4 +111,4 @@ The tax state uses two labels: "Recoverable tax not confirmed" and "Recoverable 
 
 ## 10. Approved follow-on rules
 
-A-PUR-26…29 are the decisions. B1a implements recording under A-PUR-28 and A-PUR-29. B1b implements allocations under A-PUR-06, A-PUR-23, A-PUR-28, and A-PUR-29. B1c implements corrections under A-PUR-25, A-PUR-26, A-PUR-27, A-PUR-28, and A-PUR-29. B1d is not implemented.
+A-PUR-26…29 are the decisions. B1a implements recording under A-PUR-28 and A-PUR-29. B1b implements allocations under A-PUR-06, A-PUR-23, A-PUR-28, and A-PUR-29. B1c implements corrections under A-PUR-25, A-PUR-26, A-PUR-27, A-PUR-28, and A-PUR-29. B1d implements the purchase-sourced supplier price under A-PUR-02, A-PUR-10, A-PUR-14, A-PUR-28, and A-PUR-29. Payments are not implemented.

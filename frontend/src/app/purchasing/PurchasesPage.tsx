@@ -15,15 +15,19 @@ import { tokens } from '../../theme/tokens';
 import { decimalsDiffer, multiplyDecimals, subtractWhole, sumWhole } from './decimalText';
 import { AllocationSection } from './AllocationDraft';
 import { CorrectionSection } from './CorrectionDraft';
+import { PurchasePriceEditor } from './PurchasePriceDraft';
+import { manageSupplierPricesPermission } from './purchasingClient';
 import { viewWorkPermission } from '../work/workClient';
 import {
   allocatePurchaseCostsPermission,
   purchaseClient,
+  purchasePriceClient,
   recordPurchasesPermission,
   taxRecoveryLabel,
   viewActualCostPermission,
   type PurchaseClient,
   type PurchaseCreate,
+  type PurchasePriceClient,
   type PurchaseDetail,
   type PurchaseSummary,
   type PurchaseSupplier,
@@ -42,6 +46,7 @@ import {
 type PurchasesPageProps = {
   user: CurrentUser;
   client?: PurchaseClient;
+  priceClient?: PurchasePriceClient;
   onDirtyChange?: (dirty: boolean) => void;
 };
 
@@ -78,8 +83,9 @@ const fieldSx = {
   color: 'text.primary',
 } as const;
 
-export function PurchasesPage({ user, client = purchaseClient, onDirtyChange }: PurchasesPageProps) {
+export function PurchasesPage({ user, client = purchaseClient, priceClient = purchasePriceClient, onDirtyChange }: PurchasesPageProps) {
   const canRead = user.permissions.includes(viewActualCostPermission) || user.permissions.includes(recordPurchasesPermission);
+  const canSavePrice = canRead && user.permissions.includes(manageSupplierPricesPermission);
   const canRecord = user.permissions.includes(recordPurchasesPermission);
   const canConfirm = user.roles.includes('Director');
   const canAllocate = user.permissions.includes(allocatePurchaseCostsPermission) && user.permissions.includes(viewWorkPermission);
@@ -200,6 +206,8 @@ export function PurchasesPage({ user, client = purchaseClient, onDirtyChange }: 
               detail={opened}
               canAllocate={canAllocate}
               canCorrect={canConfirm}
+              canSavePrice={canSavePrice}
+              priceClient={priceClient}
               onDirtyChange={setDraftDirty}
               onClose={() => {
                 if (draftDirty) {
@@ -602,26 +610,32 @@ function PurchaseDraftPanel({
 
 function PurchaseDetails({
   client,
+  priceClient,
   detail,
   canAllocate,
   canCorrect,
+  canSavePrice,
   onDirtyChange,
   onClose,
   onAllocated,
 }: {
   client: PurchaseClient;
+  priceClient: PurchasePriceClient;
   detail: PurchaseDetail;
   canAllocate: boolean;
   canCorrect: boolean;
+  canSavePrice: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onClose: () => void;
   onAllocated: (detail: PurchaseDetail) => void;
 }) {
   const [allocationDirty, setAllocationDirty] = useState(false);
   const [correctionDirty, setCorrectionDirty] = useState(false);
+  const [priceDirty, setPriceDirty] = useState(false);
+  const [priceLineId, setPriceLineId] = useState<string | null>(null);
   useEffect(() => {
-    onDirtyChange(allocationDirty || correctionDirty);
-  }, [allocationDirty, correctionDirty, onDirtyChange]);
+    onDirtyChange(allocationDirty || correctionDirty || priceDirty);
+  }, [allocationDirty, correctionDirty, onDirtyChange, priceDirty]);
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
@@ -646,6 +660,25 @@ function PurchaseDetails({
           <Typography sx={{ fontSize: tokens.size.body }}>{`Reference amount ${money(line.referenceAmount)}`}</Typography>
           <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier line total ${money(line.lineTotal)}`}</Typography>
           {line.discrepancyReason ? <Typography sx={{ fontSize: tokens.size.body }}>{`Difference reason: ${line.discrepancyReason}`}</Typography> : null}
+          {canSavePrice && priceLineId !== line.id ? (
+            <Button size="small" variant="contained" disabled={priceLineId !== null} onClick={() => setPriceLineId(line.id)}>Save as supplier price</Button>
+          ) : null}
+          {priceLineId === line.id ? (
+            <PurchasePriceEditor
+              client={priceClient}
+              source={{
+                supplierName: detail.supplierName,
+                purchasedOn: detail.purchasedOn,
+                currency: detail.currency,
+                purchaseId: detail.id,
+                line,
+                corrected: detail.correctionSequence > 0,
+              }}
+              onDirtyChange={setPriceDirty}
+              onClose={() => setPriceLineId(null)}
+              onSaved={() => setPriceLineId(null)}
+            />
+          ) : null}
         </Box>
       ))}
       <CorrectionSection client={client} detail={detail} canCorrect={canCorrect} onDirtyChange={setCorrectionDirty} onSaved={onAllocated} />

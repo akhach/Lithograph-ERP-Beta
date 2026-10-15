@@ -13,6 +13,7 @@ import { DataTable } from '../../shared/table/DataTable';
 import { ErrorState, LoadingState } from '../../shared/states/AsyncStates';
 import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
 import { tokens } from '../../theme/tokens';
+import { PurchasePricesSection } from './PurchasePricesSection';
 import { manageParametersPermission, viewParametersPermission } from '../catalog/catalogClient';
 import { viewPartnersPermission } from '../partners/partnersClient';
 import {
@@ -48,7 +49,7 @@ type SupplierPricesPageProps = {
   onDirtyChange?: (dirty: boolean) => void;
 };
 
-type PriceView = 'quotations' | 'rates';
+type PriceView = 'quotations' | 'rates' | 'purchases';
 
 type Panel =
   | { kind: 'none' }
@@ -279,6 +280,9 @@ export function SupplierPricesPage({ user, client = purchasingClient, onDirtyCha
           <Button size="small" variant={view === 'rates' ? 'contained' : 'outlined'} aria-pressed={view === 'rates'} onClick={() => request({ kind: 'view', view: 'rates' })}>
             Internal rates
           </Button>
+          <Button size="small" variant={view === 'purchases' ? 'contained' : 'outlined'} aria-pressed={view === 'purchases'} onClick={() => request({ kind: 'view', view: 'purchases' })}>
+            Purchase prices
+          </Button>
           {canManage && view === 'quotations' ? (
             <Button variant="contained" onClick={() => request({ kind: 'panel', panel: { kind: 'add-quotation' } })}>
               Add quotation
@@ -295,11 +299,15 @@ export function SupplierPricesPage({ user, client = purchasingClient, onDirtyCha
         <Typography sx={{ color: 'text.secondary', fontSize: tokens.size.body }}>
           Recording a quotation keeps the supplier’s amount and basis. It does not create a cost or a payable, and it does not rank overlapping quotations. {batchHelp}
         </Typography>
-      ) : (
+      ) : null}
+      {view === 'rates' ? (
         <Typography sx={{ color: 'text.secondary', fontSize: tokens.size.body }}>
           Machine and labor rates are separate from supplier quotations. They have a currency and a price basis, and no supplier or supplier tax treatment.
         </Typography>
-      )}
+      ) : null}
+      {view === 'purchases' ? (
+        <PurchasePricesSection client={client} canManage={canManage} onDirtyChange={setDraftDirty} />
+      ) : null}
       {view === 'quotations' ? (
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
           <FilterField label="Search quotations" value={quotationQuery.search} onChange={(value) => setQuotationQuery((current) => ({ ...current, search: value, page: 1 }))} />
@@ -335,7 +343,7 @@ export function SupplierPricesPage({ user, client = purchasingClient, onDirtyCha
           ) : null}
           <PageSize value={quotationQuery.pageSize} onChange={(pageSize) => setQuotationQuery((current) => ({ ...current, pageSize, page: 1 }))} />
         </Box>
-      ) : (
+      ) : view === 'rates' ? (
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
           <FilterField label="Search internal rates" value={rateQuery.search} onChange={(value) => setRateQuery((current) => ({ ...current, search: value, page: 1 }))} />
           {(['all', 'machine', 'labor'] as const).map((kind) => (
@@ -345,9 +353,9 @@ export function SupplierPricesPage({ user, client = purchasingClient, onDirtyCha
           ))}
           <PageSize value={rateQuery.pageSize} onChange={(pageSize) => setRateQuery((current) => ({ ...current, pageSize, page: 1 }))} />
         </Box>
-      )}
+      ) : null}
       {loadError ? <ErrorState title="Supplier prices could not be loaded." detail={loadError} onRetry={() => setReload((value) => value + 1)} /> : null}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1.2fr) minmax(300px, 0.8fr)' }, gap: 2, alignItems: 'start' }}>
+      {view === 'purchases' ? null : <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1.2fr) minmax(300px, 0.8fr)' }, gap: 2, alignItems: 'start' }}>
         <Box>
           {view === 'quotations' && quotations === null && !loadError ? <LoadingState label="Loading quotations" /> : null}
           {view === 'rates' && rates === null && !loadError ? <LoadingState label="Loading internal rates" /> : null}
@@ -486,7 +494,7 @@ export function SupplierPricesPage({ user, client = purchasingClient, onDirtyCha
             </Typography>
           ) : null}
         </Box>
-      </Box>
+      </Box>}
       <Dialog open={pending !== null || guard.pendingTo !== null} onClose={stay}>
         <DialogTitle>You have unsaved changes</DialogTitle>
         <DialogContent>

@@ -154,6 +154,8 @@ public sealed class AccessModelTests
                 $"purchasing.cost_allocations.{nameof(CostAllocation.OrderId)}->work.orders",
                 $"purchasing.cost_allocations.{nameof(CostAllocation.ProjectId)}->work.projects",
                 $"purchasing.purchase_corrections.{nameof(PurchaseCorrection.ActorUserId)}->access.users",
+                $"purchasing.purchase_supplier_price_versions.{nameof(PurchaseSupplierPriceVersion.ActorUserId)}->access.users",
+                $"purchasing.purchase_supplier_prices.{nameof(PurchaseSupplierPrice.SupplierId)}->partners.companies",
                 $"purchasing.purchases.{nameof(Purchase.ActorUserId)}->access.users",
                 $"purchasing.purchases.{nameof(Purchase.SupplierId)}->partners.companies",
                 $"purchasing.supplier_quotations.{nameof(SupplierQuotation.CatalogItemId)}->catalog.catalog_items",

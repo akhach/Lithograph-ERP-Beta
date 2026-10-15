@@ -72,6 +72,10 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
 
     public DbSet<PurchaseCorrection> PurchaseCorrections => Set<PurchaseCorrection>();
 
+    public DbSet<PurchaseSupplierPrice> PurchaseSupplierPrices => Set<PurchaseSupplierPrice>();
+
+    public DbSet<PurchaseSupplierPriceVersion> PurchaseSupplierPriceVersions => Set<PurchaseSupplierPriceVersion>();
+
     public DbSet<CostAllocationRevision> CostAllocationRevisions => Set<CostAllocationRevision>();
 
     public DbSet<CostAllocation> CostAllocations => Set<CostAllocation>();

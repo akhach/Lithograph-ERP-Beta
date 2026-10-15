@@ -1,8 +1,64 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 15 October 2026 (B1c purchase corrections).
+Last updated: 15 October 2026 (B1d purchase-sourced supplier prices).
 
 ## Current slice
+
+**B1d — An explicit supplier-price record sourced from a posted purchase line. Not production-ready.** The user opens Save as supplier price on an original purchase line, reviews the amount, currency, price basis, quantity unit, optional batch and quantity range, and tax label, then submits them. The stored amount is the submitted amount. A batch quantity is stored beside it and is not used to divide it. Recoverable tax does not set Included, Excluded, or Unknown. A purchase that already has a correction leaves the amount blank and says the line is an original fact, so the submitted amount is reviewed. The source is `purchase`, with Restrict references to the purchase and its original line, plus the original line context. It is not a supplier quotation and not an internal machine or labor rate. A later correction does not rewrite a recorded version. A later explicit save appends a version and keeps the earlier one. Saving changes none of the purchase figures, allocations, supplier payable, payments, saved calculation snapshots, or agreed customer prices. B2, payments, and warehouse functionality are not started. Quantity-break matching, basis conversion, and Q-06 stay open.
+
+`purchasing.save_purchase_supplier_price` is one financial command. The command runner owns the transaction. The idempotency record uses the existing financial class, so it does not expire. The same actor, key, and payload returns the stored price. A different payload returns 422 `IDEMPOTENCY_KEY_REUSED`. An overlap returns 409 `IDEMPOTENCY_IN_PROGRESS`. A lost response keeps the original key, and an authorized recovery reads that key. The submitted amount uses the existing supplier-price scale: positive, at most six decimal places. A whole-AMD purchase total does not become a whole-number rule for this amount. The submitted currency must be the purchase currency, which for a purchase is AMD.
+
+Creation and revision require `purchasing.manage_supplier_prices` and purchase access (`costs.view_actual` or `purchasing.record_purchases`). The check runs on the API and in the owning service, including replay and recovery. Recording a purchase or allocating cost does not grant it. Reading the stored price uses `purchasing.view_supplier_prices` or management. That read does not grant purchase access.
+
+Calculator rate selection is unchanged. It still offers supplier quotations and internal rates only (A-PUR-19). The specifications do not say whether a purchase-sourced price may later appear in that selection. This slice does not add `purchase` there and does not label the record as a quotation.
+
+The purchase line opens a compact panel. The source purchase, line, original quantity, unit price, basis, and line total stay visible with the submitted amount and basis. Quantity unit, batch, range, and tax treatment are separate fields. The helpers say a batch does not divide the amount, a range is not converted, and recoverable tax does not set the tax label. Save supplier price and outlined Cancel supplier price are in the panel. A dirty draft asks before it is left. While a save is in flight the fields are locked and the button says it is saving. An uncertain response keeps the original key. Supplier prices has a Purchase prices view. Its rows and history say Source: Purchase. Quotations stay a separate view.
+
+Migration `20261015194238_AddPurchaseSupplierPrices` adds `purchasing.purchase_supplier_prices` and `purchasing.purchase_supplier_price_versions`. The version checks keep source `purchase`, the six-decimal amount, AMD, the tax labels, and the batch and range quantity rules. The copied source line total stays whole AMD. One price belongs to one purchase line. Foreign keys are Restrict, including the supplier and the actor. The migration seals update and delete of a version. The parent version counter stays mutable. It was reviewed before it was applied to `lithograph_beta_dev`. It seeds nothing. The development database was not reset and was not re-counted. The last recorded development counts remain those from C7a. `D:\Lithograph ERP` was not changed.
+
+### Endpoints
+
+| Route | Authorization |
+|---|---|
+| `GET /api/purchasing/purchase-prices` | `purchasing.view_supplier_prices` or `purchasing.manage_supplier_prices` |
+| `GET /api/purchasing/purchase-prices/{id}` | same read |
+| `GET /api/purchasing/purchase-prices/{id}/versions` | same read |
+| `GET /api/purchasing/purchase-prices/by-line/{lineId}` | supplier-price management and purchase access |
+| `GET /api/purchasing/purchase-prices/recoveries/{idempotencyKey}` | same, rechecked before lookup |
+| `POST /api/purchasing/purchase-prices` | same, rechecked on the command and on replay |
+
+### Checks
+
+- `dotnet test tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj -c Release` — exit 0. 284 passed, including the cross-module foreign-key list.
+- `dotnet test tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj -c Release --no-build` — exit 0. 194 passed, 0 failed, about 1 minute 49 seconds. That run includes the three purchase-price facts: the submitted amount and source context stay exact and the purchase, payable, allocation, quotation, calculation, and agreed price stay unchanged; the same key replays and a changed payload is rejected; management plus purchase access is required, and record or allocate permission alone is refused. A quotation stays a quotation.
+- `dotnet build src/Lithograph.Api/Lithograph.Api.csproj -c Release` — exit 0. 0 warnings, 0 errors. This was the build before the migration was applied.
+- `npm run typecheck` (`tsc -b`) — exit 0.
+- `npm run lint` (`eslint . --max-warnings 0`) — exit 0.
+- `npm test` — 34 files, 217 tests passed.
+- `npm run build` (`tsc -b && vite build`) — exit 0. The main chunk is `dist/assets/index-CtT4J-SK.js`, 987.03 kB, gzip 281.12 kB. The existing chunk-size warning remains.
+- The reviewed migration SQL creates the two tables, their checks, Restrict foreign keys, and the version seal. It does not seed rows. `dotnet ef database update` without `--no-build` applied `20261015194238_AddPurchaseSupplierPrices` to `lithograph_beta_dev` only. An earlier `--no-build` attempt stopped on `PendingModelChangesWarning` because that assembly was older than the snapshot. It was not applied that way.
+- `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0, 207 ms before the browser session and 206 ms after it. `lithograph_beta_test` is setup-required with zero users. The development database was not reset and was not re-counted.
+- Development API restarted with `dotnet run --launch-profile http -c Release --no-build`. Hosting environment Development, listening on `http://localhost:5180`. `/health/live` 200, `/health/ready` 200, and anonymous `GET /api/purchasing/purchases` 401. No development purchase was created. Vite on port 5173 was left running.
+
+The next slice is not started. B2, payments, and warehouse functionality remain out of scope. Calculator rate selection for a purchase-sourced price is the open specification gap above. Q-06, quantity-break matching, and basis conversion stay open.
+
+### Isolated browser session
+
+`http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only). Vite on port 5173 was left running. The session created a director, the supplier Board mill, and one purchase on that database only: quantity 2, unit price 1.5 AMD, basis sheet, supplier line total 3 AMD. The supplier payable was 3 AMD.
+
+Save as supplier price identified Source: Purchase, Board mill, purchased 2026-10-15, line 1. The amount started at 1.5, the currency at AMD, the basis and quantity unit at sheet, the batch empty, and the tax label blank. Saving before a tax label showed “Enter the amount, currency, price basis, quantity unit, and tax treatment.” Changing the amount to 1.25 and choosing Cancel opened “You have unsaved changes”; Stay kept 1.25. Cancel supplier price is outlined: a 1px solid border and a transparent background. The saved price was 1.5 AMD with batch quantity 4 and tax Unknown. The purchase line stayed at unit price 1.5 AMD and line total 3 AMD, and the payable stayed 3 AMD. While the save was in flight the fields were disabled and the button read “Saving the supplier price…”.
+
+Purchase prices listed “Source: Purchase” and “1.5 AMD · Batch total”, with batch quantity 4 and basis sheet on separate lines. The detail repeated the original line total of 3 AMD. History read “Current version 1” and “Source: Purchase.” Quotations said “No supplier quotations yet.”
+
+A Director correction then changed the supplier total from 3 AMD to 5 AMD. The original line stayed at 3 AMD and the payable became 5 AMD. Opening Save as supplier price again left the amount empty, showed that the line is an original purchase fact and is not taken from a corrected total, and still showed the previously submitted amount of 1.5 AMD.
+
+A Recorder role with only Record purchases, and a recorder account in that role, could open the purchase and see the 5 AMD payable and the original 3 AMD line. Save as supplier price was not shown. Correct purchase was not shown. Supplier prices said “You do not have permission to view supplier prices.”
+
+At 1366×768 the document content width was 1366 and the scroll width was 1366. The page scroll height was 768 against a 768 client height. The current-version history line was inside the viewport, from top 527 to bottom 569. At 1920×1080 the content width was 1920 and the scroll width was 1920. The page scroll height was 1080 against a 1080 client height. The history line was inside the viewport, from top 506 to bottom 548. These are DOM measurements. No screenshot was captured. A lost response was not induced in the browser; the integration tests cover same-key retry, a changed payload, overlap, and recovery.
+
+The test servers were stopped afterward and the test database was reset. No development purchase was created.
+
+## Previous slice
 
 **B1c — Immutable purchase corrections and later recoverable-tax confirmation. Not production-ready.** Only an active Director may post a correction or confirm recoverable tax. The check runs on posting, replay, and recovery. A correction is appended. The original purchase and its original lines stay. Current supplier total, tax state, recoverable amount, and actual cost come from the latest correction, or from the original purchase when none exists. The unallocated remainder is that actual cost minus the effective allocations. Existing allocation amounts are not redistributed, removed, or scaled. A correction whose actual cost would fall below the allocated total is rejected and tells the caller to reduce the allocations explicitly first. A supplier-total change adjusts the existing supplier payable by the new total minus the previous total and links that one adjustment to the correction. A tax-only confirmation changes actual cost and writes no payable adjustment. AMD-only whole supplier totals and recoverable amounts stay. Confirmed recoverable tax may be zero and cannot exceed the supplier total. Unconfirmed stays distinct from confirmed zero. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged. B1d, B2, and payments are not started. Quantity-break matching, basis conversion, and Q-06 stay open.
 
@@ -47,7 +103,7 @@ At 1366×768 the document content width was 1351 and the scroll width was 1351, 
 
 The test servers were stopped afterward and the test database was reset. No development purchase was created.
 
-## Previous slice
+## B1b record
 
 **B1b — Allocate a purchase's actual cost. Not production-ready.** Allocations use the purchase's current actual cost. Each row has one target: an order, a project, or company overhead. Amounts are positive whole AMD. The effective total cannot exceed actual cost. The unallocated remainder is actual cost minus that total. An optional source line must belong to the same purchase and is not a second cap. Cancelled work and finished work can receive an allocation. An allocation does not change work status, an agreed price, a receivable, the supplier payable, a payment, or a warehouse quantity. A-PUR-26 and A-PUR-27 still govern B1c and are not implemented. B1c, B1d, B2, and payments are not started. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged. Quantity-break matching, basis conversion, and Q-06 stay open.
 

@@ -93,6 +93,10 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
             """
             DO $$
             BEGIN
+                ALTER TABLE purchasing.purchase_supplier_price_versions DISABLE TRIGGER USER;
+                DELETE FROM purchasing.purchase_supplier_price_versions;
+                DELETE FROM purchasing.purchase_supplier_prices;
+                ALTER TABLE purchasing.purchase_supplier_price_versions ENABLE TRIGGER USER;
                 DELETE FROM purchasing.purchase_corrections;
                 DELETE FROM purchasing.purchase_lines;
                 DELETE FROM purchasing.purchases;

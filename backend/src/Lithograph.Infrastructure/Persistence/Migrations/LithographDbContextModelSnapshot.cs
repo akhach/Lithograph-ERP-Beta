@@ -2508,6 +2508,208 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.PurchaseSupplierPrice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("PurchaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_id");
+
+                    b.Property<Guid>("PurchaseLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_line_id");
+
+                    b.Property<Guid>("SupplierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PurchaseId");
+
+                    b.HasIndex("PurchaseLineId")
+                        .IsUnique()
+                        .HasDatabaseName("purchasing_purchase_supplier_prices_line_uq");
+
+                    b.HasIndex("SupplierId");
+
+                    b.ToTable("purchase_supplier_prices", "purchasing", t =>
+                        {
+                            t.HasCheckConstraint("purchasing_purchase_supplier_prices_version_ck", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.PurchaseSupplierPriceVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("PriceBasis")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("price_basis");
+
+                    b.Property<Guid>("PriceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("price_id");
+
+                    b.Property<bool>("PurchaseHadCorrection")
+                        .HasColumnType("boolean")
+                        .HasColumnName("purchase_had_correction");
+
+                    b.Property<DateOnly>("PurchasedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("purchased_on");
+
+                    b.Property<decimal?>("QuantityFrom")
+                        .HasColumnType("numeric")
+                        .HasColumnName("quantity_from");
+
+                    b.Property<decimal?>("QuantityTo")
+                        .HasColumnType("numeric")
+                        .HasColumnName("quantity_to");
+
+                    b.Property<string>("QuantityUnit")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("quantity_unit");
+
+                    b.Property<decimal?>("QuotedBatchQuantity")
+                        .HasColumnType("numeric")
+                        .HasColumnName("quoted_batch_quantity");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.Property<string>("SourceKind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source_kind");
+
+                    b.Property<int>("SourceLineSortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_line_sort_order");
+
+                    b.Property<decimal>("SourceLineTotal")
+                        .HasColumnType("numeric")
+                        .HasColumnName("source_line_total");
+
+                    b.Property<string>("SourcePriceBasis")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("source_price_basis");
+
+                    b.Property<decimal>("SourceQuantity")
+                        .HasColumnType("numeric")
+                        .HasColumnName("source_quantity");
+
+                    b.Property<string>("SourceQuantityUnit")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("source_quantity_unit");
+
+                    b.Property<string>("SourceSpecifications")
+                        .HasColumnType("text")
+                        .HasColumnName("source_specifications");
+
+                    b.Property<decimal>("SourceUnitPrice")
+                        .HasColumnType("numeric")
+                        .HasColumnName("source_unit_price");
+
+                    b.Property<string>("TaxTreatment")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tax_treatment");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("purchasing_purchase_supplier_price_versions_actor_key_uq");
+
+                    b.HasIndex("PriceId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("purchasing_purchase_supplier_price_versions_sequence_uq");
+
+                    b.ToTable("purchase_supplier_price_versions", "purchasing", t =>
+                        {
+                            t.HasCheckConstraint("purchasing_purchase_supplier_price_versions_amount_ck", "amount > 0 AND amount <= 999999999999.999999 AND scale(amount) <= 6");
+
+                            t.HasCheckConstraint("purchasing_purchase_supplier_price_versions_basis_ck", "char_length(price_basis) BETWEEN 1 AND 80");
+
+                            t.HasCheckConstraint("purchasing_purchase_supplier_price_versions_batch_ck", "quoted_batch_quantity IS NULL OR (quoted_batch_quantity >= 0.000001 AND quoted_batch_quantity <= 999999999999 AND scale(quoted_batch_quantity) <= 6)");
+
+                            t.HasCheckConstraint("purchasing_purchase_supplier_price_versions_currency_ck", "currency = 'AMD'");
+
+                            t.HasCheckConstraint("purchasing_purchase_supplier_price_versions_range_from_ck", "quantity_from IS NULL OR (quantity_from >= 0.000001 AND quantity_from <= 999999999999 AND scale(quantity_from) <= 6)");
+
+                            t.HasCheckConstraint("purchasing_purchase_supplier_price_versions_range_order_ck", "quantity_from IS NULL OR quantity_to IS NULL OR quantity_to >= quantity_from");
+
+                            t.HasCheckConstraint("purchasing_purchase_supplier_price_versions_range_to_ck", "quantity_to IS NULL OR (quantity_to >= 0.000001 AND quantity_to <= 999999999999 AND scale(quantity_to) <= 6)");
+
+                            t.HasCheckConstraint("purchasing_purchase_supplier_price_versions_sequence_ck", "sequence > 0");
+
+                            t.HasCheckConstraint("purchasing_purchase_supplier_price_versions_sort_ck", "source_line_sort_order > 0");
+
+                            t.HasCheckConstraint("purchasing_purchase_supplier_price_versions_source_ck", "source_kind = 'purchase'");
+
+                            t.HasCheckConstraint("purchasing_purchase_supplier_price_versions_source_price_ck", "source_unit_price > 0 AND source_unit_price <= 999999999999.999999 AND scale(source_unit_price) <= 6");
+
+                            t.HasCheckConstraint("purchasing_purchase_supplier_price_versions_source_quantity_ck", "source_quantity >= 0.000001 AND source_quantity <= 999999999999 AND scale(source_quantity) <= 6");
+
+                            t.HasCheckConstraint("purchasing_purchase_supplier_price_versions_source_text_ck", "(source_quantity_unit IS NULL OR char_length(source_quantity_unit) BETWEEN 1 AND 80) AND (source_price_basis IS NULL OR char_length(source_price_basis) BETWEEN 1 AND 80) AND (source_specifications IS NULL OR char_length(source_specifications) BETWEEN 1 AND 2000)");
+
+                            t.HasCheckConstraint("purchasing_purchase_supplier_price_versions_source_total_ck", "source_line_total = trunc(source_line_total) AND source_line_total BETWEEN 1 AND 999999999999");
+
+                            t.HasCheckConstraint("purchasing_purchase_supplier_price_versions_tax_ck", "tax_treatment IN ('included', 'excluded', 'unknown')");
+
+                            t.HasCheckConstraint("purchasing_purchase_supplier_price_versions_unit_ck", "char_length(quantity_unit) BETWEEN 1 AND 80");
+                        });
+                });
+
             modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.SupplierQuotation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3877,6 +4079,47 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("purchasing_purchase_lines_purchase_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.PurchaseSupplierPrice", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Purchasing.Purchase", null)
+                        .WithMany()
+                        .HasForeignKey("PurchaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_purchase_supplier_prices_purchase_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Purchasing.PurchaseLine", null)
+                        .WithMany()
+                        .HasForeignKey("PurchaseLineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_purchase_supplier_prices_purchase_line_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Partners.PartnerCompany", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_purchase_supplier_prices_supplier_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.PurchaseSupplierPriceVersion", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_purchase_supplier_price_versions_actor_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Purchasing.PurchaseSupplierPrice", null)
+                        .WithMany()
+                        .HasForeignKey("PriceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_purchase_supplier_price_versions_price_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.SupplierQuotation", b =>

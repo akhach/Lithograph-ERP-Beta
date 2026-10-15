@@ -59,6 +59,25 @@ export const checkCorrectionLabel = 'Check whether the correction was saved';
 
 export const savingCorrectionLabel = 'Saving the correction…';
 
+export const uncertainPriceMessage =
+  'This supplier price may still be saving. Retry the original save before changing it. This records a supplier price. It does not change the purchase, the supplier payable, allocations, or a payment.';
+
+export const priceNotSavedMessage =
+  'This supplier price was not saved. Retry the original save. A new supplier price was not sent.';
+
+export const priceReusedMissingMessage =
+  'This supplier price key was already used. The supplier price was not found. Check again. A new supplier price was not sent.';
+
+export const priceReusedUncheckedMessage =
+  'The supplier price could not be checked. Check again with the original save. A new supplier price was not sent.';
+
+export const priceUncheckedMessage =
+  'The supplier price could not be checked. Check again, or retry the original save. A new supplier price was not sent.';
+
+export const checkPriceLabel = 'Check whether the supplier price was saved';
+
+export const savingPriceLabel = 'Saving the supplier price…';
+
 export function classifyPurchaseFailure(error: unknown): PurchaseFailureKind {
   if (!(error instanceof ApiRequestError)) {
     return 'uncertain';

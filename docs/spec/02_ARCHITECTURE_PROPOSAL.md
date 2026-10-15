@@ -1,8 +1,10 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.15 — 15 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.16 — 15 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
 
-Revision 2.15: B1c is implemented. It appends an immutable purchase correction and adjusts the existing supplier payable only when the supplier total changes. B1d and B2 are not implemented.
+Revision 2.16: B1d records an explicit purchase-sourced supplier price. It does not change the purchase, the payable, a quotation, a saved calculation, or calculator rate selection. B2 is not implemented.
+
+Revision 2.15: B1c is implemented. It appends an immutable purchase correction and adjusts the existing supplier payable only when the supplier total changes. B1d and B2 were not implemented at that revision.
 
 Revision 2.14: B1b is implemented. It allocates a purchase's actual cost. B1c, B1d, and B2 were not implemented at that revision. A-PUR-26 and A-PUR-27 govern B1c.
 
@@ -412,7 +414,7 @@ Consequences to weigh: per-order revenue reporting (A, C1, C2 have it; B does no
 
 ### 8.6 Purchases and supplier payables
 
-Approved rules: A-PUR-20…29. The mechanism is `modules/purchasing.md`. B1a records the purchase and one supplier payable. B1b allocates that purchase's actual cost. B1c appends a correction. B1d is not implemented.
+Approved rules: A-PUR-20…29. The mechanism is `modules/purchasing.md`. B1a records the purchase and one supplier payable. B1b allocates that purchase's actual cost. B1c appends a correction. B1d records a purchase-sourced supplier price and does not change calculator rate selection.
 
 - *Record purchase* creates the purchase and its payable in one transaction (§4.4). If the payable cannot be created, the purchase is not saved (A-PUR-09).
 - B1 records no payment and no warehouse movement (A-PUR-24). Paid now is M5. When M5 adds it, the movement and its allocation to the payable join that same transaction; a failure leaves nothing (A-PUR-07).

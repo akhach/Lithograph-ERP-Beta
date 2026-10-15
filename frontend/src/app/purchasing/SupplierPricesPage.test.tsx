@@ -199,6 +199,12 @@ function client(overrides: Partial<PurchasingClient> = {}): PurchasingClient {
     reviseInternalRate: vi.fn(),
     listSupplierOptions: vi.fn(async () => pageOf([])),
     listItemOptions: vi.fn(async () => pageOf([])),
+    listPurchasePrices: vi.fn(async () => pageOf([])),
+    getPurchasePrice: vi.fn(),
+    listPurchasePriceVersions: vi.fn(async () => pageOf([])),
+    savePurchasePrice: vi.fn(),
+    resolvePurchasePrice: vi.fn(),
+    getPurchasePriceByLine: vi.fn(),
     ...overrides,
   };
 }

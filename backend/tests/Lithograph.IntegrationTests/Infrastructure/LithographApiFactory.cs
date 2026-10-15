@@ -45,6 +45,8 @@ public sealed class LithographApiFactory(
 
     public CorrectPurchaseFaultGate CorrectionFault { get; } = new();
 
+    public SavePurchasePriceFaultGate PurchasePriceFault { get; } = new();
+
     public CalculationSaveFaultGate CalculationFault { get; } = new();
 
     public QuickClientFaultGate QuickClientFault { get; } = new();
@@ -110,6 +112,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<IPurchaseAllocationReadFault>(AllocationReadFault));
             services.AddSingleton(CorrectionFault);
             services.Replace(ServiceDescriptor.Singleton<ICorrectPurchaseFault>(CorrectionFault));
+            services.AddSingleton(PurchasePriceFault);
+            services.Replace(ServiceDescriptor.Singleton<ISavePurchasePriceFault>(PurchasePriceFault));
             services.AddSingleton(CalculationFault);
             services.Replace(ServiceDescriptor.Singleton<ICalculationSaveFault>(CalculationFault));
             services.AddSingleton(QuickClientFault);
@@ -395,6 +399,51 @@ public sealed class CorrectPurchaseFaultGate : ICorrectPurchaseFault
     }
 
     public async Task AfterCorrectionHeldAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref pendingEntry, null);
+        if (entered is null || release is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await release.WaitAsync(cancellationToken);
+    }
+}
+
+public sealed class SavePurchasePriceFaultGate : ISavePurchasePriceFault
+{
+    private TaskCompletionSource? pendingEntry;
+
+    private Task? release;
+
+    public int AfterPrice { get; set; }
+
+    public void ArmLock(TaskCompletionSource entered, Task releaseLock)
+    {
+        release = releaseLock;
+        pendingEntry = entered;
+    }
+
+    public void Clear()
+    {
+        AfterPrice = 0;
+        release = null;
+        Interlocked.Exchange(ref pendingEntry, null);
+    }
+
+    public void AfterPriceFlush()
+    {
+        if (AfterPrice <= 0)
+        {
+            return;
+        }
+
+        AfterPrice--;
+        throw new InvalidOperationException("Injected supplier-price failure.");
+    }
+
+    public async Task AfterPriceHeldAsync(CancellationToken cancellationToken)
     {
         var entered = Interlocked.Exchange(ref pendingEntry, null);
         if (entered is null || release is null)
