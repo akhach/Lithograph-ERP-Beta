@@ -81,6 +81,9 @@ public sealed class AccessAdministrationRulesTests
         Assert.True(PermissionCatalog.ManageParameters.Enforced);
         Assert.True(PermissionCatalog.ViewSupplierPrices.Enforced);
         Assert.True(PermissionCatalog.ManageSupplierPrices.Enforced);
+        Assert.True(PermissionCatalog.ViewActualCost.Enforced);
+        Assert.True(PermissionCatalog.RecordPurchases.Enforced);
+        Assert.False(PermissionCatalog.AllocatePurchaseCosts.Enforced);
         Assert.True(PermissionCatalog.DesignTemplates.Enforced);
         Assert.True(PermissionCatalog.PublishTemplates.Enforced);
         Assert.False(PermissionCatalog.ViewSellingPrice.Enforced);

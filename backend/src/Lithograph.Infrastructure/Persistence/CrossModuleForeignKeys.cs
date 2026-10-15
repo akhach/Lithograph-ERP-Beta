@@ -254,5 +254,12 @@ public static class CrossModuleForeignKeys
             .HasForeignKey(rate => rate.AuthorizedByUserId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("calculation_result_rates_authorized_by_user_id_fkey");
+
+        modelBuilder.Entity<Purchase>()
+            .HasOne<UserAccount>()
+            .WithMany()
+            .HasForeignKey(purchase => purchase.ActorUserId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("purchasing_purchases_actor_user_id_fkey");
     }
 }

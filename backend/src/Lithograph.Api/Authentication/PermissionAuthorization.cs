@@ -31,6 +31,8 @@ public static class WorkPolicies
 public static class PurchasingPolicies
 {
     public const string ReadPrices = "purchasing.read_supplier_prices";
+
+    public const string ReadPurchases = "purchasing.read_purchases";
 }
 
 public static class CalculationPolicies

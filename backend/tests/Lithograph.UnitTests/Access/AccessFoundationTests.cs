@@ -149,6 +149,8 @@ public sealed class AccessModelTests
                 $"finance.obligation_adjustments.{nameof(ObligationAdjustment.PriceVersionId)}->work.agreed_price_versions",
                 $"people.employees.{nameof(Employee.UserId)}->access.users",
                 $"platform.idempotency_records.{nameof(IdempotencyRecord.ActorUserId)}->access.users",
+                $"purchasing.purchases.{nameof(Purchase.ActorUserId)}->access.users",
+                $"purchasing.purchases.{nameof(Purchase.SupplierId)}->partners.companies",
                 $"purchasing.supplier_quotations.{nameof(SupplierQuotation.CatalogItemId)}->catalog.catalog_items",
                 $"purchasing.supplier_quotations.{nameof(SupplierQuotation.SupplierId)}->partners.companies",
                 $"work.activity.{nameof(ActivityEntry.ActorUserId)}->access.users",

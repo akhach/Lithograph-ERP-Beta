@@ -60,7 +60,7 @@ V1 rules that the beta **re-adopts** are listed with reasons in `01_V1_TO_BETA_R
 | `03_DECISION_REGISTER.md` | Approved decisions (authoritative statement of each approved business rule), proposed defaults, unresolved questions | Yes |
 | `04_IMPLEMENTATION_PLAN.md` | Dependency-ordered vertical slices with prerequisites, scope, exclusions, acceptance, evidence | Proposal (binding once approved) |
 | `modules/calculation.md` | Calculator engine, template, and order-calculation mechanisms for C4–C7 | C4 engine mechanisms are approved (P-39…P-43). C5–C7 mechanisms stay proposals where they depend on open questions. Business rules stay in `03` |
-| `modules/purchasing.md` | B1 purchase, payable, allocation, and correction mechanisms | Design only. A-PUR-20…25 are approved. B1a is blocked by Q-47 and Q-48. B1c is also blocked by Q-45 and Q-46. Recommendations in that file are not approved |
+| `modules/purchasing.md` | B1 purchase, payable, allocation, and correction mechanisms | A-PUR-20…29 are approved. B1a is implemented. B1b, B1c, and B1d are not implemented |
 
 ### 2.3 Blueprint (`docs/beta-blueprint/`) — overview and reference material
 

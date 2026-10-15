@@ -18,4 +18,16 @@ public interface IFinanceAdministration
     Task<ReceivableResponse?> ReadOrderReceivableAsync(Guid orderId, CancellationToken cancellationToken = default);
 
     Task<bool> IsCancellationPendingAsync(Guid orderId, CancellationToken cancellationToken = default);
+
+    Task EstablishSupplierPayableAsync(
+        ICommandContext context,
+        Caller actor,
+        Guid purchaseId,
+        decimal supplierTotal,
+        Guid idempotencyKey,
+        CancellationToken cancellationToken = default);
+
+    Task<SupplierPayableRead?> ReadSupplierPayableAsync(Guid purchaseId, CancellationToken cancellationToken = default);
 }
+
+public sealed record SupplierPayableRead(Guid ObligationId, decimal Amount, string Currency);

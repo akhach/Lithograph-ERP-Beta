@@ -1696,7 +1696,7 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("finance_obligations_currency_ck", "currency = 'AMD'");
 
-                            t.HasCheckConstraint("finance_obligations_kind_ck", "kind = 'customer_receivable'");
+                            t.HasCheckConstraint("finance_obligations_kind_ck", "kind IN ('customer_receivable', 'supplier_payable')");
                         });
                 });
 
@@ -2151,6 +2151,139 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("purchasing_internal_rate_versions_sequence_ck", "sequence > 0");
 
                             t.HasCheckConstraint("purchasing_internal_rate_versions_validity_ck", "valid_from IS NULL OR valid_to IS NULL OR valid_to >= valid_from");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.Purchase", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<decimal>("ActualCost")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("actual_cost");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<DateOnly>("PurchasedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("purchased_on");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<decimal?>("RecoverableAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("recoverable_amount");
+
+                    b.Property<Guid>("SupplierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_id");
+
+                    b.Property<decimal>("SupplierTotal")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("supplier_total");
+
+                    b.Property<string>("TaxState")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tax_state");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SupplierId");
+
+                    b.HasIndex("ActorUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("purchasing_purchases_actor_key_uq");
+
+                    b.ToTable("purchases", "purchasing", t =>
+                        {
+                            t.HasCheckConstraint("purchasing_purchases_actual_cost_ck", "actual_cost = trunc(actual_cost) AND actual_cost BETWEEN 0 AND supplier_total");
+
+                            t.HasCheckConstraint("purchasing_purchases_currency_ck", "currency = 'AMD'");
+
+                            t.HasCheckConstraint("purchasing_purchases_supplier_total_ck", "supplier_total = trunc(supplier_total) AND supplier_total BETWEEN 1 AND 999999999999");
+
+                            t.HasCheckConstraint("purchasing_purchases_tax_ck", "(tax_state = 'unconfirmed' AND recoverable_amount IS NULL AND actual_cost = supplier_total) OR (tax_state = 'confirmed' AND recoverable_amount IS NOT NULL AND recoverable_amount = trunc(recoverable_amount) AND recoverable_amount BETWEEN 0 AND supplier_total AND actual_cost = supplier_total - recoverable_amount)");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.PurchaseLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("DiscrepancyReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("discrepancy_reason");
+
+                    b.Property<decimal>("LineTotal")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("line_total");
+
+                    b.Property<Guid>("PurchaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_id");
+
+                    b.Property<decimal>("Quantity")
+                        .HasColumnType("numeric")
+                        .HasColumnName("quantity");
+
+                    b.Property<decimal>("ReferenceAmount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("reference_amount");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("Specifications")
+                        .HasColumnType("text")
+                        .HasColumnName("specifications");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasColumnType("numeric")
+                        .HasColumnName("unit_price");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PurchaseId", "SortOrder")
+                        .IsUnique()
+                        .HasDatabaseName("purchasing_purchase_lines_order_uq");
+
+                    b.ToTable("purchase_lines", "purchasing", t =>
+                        {
+                            t.HasCheckConstraint("purchasing_purchase_lines_difference_ck", "(discrepancy_reason IS NULL AND line_total = reference_amount) OR (discrepancy_reason IS NOT NULL AND char_length(discrepancy_reason) BETWEEN 1 AND 500 AND line_total <> reference_amount)");
+
+                            t.HasCheckConstraint("purchasing_purchase_lines_quantity_ck", "quantity >= 0.000001 AND quantity <= 999999999999 AND scale(quantity) <= 6");
+
+                            t.HasCheckConstraint("purchasing_purchase_lines_reference_ck", "reference_amount > 0 AND scale(reference_amount) <= 12");
+
+                            t.HasCheckConstraint("purchasing_purchase_lines_sort_ck", "sort_order > 0");
+
+                            t.HasCheckConstraint("purchasing_purchase_lines_text_ck", "specifications IS NULL OR char_length(specifications) BETWEEN 1 AND 2000");
+
+                            t.HasCheckConstraint("purchasing_purchase_lines_total_ck", "line_total = trunc(line_total) AND line_total BETWEEN 1 AND 999999999999");
+
+                            t.HasCheckConstraint("purchasing_purchase_lines_unit_price_ck", "unit_price > 0 AND unit_price <= 999999999999.999999 AND scale(unit_price) <= 6");
                         });
                 });
 
@@ -3411,6 +3544,33 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("purchasing_internal_rate_versions_rate_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.Purchase", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_purchases_actor_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Partners.PartnerCompany", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_purchases_supplier_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.PurchaseLine", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Purchasing.Purchase", null)
+                        .WithMany()
+                        .HasForeignKey("PurchaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("purchasing_purchase_lines_purchase_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Purchasing.SupplierQuotation", b =>

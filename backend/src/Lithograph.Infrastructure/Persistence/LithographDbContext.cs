@@ -66,6 +66,10 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
 
     public DbSet<InternalRateVersion> InternalRateVersions => Set<InternalRateVersion>();
 
+    public DbSet<Purchase> Purchases => Set<Purchase>();
+
+    public DbSet<PurchaseLine> PurchaseLines => Set<PurchaseLine>();
+
     public DbSet<OrderType> OrderTypes => Set<OrderType>();
 
     public DbSet<Project> Projects => Set<Project>();

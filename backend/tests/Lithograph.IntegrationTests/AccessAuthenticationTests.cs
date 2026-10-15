@@ -76,6 +76,8 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 ALTER TABLE calculation.result_outputs ENABLE TRIGGER USER;
             END $$;
             """);
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.purchase_lines");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.purchases");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.supplier_quotation_versions");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.supplier_quotations");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM purchasing.internal_rate_versions");
@@ -130,6 +132,7 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         Factory.TestOwners.Clear();
         Factory.FileFault.Clear();
         Factory.PriceFault.Clear();
+        Factory.PurchaseFault.Clear();
         Factory.CalculationFault.Clear();
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.changes");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.sessions");

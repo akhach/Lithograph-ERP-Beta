@@ -37,6 +37,8 @@ public sealed class LithographApiFactory(
 
     public AgreedPriceFaultGate PriceFault { get; } = new();
 
+    public RecordPurchaseFaultGate PurchaseFault { get; } = new();
+
     public CalculationSaveFaultGate CalculationFault { get; } = new();
 
     public QuickClientFaultGate QuickClientFault { get; } = new();
@@ -94,6 +96,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<IStoredFileFault>(FileFault));
             services.AddSingleton(PriceFault);
             services.Replace(ServiceDescriptor.Singleton<IAgreedPriceFault>(PriceFault));
+            services.AddSingleton(PurchaseFault);
+            services.Replace(ServiceDescriptor.Singleton<IRecordPurchaseFault>(PurchaseFault));
             services.AddSingleton(CalculationFault);
             services.Replace(ServiceDescriptor.Singleton<ICalculationSaveFault>(CalculationFault));
             services.AddSingleton(QuickClientFault);
@@ -230,6 +234,65 @@ public sealed class CalculationSaveFaultGate : ICalculationSaveFault
     }
 
     public async Task AfterResultHeldAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref pendingEntry, null);
+        if (entered is null || release is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await release.WaitAsync(cancellationToken);
+    }
+}
+
+public sealed class RecordPurchaseFaultGate : IRecordPurchaseFault
+{
+    private TaskCompletionSource? pendingEntry;
+
+    private Task? release;
+
+    public int AfterPurchase { get; set; }
+
+    public int AfterPayable { get; set; }
+
+    public void ArmLock(TaskCompletionSource entered, Task releaseLock)
+    {
+        release = releaseLock;
+        pendingEntry = entered;
+    }
+
+    public void Clear()
+    {
+        AfterPurchase = 0;
+        AfterPayable = 0;
+        release = null;
+        Interlocked.Exchange(ref pendingEntry, null);
+    }
+
+    public void AfterPurchaseFlush()
+    {
+        if (AfterPurchase <= 0)
+        {
+            return;
+        }
+
+        AfterPurchase--;
+        throw new InvalidOperationException("Injected purchase failure.");
+    }
+
+    public void AfterPayableFlush()
+    {
+        if (AfterPayable <= 0)
+        {
+            return;
+        }
+
+        AfterPayable--;
+        throw new InvalidOperationException("Injected payable failure.");
+    }
+
+    public async Task AfterPurchaseHeldAsync(CancellationToken cancellationToken)
     {
         var entered = Interlocked.Exchange(ref pendingEntry, null);
         if (entered is null || release is null)

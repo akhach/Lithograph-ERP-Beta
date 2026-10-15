@@ -1,0 +1,327 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
+import CssBaseline from '@mui/material/CssBaseline';
+import { ThemeProvider } from '@mui/material/styles';
+import { theme } from '../../theme/theme';
+import { ApiRequestError, type CurrentUser } from '../api/client';
+import { PurchasingPage } from '../catalog/MaterialsPage';
+import { viewParametersPermission, type MaterialsClient } from '../catalog/catalogClient';
+import type { PurchasingClient } from './purchasingClient';
+import {
+  recordPurchasesPermission,
+  viewActualCostPermission,
+  type PurchaseClient,
+  type PurchaseCreate,
+  type PurchaseDetail,
+} from './purchaseClient';
+import { PurchasesPage } from './PurchasesPage';
+
+const director: CurrentUser = {
+  id: 'user-1',
+  username: 'director',
+  roles: ['Director'],
+  permissions: [viewActualCostPermission, recordPurchasesPermission, viewParametersPermission],
+};
+
+const recorder: CurrentUser = {
+  id: 'user-2',
+  username: 'recorder',
+  roles: ['Recorder'],
+  permissions: [recordPurchasesPermission],
+};
+
+const posted: PurchaseDetail = {
+  id: 'purchase-1',
+  supplierId: 'supplier-1',
+  supplierName: 'Board mill',
+  supplierActive: true,
+  purchasedOn: '2026-10-15',
+  currency: 'AMD',
+  supplierTotal: '120000',
+  taxState: 'unconfirmed',
+  recoverableAmount: null,
+  actualCost: '120000',
+  unallocatedAmount: '120000',
+  lines: [
+    {
+      id: 'line-1',
+      sortOrder: 1,
+      specifications: 'Boards',
+      quantity: '2',
+      unitPrice: '60000',
+      referenceAmount: '120000',
+      lineTotal: '120000',
+      discrepancyReason: null,
+    },
+  ],
+  recordedAt: '2026-10-15T12:00:00Z',
+  payable: { obligationId: 'payable-1', amount: '120000', currency: 'AMD' },
+};
+
+function renderPage(user: CurrentUser, client: PurchaseClient) {
+  return render(
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      <MemoryRouter>
+        <PurchasesPage user={user} client={client} />
+      </MemoryRouter>
+    </ThemeProvider>,
+  );
+}
+
+function client(create: PurchaseClient['create'] = vi.fn(async () => posted)): PurchaseClient {
+  return {
+    list: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
+    get: vi.fn(async () => posted),
+    create,
+    resolve: vi.fn(async () => posted),
+    listSuppliers: vi.fn(async () => ({ items: [{ id: 'supplier-1', name: 'Board mill', active: true }], page: 1, pageSize: 50, total: 1 })),
+  };
+}
+
+async function chooseSupplier(user: ReturnType<typeof userEvent.setup>) {
+  await user.selectOptions(await screen.findByRole('combobox', { name: 'Supplier' }), 'supplier-1');
+}
+
+describe('Purchases', () => {
+  it('shows the reference beside the supplier line total and requires a difference reason', async () => {
+    const user = userEvent.setup();
+    const bodies: PurchaseCreate[] = [];
+    const api = client(vi.fn(async (body: PurchaseCreate) => {
+      bodies.push(body);
+      return posted;
+    }));
+    renderPage(director, api);
+    await user.click(screen.getByRole('button', { name: 'New purchase' }));
+    await chooseSupplier(user);
+    await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), '2.5');
+    await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '10.5');
+    expect(screen.getByLabelText('Reference amount for line 1')).toHaveTextContent('26.25 AMD');
+    await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '26');
+    expect(screen.getByRole('checkbox', { name: 'Confirm the difference for line 1' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('not rounded');
+    expect(api.create).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Confirm the difference for line 1' }));
+    await user.type(screen.getByRole('textbox', { name: 'Reason for the difference on line 1' }), 'Supplier invoice says 26.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Posted purchases are not edited here.');
+    expect(bodies[0]?.lines[0]).toMatchObject({
+      quantity: '2.5',
+      unitPrice: '10.5',
+      lineTotal: '26',
+      confirmDiscrepancy: true,
+      discrepancyReason: 'Supplier invoice says 26.',
+    });
+    expect(bodies[0]?.taxState).toBe('unconfirmed');
+    expect(bodies[0]?.recoverableAmount).toBeNull();
+    expect(bodies[0]).not.toHaveProperty('actualCost');
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.getByText('Supplier payable: 120,000 AMD')).toBeInTheDocument();
+    expect(screen.getByText('Recoverable tax not confirmed')).toBeInTheDocument();
+  });
+
+  it('does not ask for a reason when the line total matches the reference', async () => {
+    const user = userEvent.setup();
+    const api = client();
+    renderPage(director, api);
+    await user.click(screen.getByRole('button', { name: 'New purchase' }));
+    await chooseSupplier(user);
+    await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), '2');
+    await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '60000');
+    await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '120000');
+    expect(screen.getByLabelText('Reference amount for line 1')).toHaveTextContent('120,000 AMD');
+    expect(screen.queryByRole('checkbox', { name: 'Confirm the difference for line 1' })).not.toBeInTheDocument();
+    expect(screen.getByText('Supplier total: 120,000 AMD')).toBeInTheDocument();
+    expect(screen.getByText(/Actual cost: 120,000 AMD/)).toBeInTheDocument();
+  });
+
+  it('lets a Director confirm recoverable tax and keeps it distinct from the supplier payable', async () => {
+    const user = userEvent.setup();
+    const bodies: PurchaseCreate[] = [];
+    const api = client(vi.fn(async (body: PurchaseCreate) => {
+      bodies.push(body);
+      return {
+        ...posted,
+        taxState: 'confirmed',
+        recoverableAmount: '20000',
+        actualCost: '100000',
+      };
+    }));
+    renderPage(director, api);
+    await user.click(screen.getByRole('button', { name: 'New purchase' }));
+    await chooseSupplier(user);
+    await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), '2');
+    await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '60000');
+    await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '120000');
+    await user.click(screen.getByRole('radio', { name: 'Recoverable tax confirmed' }));
+    await user.type(screen.getByRole('textbox', { name: 'Recoverable amount' }), '20000');
+    expect(screen.getByText('Supplier total: 120,000 AMD')).toBeInTheDocument();
+    expect(screen.getByText('Actual cost: 100,000 AMD')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Posted purchases are not edited here.');
+    expect(bodies[0]?.taxState).toBe('confirmed');
+    expect(bodies[0]?.recoverableAmount).toBe('20000');
+    expect(screen.getByText('Recoverable tax confirmed: 20,000 AMD')).toBeInTheDocument();
+    expect(screen.getByText('Supplier payable: 120,000 AMD')).toBeInTheDocument();
+    expect(screen.getByText('Actual cost: 100,000 AMD')).toBeInTheDocument();
+  });
+
+  it('keeps recoverable-tax confirmation on the Director role', async () => {
+    const user = userEvent.setup();
+    const bodies: PurchaseCreate[] = [];
+    const api = client(vi.fn(async (body: PurchaseCreate) => {
+      bodies.push(body);
+      return posted;
+    }));
+    renderPage(recorder, api);
+    await user.click(screen.getByRole('button', { name: 'New purchase' }));
+    expect(screen.getByText('Confirming recoverable tax requires the Director role.')).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'Recoverable tax confirmed' })).not.toBeInTheDocument();
+    await chooseSupplier(user);
+    await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), '2');
+    await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '60000');
+    await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '120000');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Posted purchases are not edited here.');
+    expect(bodies[0]?.taxState).toBe('unconfirmed');
+    expect(bodies[0]?.recoverableAmount).toBeNull();
+  });
+
+  it('asks before closing a dirty draft', async () => {
+    const user = userEvent.setup();
+    renderPage(director, client());
+    await user.click(screen.getByRole('button', { name: 'New purchase' }));
+    await user.type(await screen.findByRole('textbox', { name: 'Specifications for line 1' }), 'Boards');
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(await screen.findByRole('dialog', { name: 'You have unsaved changes' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'You have unsaved changes' })).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('textbox', { name: 'Specifications for line 1' })).toHaveValue('Boards');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(await screen.findByRole('button', { name: 'Leave' }));
+    expect(screen.queryByRole('textbox', { name: 'Specifications for line 1' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the original key after a lost response and recovers the posted purchase', async () => {
+    const user = userEvent.setup();
+    const keys: string[] = [];
+    const api = client(vi.fn(async (_body: PurchaseCreate, key: string) => {
+      keys.push(key);
+      throw new ApiRequestError(0, 'UNAVAILABLE', 'The server could not be reached.');
+    }));
+    renderPage(director, api);
+    await user.click(screen.getByRole('button', { name: 'New purchase' }));
+    await chooseSupplier(user);
+    await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), '2');
+    await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '60000');
+    await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '120000');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('may still be saving');
+    expect(screen.getByRole('button', { name: 'Retry the original save' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Check whether the purchase was recorded' }));
+    await screen.findByText('Posted purchases are not edited here.');
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(api.resolve).toHaveBeenCalledWith(keys[0]);
+  });
+
+  it('does not send another purchase when the key was reused', async () => {
+    const user = userEvent.setup();
+    const api = client(vi.fn(async () => {
+      throw new ApiRequestError(422, 'IDEMPOTENCY_KEY_REUSED', 'This idempotency key was already used for a different request.');
+    }));
+    renderPage(director, api);
+    await user.click(screen.getByRole('button', { name: 'New purchase' }));
+    await chooseSupplier(user);
+    await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), '2');
+    await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '60000');
+    await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '120000');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Posted purchases are not edited here.');
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(api.resolve).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses a new key after an ordinary validation error', async () => {
+    const user = userEvent.setup();
+    const keys: string[] = [];
+    const api = client(vi.fn(async (_body: PurchaseCreate, key: string) => {
+      keys.push(key);
+      if (keys.length === 1) {
+        throw new ApiRequestError(400, 'VALIDATION_FAILED', 'One or more fields are invalid.', { 'lines[0].quantity': ['Enter a quantity from 0.000001 through 999,999,999,999 with at most 6 decimal places. Extra decimal places are not rounded.'] });
+      }
+      return posted;
+    }));
+    renderPage(director, api);
+    await user.click(screen.getByRole('button', { name: 'New purchase' }));
+    await chooseSupplier(user);
+    await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), '2');
+    await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '60000');
+    await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '120000');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('at most 6 decimal places');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Posted purchases are not edited here.');
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).not.toBe(keys[1]);
+  });
+
+  it('does not list purchases without view or record permission', () => {
+    const api = client();
+    renderPage({ ...director, roles: [], permissions: ['purchasing.view_supplier_prices'] }, api);
+    expect(screen.getByText('You do not have permission to view purchases.')).toBeInTheDocument();
+    expect(api.list).not.toHaveBeenCalled();
+  });
+
+  it('asks before leaving the purchases tab with a dirty draft', async () => {
+    const user = userEvent.setup();
+    const materials: MaterialsClient = {
+      listItems: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
+      getItem: vi.fn(),
+      createItem: vi.fn(),
+      updateItem: vi.fn(),
+      listCategoryOptions: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
+    };
+    render(
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
+        <MemoryRouter>
+          <PurchasingPage user={director} client={materials} pricesClient={pricesStub()} purchasesClient={client()} />
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+    await user.click(screen.getByRole('tab', { name: 'Purchases' }));
+    await user.click(await screen.findByRole('button', { name: 'New purchase' }));
+    await user.type(await screen.findByRole('textbox', { name: 'Specifications for line 1' }), 'Boards');
+    await user.click(screen.getByRole('tab', { name: 'Materials & services' }));
+    expect(await screen.findByRole('dialog', { name: 'You have unsaved changes' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'You have unsaved changes' })).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('textbox', { name: 'Specifications for line 1' })).toHaveValue('Boards');
+  });
+});
+
+function pricesStub(): PurchasingClient {
+  const page = async () => ({ items: [], page: 1, pageSize: 50, total: 0 });
+  return {
+    listQuotations: vi.fn(page),
+    getQuotation: vi.fn(),
+    listQuotationVersions: vi.fn(page),
+    createQuotation: vi.fn(),
+    reviseQuotation: vi.fn(),
+    listInternalRates: vi.fn(page),
+    getInternalRate: vi.fn(),
+    listInternalRateVersions: vi.fn(page),
+    createInternalRate: vi.fn(),
+    reviseInternalRate: vi.fn(),
+    listSupplierOptions: vi.fn(page),
+    listItemOptions: vi.fn(page),
+  };
+}

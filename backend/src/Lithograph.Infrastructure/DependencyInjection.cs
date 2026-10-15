@@ -86,14 +86,17 @@ public static class DependencyInjection
         services.AddSingleton<ISettlementStateReader, UnavailableSettlementReader>();
         services.AddScoped<IFinanceAdministration, FinanceAdministration>();
         services.AddSingleton<IAgreedPriceFault, NoAgreedPriceFault>();
+        services.AddSingleton<IRecordPurchaseFault, NoRecordPurchaseFault>();
         services.AddSingleton<ICalculationSaveFault, NoCalculationSaveFault>();
         services.AddScoped<ICatalogAdministration, CatalogAdministration>();
         services.AddScoped<IPurchasingAdministration, PurchasingAdministration>();
+        services.AddScoped<IPurchaseRecords, PurchaseAdministration>();
         services.AddScoped<ICalculationAdministration, CalculationAdministration>();
         services.AddScoped<IOrderCalculation, OrderCalculation>();
         services.AddScoped<IWorkAdministration, WorkAdministration>();
         services.AddScoped<OrderView>();
         services.AddScoped<OrderPriceWorkflow>();
+        services.AddScoped<RecordPurchaseWorkflow>();
         services.AddScoped<ProjectView>();
         services.AddScoped<ProjectPriceWorkflow>();
         services.AddScoped<OrderTypeTemplateWorkflow>();

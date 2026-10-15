@@ -1,0 +1,87 @@
+using Lithograph.Domain.Modules;
+
+namespace Lithograph.Domain.Modules.Purchasing;
+
+/// <summary>Purchase amounts for this beta slice (A-PUR-29). Quotation amounts stay in <see cref="PurchasingRules"/>.</summary>
+public static class PurchaseRules
+{
+    public const string Currency = "AMD";
+
+    public const string Unconfirmed = "unconfirmed";
+
+    public const string Confirmed = "confirmed";
+
+    public const string RecordCommand = "purchasing.record_purchase";
+
+    public const string Resource = "purchase";
+
+    public const int MaximumLines = 50;
+
+    public const int ReasonMax = 500;
+
+    public const decimal MaximumWhole = 999_999_999_999m;
+
+    public const string WholeAmountMessage =
+        "Enter a whole AMD amount from 1 through 999,999,999,999. Fractions are not rounded.";
+
+    public const string RecoverableAmountMessage =
+        "Enter a whole AMD recoverable amount from 0 through the supplier total. Fractions are not rounded.";
+
+    public const string DiscrepancyMessage =
+        "The supplier line total differs from the reference amount. Confirm the difference and enter a reason. The difference is not rounded.";
+
+    public const string AboveSupplierTotalMessage = "Recoverable tax cannot be more than the supplier total.";
+
+    public static bool IsWhole(decimal amount, bool allowZero) =>
+        amount == decimal.Truncate(amount)
+        && amount <= MaximumWhole
+        && (allowZero ? amount >= 0 : amount >= 1);
+}
+
+/// <summary>One posted purchase. Corrections are later rows, not edits of this row (A-PUR-25).</summary>
+public sealed class Purchase : IImmutablePosting
+{
+    public Guid Id { get; set; }
+
+    public Guid SupplierId { get; set; }
+
+    public DateOnly PurchasedOn { get; set; }
+
+    public string Currency { get; set; } = PurchaseRules.Currency;
+
+    public decimal SupplierTotal { get; set; }
+
+    public string TaxState { get; set; } = PurchaseRules.Unconfirmed;
+
+    public decimal? RecoverableAmount { get; set; }
+
+    public decimal ActualCost { get; set; }
+
+    public Guid ActorUserId { get; set; }
+
+    public Guid IdempotencyKey { get; set; }
+
+    public DateTimeOffset RecordedAt { get; set; }
+}
+
+/// <summary>One posted purchase line. The reference amount is quantity times unit price (A-PUR-29).</summary>
+public sealed class PurchaseLine : IImmutablePosting
+{
+    public Guid Id { get; set; }
+
+    public Guid PurchaseId { get; set; }
+
+    public int SortOrder { get; set; }
+
+    public string? Specifications { get; set; }
+
+    public decimal Quantity { get; set; }
+
+    public decimal UnitPrice { get; set; }
+
+    public decimal ReferenceAmount { get; set; }
+
+    public decimal LineTotal { get; set; }
+
+    public string? DiscrepancyReason { get; set; }
+}

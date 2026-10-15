@@ -10,6 +10,8 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
 import { useLeaveGuard } from '../work/useLeaveGuard';
+import { PurchasesPage } from '../purchasing/PurchasesPage';
+import { purchaseClient, type PurchaseClient } from '../purchasing/purchaseClient';
 import { SupplierPricesPage } from '../purchasing/SupplierPricesPage';
 import { purchasingClient, type PurchasingClient } from '../purchasing/purchasingClient';
 import { ApiRequestError, failureMessage, fieldError, type CurrentUser } from '../api/client';
@@ -36,6 +38,7 @@ type MaterialsPageProps = {
   user: CurrentUser;
   client?: MaterialsClient;
   pricesClient?: PurchasingClient;
+  purchasesClient?: PurchaseClient;
   onDirtyChange?: (dirty: boolean) => void;
 };
 
@@ -53,7 +56,7 @@ const emptyQuery: ItemQuery = { search: '', kind: 'all', categoryId: null, page:
 
 type PendingLeave = { kind: 'select'; id: string } | { kind: 'create' } | { kind: 'close' };
 
-export function PurchasingPage({ user, client, pricesClient = purchasingClient }: MaterialsPageProps) {
+export function PurchasingPage({ user, client, pricesClient = purchasingClient, purchasesClient = purchaseClient }: MaterialsPageProps) {
   const [tab, setTab] = useState<'materials' | 'prices' | 'purchases'>('materials');
   const [draftDirty, setDraftDirty] = useState(false);
   const [pendingTab, setPendingTab] = useState<'materials' | 'prices' | 'purchases' | null>(null);
@@ -76,7 +79,7 @@ export function PurchasingPage({ user, client, pricesClient = purchasingClient }
           Purchasing
         </Typography>
         <Typography sx={{ color: 'text.secondary', fontSize: tokens.size.body }}>
-          Materials, services, supplier quotations, and internal rates.
+          Materials, services, supplier quotations, internal rates, and purchases.
         </Typography>
       </Box>
       <Tabs value={tab} onChange={(_event, value: 'materials' | 'prices' | 'purchases') => chooseTab(value)} aria-label="Purchasing">
@@ -86,7 +89,7 @@ export function PurchasingPage({ user, client, pricesClient = purchasingClient }
       </Tabs>
       {tab === 'materials' ? <MaterialsPage user={user} client={client} onDirtyChange={setDraftDirty} /> : null}
       {tab === 'prices' ? <SupplierPricesPage user={user} client={pricesClient} onDirtyChange={setDraftDirty} /> : null}
-      {tab === 'purchases' ? <Typography>Not built yet.</Typography> : null}
+      {tab === 'purchases' ? <PurchasesPage user={user} client={purchasesClient} onDirtyChange={setDraftDirty} /> : null}
       <Dialog open={pendingTab !== null} onClose={() => setPendingTab(null)}>
         <DialogTitle>You have unsaved changes</DialogTitle>
         <DialogContent>

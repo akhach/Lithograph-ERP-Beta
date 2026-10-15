@@ -1,6 +1,10 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.11 — 15 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.13 — 15 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+
+Revision 2.13: B1a is implemented. It records a purchase and one supplier payable. B1b, B1c, and B1d are not implemented. A-PUR-26 and A-PUR-27 still govern B1c.
+
+Revision 2.12: Q-45…Q-48 are resolved (A-PUR-26…29). B1a was the authorized purchase-and-payable slice at that revision. B1b, B1c, and B1d were not implemented. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged.
 
 Revision 2.11: B1 is designed in `modules/purchasing.md` and is not implemented. The purchase part of Q-05 is A-PUR-20…25. B1a is blocked by Q-47 and Q-48. B1c is also blocked by Q-45 and Q-46. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged.
 
@@ -330,7 +334,7 @@ Names are conceptual.
 
 **Calculation** — CalculatorTemplate; TemplateVersion (Draft/Published/Retired, immutable once published, stable field ids, formulas stored with `{fieldId}` references, field classes and releases, pinned field-definition versions, the engine major it was validated with); **CalculationResult** (order, sequence, template version, engine version, inputs with provenance, output states, selected quotation-version or internal-rate-version snapshots, calculated at/by — immutable; an order may have many, and the current one is the highest sequence). Details: `modules/calculation.md`.
 
-**Purchasing** — SupplierPrice, InternalRate, Purchase (supplier, date, currency, supplier total, tax-confirmation state, actual cost; the original is immutable), PurchaseLine, PurchaseCorrection, CostAllocation (exactly one target: order | project | overhead). The B1 design is `modules/purchasing.md`. It is not implemented.
+**Purchasing** — SupplierPrice, InternalRate, Purchase (supplier, date, currency, supplier total, tax-confirmation state, actual cost; the original is immutable), PurchaseLine, PurchaseCorrection, CostAllocation (exactly one target: order | project | overhead). The B1 design is `modules/purchasing.md`. B1a implements Purchase and PurchaseLine. PurchaseCorrection and CostAllocation are not implemented.
 
 **Finance** (operational sub-ledger, A-PRC-07) — MoneyAccount; Movement; TransferLink; **Obligation** (kind: customer receivable for a standalone order or a project, supplier payable for a purchase, refund due, salary due, reimbursement due, expense advance outstanding, salary advance unapplied; currency; owner reference, unique per kind and owner; cancellation treatment — `none` or `pending` with the time it was marked (A-PRC-14), resolved from M6 by adjustments); **ObligationAdjustment** (immutable; obligation, signed delta, reason, source reference — e.g. agreed-price version, purchase correction, cancellation — actor, time, idempotency key unique per actor; the obligation amount is the sum of its adjustments, and the first adjustment of a receivable is its opening amount); Allocation; Advance; CorrectionLink; BalanceCheck; SalaryPeriod. Corrections are new entries, never edits or deletions of posted ones. Supplier payables (B1), refunds due (M6), and employee balances (M7, M8) reuse Obligation and ObligationAdjustment with their own kinds.
 
@@ -404,12 +408,12 @@ Consequences to weigh: per-order revenue reporting (A, C1, C2 have it; B does no
 
 ### 8.6 Purchases and supplier payables
 
-Approved rules: A-PUR-20…25. The mechanism is `modules/purchasing.md`. It is not implemented. Q-45…Q-48 block the checkpoints named there.
+Approved rules: A-PUR-20…29. The mechanism is `modules/purchasing.md`. B1a records the purchase and one supplier payable. B1b, B1c, and B1d are not implemented.
 
 - *Record purchase* creates the purchase and its payable in one transaction (§4.4). If the payable cannot be created, the purchase is not saved (A-PUR-09).
 - B1 records no payment and no warehouse movement (A-PUR-24). Paid now is M5. When M5 adds it, the movement and its allocation to the payable join that same transaction; a failure leaves nothing (A-PUR-07).
 - Later payments, advance applications and expense-advance settlements are allocations to the payable; they never add cost (A-FIN-13).
-- A purchase correction appends history and a linked payable adjustment (A-PUR-25). It does not overwrite the original. Q-45 and Q-46 are open.
+- A purchase correction appends history and a linked payable adjustment (A-PUR-25, A-PUR-26, A-PUR-27). It does not overwrite the original. B1c is not implemented.
 
 ### 8.7 Project cost aggregation without double counting
 

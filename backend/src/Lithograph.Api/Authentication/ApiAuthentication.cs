@@ -50,6 +50,9 @@ public static class ApiAuthentication
             options.AddPolicy(PurchasingPolicies.ReadPrices, policy => policy.Requirements.Add(new AnyPermissionRequirement(
                 PermissionCatalog.ViewSupplierPricesCode,
                 PermissionCatalog.ManageSupplierPricesCode)));
+            options.AddPolicy(PurchasingPolicies.ReadPurchases, policy => policy.Requirements.Add(new AnyPermissionRequirement(
+                PermissionCatalog.ViewActualCostCode,
+                PermissionCatalog.RecordPurchasesCode)));
             options.AddPolicy(CalculationPolicies.ReadTemplates, policy => policy.Requirements.Add(new AnyPermissionRequirement(
                 PermissionCatalog.DesignTemplatesCode,
                 PermissionCatalog.PublishTemplatesCode)));

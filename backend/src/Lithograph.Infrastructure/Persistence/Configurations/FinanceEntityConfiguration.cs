@@ -10,7 +10,7 @@ public sealed class ObligationConfiguration : IEntityTypeConfiguration<Obligatio
     {
         entity.ToTable("obligations", LithographSchema.Finance, table =>
         {
-            table.HasCheckConstraint("finance_obligations_kind_ck", "kind = 'customer_receivable'");
+            table.HasCheckConstraint("finance_obligations_kind_ck", "kind IN ('customer_receivable', 'supplier_payable')");
             table.HasCheckConstraint("finance_obligations_currency_ck", "currency = 'AMD'");
             table.HasCheckConstraint(
                 "finance_obligations_cancellation_ck",

@@ -6,11 +6,15 @@ public static class FinanceRules
 {
     public const string CustomerReceivable = "customer_receivable";
 
+    public const string SupplierPayable = "supplier_payable";
+
     public const string CancellationNone = "none";
 
     public const string CancellationPending = "pending";
 
     public const string OpeningReason = "Opening agreed price";
+
+    public const string OpeningPayableReason = "Opening supplier payable";
 }
 
 /// <summary>A customer receivable for one standalone order. Later kinds reuse this row (A-PRC-07).</summary>

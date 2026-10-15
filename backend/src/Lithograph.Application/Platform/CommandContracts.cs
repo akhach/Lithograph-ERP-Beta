@@ -85,6 +85,12 @@ public static class PurchasingEntityOrder
     public const int Quotation = 1;
 
     public const int InternalRate = 2;
+
+    public const int Purchase = 3;
+
+    public const int PurchaseLine = 4;
+
+    public const int CostAllocation = 5;
 }
 
 public static class PurchasingAdvisoryLocks
@@ -94,6 +100,12 @@ public static class PurchasingAdvisoryLocks
 
     /// <summary>One lock for internal rates. Keys 1009/2 stay in the Purchasing rank.</summary>
     public static AdvisoryLock InternalRates { get; } = new(ModuleRank.Purchasing, PurchasingEntityOrder.InternalRate, 1009, 2);
+
+    public static AdvisoryLock Purchase(Guid purchaseId)
+    {
+        var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.PurchasingPurchase, purchaseId);
+        return new AdvisoryLock(ModuleRank.Purchasing, PurchasingEntityOrder.Purchase, keys.Key1, keys.Key2);
+    }
 }
 
 public static class CatalogAdvisoryLocks
@@ -175,6 +187,8 @@ public static class AdvisoryLockKeys
 
     public const int FinanceObligation = 2_000_002;
 
+    public const int PurchasingPurchase = 1_900_003;
+
     public static (int Key1, int Key2) For(int entityNamespace, Guid id)
     {
         Span<byte> bytes = stackalloc byte[16];
@@ -247,6 +261,12 @@ public static class FinanceAdvisoryLocks
     public static AdvisoryLock Receivable(Guid orderId)
     {
         var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.FinanceObligation, orderId);
+        return new AdvisoryLock(ModuleRank.Finance, FinanceEntityOrder.Obligation, keys.Key1, keys.Key2);
+    }
+
+    public static AdvisoryLock Payable(Guid purchaseId)
+    {
+        var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.FinanceObligation, purchaseId);
         return new AdvisoryLock(ModuleRank.Finance, FinanceEntityOrder.Obligation, keys.Key1, keys.Key2);
     }
 }

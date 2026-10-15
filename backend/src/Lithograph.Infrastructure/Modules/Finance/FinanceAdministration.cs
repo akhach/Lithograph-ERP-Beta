@@ -102,6 +102,72 @@ public sealed class FinanceAdministration(LithographDbContext db) : IFinanceAdmi
             adjustments);
     }
 
+    public async Task EstablishSupplierPayableAsync(
+        ICommandContext context,
+        Caller actor,
+        Guid purchaseId,
+        decimal supplierTotal,
+        Guid idempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (purchaseId == Guid.Empty
+            || idempotencyKey == Guid.Empty
+            || supplierTotal != decimal.Truncate(supplierTotal)
+            || supplierTotal < 1
+            || supplierTotal > 999_999_999_999m)
+        {
+            throw new InvalidOperationException("A supplier payable requires the purchase supplier total.");
+        }
+
+        await context.AcquireAsync(FinanceAdvisoryLocks.Payable(purchaseId), cancellationToken);
+        var existing = await db.Obligations.SingleOrDefaultAsync(
+            candidate => candidate.Kind == FinanceRules.SupplierPayable && candidate.OwnerId == purchaseId,
+            cancellationToken);
+        if (existing is not null)
+        {
+            throw new InvalidOperationException("This purchase already has a payable.");
+        }
+
+        var obligation = new Obligation
+        {
+            Id = Guid.CreateVersion7(),
+            Kind = FinanceRules.SupplierPayable,
+            OwnerId = purchaseId,
+            Currency = "AMD",
+            CancellationTreatment = FinanceRules.CancellationNone,
+            CreatedAt = context.UtcNow,
+        };
+        db.Obligations.Add(obligation);
+        db.ObligationAdjustments.Add(new ObligationAdjustment
+        {
+            Id = Guid.CreateVersion7(),
+            ObligationId = obligation.Id,
+            Delta = supplierTotal,
+            Reason = FinanceRules.OpeningPayableReason,
+            PriceVersionId = null,
+            ActorUserId = actor.UserId,
+            AdjustedAt = context.UtcNow,
+            IdempotencyKey = idempotencyKey,
+        });
+        await context.FlushAsync(ModuleNames.Finance, cancellationToken);
+    }
+
+    public async Task<SupplierPayableRead?> ReadSupplierPayableAsync(Guid purchaseId, CancellationToken cancellationToken = default)
+    {
+        var obligation = await db.Obligations.AsNoTracking().SingleOrDefaultAsync(
+            candidate => candidate.Kind == FinanceRules.SupplierPayable && candidate.OwnerId == purchaseId,
+            cancellationToken);
+        if (obligation is null)
+        {
+            return null;
+        }
+
+        var amount = await db.ObligationAdjustments.AsNoTracking()
+            .Where(adjustment => adjustment.ObligationId == obligation.Id)
+            .SumAsync(adjustment => (decimal?)adjustment.Delta, cancellationToken);
+        return new SupplierPayableRead(obligation.Id, amount ?? 0, obligation.Currency);
+    }
+
     public Task<bool> IsCancellationPendingAsync(Guid orderId, CancellationToken cancellationToken = default) =>
         db.Obligations.AsNoTracking().AnyAsync(
             candidate => candidate.Kind == FinanceRules.CustomerReceivable

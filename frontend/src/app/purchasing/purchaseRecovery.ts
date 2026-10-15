@@ -1,0 +1,35 @@
+import { ApiRequestError } from '../api/client';
+
+export type PurchaseFailureKind = 'rejected' | 'uncertain' | 'reused';
+
+export const uncertainPurchaseMessage =
+  'This purchase may still be saving. Retry the original save before changing it. This records a purchase and a supplier payable. It does not record a payment.';
+
+export const purchaseNotRecordedMessage =
+  'This purchase was not recorded. Retry the original save. A new purchase was not sent.';
+
+export const reusedMissingMessage =
+  'This purchase key was already used. The purchase was not found. Check again. A new purchase was not sent.';
+
+export const reusedUncheckedMessage =
+  'The purchase could not be checked. Check again with the original save. A new purchase was not sent.';
+
+export const uncertainUncheckedMessage =
+  'The purchase could not be checked. Check again, or retry the original save. A new purchase was not sent.';
+
+export const checkPurchaseLabel = 'Check whether the purchase was recorded';
+
+export const savingPurchaseLabel = 'Saving the purchase…';
+
+export function classifyPurchaseFailure(error: unknown): PurchaseFailureKind {
+  if (!(error instanceof ApiRequestError)) {
+    return 'uncertain';
+  }
+  if (error.code === 'IDEMPOTENCY_IN_PROGRESS' || error.status === 0 || error.status === 408 || error.status >= 500) {
+    return 'uncertain';
+  }
+  if (error.status === 422 && error.code === 'IDEMPOTENCY_KEY_REUSED') {
+    return 'reused';
+  }
+  return 'rejected';
+}

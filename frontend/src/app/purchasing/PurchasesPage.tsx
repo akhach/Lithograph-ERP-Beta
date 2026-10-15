@@ -1,0 +1,634 @@
+import { useEffect, useRef, useState } from 'react';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
+import Typography from '@mui/material/Typography';
+import { ApiRequestError, failureMessage, type CurrentUser } from '../api/client';
+import { useLeaveGuard } from '../work/useLeaveGuard';
+import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
+import { DataTable } from '../../shared/table/DataTable';
+import { ErrorState, LoadingState } from '../../shared/states/AsyncStates';
+import { tokens } from '../../theme/tokens';
+import { decimalsDiffer, multiplyDecimals, subtractWhole, sumWhole } from './decimalText';
+import {
+  purchaseClient,
+  recordPurchasesPermission,
+  taxRecoveryLabel,
+  viewActualCostPermission,
+  type PurchaseClient,
+  type PurchaseCreate,
+  type PurchaseDetail,
+  type PurchaseSummary,
+  type PurchaseSupplier,
+} from './purchaseClient';
+import {
+  checkPurchaseLabel,
+  classifyPurchaseFailure,
+  purchaseNotRecordedMessage,
+  reusedMissingMessage,
+  reusedUncheckedMessage,
+  savingPurchaseLabel,
+  uncertainPurchaseMessage,
+  uncertainUncheckedMessage,
+} from './purchaseRecovery';
+
+type PurchasesPageProps = {
+  user: CurrentUser;
+  client?: PurchaseClient;
+  onDirtyChange?: (dirty: boolean) => void;
+};
+
+type LineDraft = {
+  specifications: string;
+  quantity: string;
+  unitPrice: string;
+  lineTotal: string;
+  confirmDiscrepancy: boolean;
+  discrepancyReason: string;
+};
+
+type Draft = {
+  supplierId: string;
+  purchasedOn: string;
+  taxState: 'unconfirmed' | 'confirmed';
+  recoverableAmount: string;
+  lines: LineDraft[];
+};
+
+const fieldSx = {
+  boxSizing: 'border-box',
+  width: '100%',
+  minHeight: tokens.size.control,
+  font: 'inherit',
+  fontSize: tokens.size.body,
+  px: 0.75,
+  border: 1,
+  borderColor: 'divider',
+  borderRadius: 1,
+  bgcolor: 'background.paper',
+  color: 'text.primary',
+} as const;
+
+export function PurchasesPage({ user, client = purchaseClient, onDirtyChange }: PurchasesPageProps) {
+  const canRead = user.permissions.includes(viewActualCostPermission) || user.permissions.includes(recordPurchasesPermission);
+  const canRecord = user.permissions.includes(recordPurchasesPermission);
+  const canConfirm = user.roles.includes('Director');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [rows, setRows] = useState<PurchaseSummary[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+  const [creating, setCreating] = useState(false);
+  const [opened, setOpened] = useState<PurchaseDetail | null>(null);
+  const [draftDirty, setDraftDirty] = useState(false);
+  const [pendingOpen, setPendingOpen] = useState<string | null>(null);
+
+  useEffect(() => {
+    onDirtyChange?.(draftDirty);
+  }, [draftDirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!canRead) {
+      return undefined;
+    }
+    let cancelled = false;
+    void client.list(search, page).then(
+      (result) => {
+        if (!cancelled) {
+          setRows(result.items);
+          setTotal(result.total);
+          setLoadError(null);
+        }
+      },
+      (error: unknown) => {
+        if (!cancelled) {
+          setLoadError(failureMessage(error));
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [canRead, client, page, reload, search]);
+
+  if (!canRead) {
+    return <Typography sx={{ fontSize: tokens.size.body }}>You do not have permission to view purchases.</Typography>;
+  }
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
+        <Box
+          component="input"
+          aria-label="Search purchases"
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            setPage(1);
+          }}
+          sx={{ ...fieldSx, maxWidth: 280 }}
+        />
+        {canRecord ? (
+          <Button variant="contained" onClick={() => { setOpened(null); setCreating(true); }}>
+            New purchase
+          </Button>
+        ) : null}
+      </Box>
+      {loadError ? <ErrorState title="Purchases could not be loaded." detail={loadError} onRetry={() => setReload((value) => value + 1)} /> : null}
+      {rows === null && !loadError ? <LoadingState label="Loading purchases" /> : null}
+      {rows ? (
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1.1fr) minmax(280px, 0.9fr)' }, gap: 2, alignItems: 'start' }}>
+          <Box>
+            <DataTable
+              columns={[
+                {
+                  id: 'supplier',
+                  header: 'Supplier',
+                  render: (row) => (
+                    <Button size="small" sx={{ p: 0, minWidth: 0, textTransform: 'none', fontWeight: 600 }} onClick={() => void open(row.id)}>
+                      {row.supplierActive ? row.supplierName : `${row.supplierName} (inactive)`}
+                    </Button>
+                  ),
+                },
+                { id: 'date', header: 'Date', render: (row) => row.purchasedOn },
+                { id: 'supplierTotal', header: 'Supplier total', render: (row) => money(row.supplierTotal) },
+                { id: 'actual', header: 'Actual cost', render: (row) => money(row.actualCost) },
+                { id: 'tax', header: 'Recoverable tax', render: (row) => taxRecoveryLabel(row.taxState, row.recoverableAmount) },
+                { id: 'unallocated', header: 'Unallocated', render: (row) => money(row.unallocatedAmount) },
+              ]}
+              rows={rows}
+              getRowKey={(row) => row.id}
+              emptyTitle="No purchases yet."
+            />
+            {total > 50 ? (
+              <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mt: 1, flexWrap: 'wrap' }}>
+                <Typography sx={{ fontSize: tokens.size.body }}>{`Showing ${(page - 1) * 50 + 1}–${Math.min(page * 50, total)} of ${total}`}</Typography>
+                <Button size="small" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous page</Button>
+                <Button size="small" disabled={page * 50 >= total} onClick={() => setPage((current) => current + 1)}>Next page</Button>
+              </Box>
+            ) : null}
+          </Box>
+          <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper', p: 1 }}>
+          {creating ? (
+            <PurchaseDraftPanel
+              client={client}
+              canConfirm={canConfirm}
+              onDirtyChange={setDraftDirty}
+              onClose={() => setCreating(false)}
+              onPosted={(detail) => {
+                setCreating(false);
+                setOpened(detail);
+                setReload((value) => value + 1);
+              }}
+            />
+          ) : null}
+          {!creating && opened ? <PurchaseDetails detail={opened} onClose={() => setOpened(null)} /> : null}
+          {!creating && !opened ? (
+            <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
+              {canRecord ? 'Select a purchase, or record a new one.' : 'Select a purchase.'}
+            </Typography>
+          ) : null}
+          </Box>
+        </Box>
+      ) : null}
+      <Dialog open={pendingOpen !== null} onClose={() => setPendingOpen(null)}>
+        <DialogTitle>You have unsaved changes</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ fontSize: tokens.size.body }}>Leave this draft? Unsaved edits will be discarded.</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="outlined" onClick={() => setPendingOpen(null)}>Stay</Button>
+          <Button
+            onClick={() => {
+              const id = pendingOpen;
+              setPendingOpen(null);
+              setCreating(false);
+              if (id) {
+                void load(id);
+              }
+            }}
+          >
+            Leave
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+
+  async function open(id: string) {
+    if (draftDirty) {
+      setPendingOpen(id);
+      return;
+    }
+    await load(id);
+  }
+
+  async function load(id: string) {
+    try {
+      setOpened(await client.get(id));
+      setCreating(false);
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(failureMessage(error));
+    }
+  }
+}
+
+function PurchaseDraftPanel({
+  client,
+  canConfirm,
+  onDirtyChange,
+  onClose,
+  onPosted,
+}: {
+  client: PurchaseClient;
+  canConfirm: boolean;
+  onDirtyChange: (dirty: boolean) => void;
+  onClose: () => void;
+  onPosted: (detail: PurchaseDetail) => void;
+}) {
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft());
+  const [baseline] = useState(() => JSON.stringify(emptyDraft()));
+  const [suppliers, setSuppliers] = useState<PurchaseSupplier[]>([]);
+  const [supplierPage, setSupplierPage] = useState(1);
+  const [supplierCount, setSupplierCount] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const [reused, setReused] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [pendingLeave, setPendingLeave] = useState(false);
+  const keyRef = useRef(crypto.randomUUID());
+  const pending = useRef<PurchaseCreate | null>(null);
+  const inflight = useRef(false);
+  const dirty = JSON.stringify(draft) !== baseline;
+  const locked = submitting || uncertain || reused || checking;
+  const guard = useLeaveGuard(dirty || locked);
+
+  useEffect(() => {
+    onDirtyChange(dirty || locked);
+  }, [dirty, locked, onDirtyChange]);
+
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void client.listSuppliers('', supplierPage).then(
+      (result) => {
+        if (!cancelled) {
+          setSuppliers(result.items);
+          setSupplierCount(result.total);
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [client, supplierPage]);
+
+  const supplierTotal = sumWhole(draft.lines.map((line) => line.lineTotal.trim()));
+  const actualCost = supplierTotal === null
+    ? null
+    : draft.taxState === 'confirmed' && canConfirm
+      ? subtractWhole(supplierTotal, draft.recoverableAmount.trim())
+      : supplierTotal;
+
+  async function save() {
+    if (inflight.current || checking || reused) {
+      return;
+    }
+    const body = pending.current ?? build();
+    if (!body) {
+      return;
+    }
+    inflight.current = true;
+    pending.current = body;
+    setSubmitting(true);
+    setError(null);
+    try {
+      onPosted(await client.create(body, keyRef.current));
+      pending.current = null;
+    } catch (caught) {
+      const kind = classifyPurchaseFailure(caught);
+      if (kind === 'uncertain') {
+        setUncertain(true);
+        setError(uncertainPurchaseMessage);
+        return;
+      }
+      if (kind === 'reused') {
+        setReused(true);
+        setUncertain(false);
+        await lookup(true);
+        return;
+      }
+      pending.current = null;
+      setUncertain(false);
+      setReused(false);
+      keyRef.current = crypto.randomUUID();
+      setError(explain(caught));
+    } finally {
+      inflight.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  async function lookup(fromReused: boolean) {
+    setChecking(true);
+    setError(null);
+    try {
+      onPosted(await client.resolve(keyRef.current));
+      pending.current = null;
+    } catch (caught) {
+      if (caught instanceof ApiRequestError && caught.status === 404) {
+        setError(fromReused ? reusedMissingMessage : purchaseNotRecordedMessage);
+        return;
+      }
+      setError(fromReused ? reusedUncheckedMessage : uncertainUncheckedMessage);
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  function build(): PurchaseCreate | null {
+    if (!draft.supplierId) {
+      setError('Choose a supplier.');
+      return null;
+    }
+    if (!draft.purchasedOn) {
+      setError('Enter the purchase date.');
+      return null;
+    }
+    const lines = [];
+    for (const line of draft.lines) {
+      const reference = multiplyDecimals(line.quantity, line.unitPrice);
+      const differs = reference ? decimalsDiffer(reference, line.lineTotal.trim()) : null;
+      if (differs === true && (!line.confirmDiscrepancy || line.discrepancyReason.trim() === '')) {
+        setError('Confirm the difference and enter a reason. The difference is not rounded.');
+        return null;
+      }
+      lines.push({
+        specifications: line.specifications.trim() || null,
+        quantity: line.quantity.trim(),
+        unitPrice: line.unitPrice.trim(),
+        lineTotal: line.lineTotal.trim(),
+        confirmDiscrepancy: differs === true,
+        discrepancyReason: differs === true ? line.discrepancyReason.trim() : null,
+      });
+    }
+    const confirmed = canConfirm && draft.taxState === 'confirmed';
+    return {
+      supplierId: draft.supplierId,
+      purchasedOn: draft.purchasedOn,
+      taxState: confirmed ? 'confirmed' : 'unconfirmed',
+      recoverableAmount: confirmed ? draft.recoverableAmount.trim() : null,
+      lines,
+    };
+  }
+
+  function requestClose() {
+    if (dirty || locked) {
+      setPendingLeave(true);
+      return;
+    }
+    onClose();
+  }
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, alignItems: 'center' }}>
+        <Typography component="h2" sx={{ fontSize: 16, fontWeight: 700 }}>New purchase</Typography>
+        <Button size="small" variant="outlined" aria-label="Close" onClick={requestClose} disabled={submitting || checking}>Close</Button>
+      </Box>
+      <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
+        Saving records the purchase and the supplier payable. It does not record a payment.
+      </Typography>
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+        <Button variant="contained" disabled={checking || reused || (submitting && !uncertain)} onClick={() => void save()}>
+          {submitting ? savingPurchaseLabel : uncertain ? 'Retry the original save' : 'Save'}
+        </Button>
+        <Button variant="outlined" disabled={locked} onClick={requestClose}>Cancel</Button>
+        {uncertain || reused ? (
+          <Button variant="outlined" disabled={checking} onClick={() => void lookup(reused)}>{checkPurchaseLabel}</Button>
+        ) : null}
+      </Box>
+      {error ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{error}</Typography> : null}
+      <Box component="label" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: tokens.size.body }}>
+        Supplier
+        <Box
+          component="select"
+          aria-label="Supplier"
+          value={draft.supplierId}
+          disabled={locked}
+          onChange={(event) => setDraft((current) => ({ ...current, supplierId: event.target.value }))}
+          sx={fieldSx}
+        >
+          <option value="">Choose a supplier</option>
+          {suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
+        </Box>
+      </Box>
+      {supplierCount > 50 ? (
+        <Box sx={{ display: 'flex', gap: 1 }}>
+          <Button size="small" disabled={supplierPage <= 1 || locked} onClick={() => setSupplierPage((current) => current - 1)}>Previous suppliers</Button>
+          <Button size="small" disabled={locked || supplierPage * 50 >= supplierCount} onClick={() => setSupplierPage((current) => current + 1)}>Next suppliers</Button>
+        </Box>
+      ) : null}
+      <Box component="label" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: tokens.size.body }}>
+        Purchase date
+        <Box
+          component="input"
+          type="date"
+          aria-label="Purchase date"
+          value={draft.purchasedOn}
+          disabled={locked}
+          onChange={(event) => setDraft((current) => ({ ...current, purchasedOn: event.target.value }))}
+          sx={fieldSx}
+        />
+      </Box>
+      {draft.lines.map((line, index) => {
+        const reference = multiplyDecimals(line.quantity, line.unitPrice);
+        const differs = reference && line.lineTotal.trim() ? decimalsDiffer(reference, line.lineTotal.trim()) : null;
+        return (
+          <Box key={index} sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, p: 1, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
+              <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>{`Line ${index + 1}`}</Typography>
+              {draft.lines.length > 1 ? (
+                <Button size="small" disabled={locked} onClick={() => setDraft((current) => ({ ...current, lines: current.lines.filter((_, lineIndex) => lineIndex !== index) }))}>
+                  {`Remove line ${index + 1}`}
+                </Button>
+              ) : null}
+            </Box>
+            <Field label={`Specifications for line ${index + 1}`} value={line.specifications} disabled={locked} onChange={(value) => updateLine(index, { specifications: value })} />
+            <Field label={`Quantity for line ${index + 1}`} value={line.quantity} disabled={locked} onChange={(value) => updateLine(index, { quantity: value })} />
+            <Field label={`Unit price for line ${index + 1}`} value={line.unitPrice} disabled={locked} onChange={(value) => updateLine(index, { unitPrice: value })} />
+            <Typography sx={{ fontSize: tokens.size.body }} aria-label={`Reference amount for line ${index + 1}`}>
+              {`Reference amount: ${reference ? money(reference) : 'Enter a quantity and a unit price.'}`}
+            </Typography>
+            <Field label={`Supplier line total for line ${index + 1}`} value={line.lineTotal} disabled={locked} onChange={(value) => updateLine(index, { lineTotal: value })} />
+            {differs ? (
+              <>
+                <Box component="label" sx={{ display: 'flex', gap: 1, alignItems: 'center', fontSize: tokens.size.body }}>
+                  <Box
+                    component="input"
+                    type="checkbox"
+                    aria-label={`Confirm the difference for line ${index + 1}`}
+                    checked={line.confirmDiscrepancy}
+                    disabled={locked}
+                    onChange={(event) => updateLine(index, { confirmDiscrepancy: event.target.checked })}
+                  />
+                  The supplier line total differs from the reference amount
+                </Box>
+                <Field label={`Reason for the difference on line ${index + 1}`} value={line.discrepancyReason} disabled={locked} onChange={(value) => updateLine(index, { discrepancyReason: value })} />
+              </>
+            ) : null}
+          </Box>
+        );
+      })}
+      <Button
+        size="small"
+        disabled={locked || draft.lines.length >= 50}
+        onClick={() => setDraft((current) => ({ ...current, lines: [...current.lines, emptyLine()] }))}
+      >
+        Add line
+      </Button>
+      <Box component="label" sx={{ display: 'flex', gap: 1, alignItems: 'center', fontSize: tokens.size.body }}>
+        <Box
+          component="input"
+          type="radio"
+          name="purchase-tax"
+          aria-label="Recoverable tax not confirmed"
+          checked={draft.taxState === 'unconfirmed'}
+          disabled={locked}
+          onChange={() => setDraft((current) => ({ ...current, taxState: 'unconfirmed', recoverableAmount: '' }))}
+        />
+        Recoverable tax not confirmed
+      </Box>
+      {canConfirm ? (
+        <Box component="label" sx={{ display: 'flex', gap: 1, alignItems: 'center', fontSize: tokens.size.body }}>
+          <Box
+            component="input"
+            type="radio"
+            name="purchase-tax"
+            aria-label="Recoverable tax confirmed"
+            checked={draft.taxState === 'confirmed'}
+            disabled={locked}
+            onChange={() => setDraft((current) => ({ ...current, taxState: 'confirmed' }))}
+          />
+          Recoverable tax confirmed
+        </Box>
+      ) : (
+        <Typography sx={{ fontSize: tokens.size.body }}>Confirming recoverable tax requires the Director role.</Typography>
+      )}
+      {canConfirm && draft.taxState === 'confirmed' ? (
+        <Field label="Recoverable amount" value={draft.recoverableAmount} disabled={locked} onChange={(value) => setDraft((current) => ({ ...current, recoverableAmount: value }))} />
+      ) : null}
+      <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier total: ${supplierTotal ? money(supplierTotal) : 'Enter whole-AMD line totals.'}`}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>
+        {draft.taxState === 'confirmed' && canConfirm
+          ? `Actual cost: ${actualCost ? money(actualCost) : 'Enter a whole-AMD recoverable amount that does not exceed the supplier total.'}`
+          : `Actual cost: ${supplierTotal ? money(supplierTotal) : 'Enter whole-AMD line totals.'} Recoverable tax not confirmed.`}
+      </Typography>
+      <LeaveDialog open={pendingLeave || guard.pendingTo !== null} onStay={() => { setPendingLeave(false); guard.stay(); }} onLeave={() => { setPendingLeave(false); if (guard.pendingTo) { guard.leave(); return; } onClose(); }} />
+    </Box>
+  );
+
+  function updateLine(index: number, patch: Partial<LineDraft>) {
+    setDraft((current) => {
+      const lines = current.lines.map((line, lineIndex) => (lineIndex === index ? { ...line, ...patch } : line));
+      const next = lines[index];
+      const reference = multiplyDecimals(next.quantity, next.unitPrice);
+      const differs = reference && next.lineTotal.trim() ? decimalsDiffer(reference, next.lineTotal.trim()) : null;
+      if (differs !== true) {
+        lines[index] = { ...next, confirmDiscrepancy: false, discrepancyReason: '' };
+      }
+      return { ...current, lines };
+    });
+  }
+}
+
+function PurchaseDetails({ detail, onClose }: { detail: PurchaseDetail; onClose: () => void }) {
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, alignItems: 'center' }}>
+        <Typography component="h2" sx={{ fontSize: 16, fontWeight: 700 }}>Purchase</Typography>
+        <Button size="small" variant="outlined" aria-label="Close" onClick={onClose}>Close</Button>
+      </Box>
+      <Typography sx={{ fontSize: tokens.size.body }}>Posted purchases are not edited here.</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier: ${detail.supplierActive ? detail.supplierName : `${detail.supplierName} (inactive)`}`}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{`Purchase date: ${detail.purchasedOn}`}</Typography>
+      {detail.lines.map((line) => (
+        <Box key={line.id} sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+          <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>{`Line ${line.sortOrder}`}</Typography>
+          <Typography sx={{ fontSize: tokens.size.body }}>{line.specifications ?? 'No specifications'}</Typography>
+          <Typography sx={{ fontSize: tokens.size.body }}>{`Quantity ${line.quantity} · Unit price ${line.unitPrice} AMD`}</Typography>
+          <Typography sx={{ fontSize: tokens.size.body }}>{`Reference amount ${money(line.referenceAmount)}`}</Typography>
+          <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier line total ${money(line.lineTotal)}`}</Typography>
+          {line.discrepancyReason ? <Typography sx={{ fontSize: tokens.size.body }}>{`Difference reason: ${line.discrepancyReason}`}</Typography> : null}
+        </Box>
+      ))}
+      <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier total: ${money(detail.supplierTotal)}`}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier payable: ${money(detail.payable.amount)}`}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{`Actual cost: ${money(detail.actualCost)}`}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{taxRecoveryLabel(detail.taxState, detail.recoverableAmount)}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{`Unallocated: ${money(detail.unallocatedAmount)}. No cost is allocated yet.`}</Typography>
+    </Box>
+  );
+}
+
+function Field({ label, value, disabled, onChange }: { label: string; value: string; disabled: boolean; onChange: (value: string) => void }) {
+  return (
+    <Box component="label" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: tokens.size.body }}>
+      {label}
+      <Box component="input" aria-label={label} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} sx={fieldSx} />
+    </Box>
+  );
+}
+
+function LeaveDialog({ open, onStay, onLeave }: { open: boolean; onStay: () => void; onLeave: () => void }) {
+  return (
+    <Dialog open={open} onClose={onStay}>
+      <DialogTitle>You have unsaved changes</DialogTitle>
+      <DialogContent>
+        <Typography sx={{ fontSize: tokens.size.body }}>Leave this draft? Unsaved edits will be discarded.</Typography>
+      </DialogContent>
+      <DialogActions>
+        <Button variant="outlined" onClick={onStay}>Stay</Button>
+        <Button onClick={onLeave}>Leave</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function emptyLine(): LineDraft {
+  return { specifications: '', quantity: '', unitPrice: '', lineTotal: '', confirmDiscrepancy: false, discrepancyReason: '' };
+}
+
+function emptyDraft(): Draft {
+  return { supplierId: '', purchasedOn: today(), taxState: 'unconfirmed', recoverableAmount: '', lines: [emptyLine()] };
+}
+
+function today(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function money(value: string): string {
+  return `${formatStoredDecimal(value)} AMD`;
+}
+
+function explain(error: unknown): string {
+  if (error instanceof ApiRequestError && error.errors) {
+    const first = Object.values(error.errors)[0]?.[0];
+    if (first) {
+      return first;
+    }
+  }
+  if (error instanceof ApiRequestError && error.status === 403) {
+    return error.message;
+  }
+  return failureMessage(error);
+}

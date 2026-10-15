@@ -22,13 +22,15 @@ public static class PermissionCatalog
         false,
         "Not used by a screen yet.");
 
+    public const string ViewActualCostCode = "costs.view_actual";
+
     public static readonly PermissionDefinition ViewActualCost = new(
-        "costs.view_actual",
+        ViewActualCostCode,
         "View actual costs",
         "costs",
         "actual_cost",
-        false,
-        "Not used by a screen yet.");
+        true,
+        "See purchase supplier totals, recoverable tax, and actual cost. This does not record a purchase, allocate cost, or confirm recoverable tax.");
 
     public const string ViewSupplierPricesCode = "purchasing.view_supplier_prices";
 
@@ -49,6 +51,26 @@ public static class PermissionCatalog
         null,
         true,
         "Create and revise supplier quotations and internal rates. This does not record a purchase, a payable, or a calculation cost.");
+
+    public const string RecordPurchasesCode = "purchasing.record_purchases";
+
+    public static readonly PermissionDefinition RecordPurchases = new(
+        RecordPurchasesCode,
+        "Record purchases",
+        "purchasing",
+        null,
+        true,
+        "Record a purchase and its supplier payable. This does not confirm recoverable tax, allocate cost, correct a purchase, or record a payment.");
+
+    public const string AllocatePurchaseCostsCode = "purchasing.allocate_purchase_costs";
+
+    public static readonly PermissionDefinition AllocatePurchaseCosts = new(
+        AllocatePurchaseCostsCode,
+        "Allocate purchase costs",
+        "purchasing",
+        null,
+        false,
+        "Not used by a screen yet.");
 
     public static readonly PermissionDefinition ViewCustomerMoney = new(
         "finance.view_customer_money",
@@ -343,6 +365,8 @@ public static class PermissionCatalog
         ViewActualCost,
         ViewSupplierPrices,
         ManageSupplierPrices,
+        RecordPurchases,
+        AllocatePurchaseCosts,
         ViewCustomerMoney,
         ViewAccounts,
         ViewEmployeeMoney,
