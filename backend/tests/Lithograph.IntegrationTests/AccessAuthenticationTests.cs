@@ -137,6 +137,7 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         Factory.PriceFault.Clear();
         Factory.PurchaseFault.Clear();
         Factory.AllocationFault.Clear();
+        Factory.AllocationReadFault.Clear();
         Factory.CalculationFault.Clear();
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.changes");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.sessions");

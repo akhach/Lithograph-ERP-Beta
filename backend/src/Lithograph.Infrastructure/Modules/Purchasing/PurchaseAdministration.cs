@@ -1,3 +1,5 @@
+using System.Data;
+using Lithograph.Application.Coordination;
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Purchasing;
@@ -9,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Lithograph.Infrastructure.Modules.Purchasing;
 
-public sealed class PurchaseAdministration(LithographDbContext db) : IPurchaseRecords
+public sealed class PurchaseAdministration(LithographDbContext db, IPurchaseAllocationReadFault allocationReads) : IPurchaseRecords
 {
     public async Task<Guid> CreateAsync(
         ICommandContext context,
@@ -136,12 +138,11 @@ public sealed class PurchaseAdministration(LithographDbContext db) : IPurchaseRe
             .Where(line => line.PurchaseId == purchaseId)
             .OrderBy(line => line.SortOrder)
             .ToListAsync(cancellationToken);
-        var effective = await AllocationSet.LoadAsync(db, [purchaseId], cancellationToken);
+        var (effective, sequence) = await ReadAllocationsAsync(purchaseId, cancellationToken);
         var active = effective.Where(allocation => !allocation.Removed).ToArray();
         var allocated = active.Sum(allocation => allocation.Amount);
         var labels = includeWorkLabels ? await WorkLabelsAsync(active, cancellationToken) : WorkLabels.Empty;
         var sortOrders = lines.ToDictionary(line => line.Id, line => line.SortOrder);
-        var sequence = await AllocationSet.SequenceAsync(db, purchaseId, cancellationToken);
         return new PurchaseRecord(
             row.purchase.Id,
             row.purchase.SupplierId,
@@ -262,6 +263,19 @@ public sealed class PurchaseAdministration(LithographDbContext db) : IPurchaseRe
         {
             throw RequestException.Validation("supplierId", "This supplier is not active.");
         }
+    }
+
+    private async Task<(IReadOnlyList<AllocationSet.Row> Rows, int Sequence)> ReadAllocationsAsync(
+        Guid purchaseId,
+        CancellationToken cancellationToken)
+    {
+        // One snapshot: a commit between the row query and the sequence query must not pair the older rows with the newer sequence.
+        await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
+        var rows = await AllocationSet.LoadAsync(db, [purchaseId], cancellationToken);
+        await allocationReads.AfterAllocationsLoadedAsync(cancellationToken);
+        var sequence = await AllocationSet.SequenceAsync(db, purchaseId, cancellationToken);
+        await snapshot.CommitAsync(cancellationToken);
+        return (rows, sequence);
     }
 
     private async Task<Dictionary<Guid, decimal>> AllocatedTotalsAsync(IReadOnlyCollection<Guid> purchaseIds, CancellationToken cancellationToken)

@@ -300,6 +300,64 @@ public sealed class PurchaseAllocationTests(AccessDatabaseFixture fixture)
         Assert.Equal(3, await CountAsync("finance.obligations"));
     }
 
+    [Fact]
+    public async Task Allocation_ReadDoesNotPairOldRowsWithANewerSequence()
+    {
+        await fixture.ResetAsync();
+        using var director = await DirectorClientAsync();
+        using var second = await SignedInAsync("director");
+        var company = await CreateCompanyAsync(director, "Read mill");
+        var purchase = await CreatePurchaseAsync(director, company.Id, ("100", "paper"));
+        var first = await SaveAsync(director, purchase.Id, 0, Overhead("30"));
+        var allocationId = first.Allocations.Single().Id;
+        Assert.Equal(1, first.AllocationSequence);
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Factory.AllocationReadFault.ArmLock(entered, release.Task);
+        try
+        {
+            var reading = director.GetAsync($"/api/purchasing/purchases/{purchase.Id}", TestContext.Current.CancellationToken);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(4), TestContext.Current.CancellationToken);
+            var newerKey = Guid.NewGuid();
+            var newer = await SaveAsync(second, purchase.Id, 1, newerKey, Overhead("50", allocationId));
+            Assert.Equal(2, newer.AllocationSequence);
+            Assert.Equal("50", newer.AllocatedAmount);
+            release.TrySetResult();
+            var paused = await ReadAsync(await reading);
+            Assert.Equal("100", paused.ActualCost);
+            Assert.Equal(paused.AllocatedAmount, paused.Allocations.Single().Amount);
+            var remainder = decimal.Parse(paused.ActualCost, System.Globalization.CultureInfo.InvariantCulture)
+                - decimal.Parse(paused.AllocatedAmount, System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Equal(remainder.ToString(System.Globalization.CultureInfo.InvariantCulture), paused.UnallocatedAmount);
+            if (paused.AllocationSequence == 1)
+            {
+                Assert.Equal("30", paused.AllocatedAmount);
+            }
+            else
+            {
+                Assert.Equal(2, paused.AllocationSequence);
+                Assert.Equal("50", paused.AllocatedAmount);
+            }
+
+            var stale = await PostAsync(director, purchase.Id, 1, Guid.NewGuid(), Overhead("30", allocationId));
+            await AuthClient.AssertErrorAsync(stale, HttpStatusCode.Conflict, ErrorCodes.ConcurrencyConflict);
+            var recovered = (await second.GetFromJsonAsync<PurchaseDetail>(
+                $"/api/purchasing/purchases/allocation-recoveries/{newerKey}",
+                TestContext.Current.CancellationToken))!;
+            Assert.Equal(2, recovered.AllocationSequence);
+            Assert.Equal("50", recovered.AllocatedAmount);
+            Assert.Equal("50", recovered.UnallocatedAmount);
+            Assert.Equal("50", recovered.Allocations.Single().Amount);
+            Assert.Equal("100", recovered.Payable.Amount);
+        }
+        finally
+        {
+            release.TrySetResult();
+            fixture.Factory.AllocationReadFault.Clear();
+        }
+    }
+
     private async Task<HttpClient> DirectorClientAsync()
     {
         var client = fixture.Factory.CreateClient();

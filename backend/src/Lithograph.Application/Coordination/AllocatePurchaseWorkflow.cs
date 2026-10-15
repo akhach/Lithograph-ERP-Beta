@@ -6,6 +6,17 @@ using Lithograph.Domain.Modules.Purchasing;
 
 namespace Lithograph.Application.Coordination;
 
+/// <summary>A test seam. Production does nothing. It pauses a purchase-details read after the allocation rows are loaded.</summary>
+public interface IPurchaseAllocationReadFault
+{
+    Task AfterAllocationsLoadedAsync(CancellationToken cancellationToken);
+}
+
+public sealed class NoPurchaseAllocationReadFault : IPurchaseAllocationReadFault
+{
+    public Task AfterAllocationsLoadedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
 /// <summary>A test seam. Production does nothing. A throw leaves the allocation transaction uncommitted.</summary>
 public interface IAllocatePurchaseFault
 {

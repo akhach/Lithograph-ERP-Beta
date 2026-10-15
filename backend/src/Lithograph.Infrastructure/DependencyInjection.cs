@@ -88,6 +88,7 @@ public static class DependencyInjection
         services.AddSingleton<IAgreedPriceFault, NoAgreedPriceFault>();
         services.AddSingleton<IRecordPurchaseFault, NoRecordPurchaseFault>();
         services.AddSingleton<IAllocatePurchaseFault, NoAllocatePurchaseFault>();
+        services.AddSingleton<IPurchaseAllocationReadFault, NoPurchaseAllocationReadFault>();
         services.AddSingleton<ICalculationSaveFault, NoCalculationSaveFault>();
         services.AddScoped<ICatalogAdministration, CatalogAdministration>();
         services.AddScoped<IPurchasingAdministration, PurchasingAdministration>();

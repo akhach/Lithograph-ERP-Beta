@@ -41,6 +41,8 @@ public sealed class LithographApiFactory(
 
     public AllocatePurchaseFaultGate AllocationFault { get; } = new();
 
+    public PurchaseAllocationReadFaultGate AllocationReadFault { get; } = new();
+
     public CalculationSaveFaultGate CalculationFault { get; } = new();
 
     public QuickClientFaultGate QuickClientFault { get; } = new();
@@ -102,6 +104,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<IRecordPurchaseFault>(PurchaseFault));
             services.AddSingleton(AllocationFault);
             services.Replace(ServiceDescriptor.Singleton<IAllocatePurchaseFault>(AllocationFault));
+            services.AddSingleton(AllocationReadFault);
+            services.Replace(ServiceDescriptor.Singleton<IPurchaseAllocationReadFault>(AllocationReadFault));
             services.AddSingleton(CalculationFault);
             services.Replace(ServiceDescriptor.Singleton<ICalculationSaveFault>(CalculationFault));
             services.AddSingleton(QuickClientFault);
@@ -297,6 +301,37 @@ public sealed class RecordPurchaseFaultGate : IRecordPurchaseFault
     }
 
     public async Task AfterPurchaseHeldAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref pendingEntry, null);
+        if (entered is null || release is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await release.WaitAsync(cancellationToken);
+    }
+}
+
+public sealed class PurchaseAllocationReadFaultGate : IPurchaseAllocationReadFault
+{
+    private TaskCompletionSource? pendingEntry;
+
+    private Task? release;
+
+    public void ArmLock(TaskCompletionSource entered, Task releaseLock)
+    {
+        release = releaseLock;
+        pendingEntry = entered;
+    }
+
+    public void Clear()
+    {
+        release = null;
+        Interlocked.Exchange(ref pendingEntry, null);
+    }
+
+    public async Task AfterAllocationsLoadedAsync(CancellationToken cancellationToken)
     {
         var entered = Interlocked.Exchange(ref pendingEntry, null);
         if (entered is null || release is null)
