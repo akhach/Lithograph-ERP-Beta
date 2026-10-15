@@ -1,6 +1,8 @@
 # 03 — Decision register
 
-Status: Draft for user review, revision 3.7 — 15 October 2026
+Status: Draft for user review, revision 3.8 — 15 October 2026
+
+Revision 3.8: the C7c acceptance-recovery correction adds no business rule. Whether an earlier calculation or a calculation for a previous order type may be accepted remains unresolved. Those requests stay temporarily rejected. Quantity-break matching, basis conversion, recoverable-tax treatment, and Q-06 stay open.
 
 Revision 3.7: C7c is implemented. It adds no business rule. Whether an earlier calculation or a calculation for a previous order type may be accepted is not decided. Quantity-break matching, basis conversion, recoverable-tax treatment, and Q-06 stay open.
 

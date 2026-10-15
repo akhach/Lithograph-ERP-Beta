@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,8 +6,17 @@ import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
 import { theme } from '../../theme/theme';
 import { ApiRequestError } from '../api/client';
+import {
+  acceptanceLockedMessage,
+  approvingPriceLabel,
+  checkApprovalLabel,
+  reusedMissingMessage,
+  reusedUncheckedMessage,
+  uncertainAcceptanceMessage,
+} from './acceptanceRecovery';
 import { OrderCalculator } from './OrderCalculator';
 import type { PriceAcceptance } from './AcceptSavedPrice';
+import type { AcceptCalculationPriceInput } from '../work/workClient';
 import type {
   CalculatorDefinition,
   EvaluationResult,
@@ -286,12 +295,213 @@ describe('Order calculator', () => {
     await user.click(screen.getByRole('option', { name: 'Includes tax' }));
     await user.click(screen.getByRole('button', { name: 'Accept as agreed price' }));
     expect(await screen.findByRole('button', { name: 'Retry the original acceptance' })).toBeInTheDocument();
+    expect(screen.getByText(uncertainAcceptanceMessage)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Retry the original acceptance' }));
     await waitFor(() => expect(accept).toHaveBeenCalledTimes(2));
     expect(accept.mock.calls[0][1]).toBe(accept.mock.calls[1][1]);
     expect(accept.mock.calls[0][0]).toEqual(accept.mock.calls[1][0]);
   });
+
+  it('ignores a second acceptance while the first request is still running', async () => {
+    const user = userEvent.setup({ delay: null });
+    let release: (() => void) | undefined;
+    const accept = vi.fn(() => new Promise<void>((resolve) => {
+      release = resolve;
+    }));
+    renderCalculator(client({
+      history: vi.fn(async () => historyPage([1], 1)),
+      read: vi.fn(async () => priced(1, false)),
+    }), { priceAcceptance: acceptance({ accept }) });
+    await chooseAcceptanceTax(user);
+    const form = screen.getByRole('form', { name: 'Accept saved calculation' });
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await waitFor(() => expect(accept).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('button', { name: approvingPriceLabel })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'Tax treatment' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('textbox', { name: 'Reason' })).toBeDisabled();
+    release?.();
+    expect(await screen.findByRole('button', { name: 'Accept as agreed price' })).toBeEnabled();
+    expect(accept).toHaveBeenCalledTimes(1);
+  });
+
+  it('recovers a committed acceptance when the response is lost', async () => {
+    const user = userEvent.setup({ delay: null });
+    const accept = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    const resolve = vi.fn(async () => true);
+    renderCalculator(client({
+      history: vi.fn(async () => historyPage([1], 1)),
+      read: vi.fn(async () => priced(1, false)),
+    }), { priceAcceptance: acceptance({ accept, resolve }) });
+    await chooseAcceptanceTax(user);
+    await user.click(screen.getByRole('button', { name: 'Accept as agreed price' }));
+    expect(await screen.findByRole('button', { name: checkApprovalLabel })).toBeInTheDocument();
+    expect(screen.getByText(uncertainAcceptanceMessage)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: checkApprovalLabel }));
+    await waitFor(() => expect(resolve).toHaveBeenCalledTimes(1));
+    expect(accept).toHaveBeenCalledTimes(1);
+    expect(calledWith(resolve, 0)[0]).toBe(sent(accept, 0).key);
+    expect(screen.queryByRole('button', { name: checkApprovalLabel })).not.toBeInTheDocument();
+  });
+
+  it('looks up a reused acceptance key without another approval', async () => {
+    const user = userEvent.setup({ delay: null });
+    const accept = vi.fn(async () => {
+      throw new ApiRequestError(422, 'IDEMPOTENCY_KEY_REUSED', 'This idempotency key was already used for a different request.');
+    });
+    const resolve = vi.fn(async () => true);
+    renderCalculator(client({
+      history: vi.fn(async () => historyPage([1], 1)),
+      read: vi.fn(async () => priced(1, false)),
+    }), { priceAcceptance: acceptance({ accept, resolve }) });
+    await chooseAcceptanceTax(user);
+    await user.click(screen.getByRole('button', { name: 'Accept as agreed price' }));
+    await waitFor(() => expect(resolve).toHaveBeenCalledTimes(1));
+    expect(accept).toHaveBeenCalledTimes(1);
+    expect(calledWith(resolve, 0)[0]).toBe(sent(accept, 0).key);
+    expect(screen.queryByRole('button', { name: 'Accept as agreed price' })).toBeInTheDocument();
+    expect(screen.queryByText(reusedMissingMessage)).not.toBeInTheDocument();
+  });
+
+  it('keeps the original acceptance key when the approval lookup fails and then succeeds', async () => {
+    const user = userEvent.setup({ delay: null });
+    const accept = vi.fn(async () => {
+      throw new ApiRequestError(422, 'IDEMPOTENCY_KEY_REUSED', 'This idempotency key was already used for a different request.');
+    });
+    const resolve = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(true);
+    renderCalculator(client({
+      history: vi.fn(async () => historyPage([1], 1)),
+      read: vi.fn(async () => priced(1, false)),
+    }), { priceAcceptance: acceptance({ accept, resolve }) });
+    await chooseAcceptanceTax(user);
+    await user.click(screen.getByRole('button', { name: 'Accept as agreed price' }));
+    expect(await screen.findByText(reusedUncheckedMessage)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Accept as agreed price' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: checkApprovalLabel }));
+    await waitFor(() => expect(resolve).toHaveBeenCalledTimes(2));
+    expect(accept).toHaveBeenCalledTimes(1);
+    expect(calledWith(resolve, 0)[0]).toBe(sent(accept, 0).key);
+    expect(calledWith(resolve, 1)[0]).toBe(sent(accept, 0).key);
+  });
+
+  it('keeps the pending acceptance when another saved calculation is opened', async () => {
+    const user = userEvent.setup({ delay: null });
+    let release: (() => void) | undefined;
+    const accept = vi.fn(() => new Promise<void>((resolve) => {
+      release = resolve;
+    }));
+    const read = vi.fn(async (_orderId: string, sequence: number) => priced(sequence, false));
+    renderCalculator(client({
+      history: vi.fn(async () => historyPage([1, 2], 2)),
+      read,
+    }), { priceAcceptance: acceptance({ accept }) });
+    expect(await screen.findByText('Saved calculation 2')).toBeInTheDocument();
+    await chooseAcceptanceTax(user);
+    fireEvent.submit(screen.getByRole('form', { name: 'Accept saved calculation' }));
+    await waitFor(() => expect(accept).toHaveBeenCalledTimes(1));
+    expect(screen.getByText(acceptanceLockedMessage)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Earlier calculation 1' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier calculation 1' }));
+    expect(screen.getByText('Saved calculation 2')).toBeInTheDocument();
+    expect(read.mock.calls.filter((call) => call[1] === 1)).toHaveLength(0);
+    const submitted = sent(accept, 0).body;
+    release?.();
+    await screen.findByRole('button', { name: 'Accept as agreed price' });
+    expect(accept).toHaveBeenCalledTimes(1);
+    expect(submitted.calculationResultId).toBe('result-2');
+  });
+
+  it('keeps an uncertain acceptance on the opened calculation', async () => {
+    const user = userEvent.setup({ delay: null });
+    const accept = vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(503, 'UNAVAILABLE', 'Try again.'))
+      .mockResolvedValueOnce(undefined);
+    const read = vi.fn(async (_orderId: string, sequence: number) => priced(sequence, false));
+    renderCalculator(client({
+      history: vi.fn(async () => historyPage([1, 2], 2)),
+      read,
+    }), { priceAcceptance: acceptance({ accept }) });
+    expect(await screen.findByText('Saved calculation 2')).toBeInTheDocument();
+    await chooseAcceptanceTax(user);
+    await user.click(screen.getByRole('button', { name: 'Accept as agreed price' }));
+    expect(await screen.findByText(acceptanceLockedMessage)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier calculation 1' }));
+    expect(screen.getByText('Saved calculation 2')).toBeInTheDocument();
+    expect(read.mock.calls.filter((call) => call[1] === 1)).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Retry the original acceptance' }));
+    await waitFor(() => expect(accept).toHaveBeenCalledTimes(2));
+    expect(sent(accept, 1).body.calculationResultId).toBe('result-2');
+    expect(sent(accept, 1).key).toBe(sent(accept, 0).key);
+    expect(sent(accept, 1).body).toEqual(sent(accept, 0).body);
+  });
+
+  it('checks again when a reused acceptance is not on this order', async () => {
+    const user = userEvent.setup({ delay: null });
+    const accept = vi.fn(async () => {
+      throw new ApiRequestError(422, 'IDEMPOTENCY_KEY_REUSED', 'This idempotency key was already used for a different request.');
+    });
+    const resolve = vi.fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    renderCalculator(client({
+      history: vi.fn(async () => historyPage([1], 1)),
+      read: vi.fn(async () => priced(1, false)),
+    }), { priceAcceptance: acceptance({ accept, resolve }) });
+    await chooseAcceptanceTax(user);
+    await user.click(screen.getByRole('button', { name: 'Accept as agreed price' }));
+    expect(await screen.findByText(reusedMissingMessage)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Accept as agreed price' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: checkApprovalLabel }));
+    await waitFor(() => expect(resolve).toHaveBeenCalledTimes(2));
+    expect(accept).toHaveBeenCalledTimes(1);
+    expect(calledWith(resolve, 1)[0]).toBe(sent(accept, 0).key);
+  });
+
+  it('leaves an ordinary price rejection editable', async () => {
+    const user = userEvent.setup({ delay: null });
+    const accept = vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(422, 'VALIDATION_FAILED', 'Enter a whole AMD amount from 1 to 999,999,999,999.', {
+        amount: ['Enter a whole AMD amount from 1 to 999,999,999,999.'],
+      }))
+      .mockResolvedValueOnce(undefined);
+    const resolve = vi.fn(async () => true);
+    renderCalculator(client({
+      history: vi.fn(async () => historyPage([1], 1)),
+      read: vi.fn(async () => priced(1, false)),
+    }), { priceAcceptance: acceptance({ accept, resolve }) });
+    await chooseAcceptanceTax(user);
+    await user.click(screen.getByRole('button', { name: 'Accept as agreed price' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a whole AMD amount from 1 to 999,999,999,999.');
+    expect(screen.getByRole('combobox', { name: 'Tax treatment' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByText(acceptanceLockedMessage)).not.toBeInTheDocument();
+    expect(resolve).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Accept as agreed price' }));
+    await waitFor(() => expect(accept).toHaveBeenCalledTimes(2));
+    expect(sent(accept, 0).key).not.toBe(sent(accept, 1).key);
+  });
 });
+
+function calledWith(mock: { mock: { calls: readonly unknown[][] } }, index: number): readonly unknown[] {
+  const call = mock.mock.calls[index];
+  if (!call) {
+    throw new Error('The acceptance was not called.');
+  }
+  return call;
+}
+
+function sent(mock: { mock: { calls: readonly unknown[][] } }, index: number): { body: AcceptCalculationPriceInput; key: string } {
+  const call = calledWith(mock, index);
+  return { body: call[0] as AcceptCalculationPriceInput, key: call[1] as string };
+}
+
+async function chooseAcceptanceTax(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('combobox', { name: 'Tax treatment' }));
+  await user.click(screen.getByRole('option', { name: 'Includes tax' }));
+}
 
 function acceptance(overrides: Partial<PriceAcceptance> = {}): PriceAcceptance {
   return {

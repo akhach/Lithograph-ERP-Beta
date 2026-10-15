@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
 import { ApiRequestError, type CurrentUser } from '../api/client';
+import { useCalculatorPermission, type OrderCalculatorClient } from '../calculation/orderCalculatorClient';
 import { theme } from '../../theme/theme';
 import { OrderDetailsPage } from './OrderDetailsPage';
 
@@ -128,13 +129,91 @@ async function enterPrice(user: ReturnType<typeof userEvent.setup>, reason = 'Co
   await user.type(screen.getByRole('textbox', { name: 'Reason' }), reason);
 }
 
-function renderDetails(user: CurrentUser, client: OrderDetailsClient, entry = `/orders/${order.id}`) {
+function acceptanceCalculator(): OrderCalculatorClient {
+  const saved = {
+    orderId: order.id,
+    resultId: 'result-1',
+    sequence: 1,
+    isCurrent: true,
+    orderTypeId: order.orderTypeId,
+    orderTypeName: order.orderTypeName,
+    previousType: false,
+    templateVersionId: 'version-1',
+    engineMajor: 3,
+    engineMinor: 0,
+    engineVersion: '3.0',
+    calculatedAt: '2026-10-15T00:00:00Z',
+    fields: [{
+      fieldId: 'price-1',
+      key: 'price',
+      label: 'Selling price',
+      role: 'calculated',
+      state: 'value',
+      value: '150000',
+      unit: 'AMD',
+      code: null,
+      message: null,
+      provenance: null,
+      rate: null,
+      agreedPriceEligible: true,
+    }],
+  };
+  return {
+    loadOrder: vi.fn(async () => ({
+      orderId: order.id,
+      orderTypeId: order.orderTypeId,
+      templateId: 'template-1',
+      templateVersionId: 'version-1',
+      engineMajor: 3,
+      engineMinor: 0,
+      engineVersion: '3.0',
+      fields: [{ fieldId: 'width-1', key: 'width', label: 'Width', role: 'input', kind: 'number', unit: null, inputDecimalPlaces: 2, rateSourceKind: null, rateBasis: null }],
+    })),
+    loadOrderType: vi.fn(),
+    evaluateOrder: vi.fn(async () => ({
+      orderCalculation: true,
+      orderId: order.id,
+      orderTypeId: order.orderTypeId,
+      templateId: 'template-1',
+      templateVersionId: 'version-1',
+      engineMajor: 3,
+      engineMinor: 0,
+      engineVersion: '3.0',
+      fields: [],
+    })),
+    evaluateOrderType: vi.fn(),
+    quotations: vi.fn(),
+    internalRates: vi.fn(),
+    save: vi.fn(),
+    history: vi.fn(async () => ({
+      items: [{
+        sequence: 1,
+        isCurrent: true,
+        orderTypeId: order.orderTypeId,
+        orderTypeName: order.orderTypeName,
+        previousType: false,
+        templateVersionId: 'version-1',
+        engineMajor: 3,
+        engineMinor: 0,
+        engineVersion: '3.0',
+        calculatedAt: '2026-10-15T00:00:00Z',
+      }],
+      page: 1,
+      pageSize: 50,
+      total: 1,
+      latestSequence: 1,
+    })),
+    read: vi.fn(async () => saved),
+  };
+}
+
+function renderDetails(user: CurrentUser, client: OrderDetailsClient, entry = `/orders/${order.id}`, calculatorClient?: OrderCalculatorClient) {
   return render(
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
-          <Route path="orders/:orderId" element={<OrderDetailsPage user={user} client={client} />} />
+          <Route path="orders/:orderId" element={<OrderDetailsPage user={user} client={client} calculatorClient={calculatorClient} />} />
           <Route path="/" element={<div>Orders home</div>} />
         </Routes>
       </MemoryRouter>
@@ -546,6 +625,85 @@ describe('Order details workspace', () => {
     await user.click(await screen.findByRole('button', { name: 'Select Nareh Desk' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(updateOrder).toHaveBeenCalledWith(order.id, expect.objectContaining({ representativeContactId: 'contact-1' }));
+  });
+
+  it('keeps a newer order draft when an acceptance response arrives', async () => {
+    const user = setupUser();
+    const calculatorUser = { ...editor, permissions: [...editor.permissions, useCalculatorPermission] };
+    let release: ((saved: OrderDetail) => void) | undefined;
+    const acceptCalculationPrice = vi.fn(() => new Promise<OrderDetail>((resolve) => {
+      release = resolve;
+    }));
+    const server = approvable({
+      version: 4,
+      title: 'Reception cover',
+      agreedPrice: {
+        sequence: 1,
+        amount: 150000,
+        currency: 'AMD',
+        taxTreatment: 'includes_tax',
+        cancellationTreatmentPending: false,
+        history: [],
+      },
+    });
+    renderDetails(calculatorUser, detailsClient({
+      getOrder: vi.fn(async () => approvable()),
+      acceptCalculationPrice,
+      resolvePriceApproval: vi.fn(),
+    }), `/orders/${order.id}`, acceptanceCalculator());
+    const title = await screen.findByRole('textbox', { name: 'Order title' });
+    const form = await screen.findByRole('form', { name: 'Accept saved calculation' });
+    await user.click(within(form).getByRole('combobox', { name: 'Tax treatment' }));
+    await user.click(screen.getByRole('option', { name: 'Includes tax' }));
+    fireEvent.submit(form);
+    await waitFor(() => expect(acceptCalculationPrice).toHaveBeenCalledTimes(1));
+    fireEvent.change(title, { target: { value: 'Reception cover revised' } });
+    release?.(server);
+    expect(await screen.findByText('150,000 AMD')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Order title' })).toHaveValue('Reception cover revised');
+    expect(screen.getByRole('button', { name: 'Discard and reload' })).toBeInTheDocument();
+  });
+
+  it('keeps a newer order draft when a lost acceptance is recovered', async () => {
+    const user = setupUser();
+    const calculatorUser = { ...editor, permissions: [...editor.permissions, useCalculatorPermission] };
+    const server = approvable({
+      version: 4,
+      title: 'Reception cover',
+      agreedPrice: {
+        sequence: 1,
+        amount: 150000,
+        currency: 'AMD',
+        taxTreatment: 'includes_tax',
+        cancellationTreatmentPending: false,
+        history: [],
+      },
+    });
+    const resolvePriceApproval = vi.fn(async () => ({
+      versionId: 'price-1',
+      orderId: order.id,
+      projectId: null,
+      sequence: 1,
+    }));
+    renderDetails(calculatorUser, detailsClient({
+      getOrder: vi.fn()
+        .mockResolvedValueOnce(approvable())
+        .mockResolvedValueOnce(server),
+      acceptCalculationPrice: vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+      resolvePriceApproval,
+    }), `/orders/${order.id}`, acceptanceCalculator());
+    const form = await screen.findByRole('form', { name: 'Accept saved calculation' });
+    await user.click(within(form).getByRole('combobox', { name: 'Tax treatment' }));
+    await user.click(screen.getByRole('option', { name: 'Includes tax' }));
+    await user.click(within(form).getByRole('button', { name: 'Accept as agreed price' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Order title' }), { target: { value: 'Reception cover revised' } });
+    await user.click(screen.getByRole('button', { name: 'Check whether the price was approved' }));
+    expect(await screen.findByText('150,000 AMD')).toBeInTheDocument();
+    expect(resolvePriceApproval).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('textbox', { name: 'Order title' })).toHaveValue('Reception cover revised');
+    expect(screen.getByRole('button', { name: 'Discard and reload' })).toBeInTheDocument();
   });
 
   it('returns to the partner history that opened the order', async () => {

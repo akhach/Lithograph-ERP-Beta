@@ -38,6 +38,7 @@ import {
   type CalculatorDraft,
 } from './orderCalculatorDraft';
 import { AcceptSavedPrice, type PriceAcceptance } from './AcceptSavedPrice';
+import { acceptanceLockedMessage } from './acceptanceRecovery';
 
 const copiedMessage = 'Entries that do not belong to this order type were not copied.';
 const dirtyMessage = 'Save or discard order changes before saving a calculation.';
@@ -95,6 +96,13 @@ export function OrderCalculator({
   const handoffOrder = useRef<string | null>(null);
   const pinnedSequence = useRef<number | null>(null);
   const pinnedOrder = useRef<string | null>(null);
+  const acceptanceLockedRef = useRef(false);
+  const [acceptanceLocked, setAcceptanceLocked] = useState(false);
+
+  function setAcceptanceUnresolved(unresolved: boolean) {
+    acceptanceLockedRef.current = unresolved;
+    setAcceptanceLocked(unresolved);
+  }
 
   useEffect(() => {
     closed.current = false;
@@ -192,6 +200,8 @@ export function OrderCalculator({
     if (pinnedOrder.current !== orderId) {
       pinnedOrder.current = orderId;
       pinnedSequence.current = null;
+      acceptanceLockedRef.current = false;
+      setAcceptanceLocked(false);
     }
     void client.history(orderId, 1).then(
       (page) => {
@@ -350,6 +360,10 @@ export function OrderCalculator({
     if (!orderId) {
       return;
     }
+    if (acceptanceLockedRef.current && sequence !== pinnedSequence.current) {
+      setAcceptanceLocked(true);
+      return;
+    }
     pinnedSequence.current = sequence;
     try {
       const result = await client.read(orderId, sequence);
@@ -459,19 +473,20 @@ export function OrderCalculator({
           <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
             {history?.items.map((item) => (
               <Box component="li" key={item.sequence} sx={{ mt: 0.5 }}>
-                <Button size="small" onClick={() => void openSaved(item.sequence)}>
+                <Button size="small" disabled={acceptanceLocked && item.sequence !== saved?.sequence} onClick={() => void openSaved(item.sequence)}>
                   {`${item.isCurrent ? 'Current' : 'Earlier'} calculation ${item.sequence}${item.previousType ? `, previous order type ${item.orderTypeName}` : ''}`}
                 </Button>
               </Box>
             ))}
           </Box>
+          {acceptanceLocked ? <Typography role="status" sx={{ mt: 0.75, fontSize: tokens.size.body }}>{acceptanceLockedMessage}</Typography> : null}
           {saved ? (
             <Box sx={{ mt: 1 }} aria-label={`Saved calculation ${saved.sequence}`}>
               <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>
                 {`Saved calculation ${saved.sequence}${saved.previousType ? ` for previous order type ${saved.orderTypeName}` : ''}`}
               </Typography>
               <ResultList fields={saved.fields} />
-              {priceAcceptance ? <AcceptSavedPrice key={saved.resultId} saved={saved} acceptance={priceAcceptance} /> : null}
+              {priceAcceptance ? <AcceptSavedPrice key={saved.resultId} saved={saved} acceptance={priceAcceptance} onUnresolved={setAcceptanceUnresolved} /> : null}
             </Box>
           ) : null}
         </Box>

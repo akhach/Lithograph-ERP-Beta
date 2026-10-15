@@ -10,7 +10,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { ApiRequestError, failureMessage, type CurrentUser } from '../api/client';
 import { OrderCalculator } from '../calculation/OrderCalculator';
-import { useCalculatorPermission } from '../calculation/orderCalculatorClient';
+import { orderCalculatorClient, useCalculatorPermission, type OrderCalculatorClient } from '../calculation/orderCalculatorClient';
 import { viewSupplierPricesPermission } from '../purchasing/purchasingClient';
 import { ConflictBanner } from '../../shared/conflict/ConflictBanner';
 import { StatusChip } from '../../shared/status/StatusChip';
@@ -57,9 +57,10 @@ const activeStates = [
 type OrderDetailsPageProps = {
   user: CurrentUser;
   client?: OrderDetailsClient;
+  calculatorClient?: OrderCalculatorClient;
 };
 
-export function OrderDetailsPage({ user, client = workClient }: OrderDetailsPageProps) {
+export function OrderDetailsPage({ user, client = workClient, calculatorClient = orderCalculatorClient }: OrderDetailsPageProps) {
   const orderId = useParams().orderId ?? '';
   const [searchParams] = useSearchParams();
   const projectReturn = safeProjectReturn(searchParams.get('projectReturn'));
@@ -80,6 +81,12 @@ export function OrderDetailsPage({ user, client = workClient }: OrderDetailsPage
   const [reason, setReason] = useState('');
   const [recoveryNote, setRecoveryNote] = useState<string | null>(null);
   const priceKey = useRef(crypto.randomUUID());
+  const orderRef = useRef(order);
+  const draftRef = useRef(draft);
+  useEffect(() => {
+    orderRef.current = order;
+    draftRef.current = draft;
+  }, [order, draft]);
   const clean = order ? draftFromOrder(order) : null;
   const dirty = Boolean(order && draft && clean && (!sameDraft(draft, clean) || baseVersion !== order.version));
   const priceChangesPending = dirty || conflict || saveUnconfirmed;
@@ -109,35 +116,49 @@ export function OrderDetailsPage({ user, client = workClient }: OrderDetailsPage
     }
   }
 
-  async function acceptCalculation(input: AcceptCalculationPriceInput, idempotencyKey: string) {
-    if (!order || !client.acceptCalculationPrice) {
-      throw new Error('This price cannot be accepted.');
-    }
-    const saved = await client.acceptCalculationPrice(order.id, input, idempotencyKey);
+  function applyAcceptedOrder(saved: OrderDetail) {
+    const previous = orderRef.current;
+    const currentDraft = draftRef.current;
     setOrder(saved);
-    if (saved.version !== order.version) {
+    if (!previous || !currentDraft) {
+      return;
+    }
+    if (!sameDraft(currentDraft, draftFromOrder(previous))) {
+      if (saved.version !== previous.version) {
+        setConflict(true);
+      }
+      return;
+    }
+    if (saved.version !== previous.version) {
       setDraft(draftFromOrder(saved));
       setBaseVersion(saved.version);
       setConflict(false);
     }
   }
 
+  async function acceptCalculation(input: AcceptCalculationPriceInput, idempotencyKey: string) {
+    const current = orderRef.current;
+    if (!current || !client.acceptCalculationPrice) {
+      throw new Error('This price cannot be accepted.');
+    }
+    applyAcceptedOrder(await client.acceptCalculationPrice(current.id, input, idempotencyKey));
+  }
+
   async function resolveAcceptance(idempotencyKey: string) {
-    if (!order || !client.resolvePriceApproval) {
+    const current = orderRef.current;
+    if (!current || !client.resolvePriceApproval) {
       return false;
     }
     try {
       const found = await client.resolvePriceApproval(idempotencyKey);
-      if (found.orderId !== order.id) {
+      if (found.orderId !== current.id) {
         return false;
       }
-      const saved = await client.getOrder(order.id);
-      setOrder(saved);
-      if (saved.version !== order.version) {
-        setDraft(draftFromOrder(saved));
-        setBaseVersion(saved.version);
-        setConflict(false);
+      const saved = await client.getOrder(current.id);
+      if (saved.id !== current.id) {
+        return false;
       }
+      applyAcceptedOrder(saved);
       return true;
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 404) {
@@ -493,6 +514,7 @@ export function OrderDetailsPage({ user, client = workClient }: OrderDetailsPage
             savedTypeDiffers={draft.orderTypeId !== order.orderTypeId}
             hasAgreedPrice={Boolean(order.agreedPrice)}
             canChooseRates={user.permissions.includes(viewSupplierPricesPermission)}
+            client={calculatorClient}
             priceAcceptance={order.kind === 'standalone' && order.canApprovePrice && client.acceptCalculationPrice ? {
               enabled: true,
               blocked: priceChangesPending,

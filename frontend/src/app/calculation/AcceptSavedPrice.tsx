@@ -11,8 +11,17 @@ import { ApiRequestError, failureMessage, fieldError } from '../api/client';
 import { tokens } from '../../theme/tokens';
 import { taxTreatments } from '../work/agreedPrice';
 import type { AcceptCalculationPriceInput } from '../work/workClient';
-import { classifySaveFailure, uncertainCalculationMessage } from './calculatorSession';
+import { classifySaveFailure } from './calculatorSession';
 import type { SavedCalculation } from './orderCalculatorClient';
+import {
+  approvingPriceLabel,
+  checkApprovalLabel,
+  priceNotApprovedMessage,
+  reusedMissingMessage,
+  reusedUncheckedMessage,
+  uncertainAcceptanceMessage,
+  uncertainUncheckedMessage,
+} from './acceptanceRecovery';
 
 export type { AcceptCalculationPriceInput };
 
@@ -26,9 +35,16 @@ export type PriceAcceptance = {
 };
 
 const blockedMessage = 'Save or discard order changes before approving a price.';
-const uncertainMessage = `${uncertainCalculationMessage} Retry the original acceptance.`;
 
-export function AcceptSavedPrice({ saved, acceptance }: { saved: SavedCalculation; acceptance: PriceAcceptance }) {
+export function AcceptSavedPrice({
+  saved,
+  acceptance,
+  onUnresolved,
+}: {
+  saved: SavedCalculation;
+  acceptance: PriceAcceptance;
+  onUnresolved: (unresolved: boolean) => void;
+}) {
   const candidates = saved.isCurrent && !saved.previousType
     ? saved.fields.filter((field) => field.agreedPriceEligible)
     : [];
@@ -36,8 +52,11 @@ export function AcceptSavedPrice({ saved, acceptance }: { saved: SavedCalculatio
   const [taxTreatment, setTaxTreatment] = useState('');
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  const [reused, setReused] = useState(false);
   const [checking, setChecking] = useState(false);
+  const inflight = useRef(false);
   const key = useRef(crypto.randomUUID());
   const pending = useRef<AcceptCalculationPriceInput | null>(null);
 
@@ -47,38 +66,97 @@ export function AcceptSavedPrice({ saved, acceptance }: { saved: SavedCalculatio
 
   const selected = candidates.find((field) => field.fieldId === fieldId) ?? null;
   const chosenId = selected?.fieldId ?? '';
+  const frozen = submitting || uncertain || reused || checking;
+
+  function complete() {
+    pending.current = null;
+    key.current = crypto.randomUUID();
+    setUncertain(false);
+    setReused(false);
+    setTaxTreatment('');
+    setReason('');
+    setError(null);
+    onUnresolved(false);
+  }
+
+  async function lookup(fromReused: boolean) {
+    setError(null);
+    try {
+      const found = await acceptance.resolve(key.current);
+      if (found) {
+        complete();
+        return;
+      }
+      if (fromReused) {
+        setReused(true);
+        setUncertain(false);
+        onUnresolved(true);
+        setError(reusedMissingMessage);
+        return;
+      }
+      setUncertain(true);
+      onUnresolved(true);
+      setError(priceNotApprovedMessage);
+    } catch {
+      onUnresolved(true);
+      if (fromReused) {
+        setReused(true);
+        setUncertain(false);
+        setError(reusedUncheckedMessage);
+        return;
+      }
+      setUncertain(true);
+      setError(uncertainUncheckedMessage);
+    }
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (acceptance.blocked || checking) {
+    if (inflight.current || checking || reused) {
       return;
     }
-    const body = pending.current ?? build(selected?.fieldId ?? '');
+    const held = pending.current;
+    if (!held && acceptance.blocked) {
+      return;
+    }
+    const body = held ?? build(selected?.fieldId ?? '');
     if (!body) {
       return;
     }
+    inflight.current = true;
     pending.current = body;
+    onUnresolved(true);
+    setSubmitting(true);
     setError(null);
     try {
       await acceptance.accept(body, key.current);
-      key.current = crypto.randomUUID();
-      pending.current = null;
-      setUncertain(false);
-      setTaxTreatment('');
-      setReason('');
+      complete();
     } catch (caught) {
       const kind = classifySaveFailure(caught);
       if (kind === 'uncertain') {
         setUncertain(true);
-        setError(uncertainMessage);
+        onUnresolved(true);
+        setError(uncertainAcceptanceMessage);
+        return;
+      }
+      if (kind === 'reused') {
+        setReused(true);
+        setUncertain(false);
+        onUnresolved(true);
+        await lookup(true);
         return;
       }
       pending.current = null;
       setUncertain(false);
+      setReused(false);
+      onUnresolved(false);
       if (caught instanceof ApiRequestError && caught.status === 422) {
         key.current = crypto.randomUUID();
       }
       setError(fieldError(caught, 'amount') ?? fieldError(caught, 'currency') ?? fieldError(caught, 'taxTreatment') ?? fieldError(caught, 'reason') ?? fieldError(caught, 'outputFieldId') ?? fieldError(caught, 'calculationResultId') ?? failureMessage(caught));
+    } finally {
+      inflight.current = false;
+      setSubmitting(false);
     }
   }
 
@@ -107,28 +185,21 @@ export function AcceptSavedPrice({ saved, acceptance }: { saved: SavedCalculatio
   }
 
   async function check() {
+    if (inflight.current) {
+      return;
+    }
+    inflight.current = true;
     setChecking(true);
-    setError(null);
     try {
-      const found = await acceptance.resolve(key.current);
-      if (!found) {
-        setError('This acceptance was not saved. Retry the original acceptance.');
-        return;
-      }
-      key.current = crypto.randomUUID();
-      pending.current = null;
-      setUncertain(false);
-      setTaxTreatment('');
-      setReason('');
-    } catch (caught) {
-      setError(failureMessage(caught));
+      await lookup(reused);
     } finally {
+      inflight.current = false;
       setChecking(false);
     }
   }
 
   return (
-    <Box component="form" aria-label="Accept saved calculation" onSubmit={(event) => void submit(event)} sx={{ mt: 1, display: 'grid', gap: 1 }}>
+    <Box component="form" aria-label="Accept saved calculation" aria-busy={submitting} onSubmit={(event) => void submit(event)} sx={{ mt: 1, display: 'grid', gap: 1 }}>
       <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>Accept as agreed price</Typography>
       {candidates.length > 1 ? (
         <FormControl required fullWidth>
@@ -138,7 +209,7 @@ export function AcceptSavedPrice({ saved, acceptance }: { saved: SavedCalculatio
             label="Selling price"
             value={chosenId}
             displayEmpty
-            disabled={uncertain}
+            disabled={frozen}
             onChange={(event) => setFieldId(event.target.value)}
           >
             <MenuItem value="">Choose an output</MenuItem>
@@ -160,7 +231,7 @@ export function AcceptSavedPrice({ saved, acceptance }: { saved: SavedCalculatio
           label="Tax treatment"
           value={taxTreatment}
           displayEmpty
-          disabled={uncertain}
+          disabled={frozen}
           onChange={(event) => setTaxTreatment(event.target.value)}
         >
           <MenuItem value="">Choose tax treatment</MenuItem>
@@ -172,20 +243,23 @@ export function AcceptSavedPrice({ saved, acceptance }: { saved: SavedCalculatio
         value={reason}
         onChange={(event) => setReason(event.target.value)}
         required={acceptance.priceSequence > 0}
-        disabled={uncertain}
+        disabled={frozen}
         helperText={acceptance.priceSequence > 0 ? 'Required for a price change.' : 'Optional for the first price.'}
       />
+      {submitting ? <Typography role="status" sx={{ fontSize: tokens.size.body }}>{approvingPriceLabel}</Typography> : null}
       {error ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{error}</Typography> : null}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
-        <Button type="submit" variant="contained" disabled={acceptance.blocked || checking || !selected}>
-          {uncertain ? 'Retry the original acceptance' : 'Accept as agreed price'}
-        </Button>
-        {uncertain ? (
-          <Button type="button" disabled={checking} onClick={() => void check()}>
-            Check whether it was saved
+        {reused ? null : (
+          <Button type="submit" variant="contained" disabled={submitting || checking || (!uncertain && (acceptance.blocked || !selected))}>
+            {submitting ? approvingPriceLabel : uncertain ? 'Retry the original acceptance' : 'Accept as agreed price'}
+          </Button>
+        )}
+        {uncertain || reused ? (
+          <Button type="button" disabled={submitting || checking} onClick={() => void check()}>
+            {checkApprovalLabel}
           </Button>
         ) : null}
-        {acceptance.blocked ? (
+        {acceptance.blocked && !uncertain && !reused ? (
           <Typography role="status" sx={{ fontSize: tokens.size.body }}>{blockedMessage}</Typography>
         ) : null}
       </Box>
