@@ -1,8 +1,14 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 15 October 2026 (C7c acceptance recovery).
+Last updated: 15 October 2026 (B1 preparation).
 
 ## Current slice
+
+**B1 preparation — not implemented.** Documents only. No code, no migration, and no database change. The purchase part of Q-05 is recorded as A-PUR-20…25. The design is `docs/spec/modules/purchasing.md`. B1 is split into B1a (atomic purchase and supplier payable, plus the Purchases list and shared panel), B1b (allocations), B1c (immutable corrections), and B1d (optional purchase-sourced supplier price).
+
+B1a is blocked by Q-47 and Q-48. B1c is also blocked by Q-45 and Q-46. The recommendations for those four questions are written in the module specification and are not approved. Proportional redistribution, currency conversion, tax-eligibility calculation, and purchase rounding are not approved. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged.
+
+This preparation did not run tests. The next implementation checkpoint is B1a, and it is not authorized until Q-47 and Q-48 are answered.
 
 **C7c acceptance recovery — Not production-ready.** Accepting a saved calculation still uses the existing price workflow. The form now ignores a second submit while the first request is running, and it disables the acceptance fields while that request is in progress. `IDEMPOTENCY_KEY_REUSED` does not start another approval and does not replace the key. The page looks up the existing price approval, checks that it belongs to this order, and refreshes the committed price. A failed or missing lookup stays on the original key and can be checked again. An ordinary validation error stays editable and is separate from an uncertain or already-used request. The acceptance form keeps the original key and request. While that outcome is unresolved, the order calculator refuses to open another saved calculation, so a different result cannot replace the pending request. The page explains that the price approval is still unresolved. A local order edit made while the response is pending, or while it is recovered, stays in the draft.
 

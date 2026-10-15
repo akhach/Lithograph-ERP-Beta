@@ -1,6 +1,8 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.10 — 15 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.11 — 15 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+
+Revision 2.11: B1 is designed in `modules/purchasing.md` and is not implemented. The purchase part of Q-05 is A-PUR-20…25. B1a is blocked by Q-47 and Q-48. B1c is also blocked by Q-45 and Q-46. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged.
 
 Revision 2.10: C7c recovery keeps one financial idempotency key for an unresolved acceptance. Whether an earlier or previous-type result may be accepted remains unresolved; the temporary rejection is not an approved rule.
 
@@ -192,8 +194,8 @@ The order below is the business write sequence. It usually follows ascending mod
 
 | Workflow | Calls in order | Notes |
 |---|---|---|
-| **Record purchase** | Purchasing.CreatePurchase → Finance.EstablishSupplierPayable → *(optional)* Finance.RecordSupplierPayment / ApplySupplierAdvance / SettleFromExpenseAdvance | The payable is always created with the purchase, even without payment (A-PUR-09). Paid now is part of the same transaction (A-PUR-07) |
-| **Correct purchase amount** | Purchasing.CorrectPurchase → Finance.AdjustSupplierPayable | Adjustment cannot leave settled amount above the payable unless an explicit supplier-credit treatment is chosen |
+| **Record purchase** | Purchasing.CreatePurchase → Finance.EstablishSupplierPayable. M5 may later add Finance.RecordSupplierPayment / ApplySupplierAdvance / SettleFromExpenseAdvance in that same command | B1 creates the purchase and the payable together and records no payment (A-PUR-09, A-PUR-24). Paid now stays M5 (A-PUR-07). Design: `modules/purchasing.md` |
+| **Correct purchase amount** | Purchasing.CorrectPurchase → Finance.AdjustSupplierPayable | The original purchase stays (A-PUR-25). The payable adjustment is the change in supplier total. A correction that would reduce actual cost below existing allocations is Q-46 and is not implemented. Settled amount above the payable remains an explicit supplier-credit choice for M5 |
 | **Agree order price** (manual) | Work.RecordAgreedPrice → Finance.EstablishOrAdjustReceivable → *(from M4, if reduced below allocated)* Finance excess treatment (§8.4) | Standalone orders only. Director only (A-PRC-09). Lock plan and checks: §8.8 |
 | **Accept calculation as agreed price** | Calculation query (read result, no write) → Work.RecordAgreedPrice (source = result id) → Finance.EstablishOrAdjustReceivable | The calculation result is not modified |
 | **Agree project price** | Work.RecordProjectAgreedPrice → Finance.EstablishOrAdjustReceivable (project) | Exact rule depends on Q-07 (§8.5) |
@@ -261,7 +263,7 @@ Lock-acquisition order is separate from business-operation order (P-37). A comma
    - Access: director advisory lock (transaction-scoped).
    - Work: reference sequence → project → order.
    - Calculation: template → version (publish only).
-   - Purchasing: purchase → purchase lines.
+   - Purchasing: supplier-price version → purchase → purchase line → cost allocation.
    - Finance: accounts → obligations → advances.
 3. **Within an entity type**, ID ascending. A transfer locks both accounts in ID order regardless of direction.
 
@@ -328,7 +330,7 @@ Names are conceptual.
 
 **Calculation** — CalculatorTemplate; TemplateVersion (Draft/Published/Retired, immutable once published, stable field ids, formulas stored with `{fieldId}` references, field classes and releases, pinned field-definition versions, the engine major it was validated with); **CalculationResult** (order, sequence, template version, engine version, inputs with provenance, output states, selected quotation-version or internal-rate-version snapshots, calculated at/by — immutable; an order may have many, and the current one is the highest sequence). Details: `modules/calculation.md`.
 
-**Purchasing** — SupplierPrice, InternalRate, Purchase (supplier, date, currency, total, row version), PurchaseLine, CostAllocation (exactly one target: order | project | overhead).
+**Purchasing** — SupplierPrice, InternalRate, Purchase (supplier, date, currency, supplier total, tax-confirmation state, actual cost; the original is immutable), PurchaseLine, PurchaseCorrection, CostAllocation (exactly one target: order | project | overhead). The B1 design is `modules/purchasing.md`. It is not implemented.
 
 **Finance** (operational sub-ledger, A-PRC-07) — MoneyAccount; Movement; TransferLink; **Obligation** (kind: customer receivable for a standalone order or a project, supplier payable for a purchase, refund due, salary due, reimbursement due, expense advance outstanding, salary advance unapplied; currency; owner reference, unique per kind and owner; cancellation treatment — `none` or `pending` with the time it was marked (A-PRC-14), resolved from M6 by adjustments); **ObligationAdjustment** (immutable; obligation, signed delta, reason, source reference — e.g. agreed-price version, purchase correction, cancellation — actor, time, idempotency key unique per actor; the obligation amount is the sum of its adjustments, and the first adjustment of a receivable is its opening amount); Allocation; Advance; CorrectionLink; BalanceCheck; SalaryPeriod. Corrections are new entries, never edits or deletions of posted ones. Supplier payables (B1), refunds due (M6), and employee balances (M7, M8) reuse Obligation and ObligationAdjustment with their own kinds.
 
@@ -402,16 +404,18 @@ Consequences to weigh: per-order revenue reporting (A, C1, C2 have it; B does no
 
 ### 8.6 Purchases and supplier payables
 
-- *Record purchase* always creates the purchase and its payable in one transaction (§4.4). If the payable cannot be created, the purchase is not saved.
-- Paid now adds a movement and its allocation to the payable in the same transaction; a failure leaves nothing.
+Approved rules: A-PUR-20…25. The mechanism is `modules/purchasing.md`. It is not implemented. Q-45…Q-48 block the checkpoints named there.
+
+- *Record purchase* creates the purchase and its payable in one transaction (§4.4). If the payable cannot be created, the purchase is not saved (A-PUR-09).
+- B1 records no payment and no warehouse movement (A-PUR-24). Paid now is M5. When M5 adds it, the movement and its allocation to the payable join that same transaction; a failure leaves nothing (A-PUR-07).
 - Later payments, advance applications and expense-advance settlements are allocations to the payable; they never add cost (A-FIN-13).
-- Correcting a purchase amount is a coordinated correction: Purchasing records the correction and Finance adjusts the payable with a linked adjustment.
+- A purchase correction appends history and a linked payable adjustment (A-PUR-25). It does not overwrite the original. Q-45 and Q-46 are open.
 
 ### 8.7 Project cost aggregation without double counting
 
 1. Every cost allocation has exactly one target (order, project, overhead), enforced by a check constraint.
 2. `project actual cost = Σ allocations to the project + Σ allocations to orders whose ProjectId = the project`, computed by query (P-15).
-3. A shared purchase line split between a child and the project is two rows with sum ≤ line total; each counted once.
+3. A purchase split between a child and the project is two allocation rows. Their amounts, plus every other allocation of that purchase, stay at or below the purchase actual cost (A-PUR-23). Each row has one target and is counted once. A line identifier on a row does not add a second cap.
 4. "Direct project cost" is only for costs belonging to no single child; rollup is never done by allocating again (A-PUR-06).
 5. Reports use the allocation as the fact grain and join outward (allocation → order → project → customer), never project → children + allocations (A-RPT-05).
 6. Customer receipts are allocated to the project receivable only (A-PRJ-02).
