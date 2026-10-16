@@ -1,6 +1,8 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.26 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.27 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+
+Revision 2.27: Q-33 is resolved as customer credit (A-PRC-20). The price-reduction guard is not in the current adjustment code. Payments are not implemented.
 
 Revision 2.26: the M4 preparation records a recommended treatment for a price reduced below allocations (P-64). It does not answer Q-33. Payments are not implemented.
 
@@ -410,11 +412,9 @@ Example: agreed 150,000, received and allocated 120,000, new agreed price 100,00
 
 1. The new version and a −50,000 receivable adjustment are recorded; the receivable becomes 100,000.
 2. Allocations now exceed the receivable by 20,000. The same transaction must record an explicit treatment of the excess — it is never left implicit, and allocations are never silently deleted.
-3. Possible treatments (the choice of which are allowed, and who decides, is **Q-33**):
-   - **Client credit**: release 20,000 of allocation back to an unapplied client advance (allocation reversal entries, linked to the price version), usable for future work of the same client.
-   - **Refund due**: create a refund-due obligation of 20,000 (A-FIN-11); the refund movement is recorded later.
-4. Until Q-33 is decided, the operation is rejected when the new price is below the allocated amount, with a clear message. Reductions that stay at or above the allocated amount work normally.
-5. The M4 preparation recommends that the Director choose one of those two treatments inside the price command (P-64). That recommendation is not approved. Q-33 stays open.
+3. Possible treatments were client credit or refund due. **A-PRC-20 resolves this as customer credit only.** Refund due waits for M6 and is not written by the price command. The releases follow A-FIN-19.
+4. Until the M4d command exists, the operation is rejected when the new price is below the allocated amount. Reductions that stay at or above the allocated amount work normally. The rejection is not in the current receivable adjustment code. It arrives with the M4b allocation schema (`modules/finance.md` §17).
+5. The M4 preparation revision approves that treatment. It does not implement it.
 
 ### 8.5 Project-level agreed pricing — option B selected (A-PRC-19)
 

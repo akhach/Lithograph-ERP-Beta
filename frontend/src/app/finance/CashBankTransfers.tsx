@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
@@ -55,6 +55,10 @@ import {
 const maximumMovement = 999_999_999_999n;
 const amountMessage = 'Enter a whole AMD amount from 1 through 999,999,999,999. Fractions are not rounded.';
 
+type DraftActivity = { dirty: boolean; locked: boolean };
+
+type DraftNavigation = { kind: 'open'; transfer: AccountTransfer } | { kind: 'record' };
+
 type CashBankTransfersProps = {
   canTransfer: boolean;
   canCorrect: boolean;
@@ -79,6 +83,39 @@ export function CashBankTransfers({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<AccountTransfer | null>(null);
   const [recording, setRecording] = useState(false);
+  const [draft, setDraft] = useState<DraftActivity>({ dirty: false, locked: false });
+  const [pendingNavigation, setPendingNavigation] = useState<DraftNavigation | null>(null);
+  const reportActivity = useCallback((next: DraftActivity) => {
+    setDraft((current) => (current.dirty === next.dirty && current.locked === next.locked ? current : next));
+  }, []);
+
+  function applyNavigation(next: DraftNavigation) {
+    setPendingNavigation(null);
+    if (next.kind === 'record') {
+      setSelected(null);
+      setRecording(true);
+      return;
+    }
+    setRecording(false);
+    setSelected(next.transfer);
+  }
+
+  function requestNavigation(next: DraftNavigation) {
+    if (draft.locked) {
+      return;
+    }
+    if (next.kind === 'record' && recording) {
+      return;
+    }
+    if (next.kind === 'open' && !recording && selected?.id === next.transfer.id) {
+      return;
+    }
+    if (draft.dirty) {
+      setPendingNavigation(next);
+      return;
+    }
+    applyNavigation(next);
+  }
 
   async function load(nextPage = page) {
     setLoading(true);
@@ -123,7 +160,7 @@ export function CashBankTransfers({
     <Box sx={{ flex: '1 1 auto', minHeight: 0, display: 'grid', gap: 2, gridTemplateColumns: { md: 'minmax(0, 1fr) 400px' }, gridTemplateRows: 'minmax(0, 1fr)', alignItems: 'stretch' }}>
       <Box data-testid="transfer-list" sx={{ display: 'grid', gap: 1.5, minWidth: 0, minHeight: 0, overflow: 'auto', alignContent: 'start' }}>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-          {canTransfer ? <Button variant="contained" onClick={() => { setSelected(null); setRecording(true); }}>Record transfer</Button> : null}
+          {canTransfer ? <Button variant="contained" disabled={draft.locked} onClick={() => requestNavigation({ kind: 'record' })}>Record transfer</Button> : null}
           {page > 1 ? <Button variant="outlined" onClick={() => void load(page - 1)}>Previous</Button> : null}
           {page * 50 < totalCount ? <Button variant="outlined" onClick={() => void load(page + 1)}>Next</Button> : null}
         </Box>
@@ -145,7 +182,7 @@ export function CashBankTransfers({
               { id: 'source', header: 'From', render: (transfer) => transfer.sourceAccountName },
               { id: 'destination', header: 'To', render: (transfer) => transfer.destinationAccountName },
               { id: 'amount', header: 'Amount', render: (transfer) => `${formatStoredDecimal(transfer.amount)} ${transfer.currency}` },
-              { id: 'open', header: 'Details', render: (transfer) => <Button size="small" onClick={() => { setRecording(false); setSelected(transfer); }}>Open</Button> },
+              { id: 'open', header: 'Details', render: (transfer) => <Button size="small" disabled={draft.locked} onClick={() => requestNavigation({ kind: 'open', transfer })}>Open</Button> },
             ]}
           />
         ) : null}
@@ -155,6 +192,7 @@ export function CashBankTransfers({
           <TransferDraftPanel
             accountClient={accountClient}
             transferClient={transferClient}
+            onActivity={reportActivity}
             onClose={() => setRecording(false)}
             onRecorded={(transfer) => {
               setRecording(false);
@@ -172,6 +210,7 @@ export function CashBankTransfers({
             accountClient={accountClient}
             transferClient={transferClient}
             correctionClient={correctionClient}
+            onActivity={reportActivity}
             onClose={() => setSelected(null)}
             onChanged={(transfer) => {
               setSelected(transfer);
@@ -181,6 +220,15 @@ export function CashBankTransfers({
           />
         ) : null}
       </Box>
+      <Dialog open={pendingNavigation !== null} onClose={() => setPendingNavigation(null)}>
+        <DialogContent>
+          <Typography>Leave this draft? Unsaved edits will be discarded.</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="outlined" onClick={() => setPendingNavigation(null)}>Stay</Button>
+          <Button variant="contained" onClick={() => { if (pendingNavigation) { applyNavigation(pendingNavigation); } }}>Leave</Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }
@@ -191,6 +239,7 @@ function TransferDetails({
   accountClient,
   transferClient,
   correctionClient,
+  onActivity,
   onClose,
   onChanged,
 }: {
@@ -199,6 +248,7 @@ function TransferDetails({
   accountClient: AccountsClient;
   transferClient: TransfersClient;
   correctionClient: CorrectionsClient;
+  onActivity: (activity: DraftActivity) => void;
   onClose: () => void;
   onChanged: (transfer: AccountTransfer) => void;
 }) {
@@ -208,6 +258,11 @@ function TransferDetails({
   const [pendingClose, setPendingClose] = useState(false);
   const current = transfer.effect !== 'voided' && transfer.correctionTargetId !== null && transfer.correctionTargetKind !== null;
   const canAct = canCorrect && current;
+
+  useEffect(() => {
+    onActivity({ dirty, locked });
+    return () => onActivity({ dirty: false, locked: false });
+  }, [dirty, locked, onActivity]);
 
   function requestClose() {
     if (locked) {
@@ -582,11 +637,13 @@ function affectedAccountNames(
 function TransferDraftPanel({
   accountClient,
   transferClient,
+  onActivity,
   onClose,
   onRecorded,
 }: {
   accountClient: AccountsClient;
   transferClient: TransfersClient;
+  onActivity: (activity: DraftActivity) => void;
   onClose: () => void;
   onRecorded: (transfer: AccountTransfer) => void;
 }) {
@@ -611,6 +668,11 @@ function TransferDraftPanel({
   const dirty = sourceId !== '' || destinationId !== '' || amount.trim() !== '' || businessOn !== '' || note.trim() !== '' || confirmed;
   const guard = useLeaveGuard(dirty && !submitting && !uncertain && !reused);
   const locked = submitting || uncertain || reused || checking;
+
+  useEffect(() => {
+    onActivity({ dirty, locked });
+    return () => onActivity({ dirty: false, locked: false });
+  }, [dirty, locked, onActivity]);
 
   useEffect(() => {
     let cancelled = false;

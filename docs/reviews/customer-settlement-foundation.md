@@ -1,8 +1,8 @@
 # Customer receipts, allocations, and settlement
 
-Status: **proposal for review**. Nothing in this packet is implemented, migrated, or approved. P-59…P-65 record the same recommendations and are not confirmed. Q-33, Q-10, and P-31 stay open.
+Status: **design revised after review `9357e2d`**. The approved behavior is `modules/finance.md` §17. Nothing in that design is implemented. Sections 3–9 and 12–13 below are the proposal that was reviewed. Where they conflict with §17, §17 wins. Dispositions are §15.
 
-Review this packet before any customer-payment implementation or migration. The reviewer can evaluate it from this file, the cited rules, and the source paths below. Calculator, purchasing, and unrelated screens are not required reading.
+Review history: this packet was written at `e9bf934` and reviewed at `9357e2d`. Q-33, the finish part of Q-10, and P-31 are now decided. The rest of Q-10 stays open.
 
 ## 1. Implemented baseline
 
@@ -28,9 +28,9 @@ M3a is the current finance slice. It corrects one recorded immediate transfer. I
 
 `EffectiveHistory.ForAccount` keeps a movement only when `RootTransferId` resolves. A receipt with no transfer id would not change the cash balance. `EconomicEntry` also requires `RootTransferId` and a counterparty account id. A receipt has no counterparty account. M4a has to extend that walk. It must not invent a fake destination account and must not store the receipt as `internal_transfer`.
 
-Repeated incoming movements can pass the per-movement cap of 999,999,999,999 and reach the lifetime ceiling. Ten maximum incoming movements from a zero opening leave 9 AMD of room. An eleventh movement above that room must be rejected. The existing unit walks stay. The payment integration suite should add one guarded host fixture of those few maximum movements. It should not post thousands of browser transactions. That fixture is not part of this preparation.
+Repeated incoming movements can pass the per-movement cap of 999,999,999,999. 10,000 × 999,999,999,999 = 9,999,999,999,990,000, which is 9,999 below 9,999,999,999,999,999. Ten maximum movements do not approach the ceiling. The domain walks stay. The later opt-in fixture is `modules/finance.md` §17.8. This preparation does not run it and does not use the browser.
 
-The remount was checked with `npx vitest run src/app/finance/CashBankPage.test.tsx` (7 passed). The new test opens a replacement draft, uses Stay, then Close and Leave, then opens a second transfer. The second record shows its own note and amount. Reason, replacement accounts, amount, date, confirmation, and the proposed-replacement sentence are empty. Clicking the other row's Open while a reason is typed does not ask Stay or Leave; the remount drops the draft. The M3a browser script was not rerun.
+The remount was first checked with a component test that proved fields do not leak. That test also showed that clicking another row's Open discarded a dirty draft without asking. That defect is fixed: Open, Record transfer, and the same Stay/Leave dialog now run before the selection changes. A clean draft does not ask. An unresolved save disables those transitions so the original key stays mounted.
 
 ## 2. Approved rules and open decisions
 
@@ -43,10 +43,10 @@ The remount was checked with `npx vitest run src/app/finance/CashBankPage.test.t
 | A correction does not itself refund money | Approved (A-FIN-08) |
 | Settlement is derived. Unavailable is never settled. Only settled plus finished work is Completed | Approved (A-SET-01, A-CMP-01, A-ORD-17, P-12, P-30) |
 | AMD whole drams; no conversion | Approved (P-44, A-PRC-15, A-FIN-06). Q-06 stays out of this path |
-| Price below amounts already allocated must be explicit. Until Q-33, reject it | Approved as the holding rule (A-PRC-04, `02` §8.4). The treatment is not chosen |
-| Cancelling a priced order keeps the receivable and marks treatment pending | Approved (A-PRC-14). The rest of Q-10 is open |
-| Settlement label versus amounts | **P-31, not approved.** It sits in §B. Silence has not confirmed it |
-| Receipt shape, authority, correction, customer match, excess treatment, cancelled-child finish | **P-59…P-65, not approved** |
+| Price below amounts already allocated | Approved (A-PRC-20, A-FIN-19). Customer credit only. Rejected until M4d. The current adjustment code does not yet reject it |
+| Cancelling a priced order keeps the receivable and marks treatment pending | Approved (A-PRC-14). New allocation to that receivable is rejected (A-FIN-22). The rest of Q-10 stays open |
+| Settlement label versus amounts, and account-view privacy | Approved (P-31, A-FIN-20) |
+| Receipt authority, one command, inactive customers, wrong-customer correction, completion warning, cancelled-child finish | Approved (A-FIN-21…A-FIN-23, A-CMP-08). Not implemented |
 
 ## 3. What moves money
 
@@ -134,22 +134,13 @@ Do not inherit `finance.transfer_between_accounts`.
 
 The two new codes would be delegable. Catalog sync would grant them to the Director role only. No other employee receives them. Correction stays a protected Director action, as M3a did, with no new delegable correction code.
 
-## 10. Q-33 recommendation
+## 10. Q-33 — superseded
 
-Example: agreed 150,000, allocated 120,000, new agreed price 100,000. Excess is 20,000.
+A-PRC-20 and A-FIN-19 replace this section. The excess is customer credit for the same customer. Refund due is not created. The 20,000 example is in `modules/finance.md` §17.6.
 
-The Director making the price change chooses one treatment in that command. A clerk cannot.
+## 11. Q-10 finish — superseded
 
-| Choice | Meaning | Atomic writes | Settlement |
-|---|---|---|---|
-| Customer credit | The customer still has 20,000 available for later work of the same customer. It is not money to hand back | Price version 100,000; receivable adjustment −50,000; allocation reversal of 20,000 back to that receipt. No movement | The 100,000 can be fully allocated. Settled is possible when work is finished |
-| Refund due | 20,000 is owed back and cannot be reused as an advance | Same price version and adjustment; release 20,000 from the receivable; open one refund-due obligation of 20,000. No outgoing movement | Outstanding until the refund-due is closed. Work does not become Completed |
-
-Both treatments are not applied to the same excess. A failure leaves the old price, the old receivable, and the old allocations. Until Q-33 is answered, this command stays rejected. A reduction that remains at or above the allocated amount needs no excess treatment.
-
-## 11. Q-10 minimum
-
-The settlement question is only whether a cancelled child blocks project completion. The recommendation (P-65) is no: the project can be finished when every non-cancelled child is finished. Cancellation charges, write-downs, and refunds stay in M6. `FinishProjectAsync` currently rejects any cancelled child. M4 does not change that method. A settled project with a cancelled child therefore still cannot be marked work-finished until P-65 is approved. Its settlement state can still be shown.
+A-CMP-08 replaces this section. Explicit finish is allowed when every non-cancelled child is finished. `FinishProjectAsync` changes in M4c. Charges and refunds stay open.
 
 ## 12. Acceptance scenarios
 
@@ -158,7 +149,7 @@ The settlement question is only whether a cancelled child blocks project complet
 3. One 80,000 receipt split 50,000 and 30,000 across two obligations of the same customer. One movement.
 4. Allocate 50,000 of an 80,000 receipt. The 30,000 remainder stays an explicit advance.
 5. A project receipt is allocated to the project obligation only. Child orders have no payment endpoint and stay `not_applicable`.
-6. Agreed 150,000, allocated 120,000, reduce to 100,000: rejected until Q-33. If P-64 is later approved, the 20,000 is either credit or refund due, and no allocation disappears silently.
+6. Agreed 150,000, allocated 120,000, reduce to 100,000: rejected until M4d. M4d releases 20,000 as customer credit and does not create refund due.
 7. The same receipt key and payload create one incoming. A changed payload returns 422.
 8. Two concurrent allocations of the last remainder: one commits; the other is rejected. Neither receipt nor obligation is over-allocated.
 9. Correcting an allocated receipt is `finance.correct_customer_receipt`, not an M3a transfer void. The incoming and the allocations roll back together.
@@ -177,4 +168,26 @@ The settlement question is only whether a cancelled child blocks project complet
 
 ## 14. Stopping point
 
-Do not implement payments from this packet. Do not start supplier payments, refunds, fees, in-transit transfers, salaries, employee settlements, or reconciliation. The next step is the Opus review.
+Do not implement payments from this packet. The next implementation checkpoint is M4a, after this revision. No second Opus review was requested.
+
+## 15. Disposition of the Opus findings
+
+The review at `9357e2d` is unchanged. These dispositions point at the revised design.
+
+| Finding | Disposition |
+|---|---|
+| H1 Effective history ignores non-transfer movements | Addressed in design. M4a widens every balance consumer and throws on an unknown purpose (§17.2). |
+| H2 No code rejects a price below allocations | Addressed in design. The guard and the adjustment trigger arrive with the M4b allocation schema, not before, and are not described as already implemented (§17.6). |
+| H3 Parameterless settlement reader | Addressed in design. M4c joins a per-owner SQL expression at the listed Work queries. It is not a class swap (§17.7). |
+| H4 Refund due can double the excess | Addressed by decision. M4 creates customer credit only. Refund due is M6 and is not written here (A-PRC-20). |
+| H5 Deferred sums allow write skew | Addressed in design. Deferred triggers take row locks on the receipt and the obligation before summing (§17.4). |
+| M1 Customer not stored on the obligation | Addressed in design. M4b stores the company or personal-contact pair and backfills it in the allocation migration (§17.3). |
+| M2 Replacement facts only on the correction | Addressed in design. A replacement is a new receipt row. A superseded receipt has zero net allocation (§17.3). |
+| M3 Two calls from the order screen | Addressed in design. One command carries the first allocations. Recovery returns both (A-FIN-22). M4b. |
+| M4 Permission contradiction and history leak | Addressed in design. Recording needs both views. Account history shows "Customer receipt" only (A-FIN-20, A-FIN-21). |
+| M5 Receipt lock after the obligation | Addressed in design. Receipt sits between Account and Obligation. M4d locks receipts before the obligation and retries if the set grew (§17.4). |
+| M6 Allocation to a pending cancellation | Addressed by decision. New allocations are rejected. The receipt may stay unapplied (A-FIN-22). M4b. |
+| M7 Settled project with a cancelled child | Addressed in design. M4c applies A-CMP-08. Until then the finish command stays as it is. A settled unfinished project leaves Awaiting payment under A-ORD-16 and remains on the project list. |
+| L1 Ten-movement ceiling arithmetic | Addressed. The gap is 9,999 after 10,000 maximum transfers. The fixture is specified and was not run (§17.8). |
+| L2 Correction can un-complete work | Addressed by decision. Warn and require confirmation. Keep the finished mark. Do not reopen production (A-FIN-23). M4b. |
+| Dirty-draft navigation | Fixed in `CashBankTransfers.tsx`. Stay keeps the draft. Leave performs the transition. An unresolved save disables the transition. Separate from the financial design. |

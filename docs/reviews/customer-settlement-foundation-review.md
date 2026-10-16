@@ -1,5 +1,7 @@
 # Review — customer receipts, allocations, and settlement
 
+Dispositions of the findings below are in `docs/reviews/customer-settlement-foundation.md` §15 and `docs/spec/modules/finance.md` §17. This report is otherwise unchanged.
+
 Reviewed: `docs/reviews/customer-settlement-foundation.md` at commit `e9bf934`, with `docs/spec/modules/finance.md` §17, P-31 and P-59…P-65 in `03_DECISION_REGISTER.md`, `02` §8.4 and §9, and the M4a–M4d entries in `04_IMPLEMENTATION_PLAN.md`.
 
 Method: source and design review only. No tests, migrations, or database commands were run for this review. "Confirmed" means the cited source lines were read. "Design" marks a gap that depends on how M4 is built.

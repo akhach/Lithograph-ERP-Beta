@@ -399,10 +399,119 @@ describe('cash and bank accounts', () => {
 
     await user.type(within(panel).getByLabelText('Reason'), 'Should not follow');
     await user.click(screen.getAllByRole('button', { name: 'Open' })[0]);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toHaveTextContent('Leave this draft? Unsaved edits will be discarded.');
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(within(panel).getByText('Note Bank top-up')).toBeInTheDocument();
+    expect(within(panel).getByLabelText('Reason')).toHaveValue('Should not follow');
+    await user.click(screen.getAllByRole('button', { name: 'Open' })[0]);
+    await user.click(screen.getByRole('button', { name: 'Leave' }));
     expect(within(panel).getByText('Note Petty cash')).toBeInTheDocument();
     expect(within(panel).queryByLabelText('Reason')).not.toBeInTheDocument();
     expect(within(panel).queryByText('Should not follow')).not.toBeInTheDocument();
+  });
+
+  it('asks before a correction draft is replaced by another record or a new transfer', async () => {
+    const user = userEvent.setup();
+    const bank: Account = { ...account, id: 'account-2', name: 'City bank', kind: 'bank', balance: '0' };
+    const otherTransfer: AccountTransfer = {
+      ...recordedTransfer,
+      id: 'transfer-2',
+      amount: '2500',
+      note: 'Bank top-up',
+      correctionTargetId: 'transfer-2',
+    };
+    const director: CurrentUser = {
+      id: 'user-4',
+      username: 'director',
+      roles: ['Director'],
+      permissions: [viewAccountsPermission, transferBetweenAccountsPermission],
+    };
+    renderPage(director, clientOf([account, bank]), transfersOf([recordedTransfer, otherTransfer]));
+
+    await user.click(await screen.findByRole('tab', { name: 'Transactions' }));
+    await user.click(screen.getAllByRole('button', { name: 'Open' })[0]);
+    const panel = screen.getByTestId('transfer-panel');
+    await user.click(within(panel).getByRole('button', { name: 'Replace with corrected facts' }));
+    await user.click(screen.getAllByRole('button', { name: 'Open' })[1]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(panel).getByText('Note Bank top-up')).toBeInTheDocument();
+
+    await user.click(within(panel).getByRole('button', { name: 'Replace with corrected facts' }));
+    await user.type(within(panel).getByLabelText('Reason'), 'Wrong cash box');
+    await user.type(within(panel).getByLabelText('Replacement amount'), '4000');
+    await user.click(screen.getByRole('button', { name: 'Record transfer' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Leave this draft? Unsaved edits will be discarded.');
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(within(panel).getByText('Note Bank top-up')).toBeInTheDocument();
+    expect(within(panel).getByLabelText('Reason')).toHaveValue('Wrong cash box');
+    expect(within(panel).getByLabelText('Replacement amount')).toHaveValue('4000');
+    expect(screen.queryByRole('heading', { name: 'Record transfer' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Record transfer' }));
+    await user.click(screen.getByRole('button', { name: 'Leave' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'Record transfer' })).toBeInTheDocument();
+    expect(within(panel).getByLabelText('Amount')).toHaveValue('');
+    expect(within(panel).queryByLabelText('Reason')).not.toBeInTheDocument();
+  });
+
+  it('asks before a new transfer draft is left and keeps an unresolved transfer in place', async () => {
+    const user = userEvent.setup();
+    const create = vi.fn();
+    const bank: Account = { ...account, id: 'account-2', name: 'City bank', kind: 'bank', balance: '0' };
+    const mover: CurrentUser = {
+      id: 'user-3',
+      username: 'mover',
+      roles: ['Mover'],
+      permissions: [viewAccountsPermission, transferBetweenAccountsPermission],
+    };
+    renderPage(mover, clientOf([account, bank]), transfersOf([recordedTransfer], create));
+
+    await user.click(await screen.findByRole('tab', { name: 'Transactions' }));
+    await user.click(screen.getByRole('button', { name: 'Record transfer' }));
+    const panel = screen.getByTestId('transfer-panel');
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Transfer' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Record transfer' }));
+    await user.type(within(panel).getByLabelText('Amount'), '1000');
+    await user.type(within(panel).getByLabelText('Note'), 'Petty cash');
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Leave this draft? Unsaved edits will be discarded.');
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(within(panel).getByLabelText('Amount')).toHaveValue('1000');
+    expect(within(panel).getByLabelText('Note')).toHaveValue('Petty cash');
+    expect(screen.queryByRole('heading', { name: 'Transfer' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    await user.click(screen.getByRole('button', { name: 'Leave' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(within(panel).getByText('Note Petty cash')).toBeInTheDocument();
+    expect(within(panel).queryByLabelText('Amount')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Record transfer' }));
+    await user.click(within(panel).getByLabelText('Source account'));
+    await user.click(await screen.findByRole('option', { name: 'Desk cash' }));
+    await user.click(within(panel).getByLabelText('Destination account'));
+    await user.click(await screen.findByRole('option', { name: 'City bank' }));
+    await user.type(within(panel).getByLabelText('Amount'), '1000');
+    await user.type(within(panel).getByLabelText('Business date'), '2026-10-16');
+    await user.click(within(panel).getByRole('checkbox', { name: transferDeclaration }));
+    create.mockRejectedValueOnce(new ApiRequestError(500, 'INTERNAL_ERROR', 'failed'));
+    await user.click(within(panel).getByRole('button', { name: 'Record transfer' }));
+    expect(await screen.findByText(/may still be saving/)).toBeInTheDocument();
+    const firstKey = create.mock.calls[0][1] as string;
+    expect(screen.getByRole('button', { name: 'Open' })).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: 'Record transfer' })[0]).toBeDisabled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    create.mockRejectedValueOnce(new ApiRequestError(500, 'INTERNAL_ERROR', 'failed'));
+    await user.click(screen.getByRole('button', { name: 'Retry the original transfer' }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    expect(create.mock.calls[1][1]).toBe(firstKey);
   });
 });
 
