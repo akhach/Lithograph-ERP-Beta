@@ -4,6 +4,39 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Lithograph.Infrastructure.Persistence.Configurations;
 
+public sealed class MoneyAccountConfiguration : IEntityTypeConfiguration<MoneyAccount>
+{
+    public void Configure(EntityTypeBuilder<MoneyAccount> entity)
+    {
+        entity.ToTable("accounts", LithographSchema.Finance, table =>
+        {
+            table.HasTrigger("finance_accounts_seal");
+            table.HasCheckConstraint("finance_accounts_kind_ck", "kind IN ('cash', 'bank')");
+            table.HasCheckConstraint("finance_accounts_currency_ck", "currency = 'AMD'");
+            table.HasCheckConstraint(
+                "finance_accounts_opening_amount_ck",
+                "opening_amount = trunc(opening_amount) AND opening_amount BETWEEN 0 AND 999999999999");
+            table.HasCheckConstraint("finance_accounts_name_ck", "char_length(name) BETWEEN 1 AND 200");
+        });
+        entity.HasKey(account => account.Id);
+        entity.Property(account => account.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(account => account.Name).HasColumnName("name").HasMaxLength(AccountRules.NameMax).IsRequired();
+        entity.Property(account => account.Kind).HasColumnName("kind").HasMaxLength(20).IsRequired();
+        entity.Property(account => account.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
+        entity.Property(account => account.OpeningAmount).HasColumnName("opening_amount").HasColumnType("numeric(18,2)");
+        entity.Property(account => account.OpeningOn).HasColumnName("opening_on").HasColumnType("date");
+        entity.Property(account => account.ResponsibleEmployeeId).HasColumnName("responsible_employee_id");
+        entity.Property(account => account.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(account => account.IdempotencyKey).HasColumnName("idempotency_key");
+        entity.Property(account => account.RecordedAt).HasColumnName("recorded_at");
+        entity.HasIndex(account => new { account.ActorUserId, account.IdempotencyKey })
+            .IsUnique()
+            .HasDatabaseName("finance_accounts_actor_key_uq");
+        entity.HasIndex(account => account.ResponsibleEmployeeId)
+            .HasDatabaseName("finance_accounts_responsible_employee_id_idx");
+    }
+}
+
 public sealed class ObligationConfiguration : IEntityTypeConfiguration<Obligation>
 {
     public void Configure(EntityTypeBuilder<Obligation> entity)

@@ -1,8 +1,10 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.20 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.21 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
 
-Revision 2.20: M1 accounts and movements are proposed in `modules/finance.md` and §8.9. P-44…P-49 are not approved. Payments are not implemented.
+Revision 2.21: M1a accounts and opening amounts are implemented (`modules/finance.md`, §8.9). P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. Movement posting is not implemented. P-48 is not approved. Payments are not implemented.
+
+Revision 2.20: M1 accounts and movements were proposed in `modules/finance.md` and §8.9. P-44…P-49 were not approved at that revision. Payments are not implemented.
 
 Revision 2.19: an order estimated-cost card may read one designated saved output (A-CAL-24). It does not evaluate again or convert currency. A project estimate stays not derived. Payments are not implemented.
 
@@ -282,7 +284,7 @@ Lock-acquisition order is separate from business-operation order (P-37). A comma
    - Work: reference sequence → project → order.
    - Calculation: template → version (publish only).
    - Purchasing: supplier-price version → purchase → purchase line → cost allocation.
-   - Finance: accounts → obligations → advances. The M1 proposal locks one account and no obligation (`modules/finance.md`). That lock is not implemented.
+   - Finance: accounts → obligations → advances. M1a locks one new account and no obligation (`modules/finance.md`). Movement posting is not implemented.
 3. **Within an entity type**, ID ascending. A transfer locks both accounts in ID order regardless of direction.
 
 S1 uses one plan for every workflow that touches an order or its receivable: a child order locks its project and then the order; a standalone order locks the order; an approval or cancellation then locks the Finance receivable. Finish, reopen, move, and save take the Work locks as well, because those commands increment the order version. Taking the order lock only inside approval would not wait for a save that never takes it.
@@ -350,7 +352,7 @@ Names are conceptual.
 
 **Purchasing** — SupplierPrice, InternalRate, Purchase (supplier, date, currency, supplier total, tax-confirmation state, actual cost; the original is immutable), PurchaseLine, PurchaseCorrection, CostAllocation (exactly one target: order | project | overhead). The B1 design is `modules/purchasing.md`. B1a implements Purchase and PurchaseLine. PurchaseCorrection and CostAllocation are not implemented.
 
-**Finance** (operational sub-ledger, A-PRC-07) — **Obligation** (kind: customer receivable for a standalone order or a project, supplier payable for a purchase, refund due, salary due, reimbursement due, expense advance outstanding, salary advance unapplied; currency; owner reference, unique per kind and owner; cancellation treatment — `none` or `pending` with the time it was marked (A-PRC-14), resolved from M6 by adjustments); **ObligationAdjustment** (immutable; obligation, signed delta, reason, source reference — e.g. agreed-price version, purchase correction, cancellation — actor, time, idempotency key unique per actor; the obligation amount is the sum of its adjustments, and the first adjustment of a receivable is its opening amount). Customer receivables and supplier payables are implemented. MoneyAccount and Movement are proposed for M1 in `modules/finance.md` and are not implemented. TransferLink, Allocation, Advance, CorrectionLink, BalanceCheck, and SalaryPeriod remain conceptual. Corrections are new entries, never edits or deletions of posted ones. Supplier payables (B1), refunds due (M6), and employee balances (M7, M8) reuse Obligation and ObligationAdjustment with their own kinds.
+**Finance** (operational sub-ledger, A-PRC-07) — **Obligation** (kind: customer receivable for a standalone order or a project, supplier payable for a purchase, refund due, salary due, reimbursement due, expense advance outstanding, salary advance unapplied; currency; owner reference, unique per kind and owner; cancellation treatment — `none` or `pending` with the time it was marked (A-PRC-14), resolved from M6 by adjustments); **ObligationAdjustment** (immutable; obligation, signed delta, reason, source reference — e.g. agreed-price version, purchase correction, cancellation — actor, time, idempotency key unique per actor; the obligation amount is the sum of its adjustments, and the first adjustment of a receivable is its opening amount). Customer receivables and supplier payables are implemented. MoneyAccount and its opening amount are implemented for M1a. Movement is documented for a later slice and is not implemented. TransferLink, Allocation, Advance, CorrectionLink, BalanceCheck, and SalaryPeriod remain conceptual. Corrections are new entries, never edits or deletions of posted ones. Supplier payables (B1), refunds due (M6), and employee balances (M7, M8) reuse Obligation and ObligationAdjustment with their own kinds.
 
 **Reporting** — ReportTemplate (source, fields, labels, filters, runtime filters, grouping, sorting, totals, layout, access, version).
 
@@ -470,9 +472,9 @@ A failure at any step rolls back the version, the receivable and the adjustment 
 
 **Later slices reuse this.** C7 calls the same workflow with source `calculation`. S2 uses a project owner and the project lock. M4 adds allocations against the same obligation; remaining = Σ adjustments − Σ allocations; a reduction below the allocated amount is rejected until Q-33. B1 creates supplier payables as another obligation kind. M6 resolves pending cancellation treatment with adjustments and refund-due obligations per Q-10. Employee balances (M7, M8) are further obligation kinds and never net against each other (A-FIN-14). Lifting the AMD-only check is a reviewed migration plus Q-06 for any cross-currency total.
 
-### 8.9 M1 accounts and movements (proposal)
+### 8.9 M1 accounts and opening amounts
 
-The proposal is `modules/finance.md`. It is not approved. M1 uses the same runner, financial idempotency, and advisory-lock helper. An account opening amount is not an obligation adjustment and is not revenue (A-FIN-03). A movement does not settle an obligation. Reads of balances, history, and the same-currency total use one repeatable-read snapshot. The amount limits, the non-negative floor, the date walk, the permissions, and the manual purposes are P-44…P-48. Q-49 and Q-50 stay open.
+M1a is `modules/finance.md`. It uses the same runner, financial idempotency, and advisory-lock helper. An account opening amount is not an obligation adjustment, not a movement, and not revenue (A-FIN-03). The M1a balance is that opening amount. Reads of accounts and the AMD total use one repeatable-read snapshot. The amount limits, the non-negative floor, the date order, and the view and management permissions are P-44, P-45, P-46, and P-47. Movement posting, the backdated balance walk, and P-48 are not implemented. Q-20, Q-25, and Q-32 stay open except for the portions those approvals name.
 
 ---
 
@@ -538,7 +540,7 @@ Agreed price versus receivable (P-36): the agreed price is a `selling_price` fie
 
 The `estimated_cost` row remains a visibility class (A-CAL-20). A separate template designation names at most one calculated number as the total estimated cost (A-CAL-24). The order card returns that saved value only to `costs.view_estimated`. A project card stays not derived. An order or project `actual_cost` is the allocation total in §8.7, not the purchase total and not the payable. `calculation.use`, `sales.view_selling_price`, `purchasing.view_supplier_prices`, and `costs.view_actual` do not grant estimated-cost visibility.
 
-"Calculate" (A-ACC-06) is the action permission `calculation.use`. Creating or revising a supplier quotation or internal rate is the action permission `purchasing.manage_supplier_prices`. It does not replace the `supplier_price` view class, and catalog synchronization adds it only to the Director role. Approving or changing a price is Director-only (A-PRC-09). It is checked as membership of the protected Director role, not as a reusable-role permission; `sales.agree_price` is a Director-only catalog code that role administration refuses to add to other roles (P-35). M1 account actions are the unapproved recommendation P-47. `finance.view_accounts` already names the `account_money` class and is not enforced. The proposed management and posting codes are not in the catalog.
+"Calculate" (A-ACC-06) is the action permission `calculation.use`. Creating or revising a supplier quotation or internal rate is the action permission `purchasing.manage_supplier_prices`. It does not replace the `supplier_price` view class, and catalog synchronization adds it only to the Director role. Approving or changing a price is Director-only (A-PRC-09). It is checked as membership of the protected Director role, not as a reusable-role permission; `sales.agree_price` is a Director-only catalog code that role administration refuses to add to other roles (P-35). M1a enforces `finance.view_accounts` for the `account_money` class and `finance.manage_accounts` for account creation (P-47). `finance.post_account_movements` is documented for a later posting slice and is not in the catalog.
 
 ### 10.2 Enforcement points
 

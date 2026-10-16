@@ -210,6 +210,8 @@ public static class AdvisoryLockKeys
 
     public const int CalculationTemplate = 1_800_001;
 
+    public const int FinanceAccount = 2_000_001;
+
     public const int FinanceObligation = 2_000_002;
 
     public const int PurchasingPurchase = 1_900_003;
@@ -289,6 +291,12 @@ public static class CalculationAdvisoryLocks
 
 public static class FinanceAdvisoryLocks
 {
+    public static AdvisoryLock Account(Guid accountId)
+    {
+        var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.FinanceAccount, accountId);
+        return new AdvisoryLock(ModuleRank.Finance, FinanceEntityOrder.Account, keys.Key1, keys.Key2);
+    }
+
     public static AdvisoryLock Receivable(Guid orderId)
     {
         var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.FinanceObligation, orderId);

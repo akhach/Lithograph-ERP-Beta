@@ -1,0 +1,417 @@
+import { useEffect, useRef, useState } from 'react';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import MenuItem from '@mui/material/MenuItem';
+import Tab from '@mui/material/Tab';
+import Tabs from '@mui/material/Tabs';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import { ApiRequestError, failureMessage, type CurrentUser } from '../api/client';
+import { employeesClient, viewEmployeesPermission, type Employee } from '../people/employeesClient';
+import { DetailsActionPanel } from '../../shared/panel/DetailsActionPanel';
+import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
+import { EmptyState, ErrorState, LoadingState } from '../../shared/states/AsyncStates';
+import { DataTable } from '../../shared/table/DataTable';
+import { tokens } from '../../theme/tokens';
+import { useLeaveGuard } from '../work/useLeaveGuard';
+import { isWholeAmd } from '../purchasing/decimalText';
+import {
+  accountsClient,
+  manageAccountsPermission,
+  viewAccountsPermission,
+  type Account,
+  type AccountDraft,
+  type AccountsClient,
+} from './accountClient';
+import {
+  accountNotRecordedMessage,
+  checkAccountLabel,
+  classifyAccountFailure,
+  reusedMissingMessage,
+  reusedUncheckedMessage,
+  savingAccountLabel,
+  uncertainAccountMessage,
+  uncertainUncheckedMessage,
+} from './accountRecovery';
+
+const maximumOpening = 999_999_999_999n;
+const openingMessage = 'Enter a whole AMD opening amount from 0 through 999,999,999,999. Fractions are not rounded.';
+
+type CashBankPageProps = {
+  user: CurrentUser;
+  client?: AccountsClient;
+  loadEmployees?: () => Promise<Employee[]>;
+};
+
+function loadAllEmployees() {
+  return employeesClient.list({ search: '', status: 'all' });
+}
+
+export function CashBankPage({ user, client = accountsClient, loadEmployees = loadAllEmployees }: CashBankPageProps) {
+  const canView = user.permissions.includes(viewAccountsPermission);
+  const canManage = canView && user.permissions.includes(manageAccountsPermission);
+  const canNameEmployee = user.permissions.includes(viewEmployeesPermission);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [total, setTotal] = useState('0');
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(canView);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Account | null>(null);
+  const [creating, setCreating] = useState(false);
+
+  async function load(term = search) {
+    if (!canView) {
+      return;
+    }
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const page = await client.list(term);
+      setAccounts(page.accounts);
+      setTotal(page.balanceTotal);
+    } catch (error) {
+      setLoadError(failureMessage(error));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!canView) {
+      return undefined;
+    }
+    let cancelled = false;
+    void client.list('').then(
+      (page) => {
+        if (!cancelled) {
+          setAccounts(page.accounts);
+          setTotal(page.balanceTotal);
+          setLoadError(null);
+          setLoading(false);
+        }
+      },
+      (error: unknown) => {
+        if (!cancelled) {
+          setLoadError(failureMessage(error));
+          setLoading(false);
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [canView, client]);
+
+  return (
+    <Box sx={{ p: 2, display: 'grid', gap: 2 }}>
+      <Typography component="h1" sx={{ fontSize: 24, fontWeight: 700 }}>Cash & Bank</Typography>
+      <Tabs value="accounts" aria-label="Cash and bank">
+        <Tab value="accounts" label="Accounts" />
+        <Tab value="transactions" label="Transactions" disabled />
+        <Tab value="employees" label="Employees" disabled />
+      </Tabs>
+      <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
+        Transactions and employee settlements are not available.
+      </Typography>
+      {!canView ? <EmptyState title="You do not have permission to view accounts." /> : null}
+      {canView ? (
+        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { md: 'minmax(0, 1fr) 400px' }, alignItems: 'start' }}>
+          <Box data-testid="account-list" sx={{ display: 'grid', gap: 1.5, minWidth: 0 }}>
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
+              <TextField
+                label="Search accounts"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                size="small"
+                sx={{ minWidth: 220 }}
+              />
+              <Button variant="outlined" onClick={() => void load(search)}>Search</Button>
+              {canManage ? <Button variant="contained" onClick={() => { setSelected(null); setCreating(true); }}>Add account</Button> : null}
+            </Box>
+            <Typography sx={{ fontSize: tokens.size.body }}>AMD balance {formatStoredDecimal(total)}</Typography>
+            {loading ? <LoadingState label="Loading accounts" /> : null}
+            {loadError ? <ErrorState title="Accounts could not be loaded" detail={loadError} onRetry={() => void load(search)} /> : null}
+            {!loading && !loadError && accounts.length === 0 ? <EmptyState title="No accounts yet." detail="An opening amount is the balance at the start of the opening date. It is not a payment." /> : null}
+            {!loading && !loadError && accounts.length > 0 ? (
+              <DataTable
+                rows={accounts}
+                getRowKey={(account) => account.id}
+                emptyTitle="No accounts yet."
+                columns={[
+                  { id: 'kind', header: 'Kind', render: (account) => <KindLabel kind={account.kind} /> },
+                  { id: 'name', header: 'Account', render: (account) => account.name },
+                  { id: 'balance', header: 'Balance', render: (account) => `${formatStoredDecimal(account.balance)} AMD` },
+                  { id: 'opening', header: 'Opening', render: (account) => `${account.openingOn} · ${formatStoredDecimal(account.openingAmount)} AMD` },
+                  ...(canNameEmployee ? [{ id: 'employee', header: 'Responsible', render: (account: Account) => account.responsibleEmployee?.fullName ?? 'None' }] : []),
+                  { id: 'open', header: 'Details', render: (account) => <Button size="small" onClick={() => { setCreating(false); setSelected(account); }}>Open</Button> },
+                ]}
+              />
+            ) : null}
+          </Box>
+          <Box data-testid="account-panel" sx={{ minWidth: 0 }}>
+            {creating && canManage ? (
+              <AccountDraftPanel
+                canNameEmployee={canNameEmployee}
+                loadEmployees={loadEmployees}
+                client={client}
+                onClose={() => setCreating(false)}
+                onCreated={(account) => {
+                  setCreating(false);
+                  setSelected(account);
+                  void load(search);
+                }}
+              />
+            ) : null}
+            {selected && !creating ? <AccountDetails account={selected} canNameEmployee={canNameEmployee} onClose={() => setSelected(null)} /> : null}
+          </Box>
+        </Box>
+      ) : null}
+    </Box>
+  );
+}
+
+function AccountDetails({ account, canNameEmployee, onClose }: { account: Account; canNameEmployee: boolean; onClose: () => void }) {
+  return (
+    <DetailsActionPanel
+      title={account.name}
+      actions={<Button variant="outlined" onClick={onClose}>Close</Button>}
+    >
+      <Box sx={{ display: 'grid', gap: 1 }}>
+        <KindLabel kind={account.kind} />
+        <Typography sx={{ fontSize: tokens.size.body }}>Balance {formatStoredDecimal(account.balance)} AMD</Typography>
+        <Typography sx={{ fontSize: tokens.size.body }}>Opening date {account.openingOn}</Typography>
+        <Typography sx={{ fontSize: tokens.size.body }}>Opening amount {formatStoredDecimal(account.openingAmount)} AMD</Typography>
+        <Typography sx={{ fontSize: tokens.size.body }}>
+          {canNameEmployee ? `Responsible employee ${account.responsibleEmployee?.fullName ?? 'None'}` : 'Responsible employee is hidden.'}
+        </Typography>
+        <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
+          The opening amount is the balance at the start of this date. It is not a payment or revenue.
+        </Typography>
+      </Box>
+    </DetailsActionPanel>
+  );
+}
+
+function AccountDraftPanel({
+  canNameEmployee,
+  loadEmployees,
+  client,
+  onClose,
+  onCreated,
+}: {
+  canNameEmployee: boolean;
+  loadEmployees: () => Promise<Employee[]>;
+  client: AccountsClient;
+  onClose: () => void;
+  onCreated: (account: Account) => void;
+}) {
+  const keyRef = useRef(crypto.randomUUID());
+  const pending = useRef<AccountDraft | null>(null);
+  const inflight = useRef(false);
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState('');
+  const [amount, setAmount] = useState('');
+  const [openingOn, setOpeningOn] = useState('');
+  const [employeeId, setEmployeeId] = useState('');
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const [reused, setReused] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [cancelAsked, setCancelAsked] = useState(false);
+  const dirty = name.trim() !== '' || kind !== '' || amount.trim() !== '' || openingOn !== '' || employeeId !== '';
+  const guard = useLeaveGuard(dirty && !submitting && !uncertain && !reused);
+  const locked = submitting || uncertain || reused || checking;
+
+  useEffect(() => {
+    if (!canNameEmployee) {
+      return;
+    }
+    void loadEmployees().then(setEmployees).catch(() => setEmployees([]));
+  }, [canNameEmployee, loadEmployees]);
+
+  function discard() {
+    pending.current = null;
+    onClose();
+  }
+
+  function build(): AccountDraft | null {
+    const next: Record<string, string> = {};
+    const trimmed = name.trim();
+    if (trimmed.length < 1 || trimmed.length > 200) {
+      next.name = 'Enter an account name up to 200 characters.';
+    }
+    if (kind !== 'cash' && kind !== 'bank') {
+      next.kind = 'Choose cash or bank.';
+    }
+    if (!openingInRange(amount)) {
+      next.openingAmount = openingMessage;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(openingOn)) {
+      next.openingOn = 'Enter the opening date.';
+    }
+    setFields(next);
+    if (Object.keys(next).length > 0) {
+      return null;
+    }
+    return {
+      name: trimmed,
+      kind,
+      currency: 'AMD',
+      openingAmount: amount.trim(),
+      openingOn,
+      responsibleEmployeeId: employeeId === '' ? null : employeeId,
+    };
+  }
+
+  async function save() {
+    if (inflight.current || checking || reused) {
+      return;
+    }
+    const draft = pending.current ?? build();
+    if (!draft) {
+      return;
+    }
+    inflight.current = true;
+    pending.current = draft;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const created = await client.create(draft, keyRef.current);
+      pending.current = null;
+      onCreated(created);
+    } catch (caught) {
+      const failure = classifyAccountFailure(caught);
+      if (failure === 'uncertain') {
+        setUncertain(true);
+        setError(uncertainAccountMessage);
+        return;
+      }
+      if (failure === 'reused') {
+        setReused(true);
+        setUncertain(false);
+        await lookup(true);
+        return;
+      }
+      pending.current = null;
+      setUncertain(false);
+      setFields(fieldErrors(caught));
+      setError(failureMessage(caught));
+    } finally {
+      inflight.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  async function lookup(fromReused: boolean) {
+    setChecking(true);
+    setError(null);
+    try {
+      const created = await client.resolve(keyRef.current);
+      pending.current = null;
+      onCreated(created);
+    } catch (caught) {
+      const failure = classifyAccountFailure(caught);
+      if (failure === 'reused' || (caught instanceof ApiRequestError && caught.status === 404)) {
+        setError(fromReused ? reusedMissingMessage : accountNotRecordedMessage);
+        return;
+      }
+      setError(fromReused ? reusedUncheckedMessage : uncertainUncheckedMessage);
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  return (
+    <DetailsActionPanel
+      title="New account"
+      actions={<Button variant="outlined" disabled={locked} onClick={() => { if (dirty) { setCancelAsked(true); } else { discard(); } }}>Cancel</Button>}
+    >
+      <Box sx={{ display: 'grid', gap: 1.5 }}>
+        <TextField label="Account name" value={name} disabled={locked} error={Boolean(fields.name)} helperText={fields.name} onChange={(event) => setName(event.target.value)} />
+        <TextField select label="Kind" value={kind} disabled={locked} error={Boolean(fields.kind)} helperText={fields.kind} onChange={(event) => setKind(event.target.value)}>
+          <MenuItem value="cash">Cash</MenuItem>
+          <MenuItem value="bank">Bank</MenuItem>
+        </TextField>
+        <TextField label="Currency" value="AMD" disabled />
+        <TextField
+          label="Opening amount"
+          value={amount}
+          disabled={locked}
+          error={Boolean(fields.openingAmount)}
+          helperText={fields.openingAmount || 'The opening amount is the balance at the start of this date. It is not a payment or revenue.'}
+          onChange={(event) => setAmount(event.target.value)}
+          slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+        />
+        <TextField
+          label="Opening date"
+          type="date"
+          value={openingOn}
+          disabled={locked}
+          error={Boolean(fields.openingOn)}
+          helperText={fields.openingOn}
+          onChange={(event) => setOpeningOn(event.target.value)}
+          slotProps={{ inputLabel: { shrink: true } }}
+        />
+        {canNameEmployee ? (
+          <TextField select label="Responsible employee" value={employeeId} disabled={locked} onChange={(event) => setEmployeeId(event.target.value)}>
+            <MenuItem value="">None</MenuItem>
+            {employees.map((employee) => <MenuItem key={employee.id} value={employee.id}>{employee.fullName}{employee.isActive ? '' : ' (inactive)'}</MenuItem>)}
+          </TextField>
+        ) : null}
+        {error ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{error}</Typography> : null}
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          <Button variant="contained" disabled={checking || reused || (submitting && !uncertain)} onClick={() => void save()}>
+            {submitting ? savingAccountLabel : uncertain ? 'Retry the original save' : 'Create account'}
+          </Button>
+          {uncertain || reused ? <Button variant="outlined" disabled={checking} onClick={() => void lookup(reused)}>{checkAccountLabel}</Button> : null}
+        </Box>
+      </Box>
+      <Dialog open={cancelAsked || guard.pendingTo !== null} onClose={() => { setCancelAsked(false); guard.stay(); }}>
+        <DialogContent>
+          <Typography>Leave this draft? Unsaved edits will be discarded.</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="outlined" onClick={() => { setCancelAsked(false); guard.stay(); }}>Stay</Button>
+          <Button variant="contained" onClick={() => { setCancelAsked(false); if (guard.pendingTo) { guard.leave(); } else { discard(); } }}>Leave</Button>
+        </DialogActions>
+      </Dialog>
+    </DetailsActionPanel>
+  );
+}
+
+function openingInRange(value: string): boolean {
+  const text = value.trim();
+  if (!isWholeAmd(text, true)) {
+    return false;
+  }
+  return BigInt(text) <= maximumOpening;
+}
+
+function fieldErrors(error: unknown): Record<string, string> {
+  if (!(error instanceof ApiRequestError) || !error.errors) {
+    return {};
+  }
+  return Object.fromEntries(Object.entries(error.errors).map(([key, messages]) => [key, messages[0] ?? '']));
+}
+
+function KindLabel({ kind }: { kind: 'cash' | 'bank' }) {
+  const cash = kind === 'cash';
+  return (
+    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+      <Box component="svg" viewBox="0 0 24 24" aria-label={cash ? 'Cash' : 'Bank'} role="img" sx={{ width: 20, height: 20, fill: 'currentColor' }}>
+        {cash ? (
+          <path d="M3 7.5h18v9H3v-9Zm2.2 2h3.2v1.4H5.2V9.5Zm5.1 1.2a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6ZM15.6 13.1h3.2v1.4h-3.2v-1.4Z" />
+        ) : (
+          <path d="M4 9.5 12 5l8 4.5V11H4V9.5ZM6 12.5h2v5H6v-5Zm5 0h2v5h-2v-5Zm5 0h2v5h-2v-5ZM4 19h16v1.5H4V19Z" />
+        )}
+      </Box>
+      <span>{cash ? 'Cash' : 'Bank'}</span>
+    </Box>
+  );
+}

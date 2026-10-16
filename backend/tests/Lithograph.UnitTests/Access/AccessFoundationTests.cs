@@ -146,6 +146,8 @@ public sealed class AccessModelTests
                 $"calculation.template_versions.{nameof(CalculatorTemplateVersion.PublishedByUserId)}->access.users",
                 $"company.profile.{nameof(CompanyProfile.LogoFileId)}->files.stored_files",
                 $"files.stored_files.{nameof(StoredFile.UploadedByUserId)}->access.users",
+                $"finance.accounts.{nameof(MoneyAccount.ActorUserId)}->access.users",
+                $"finance.accounts.{nameof(MoneyAccount.ResponsibleEmployeeId)}->people.employees",
                 $"finance.obligation_adjustments.{nameof(ObligationAdjustment.ActorUserId)}->access.users",
                 $"finance.obligation_adjustments.{nameof(ObligationAdjustment.CorrectionId)}->purchasing.purchase_corrections",
                 $"finance.obligation_adjustments.{nameof(ObligationAdjustment.PriceVersionId)}->work.agreed_price_versions",
@@ -192,6 +194,7 @@ public sealed class AccessModelTests
         Assert.DoesNotContain(typeof(ChecklistItem).GetProperties(), property => property.PropertyType == typeof(WorkOrder) || property.PropertyType == typeof(ChecklistItem));
         Assert.DoesNotContain(typeof(AgreedPriceVersion).GetProperties(), property => property.PropertyType == typeof(UserAccount) || property.PropertyType == typeof(WorkOrder));
         Assert.DoesNotContain(typeof(ObligationAdjustment).GetProperties(), property => property.PropertyType == typeof(UserAccount) || property.PropertyType == typeof(AgreedPriceVersion) || property.PropertyType == typeof(Obligation) || property.PropertyType == typeof(PurchaseCorrection));
+        Assert.DoesNotContain(typeof(MoneyAccount).GetProperties(), property => property.PropertyType == typeof(UserAccount) || property.PropertyType == typeof(Employee));
     }
 
     [Fact]

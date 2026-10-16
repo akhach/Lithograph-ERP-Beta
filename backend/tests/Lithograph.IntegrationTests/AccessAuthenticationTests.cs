@@ -163,12 +163,22 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         await db.Database.ExecuteSqlRawAsync("DELETE FROM partners.companies");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM company.profile");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM files.stored_files");
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            DO $$
+            BEGIN
+                ALTER TABLE finance.accounts DISABLE TRIGGER USER;
+                DELETE FROM finance.accounts;
+                ALTER TABLE finance.accounts ENABLE TRIGGER USER;
+            END $$;
+            """);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM people.employees");
         TestStorageCleanup.EraseManagedFiles(Factory.StoragePath);
         Factory.TestOwners.Clear();
         Factory.FileFault.Clear();
         Factory.PriceFault.Clear();
         Factory.PurchaseFault.Clear();
+        Factory.AccountFault.Clear();
         Factory.AllocationFault.Clear();
         Factory.AllocationReadFault.Clear();
         Factory.CorrectionFault.Clear();
@@ -263,6 +273,16 @@ public sealed class AccessAuthenticationTests(AccessDatabaseFixture fixture)
         await db.Database.ExecuteSqlRawAsync("DELETE FROM partners.companies", TestContext.Current.CancellationToken);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM company.profile", TestContext.Current.CancellationToken);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM files.stored_files", TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            DO $$
+            BEGIN
+                ALTER TABLE finance.accounts DISABLE TRIGGER USER;
+                DELETE FROM finance.accounts;
+                ALTER TABLE finance.accounts ENABLE TRIGGER USER;
+            END $$;
+            """,
+            TestContext.Current.CancellationToken);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM people.employees", TestContext.Current.CancellationToken);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.changes", TestContext.Current.CancellationToken);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.sessions", TestContext.Current.CancellationToken);

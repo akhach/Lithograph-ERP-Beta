@@ -2,6 +2,7 @@ using Lithograph.Application.Coordination;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Calculation;
 using Lithograph.Application.Modules.Files;
+using Lithograph.Application.Modules.Finance;
 using Lithograph.Application.Modules.Partners;
 using Lithograph.Infrastructure.Modules.Files;
 using Microsoft.AspNetCore.Hosting;
@@ -38,6 +39,8 @@ public sealed class LithographApiFactory(
     public AgreedPriceFaultGate PriceFault { get; } = new();
 
     public RecordPurchaseFaultGate PurchaseFault { get; } = new();
+
+    public AccountCreateFaultGate AccountFault { get; } = new();
 
     public AllocatePurchaseFaultGate AllocationFault { get; } = new();
 
@@ -108,6 +111,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<IAgreedPriceFault>(PriceFault));
             services.AddSingleton(PurchaseFault);
             services.Replace(ServiceDescriptor.Singleton<IRecordPurchaseFault>(PurchaseFault));
+            services.AddSingleton(AccountFault);
+            services.Replace(ServiceDescriptor.Singleton<IAccountCreateFault>(AccountFault));
             services.AddSingleton(AllocationFault);
             services.Replace(ServiceDescriptor.Singleton<IAllocatePurchaseFault>(AllocationFault));
             services.AddSingleton(AllocationReadFault);
@@ -254,6 +259,51 @@ public sealed class CalculationSaveFaultGate : ICalculationSaveFault
     }
 
     public async Task AfterResultHeldAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref pendingEntry, null);
+        if (entered is null || release is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await release.WaitAsync(cancellationToken);
+    }
+}
+
+public sealed class AccountCreateFaultGate : IAccountCreateFault
+{
+    private TaskCompletionSource? pendingEntry;
+
+    private Task? release;
+
+    public int AfterAccount { get; set; }
+
+    public void ArmLock(TaskCompletionSource entered, Task releaseLock)
+    {
+        release = releaseLock;
+        pendingEntry = entered;
+    }
+
+    public void Clear()
+    {
+        AfterAccount = 0;
+        release = null;
+        Interlocked.Exchange(ref pendingEntry, null);
+    }
+
+    public void AfterAccountFlush()
+    {
+        if (AfterAccount <= 0)
+        {
+            return;
+        }
+
+        AfterAccount--;
+        throw new InvalidOperationException("Account create fault.");
+    }
+
+    public async Task AfterAccountHeldAsync(CancellationToken cancellationToken)
     {
         var entered = Interlocked.Exchange(ref pendingEntry, null);
         if (entered is null || release is null)

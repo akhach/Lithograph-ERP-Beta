@@ -1667,6 +1667,77 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.MoneyAccount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<decimal>("OpeningAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("opening_amount");
+
+                    b.Property<DateOnly>("OpeningOn")
+                        .HasColumnType("date")
+                        .HasColumnName("opening_on");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid?>("ResponsibleEmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("responsible_employee_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ResponsibleEmployeeId")
+                        .HasDatabaseName("finance_accounts_responsible_employee_id_idx");
+
+                    b.HasIndex("ActorUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("finance_accounts_actor_key_uq");
+
+                    b.ToTable("accounts", "finance", t =>
+                        {
+                            t.HasTrigger("finance_accounts_seal");
+
+                            t.HasCheckConstraint("finance_accounts_currency_ck", "currency = 'AMD'");
+
+                            t.HasCheckConstraint("finance_accounts_kind_ck", "kind IN ('cash', 'bank')");
+
+                            t.HasCheckConstraint("finance_accounts_name_ck", "char_length(name) BETWEEN 1 AND 200");
+
+                            t.HasCheckConstraint("finance_accounts_opening_amount_ck", "opening_amount = trunc(opening_amount) AND opening_amount BETWEEN 0 AND 999999999999");
+                        });
+                });
+
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.Obligation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3931,6 +4002,22 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("stored_files_uploaded_by_user_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.MoneyAccount", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_accounts_actor_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.People.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ResponsibleEmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("finance_accounts_responsible_employee_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.ObligationAdjustment", b =>

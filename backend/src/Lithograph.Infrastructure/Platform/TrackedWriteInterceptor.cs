@@ -1,6 +1,7 @@
 using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules;
 using Lithograph.Domain.Modules.Calculation;
+using Lithograph.Domain.Modules.Finance;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
@@ -49,6 +50,11 @@ public sealed class TrackedWriteInterceptor(CommandGate gate) : SaveChangesInter
             if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
             {
                 continue;
+            }
+
+            if (entry.Entity is MoneyAccount && entry.State is EntityState.Modified or EntityState.Deleted)
+            {
+                throw new ModuleWriteException("A posted cash or bank account cannot be changed or deleted.");
             }
 
             if (entry.Entity is IImmutablePosting && entry.State is EntityState.Modified or EntityState.Deleted)

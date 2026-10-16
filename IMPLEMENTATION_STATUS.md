@@ -1,12 +1,56 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 16 October 2026 (M1 Cash & Bank preparation, documents only). The implemented slice remains B2.
-
-## M1 preparation
-
-Cash & Bank M1 is specified as proposals in `docs/spec/modules/finance.md` and as P-44…P-49. It is not implemented. No migration was added. Permissions and business data were not changed. Q-20, Q-25, Q-32, Q-49, and Q-50 stay open. B2, including A-CAL-24, is unchanged.
+Last updated: 16 October 2026 (M1a cash and bank accounts and opening amounts). Not production-ready.
 
 ## Current slice
+
+**M1a — Cash and bank accounts and opening amounts. Not production-ready.** A cash or bank account stores an explicit AMD currency, an opening date, and one opening amount. The opening amount is the balance at the start of that date. It is not a movement, a payment, or revenue. In M1a the balance equals that opening amount, counted once. Transactions and Employees stay unavailable. Movements, transfers, corrections, payments, employee settlements, and reconciliation are not started.
+
+P-44, P-45, and P-46 are confirmed for this slice. `finance.view_accounts` and `finance.manage_accounts` from P-47 are enforced. `finance.post_account_movements` is documented and is not in the catalog. Q-49 and Q-50 are resolved. P-48 is not approved. Q-20's overdraft part is closed for M1 by P-45. Its transfer and reconciliation parts stay with M2 and M9. Q-25 and Q-32 stay open except for the approved portions. B2, including A-CAL-24, is unchanged.
+
+An account has a name, kind `cash` or `bank`, currency `AMD`, opening date, opening amount from 0 through 999,999,999,999 whole drams, and an optional responsible employee. Fractions are rejected and are not rounded. A future opening date is rejected in the company time zone, which defaults to Asia/Yerevan. The responsible employee is informational and grants no permission. Naming one requires `people.view_employees`. Without that permission the request is rejected before the employee is looked up, and the response omits the employee. Creation and the opening fact are one financial command. The same actor, command, key, and payload produce one account. A changed payload is rejected. Replay and recovery recheck both permissions and do not return another actor's result. The account row is sealed: opening amount, opening date, currency, name, kind, and the responsible employee are not edited, and the account is not deleted. Name changes, responsible-employee changes, retirement, and correction of a mistaken opening are not approved.
+
+Migration `20261016101543_AddCashAndBankAccounts` creates `finance.accounts` with the kind, currency, whole-amount, and name checks, Restrict foreign keys, a unique actor-and-key index, and a before-update-or-delete trigger. It seeds nothing and does not rewrite existing rows. It was applied to `lithograph_beta_dev` only. Development data and existing users were not reset. `D:\Lithograph ERP` was not changed.
+
+### Endpoints
+
+| Route | Authorization |
+|---|---|
+| `GET /api/finance/accounts` | `finance.view_accounts` |
+| `GET /api/finance/accounts/{accountId}` | `finance.view_accounts` |
+| `POST /api/finance/accounts` | `finance.view_accounts` and `finance.manage_accounts` |
+| `GET /api/finance/accounts/recoveries/{idempotencyKey}` | `finance.view_accounts` and `finance.manage_accounts` |
+
+### Checks
+
+- `dotnet test tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj -c Release --no-build --nologo --filter "FullyQualifiedName~AccountRulesTests|FullyQualifiedName~AccessModelTests|FullyQualifiedName~AccessAdministrationRulesTests|FullyQualifiedName~ReviewedWriteSourceTests"` — exit 0. 28 passed, 0 failed, 902 ms. The balance equals the opening amount once. The posting permission is not in the catalog. The account lock is the finance account key, distinct from a receivable.
+- `dotnet test tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj -c Release --nologo --filter "FullyQualifiedName~AccountTests"` — exit 0. 2 passed, 0 failed, 7 seconds. Zero and 999,999,999,999 openings are accepted. Fractions, a negative amount, a 13-digit opening, a future date, and a non-AMD currency are rejected. Cash and bank accounts are created. A viewer can read and cannot create. Manage-only, staff, and purchase or cost permissions do not grant account access. A responsible employee without finance permission receives 403 and no account name. The same key replays one account. A changed payload returns 422. A fault after insert rolls the account and the idempotency row back. Concurrent overlap returns 409, and recovery with the original key returns the same account. Another actor's key returns 404 and does not contain the account name. Losing manage permission makes replay and recovery return 403. Obligation, adjustment, purchase, and work-order counts stay 0. No payments, movements, or transfers table is present. A direct update or delete is rejected by the seal.
+- `dotnet test tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj -c Release --nologo --filter "FullyQualifiedName~AccountTests|FullyQualifiedName~AccessAuthenticationTests"` — the access cases in that run passed (15). The two account cases failed in that same run with `SESSION_EXPIRED` because the clock was moved before login. They passed in the account run above after the clock was set before login. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed in the access run.
+- `npm run lint` (`eslint . --max-warnings 0`) — exit 0.
+- `npm test` — 36 files, 227 tests passed. A viewer sees the cash icon, the opening, and no Add account. A failed save keeps the original key. Cancel on a dirty draft asks before leaving.
+- `npm run build` (`tsc -b && vite build`) — exit 0. The main chunk is `dist/assets/index-Bl7S5kIN.js`, 1,006.89 kB, gzip 286.26 kB. The existing chunk-size warning remains. Typecheck is the `tsc -b` step of that build.
+- Migration `20261016101543_AddCashAndBankAccounts` was reviewed and applied with `LITHOGRAPH_MIGRATION_TARGET=Development` after the connection-string variables were unset. EF reported `Applying migration '20261016101543_AddCashAndBankAccounts'. Done.` The target is `lithograph_beta_dev`. The test database is migrated by the integration fixture.
+- `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0, 203 ms before the browser session and 208 ms after it. `lithograph_beta_test` is setup-required with zero users. The development database was not reset.
+
+The next slice is not started. Movements, transfers, corrections, payments, employee settlements, and reconciliation stay closed. Name changes, responsible-employee changes, retirement, and opening corrections are not approved. Q-20's transfer and reconciliation parts, Q-25, and Q-32 stay open. A project selling price is still not derived (A-PRC-19).
+
+### Isolated browser session
+
+`http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only). The session signed in as the first director. DOM measurements are separate from the screenshots.
+
+At 1366×768 the document client size was 1366 by 768. The empty account list ran from x 16 to x 934, y 221, height 178. The empty details panel ran from x 950 to x 1350 and had height 0. Accounts was usable. Transactions and Employees were disabled. The page said transactions and employee settlements are not available, and that an opening amount is not a payment. AMD balance was 0. The 1366 empty-state screenshot shows that view, including Add account.
+
+Submitting an empty draft showed the name, kind, opening-amount, and opening-date messages. The opening-amount message says fractions are not rounded. The list then ran from x 16 to x 919. The create panel ran from x 935 to x 1335, y 221, height 625, bottom 846. Document scroll width was 1351 and scroll height was 862, with no horizontal overflow. Cancel was outlined. The 1366 create screenshot crops the right edge of Cancel and does not show Create account, because the panel extends below the 768-pixel viewport. That capture was not repeated. The vertical overflow is the form height, not a capture error.
+
+The created account is Desk cash, kind Cash, balance 0 AMD, opening 2026-10-16 · 0 AMD, responsible employee None. The details panel says the opening amount is the balance at the start of that date and is not a payment or revenue. There is no Record payment control.
+
+At 1920×1080 the document client size was 1920 by 1080 and the scroll width was 1920, with no horizontal overflow. The list ran from x 16 to x 1488, y 221, height 183. The details panel ran from x 1504 to x 1904, y 221, height 273, bottom 494. Close was outlined. The cash icon was 20 by 20. An empty create panel at the same width ran from x 1504 to x 1904, height 556, bottom 777, inside the viewport. The 1920 screenshot shows the list through the Responsible column and does not show the Open button or the details panel. The DOM measurements place both inside the 1920 viewport. That capture was not repeated.
+
+Typing a name and choosing Cancel asked “Leave this draft? Unsaved edits will be discarded.” Leave discarded the draft and left Desk cash in the list. The device-metrics override was cleared afterward. The Testing API and Vite on port 5174 were stopped. Port 5173 was not listening at that point, and it was not restarted. The test database was then returned to setup-required. The Development API was restarted with `dotnet run --launch-profile http -c Release --no-build`. Hosting environment Development, listening on `http://localhost:5180`. `/health/live` 200, `/health/ready` 200, and anonymous `GET /api/purchasing/purchases` 401.
+
+## Previous slice
+
+This is the completed B2 record. M1a, above, is the current slice.
 
 **B2 — Cost information on Order details and Project details, with one optional estimated-cost designation (A-CAL-24). Not production-ready.** Actual cost is unchanged: it is the sum of effective allocations. An order shows its order-target allocations. A project shows its direct project allocations plus allocations to its current child orders, once each. Overhead and an unallocated purchase amount are excluded. Paying a purchase is not a cost event.
 

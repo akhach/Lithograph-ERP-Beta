@@ -1,153 +1,136 @@
-# Cash & Bank — accounts and manual movements (M1)
+# Cash & Bank — accounts and opening amounts (M1a)
 
-Status: **Proposed**, revision 1.0 — 16 October 2026. Not approved and not implemented. No migration, no permission-catalog change, and no business-data change. The recommendations are P-44…P-49 in `03_DECISION_REGISTER.md`. Q-49 and Q-50 are open. Q-20, Q-25, and Q-32 stay open. B2, including A-CAL-24, is unchanged.
+Status: **M1a implemented**, revision 1.1 — 16 October 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. Q-49 and Q-50 are resolved. P-48 is not approved. Movements, transfers, corrections, payments, employee settlements, and reconciliation are not implemented. Q-20, Q-25, and Q-32 stay open except for the portions named in those approvals. B2, including A-CAL-24, is unchanged.
 
-Approved rules cited here keep their homes in the register: A-GEN-07, A-FIN-01…08, A-ACC-08, A-ACC-09, A-PRC-07, and A-PRC-12. This file is the proposed mechanism. It does not approve a business choice.
+Approved rules cited here keep their homes in the register: A-GEN-07, A-FIN-01…08, A-ACC-08, A-ACC-09, A-PRC-07, A-PRC-12, P-44, P-45, P-46, and P-47. This file is the mechanism.
 
 ## 1. Boundary
 
 M1 extends the operational sub-ledger already used for obligations (A-PRC-07). It does not add a second money framework, a general ledger, or a stored balance that could disagree with the posted rows.
 
-An opening amount is a fact on the account. It is not a movement and it is not revenue (A-FIN-03). A movement records money that has already moved. It does not start a bank transfer (A-GEN-07). It does not allocate to a receivable or a payable, and it does not change an agreed price, a purchase, an allocation, or order completion.
+An opening amount is a fact on the account. It is not a movement and it is not revenue (A-FIN-03). It is not a customer receipt and it is not a supplier payment. M1a stores it once. It does not also insert an opening movement.
+
+A future movement would record money that has already moved. It would not start a bank transfer (A-GEN-07). It would not allocate to a receivable or a payable, and it would not change an agreed price, a purchase, an allocation, or order completion. M1a does not post that movement.
 
 Transfers stay M2. Corrections stay M3. Customer payments stay M4. Supplier payments and Paid now stay M5. Employee settlements stay M7 and M8. Counted balances stay M9. Named funding, loan, and equipment purposes stay M10.
 
-## 2. Sequence after approval
+## 2. Sequence
 
-Implementation waits until P-44, P-45, P-46, P-47, and P-48 are confirmed or replaced, and until Q-49 and Q-50 are answered. The preparation itself authorizes nothing.
-
-| Checkpoint | Posts | Still closed |
+| Checkpoint | What it does | Still closed |
 |---|---|---|
-| **M1a** | An account, its currency, its opening amount and date, and its informational responsible employee. | Movements, transfers, settlements. |
-| **M1b** | One immutable incoming or outgoing movement, with the balance check in §6. | Every purpose Q-50 does not allow. |
-| **M1c** | The Transactions and Accounts tabs in §11. | The Employees tab, Check balance, and transfer entry. |
+| **M1a** | Creates a cash or bank account and stores one opening amount and opening date. The balance equals that opening amount. | Movements, transfers, settlements, opening corrections, retirement. |
+| **M1b** | Would post one immutable incoming or outgoing movement, with the balance check in §6. | Not started. Every purpose still needs its own approval. P-48 is not approved. |
+| **M1c** | Would fill the Transactions tab. | Not started. The Employees tab, Check balance, and transfer entry stay unavailable. |
 
 ## 3. Amounts and currency
 
-P-44 is the recommendation and is not approved. The mechanism, once that recommendation is confirmed, is:
+P-44 is confirmed for accounts. It does not resolve display rounding for other currencies (Q-32).
 
-- The account stores its currency. Each movement copies that same currency. M1 accepts `AMD` only.
+- The account stores `AMD`. M1a accepts no other currency.
 - Request and response amounts are canonical decimal strings. Parsing uses the exact decimal text. A fraction, an exponent, a grouping separator, or a value that does not round-trip is rejected. Nothing is rounded and nothing is converted (A-FIN-06, Q-06).
-- Storage is `numeric(18,2)`. The three limits in P-44 are separate: one movement, the opening amount, and the derived accumulated balance. The agreed-price maximum (A-PRC-15) and the purchase-total maximum (A-PUR-29) are per-document limits. They do not cap the lifetime balance.
+- Storage is `numeric(18,2)`. The opening amount is a whole dram from 0 through 999,999,999,999. A future movement would be a whole dram from 1 through 999,999,999,999. The accumulated balance may exceed the opening maximum and must stay a whole dram from 0 through 9,999,999,999,999,999. The agreed-price maximum (A-PRC-15) and the purchase-total maximum (A-PUR-29) do not cap that lifetime balance.
 - A supplier quotation may still be USD, EUR, RUB, GBP, or CNY (A-PUR-16). A designated estimate still returns its stored unit, including a non-AMD unit (A-CAL-24).
 
 ## 4. Accounts
 
-One account is a cash box or a bank account (A-FIN-04). The kind is `cash` or `bank`. The method follows the kind. There is no separate editable method.
+One account is a cash box or a bank account (A-FIN-04). The kind is `cash` or `bank`.
 
-Fields: name, kind, currency, opening amount, opening business date, optional responsible employee, acting user, recorded time, and row version. The responsible employee is a reference to an employee. It grants no permission (A-ACC-09).
+Fields: name, kind, currency, opening amount, opening business date, optional responsible employee, acting user, idempotency key, and recorded time. The responsible employee is a reference to an employee. It grants no permission (A-ACC-09). Naming one requires `people.view_employees`. Without that permission the request is rejected before the employee is looked up, and a response omits the employee identity.
 
-The opening amount is the balance at the start of the opening business date, before any movement on that date. The opening date is a business date in Asia/Yerevan, on or before today (P-08, P-46). The movement list does not show the opening amount as an incoming transaction.
+The opening amount is the balance at the start of the opening business date, before any movement on that date (P-46). The opening date is on or before today in the company time zone. When no company profile exists, that zone is Asia/Yerevan (P-08). A future date is rejected.
 
-Before the first movement, account management may replace the name, kind, currency, opening amount, opening date, and responsible employee. The replacement carries the expected row version. A stale version returns 409 and writes nothing.
+In M1a the balance is the opening amount, counted once (`AccountBalances.Current`). A later slice can add signed movements after that amount without storing a second balance column.
 
-After the first movement, kind, currency, opening amount, and opening date stay as posted. Name, responsible employee, and retirement may still change, again with the expected version. A database trigger rejects a change to the protected columns while a movement exists, so an update cannot bypass the command.
+Creating an account is one financial command, `finance.create_account`, in the existing runner (P-27, A-PRC-12). The account row stores the actor and the idempotency key, unique together. The account and its opening fact commit together or not at all.
 
-Retirement sets the retirement time. A retired account accepts no new movement. Its opening facts, movements, and derived balance stay readable. Retirement does not zero the balance and does not delete history. M1 has no unretire action.
-
-Creating an account is one financial command, `finance.create_account`, in the existing runner (P-27, A-PRC-12). The account row stores the actor and the idempotency key, unique together.
+M1a does not expose a change to the name, kind, currency, opening amount, opening date, or responsible employee. It does not expose deletion, balance adjustment, or retirement. A mistaken opening is not overwritten. Those corrections, and any retirement rule, are not approved. The account row is sealed against update and delete so an unapproved change cannot bypass the command.
 
 ## 5. Movements
 
-A movement is an immutable posted row: account, direction `in` or `out`, purpose, positive amount, currency copied from the account, business date, note, actor, recorded time, and idempotency key. There is no update and no delete. A correction, when M3 exists, appends another movement and a link (A-FIN-08). M1 does not post that correction.
+Movement posting is outside M1a. Q-50 is resolved: M1a records accounts and opening amounts only. P-48 is not approved. There is no unclassified receipt, unclassified payment, or Record payment action.
 
-The business date is on or after the opening date and on or before today in Asia/Yerevan (P-46). A future date is rejected because the record describes money that has already moved (A-GEN-07). M1 has no closed period. A later reconciliation cutoff (M9, the remaining part of Q-20) can refuse dates on or before that cutoff without rewriting these rows.
+The rules below are recorded for the later posting slice. They are not an API in M1a.
 
-P-48 recommends two purposes, and Q-50 is the decision:
+A movement would be an immutable posted row: account, direction `in` or `out`, purpose, positive amount, currency copied from the account, business date, note, actor, recorded time, posting sequence, and idempotency key. There is no update and no delete. A correction, when M3 exists, appends another movement and a link (A-FIN-08).
 
-- `unclassified_receipt` with direction `in`.
-- `unclassified_payment` with direction `out`.
+The business date is on or after the opening date and on or before today in the company time zone (P-46). A future date is rejected because the record describes money that has already moved (A-GEN-07). M1 has no closed period. A later reconciliation cutoff (M9, the remaining part of Q-20) can refuse dates on or before that cutoff without rewriting these rows.
 
-The note is required. The movement has no customer, supplier, employee, order, project, purchase, obligation, or second account. A purpose or a reference that would mean a customer settlement, a supplier payment, salary, an employee advance, a transfer, funding, a loan, or an equipment purchase is rejected and writes nothing.
-
-Posting is one financial command, `finance.post_account_movement`. The movement row stores the actor and the key, unique together.
+Order is the business date, then a server-assigned posting sequence for that account (Q-49). The recorded timestamp is audit information. It is not the ordering key.
 
 ## 6. Balance check
 
-The balance is derived: opening amount, plus every incoming movement, minus every outgoing movement. It is not a second stored total.
+M1a derives the balance as the opening amount. It does not walk movements because there are none.
 
-The command takes the account advisory lock in §8 before it writes, then reads the opening facts and the movements again. Two outgoing movements cannot both spend the same dram. The second waits, re-reads, and is rejected when the remaining balance is too small. The rejection rolls back. No movement row remains.
+A later posting command takes the account advisory lock in §8 before it writes, then reads the opening amount and the movements again. The walk follows §5. It checks every balance from the affected posting through the latest posting, not only the balance on the recording day. A point below 0 or above 9,999,999,999,999,999 is rejected and the command rolls back (P-44, P-45). M1 stores no overdraft allowance and does not add a setting for one.
 
-The walk uses business date as the primary order. Q-49 is the unresolved choice for movements that share a business date:
+Example, for that later slice. Opening 10,000 on 1 October. Incoming 50,000 on 10 October. The balance on 16 October is 60,000. An outgoing 20,000 dated 2 October is rejected: from 2 October through 9 October the balance would be −10,000. Today's remaining 40,000 does not make that posting valid.
 
-- Option A, recommended by P-46 and not approved: on one business date, order by recorded time and then by movement id. Check the balance after every movement.
-- Option B: check only the balance at the end of that business date.
-
-Either option checks every business date from the affected date through the latest movement. Checking the balance on the recording day alone is not the rule. A backdated outgoing that would make an earlier date negative is rejected even when today's balance would stay positive. The same walk rejects a point above the accumulated ceiling in P-44.
-
-Example, once a non-negative rule is confirmed. Opening 10,000 on 1 October. Incoming 50,000 on 10 October. The balance on 16 October is 60,000. An outgoing 20,000 dated 2 October is rejected: from 2 October through 9 October the balance would be −10,000. Today's remaining 40,000 does not make that posting valid.
-
-Same-day example, which Q-49 must decide. Opening 10,000. On 5 October an outgoing 8,000 is recorded at 09:00 and an incoming 5,000 at 15:00. A further outgoing 3,000 recorded at 10:00 leaves the end of the day non-negative, and it makes the 10:00 point −1,000. Option A rejects it. Option B accepts it. M1b does not choose between them.
-
-A later approved overdraft (P-45) can add one whole-AMD limit on the account. The floor becomes the negative of that limit. Existing movements stay as posted. M1 stores no such limit, so the proposed floor is 0 for both cash and bank.
+Same-day example. Opening 10,000. On 5 October the account already has outgoing 8,000 at posting sequence 1 and incoming 5,000 at posting sequence 3. An outgoing 3,000 assigned sequence 2 is rejected: the balance after sequence 2 would be −1,000, even though the day would end non-negative if the sequence were ignored.
 
 ## 7. Reads, retry, and recovery
 
-A list of accounts, one account's history, and a same-currency total are read in one `ReadSnapshotAsync` snapshot (`IsolationLevel.RepeatableRead`). The account, its movements, and the total come from that snapshot. A movement committed by another session after the snapshot starts is absent from the whole response, not mixed into one of its parts.
+A list of accounts and one account are read in one `ReadSnapshotAsync` snapshot (`IsolationLevel.RepeatableRead`). The AMD total is the sum of the opening amounts in that snapshot, not the sum of one page. A movement committed by another session after the snapshot starts is absent from a later slice's response.
 
-The total adds accounts of one currency. M1 has only AMD, so there is one total. A later foreign-currency account is not added into it (A-FIN-06, Q-06).
+Create uses the existing financial idempotency path. The record does not expire (A-PRC-12). The same actor, command, key, and payload returns the one account and the one opening fact. A different payload returns 422 `IDEMPOTENCY_KEY_REUSED` and writes nothing. An overlap returns 409 `IDEMPOTENCY_IN_PROGRESS`. Validation failures roll back, leave no idempotency record, and a retry validates again.
 
-Create and post use the existing financial idempotency path. The record does not expire (A-PRC-12). The same actor, command type, key, and payload returns the stored account or movement. A different payload returns 422 `IDEMPOTENCY_KEY_REUSED` and writes nothing. An overlap returns 409 `IDEMPOTENCY_IN_PROGRESS`. Validation and balance failures roll back, leave no idempotency record, and a retry validates again.
-
-A lost response keeps the original request and the original key. The recovery read repeats the authorization check, then loads the committed row and rebuilds the response. It does not return a stored response body and it does not post a second row. A failed lookup leaves the key in place.
-
-Deadlock and lock timeout roll back and return a retryable 409. The client retries the same key (A-FIN-07).
+A lost response keeps the original request and the original key. The client does not mint a replacement key while the outcome is unknown. Recovery repeats the authorization check, then loads the committed row and rebuilds the response. It does not return a stored response body and it does not reveal another actor's result. A failed lookup leaves the key in place.
 
 ## 8. Locks
 
-The lock helper and the existing order apply (`02` §5.4). Finance entity order is already accounts, then obligations. An account lock uses module rank Finance, entity order Account, namespace `2_000_001`, and a hash of the account id. That namespace is distinct from the obligation namespace `2_000_002`.
+The lock helper and the existing order apply (`02` §5.4). Finance entity order is accounts, then obligations. An account lock uses module rank Finance, entity order Account, namespace `2_000_001`, and a hash of the account id. That namespace is distinct from the obligation namespace `2_000_002`.
 
-M1 locks the one account and no obligation. M2 locks both accounts in id order, then writes both legs. M4 and M5 lock the account and then the obligation, which already follows the entity order. A purchase workflow that later includes Paid now still locks its Purchasing rows before these Finance locks.
+M1a locks the new account and no obligation. M2 would lock both accounts in id order, then write both legs. M4 and M5 would lock the account and then the obligation, which already follows the entity order.
 
 ## 9. Permissions
 
-P-47 is the recommendation and is not approved. Q-25 stays open for every other finance, purchasing, salary, and administration grant.
+P-47 is confirmed for view and management. Q-25 stays open for every other finance, purchasing, salary, and administration grant.
 
-`finance.view_accounts` already exists, with sensitivity `account_money`, and no endpoint enforces it yet. M1 reuses it for account and movement reads. Balances, amounts, notes, and account identifiers are omitted without it.
+- `finance.view_accounts` is enforced. It permits account balances and history. Its sensitivity is `account_money`.
+- `finance.manage_accounts` is enforced. Creating an account requires this code and `finance.view_accounts`, on the command, on replay, and on recovery. Holding only one of them returns 403 and no amounts.
+- `finance.post_account_movements` is the documented code for a later posting slice. It is not in the catalog. M1a does not enforce it because M1a does not post.
 
-Two codes would be added only when M1 is authorized:
+`finance.view_customer_money`, `finance.view_employee_money`, `purchasing.record_purchases`, `costs.view_actual`, and `sales.agree_price` do not grant account access. The responsible employee receives 403 when that person has neither account permission.
 
-- `finance.manage_accounts` — create an account, edit the fields §4 allows, and retire it.
-- `finance.post_account_movements` — post one manual movement.
+The two enforced codes are ordinary catalog permissions. They are not Director-only (P-35). Catalog synchronization grants them to the Director role. It does not grant them to any other role. A later explicit grant is how anyone else receives them (A-ACC-07).
 
-The action also requires `finance.view_accounts`, on the command, on replay, and on recovery. Holding only the action returns 403 and no amounts. `finance.view_customer_money`, `finance.view_employee_money`, `purchasing.record_purchases`, `costs.view_actual`, and `sales.agree_price` do not grant either action or the view.
-
-The codes are ordinary catalog permissions. They are not Director-only in the way `sales.agree_price` is (P-35). When they are added, catalog synchronization grants them to the Director role because that role already receives every catalog permission. This preparation does not add them and does not grant them to any employee. A later explicit grant is how anyone else receives them (A-ACC-07).
-
-M3 correction needs its own later permission. Posting does not include it (A-ACC-08).
+M3 correction needs its own later permission. Management does not include it (A-ACC-08).
 
 ## 10. Later slices on this foundation
 
+- **M1b** would post one movement under §5 and §6. It is not started.
 - **M2** adds a transfer as two linked movements and a separate fee movement, committed together. In-transit representation stays the open part of Q-20. The pair does not increase both balances.
-- **M3** appends a reversal or replacement movement with a reason and a link to the original. It does not edit the original and it does not by itself create a customer refund (A-FIN-08).
+- **M3** appends a reversal or replacement movement with a reason and a link to the original. It does not edit the original and it does not by itself create a customer refund (A-FIN-08). A mistaken opening is corrected in a separately authorized slice, not by editing the account.
 - **M4** allocates an incoming movement to existing receivables of the same client. The movement remains the money record. The allocation is a different record (A-FIN-03, A-FIN-09). Unapplied amounts stay explicit. Q-33 stays open.
 - **M5** uses the same movement plus an allocation to the supplier payable created in B1. Paid now joins the purchase command. A failure leaves neither the purchase nor the movement (A-PUR-07).
 
-None of those slices is started here.
+None of those slices is started.
 
 ## 11. UI
 
-The approved structure stays (A-FIN-01): Transactions, Accounts, and Employees, one transaction panel, and one details panel. References `05-transactions` and `06-accounts` supply the structure. Their rows are examples. Client payments, supplier payments, advances, salary, transfers, and the amounts in those images are not M1 data.
+The approved structure stays (A-FIN-01): Transactions, Accounts, and Employees. References `05-transactions` and `06-accounts` supply the structure. Their rows are examples. Client payments, supplier payments, advances, salary, transfers, and the amounts in those images are not M1a data.
 
-M1c fills Transactions and Accounts. Employees remains unavailable. Check balance remains unavailable (M9). The transfer action and the Transfers filter do not post or list a transfer (M2).
+M1a makes Accounts usable. Transactions and Employees stay unavailable. There is no transaction list and no enabled posting control. Check balance stays unavailable (M9). There is no Record payment action and no transfer action.
 
-Transactions lists posted movements: business date, purpose and note, account, direction, and the exact amount with its currency. The panel's basic fields are purpose, account, amount, currency, and business date. More options holds the required note and nothing else. There is no client, order, allocation, fee, or remaining-balance editor. The submit label says that the record describes money already moved.
+Accounts shows the name, the cash or bank kind, a cash icon for cash, the AMD balance, the opening date, and the opening amount. The responsible employee is shown when the caller has `people.view_employees`. A viewer can open details and cannot create an account. Create and details use the shared panel, with inline validation, an outlined Cancel, Close, dirty-draft protection, and loading, error, and empty states. An uncertain save keeps the original key.
 
-Accounts lists name, kind, and exact balance. A cash account uses a cash icon (reference `05`). Selecting an account shows its opening amount and date, then its movements, in place. Add account and Edit use the details panel. Edit cannot change currency or opening facts after a movement exists. The same-currency total is the AMD total of the accounts in the snapshot.
+The opening amount is described as the balance at the start of its date. It is not shown as a payment.
 
 The order and project workspaces are unchanged. Their cost cards do not gain a payment control.
 
-## 12. Acceptance checks
+## 12. M1a acceptance
 
-These are the checks for the implementation slice. They are not evidence that it has been built.
+1. **Authorization.** A caller without `finance.view_accounts` receives 403 and no account balance. View without management cannot create. Management without view cannot create or recover. `purchasing.record_purchases`, `finance.view_customer_money`, and `costs.view_actual` do not grant access. A responsible employee with no account permission receives 403. Replay and recovery repeat the checks and do not reveal another actor's account.
+2. **Opening fact.** Zero and 999,999,999,999 are accepted. Fractions, negatives, and larger openings are rejected and are not rounded. Cash and bank accounts both store AMD. The balance equals the opening amount. One account produces one opening fact and no movement.
+3. **Dates.** A future opening date in the company time zone is rejected. The date uses that zone and the application clock.
+4. **Rollback and retry.** A fault after the account insert and before commit leaves no account and no idempotency row. The same key and payload returns the one account. A changed payload returns 422. An overlap returns 409. The financial idempotency row has no expiry. Recovery with the original key returns the committed account.
+5. **Unchanged obligations.** Creating an account leaves receivables, payables, payments, purchases, allocations, agreed prices, and work completion unchanged.
 
-1. **Authorization.** A caller without `finance.view_accounts` receives 403 and no account identifier, balance, movement amount, or note. View without post cannot post. Post without view cannot post. `purchasing.record_purchases`, `finance.view_customer_money`, and `costs.view_actual` do not grant access. The responsible employee receives 403 when that person has none of the account permissions. Replay and recovery repeat the checks.
-2. **Concurrent spending.** Balance 100. Two outgoing movements of 80. One commits. The other rolls back. The balance is 20 and there is one movement.
-3. **Backdating.** The 2 October example in §6 is rejected. An outgoing movement that keeps every checked point inside the confirmed floor and ceiling commits. A test that inspects only today's balance does not satisfy this check. The same-day case follows the answer to Q-49.
-4. **Rollback.** A fault after the movement insert and before commit leaves no movement, no changed opening fact, and no new obligation or adjustment.
-5. **Permanent retry.** The same key and payload returns the one movement. A changed payload returns 422. An overlap returns 409. The financial idempotency row has no expiry. Recovery with the original key returns the committed movement and does not post another.
-6. **Unchanged obligations.** A created account and a posted movement leave `finance.obligations`, `finance.obligation_adjustments`, agreed prices, purchases, and allocations unchanged. No order or project becomes Completed or Paid.
+The movement checks in the earlier proposal — concurrent spending, the 2 October backdated rejection, and the same-day sequence rejection — belong to the posting slice. They are not M1a checks.
 
-## 13. Unchanged
+## 13. Remaining gap
 
-Customer receivables, supplier payables, agreed prices, purchases, allocations, quotations, internal rates, saved calculations, and estimated-cost designations stay as they are. Order completion still requires settlement that M1 does not record (P-12). Display rounding for currencies other than AMD stays Q-32. Currency conversion stays Q-06.
+Name changes, responsible-employee changes, retirement, and correction of a mistaken opening are not approved. M1a does not invent those rules. The sealed account row is how an unapproved edit is refused until a later slice defines the correction.
+
+## 14. Unchanged
+
+Customer receivables, supplier payables, agreed prices, purchases, allocations, quotations, internal rates, saved calculations, and estimated-cost designations stay as they are. Order completion still requires settlement that M1a does not record (P-12). Display rounding for currencies other than AMD stays Q-32. Currency conversion stays Q-06.

@@ -1,8 +1,10 @@
 # 04 — Implementation plan
 
-Status: **Proposed**, revision 2.30 — 16 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected. C7a, C7b, and C7c are implemented. B1a, B1b, B1c, and B1d are implemented. A purchase price is a third manual calculator source (A-PUR-30). B2 is implemented, including the optional estimated-cost designation (A-CAL-24). M1 is prepared as a proposal and is not authorized. Payments are not started. Layout was checked against measured 1366×768 and 1920×1080 screenshots (`IMPLEMENTATION_STATUS.md`). It is not production-ready. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). Q-05 is resolved (A-PRC-08, A-PUR-10, A-PUR-11, A-CAL-23, A-PUR-20…25). Q-45…Q-48 are resolved (A-PUR-26…29). Quantity-break matching, basis conversion, and Q-06 stay open (current state: `IMPLEMENTATION_STATUS.md`).
+Status: **Proposed**, revision 2.31 — 16 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected. C7a, C7b, and C7c are implemented. B1a, B1b, B1c, and B1d are implemented. A purchase price is a third manual calculator source (A-PUR-30). B2 is implemented, including the optional estimated-cost designation (A-CAL-24). M1a accounts and opening amounts are implemented. Movements and payments are not started. Layout was checked against measured 1366×768 and 1920×1080 screenshots (`IMPLEMENTATION_STATUS.md`). It is not production-ready. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). Q-05 is resolved (A-PRC-08, A-PUR-10, A-PUR-11, A-CAL-23, A-PUR-20…25). Q-45…Q-48 are resolved (A-PUR-26…29). Q-49 and Q-50 are resolved. Quantity-break matching, basis conversion, and Q-06 stay open (current state: `IMPLEMENTATION_STATUS.md`).
 
-Revision 2.30: M1 is specified as a proposal in `modules/finance.md`. P-44…P-49 and Q-49…Q-50 are not approved. Payments are not started.
+Revision 2.31: M1a is implemented. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. Q-49 and Q-50 are resolved. P-48 is not approved. Movements and payments are not started.
+
+Revision 2.30: M1 was specified as a proposal in `modules/finance.md`. P-44…P-49 and Q-49…Q-50 were not approved at that revision. Payments were not started.
 
 Revision 2.29: B2 may designate one calculated number as the total estimated cost (A-CAL-24). The order card reads that saved output. Payments are not started.
 
@@ -418,11 +420,11 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 ## Stage M — Cash & Bank (split deliberately; no single "build finance" task)
 
 ### M1 — Money model, accounts and manual movements
-- **Status:** prepared as a proposal in `modules/finance.md`. Not authorized and not implemented. No migration.
-- **Prerequisites:** B1 and F4 are done. Implementation waits on confirmation of P-44, P-45, P-46, P-47, and P-48, and on answers to Q-49 and Q-50. Q-20's overdraft part is the unapproved recommendation P-45. Its transfer and reconciliation parts stay with M2 and M9. Q-25 and Q-32 are not answered. Q-04 is resolved (A-PRC-07). The AMD agreed-price part of Q-32 is A-PRC-15 and does not set an account's lifetime balance. P-27's financial idempotency path already exists.
-- **Scope:** the proposal in `modules/finance.md`. Accounts with an explicit currency and opening amount; immutable manual movements; Transactions and Accounts. The Employees tab stays unavailable.
-- **Exclusions:** transfers (M2), corrections (M3), customer and supplier settlement (M4, M5), employee money (M7, M8), balance checks (M9), and named funding, loan, and equipment purposes (M10). No change to obligations, agreed prices, purchases, allocations, or order completion.
-- **Acceptance:** the checks in `modules/finance.md` §12, after the open choices are approved. A repeated key yields one movement. Totals never mix currencies. A cash account shows a cash icon.
+- **Status:** M1a is implemented. Movement posting is not authorized.
+- **Prerequisites:** B1 and F4 are done. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. Q-49 and Q-50 are resolved. P-48 is not approved. Q-20's overdraft part is closed for M1 by P-45. Its transfer and reconciliation parts stay with M2 and M9. Q-25 and Q-32 are not answered beyond the approved portions. Q-04 is resolved (A-PRC-07). The AMD agreed-price part of Q-32 is A-PRC-15 and does not set an account's lifetime balance. P-27's financial idempotency path already exists.
+- **M1a scope:** `modules/finance.md`. A cash or bank account with an explicit AMD currency, opening date, and opening amount. The balance equals that opening amount. Accounts is usable. Transactions and Employees stay unavailable.
+- **Still closed:** movements (M1b), transfers (M2), corrections (M3), customer and supplier settlement (M4, M5), employee money (M7, M8), balance checks (M9), and named funding, loan, and equipment purposes (M10). No change to obligations, agreed prices, purchases, allocations, or order completion. Name changes, responsible-employee changes, retirement, and opening corrections are not approved.
+- **Acceptance:** the M1a checks in `modules/finance.md` §12. A repeated key yields one account and one opening fact. The AMD total does not mix currencies. A cash account shows a cash icon.
 - **Evidence:** tests; screenshots against references `05` and `06`, ignoring illustrative payments, transfers, and example amounts.
 
 ### M2 — Internal transfers

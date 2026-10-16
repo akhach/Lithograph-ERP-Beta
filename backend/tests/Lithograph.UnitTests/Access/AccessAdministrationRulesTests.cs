@@ -1,6 +1,7 @@
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Domain.Modules.Access;
+using Lithograph.Domain.Modules.Finance;
 
 namespace Lithograph.UnitTests.Access;
 
@@ -83,6 +84,11 @@ public sealed class AccessAdministrationRulesTests
         Assert.True(PermissionCatalog.ManageSupplierPrices.Enforced);
         Assert.True(PermissionCatalog.ViewActualCost.Enforced);
         Assert.True(PermissionCatalog.RecordPurchases.Enforced);
+        Assert.True(PermissionCatalog.ViewAccounts.Enforced);
+        Assert.True(PermissionCatalog.ManageAccounts.Enforced);
+        Assert.Equal(PermissionCatalog.ViewAccountsCode, PermissionCatalog.ViewAccounts.Code);
+        Assert.Equal(PermissionCatalog.ManageAccountsCode, PermissionCatalog.ManageAccounts.Code);
+        Assert.DoesNotContain(PermissionCatalog.All, definition => definition.Code == AccountRules.PostMovementsCode);
         Assert.True(PermissionCatalog.AllocatePurchaseCosts.Enforced);
         Assert.Equal(
             "Allocate a purchase's actual cost to an order, a project, or company overhead. This does not record a purchase, confirm tax, change a payable, or record a payment.",

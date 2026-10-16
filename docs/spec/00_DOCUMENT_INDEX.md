@@ -61,7 +61,7 @@ V1 rules that the beta **re-adopts** are listed with reasons in `01_V1_TO_BETA_R
 | `04_IMPLEMENTATION_PLAN.md` | Dependency-ordered vertical slices with prerequisites, scope, exclusions, acceptance, evidence | Proposal (binding once approved) |
 | `modules/calculation.md` | Calculator engine, template, and order-calculation mechanisms for C4–C7 | C4 engine mechanisms are approved (P-39…P-43). A purchase price is a third manual source (A-PUR-30). The engine stays 3.0. C5–C7 mechanisms stay proposals where they depend on open questions. Business rules stay in `03` |
 | `modules/purchasing.md` | B1 purchase, payable, allocation, correction, and purchase-sourced price mechanisms | A-PUR-20…30 are approved. B1a, B1b, B1c, and B1d are implemented. A purchase-sourced price read returns original purchase facts only with purchase access. A calculator may select that price manually. Payments are not implemented |
-| `modules/finance.md` | Proposed M1 account and manual-movement mechanism | Proposal only. P-44…P-49 are not approved. Q-20, Q-25, Q-32, Q-49, and Q-50 stay open. Not implemented |
+| `modules/finance.md` | M1a accounts and opening amounts | Implemented. P-44, P-45, P-46, and view/management in P-47 are confirmed. Q-49 and Q-50 are resolved. P-48 is not approved. Movements are not implemented. Q-20, Q-25, and Q-32 stay open except for the approved portions |
 
 ### 2.3 Blueprint (`docs/beta-blueprint/`) — overview and reference material
 

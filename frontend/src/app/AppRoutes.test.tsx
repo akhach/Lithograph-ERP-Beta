@@ -73,6 +73,14 @@ describe('application shell', () => {
         expect(screen.getByText('You do not have permission to view projects.')).toBeInTheDocument();
         expect(screen.queryByText('Not built yet.')).not.toBeInTheDocument();
         expect(screen.queryByRole('link', { name: 'New project' })).not.toBeInTheDocument();
+      } else if (item.to === '/cash') {
+        expect(screen.getByRole('heading', { name: 'Cash & Bank' })).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: 'Accounts' })).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: 'Transactions' })).toBeDisabled();
+        expect(screen.getByRole('tab', { name: 'Employees' })).toBeDisabled();
+        expect(screen.getByText('You do not have permission to view accounts.')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Add account' })).not.toBeInTheDocument();
+        expect(screen.queryByText('Not built yet.')).not.toBeInTheDocument();
       } else if (item.to === '/purchasing') {
         expect(screen.getByRole('heading', { name: 'Purchasing' })).toBeInTheDocument();
         expect(screen.getByRole('tab', { name: 'Materials & services' })).toBeInTheDocument();

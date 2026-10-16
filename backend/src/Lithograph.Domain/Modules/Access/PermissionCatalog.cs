@@ -82,13 +82,25 @@ public static class PermissionCatalog
         false,
         "Not used by a screen yet.");
 
+    public const string ViewAccountsCode = "finance.view_accounts";
+
     public static readonly PermissionDefinition ViewAccounts = new(
-        "finance.view_accounts",
+        ViewAccountsCode,
         "View accounts",
         "finance",
         "account_money",
-        false,
-        "Not used by a screen yet.");
+        true,
+        "See cash and bank accounts, their opening amounts, and their balances. This does not create an account or post a movement.");
+
+    public const string ManageAccountsCode = "finance.manage_accounts";
+
+    public static readonly PermissionDefinition ManageAccounts = new(
+        ManageAccountsCode,
+        "Manage accounts",
+        "finance",
+        null,
+        true,
+        "Create a cash or bank account and record its opening amount. This does not post a movement, transfer money, settle an obligation, or change an opening amount.");
 
     public static readonly PermissionDefinition ViewEmployeeMoney = new(
         "finance.view_employee_money",
@@ -371,6 +383,7 @@ public static class PermissionCatalog
         AllocatePurchaseCosts,
         ViewCustomerMoney,
         ViewAccounts,
+        ManageAccounts,
         ViewEmployeeMoney,
         UseCalculator,
         DesignTemplates,
