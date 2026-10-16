@@ -167,6 +167,12 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
             """
             DO $$
             BEGIN
+                ALTER TABLE finance.movements DISABLE TRIGGER USER;
+                ALTER TABLE finance.transfers DISABLE TRIGGER USER;
+                DELETE FROM finance.movements;
+                DELETE FROM finance.transfers;
+                ALTER TABLE finance.transfers ENABLE TRIGGER USER;
+                ALTER TABLE finance.movements ENABLE TRIGGER USER;
                 ALTER TABLE finance.accounts DISABLE TRIGGER USER;
                 DELETE FROM finance.accounts;
                 ALTER TABLE finance.accounts ENABLE TRIGGER USER;
@@ -179,6 +185,8 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         Factory.PriceFault.Clear();
         Factory.PurchaseFault.Clear();
         Factory.AccountFault.Clear();
+        Factory.AccountReadFault.Clear();
+        Factory.TransferFault.Clear();
         Factory.AllocationFault.Clear();
         Factory.AllocationReadFault.Clear();
         Factory.CorrectionFault.Clear();
@@ -277,6 +285,12 @@ public sealed class AccessAuthenticationTests(AccessDatabaseFixture fixture)
             """
             DO $$
             BEGIN
+                ALTER TABLE finance.movements DISABLE TRIGGER USER;
+                ALTER TABLE finance.transfers DISABLE TRIGGER USER;
+                DELETE FROM finance.movements;
+                DELETE FROM finance.transfers;
+                ALTER TABLE finance.transfers ENABLE TRIGGER USER;
+                ALTER TABLE finance.movements ENABLE TRIGGER USER;
                 ALTER TABLE finance.accounts DISABLE TRIGGER USER;
                 DELETE FROM finance.accounts;
                 ALTER TABLE finance.accounts ENABLE TRIGGER USER;

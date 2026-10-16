@@ -89,6 +89,8 @@ public sealed class AccessAdministrationRulesTests
         Assert.Equal(PermissionCatalog.ViewAccountsCode, PermissionCatalog.ViewAccounts.Code);
         Assert.Equal(PermissionCatalog.ManageAccountsCode, PermissionCatalog.ManageAccounts.Code);
         Assert.DoesNotContain(PermissionCatalog.All, definition => definition.Code == AccountRules.PostMovementsCode);
+        Assert.True(PermissionCatalog.TransferBetweenAccounts.Enforced);
+        Assert.Equal(PermissionCatalog.TransferBetweenAccountsCode, PermissionCatalog.TransferBetweenAccounts.Code);
         Assert.True(PermissionCatalog.AllocatePurchaseCosts.Enforced);
         Assert.Equal(
             "Allocate a purchase's actual cost to an order, a project, or company overhead. This does not record a purchase, confirm tax, change a payable, or record a payment.",

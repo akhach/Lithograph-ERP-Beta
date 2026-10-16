@@ -13,7 +13,8 @@ public sealed class AccountAdministration(
     LithographDbContext db,
     ICommandRunner runner,
     TimeProvider clock,
-    IAccountCreateFault faults) : IAccountAdministration
+    IAccountCreateFault faults,
+    IAccountReadFault reads) : IAccountAdministration
 {
     public Task<AccountListResponse> ListAsync(
         Caller actor,
@@ -132,15 +133,27 @@ public sealed class AccountAdministration(
         }
 
         var totalCount = await query.CountAsync(cancellationToken);
-        var balanceTotal = totalCount == 0 ? 0m : await query.SumAsync(account => account.OpeningAmount, cancellationToken);
+        await reads.AfterAccountListCountAsync(cancellationToken);
+        var openingTotal = totalCount == 0
+            ? 0m
+            : await query.SumAsync(account => account.OpeningAmount, cancellationToken);
+        var movementTotal = totalCount == 0
+            ? 0m
+            : await db.Movements.AsNoTracking()
+                .Where(movement => query.Select(account => account.Id).Contains(movement.AccountId))
+                .SumAsync(
+                    movement => (decimal?)(movement.Direction == AccountMovementDirection.In ? movement.Amount : -movement.Amount),
+                    cancellationToken) ?? 0m;
+        var balanceTotal = AccountBalances.Current(openingTotal, movementTotal);
         var rows = await query
             .OrderBy(account => account.Name)
             .ThenBy(account => account.Id)
             .Skip((list.Page - 1) * list.PageSize)
             .Take(list.PageSize)
             .ToListAsync(cancellationToken);
+        var sums = await MovementSumsAsync(rows.Select(account => account.Id).ToArray(), cancellationToken);
         var employees = await EmployeesAsync(actor, rows, cancellationToken);
-        var accounts = rows.Select(account => Project(account, employees)).ToArray();
+        var accounts = rows.Select(account => Project(account, employees, sums.GetValueOrDefault(account.Id))).ToArray();
         return new AccountListResponse(
             accounts,
             AccountRules.Amd,
@@ -150,10 +163,102 @@ public sealed class AccountAdministration(
             totalCount);
     }
 
+    public Task<AccountHistoryResponse> HistoryAsync(
+        Caller actor,
+        Guid accountId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        RequireView(actor);
+        var list = CleanPage(null, page, pageSize);
+        return runner.ReadSnapshotAsync(token => ReadHistoryAsync(accountId, list, token), cancellationToken);
+    }
+
+    private async Task<AccountHistoryResponse> ReadHistoryAsync(Guid accountId, AccountPage list, CancellationToken cancellationToken)
+    {
+        var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == accountId, cancellationToken);
+        if (account is null)
+        {
+            throw NotMatched();
+        }
+
+        var movements = db.Movements.AsNoTracking().Where(movement => movement.AccountId == accountId);
+        var signed = await movements.SumAsync(
+            movement => (decimal?)(movement.Direction == AccountMovementDirection.In ? movement.Amount : -movement.Amount),
+            cancellationToken) ?? 0m;
+        var totalCount = await movements.CountAsync(cancellationToken);
+        var rows = await movements
+            .OrderBy(movement => movement.BusinessOn)
+            .ThenBy(movement => movement.PostingSequence)
+            .Skip((list.Page - 1) * list.PageSize)
+            .Take(list.PageSize)
+            .ToListAsync(cancellationToken);
+        var transferIds = rows.Select(movement => movement.TransferId).Distinct().ToArray();
+        var transfers = await db.Transfers.AsNoTracking()
+            .Where(transfer => transferIds.Contains(transfer.Id))
+            .ToListAsync(cancellationToken);
+        var accountIds = transfers
+            .SelectMany(transfer => new[] { transfer.SourceAccountId, transfer.DestinationAccountId })
+            .Distinct()
+            .ToArray();
+        var names = await db.Accounts.AsNoTracking()
+            .Where(candidate => accountIds.Contains(candidate.Id))
+            .Select(candidate => new { candidate.Id, candidate.Name })
+            .ToDictionaryAsync(candidate => candidate.Id, candidate => candidate.Name, cancellationToken);
+        var entries = rows.Select(movement =>
+        {
+            var transfer = transfers.Single(candidate => candidate.Id == movement.TransferId);
+            var incoming = movement.Direction == AccountMovementDirection.In;
+            var counterpartyId = incoming ? transfer.SourceAccountId : transfer.DestinationAccountId;
+            return new AccountHistoryEntry(
+                movement.Id,
+                movement.TransferId,
+                movement.Direction,
+                incoming ? "Transfer in" : "Transfer out",
+                AccountValidation.FormatWhole(movement.Amount),
+                movement.Currency,
+                movement.BusinessOn.ToString("yyyy-MM-dd"),
+                movement.PostingSequence,
+                counterpartyId,
+                names[counterpartyId]);
+        }).ToArray();
+        return new AccountHistoryResponse(
+            account.Id,
+            AccountValidation.FormatWhole(account.OpeningAmount),
+            account.OpeningOn.ToString("yyyy-MM-dd"),
+            AccountValidation.FormatWhole(AccountBalances.Current(account.OpeningAmount, signed)),
+            account.Currency,
+            entries,
+            list.Page,
+            list.PageSize,
+            totalCount);
+    }
+
+    private async Task<Dictionary<Guid, decimal>> MovementSumsAsync(IReadOnlyCollection<Guid> accountIds, CancellationToken cancellationToken)
+    {
+        if (accountIds.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await db.Movements.AsNoTracking()
+            .Where(movement => accountIds.Contains(movement.AccountId))
+            .GroupBy(movement => movement.AccountId)
+            .Select(group => new
+            {
+                AccountId = group.Key,
+                Signed = group.Sum(movement => movement.Direction == AccountMovementDirection.In ? movement.Amount : -movement.Amount),
+            })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.AccountId, row => row.Signed);
+    }
+
     private async Task<AccountResponse> ProjectAsync(Caller actor, MoneyAccount account, CancellationToken cancellationToken)
     {
         var employees = await EmployeesAsync(actor, [account], cancellationToken);
-        return Project(account, employees);
+        var sums = await MovementSumsAsync([account.Id], cancellationToken);
+        return Project(account, employees, sums.GetValueOrDefault(account.Id));
     }
 
     private async Task<Dictionary<Guid, AccountEmployeeResponse>> EmployeesAsync(
@@ -188,9 +293,12 @@ public sealed class AccountAdministration(
         return rows.ToDictionary(employee => employee.Id);
     }
 
-    private static AccountResponse Project(MoneyAccount account, IReadOnlyDictionary<Guid, AccountEmployeeResponse> employees)
+    private static AccountResponse Project(
+        MoneyAccount account,
+        IReadOnlyDictionary<Guid, AccountEmployeeResponse> employees,
+        decimal signedMovements)
     {
-        var balance = AccountBalances.Current(account.OpeningAmount);
+        var balance = AccountBalances.Current(account.OpeningAmount, signedMovements);
         AccountEmployeeResponse? employee = null;
         if (account.ResponsibleEmployeeId is Guid employeeId)
         {

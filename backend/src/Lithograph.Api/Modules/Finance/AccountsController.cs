@@ -32,6 +32,15 @@ public sealed class AccountsController(IAccountAdministration accounts, ICallerA
     public async Task<AccountResponse> Get(Guid accountId, CancellationToken cancellationToken) =>
         await accounts.ReadAsync(await RequireCallerAsync(cancellationToken), accountId, cancellationToken);
 
+    [HttpGet("{accountId:guid}/history")]
+    [Authorize(Policy = PermissionCatalog.ViewAccountsCode)]
+    public async Task<AccountHistoryResponse> History(
+        Guid accountId,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken cancellationToken = default) =>
+        await accounts.HistoryAsync(await RequireCallerAsync(cancellationToken), accountId, page, pageSize, cancellationToken);
+
     [HttpPost]
     [Authorize(Policy = PermissionCatalog.ViewAccountsCode)]
     [Authorize(Policy = PermissionCatalog.ManageAccountsCode)]

@@ -1,8 +1,8 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.22 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.23 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
 
-Revision 2.22: B1b, B1c, B1d, and B2 are implemented. A project estimated-cost card stays not derived. The project selling price is the separately approved total (A-PRC-19). The proposed movement checkpoint is not authorized. Movement posting is not implemented.
+Revision 2.23: B1b, B1c, B1d, and B2 are implemented. A project estimated-cost card stays not derived. The project selling price is the separately approved total (A-PRC-19). Immediate fee-free transfers are implemented. Generic movement posting, fees, and in-transit transfers are not.
 
 Revision 2.21: M1a accounts and opening amounts are implemented (`modules/finance.md`, §8.9). P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. Movement posting is not implemented. P-48 is not approved. Payments are not implemented.
 
@@ -476,7 +476,7 @@ A failure at any step rolls back the version, the receivable and the adjustment 
 
 ### 8.9 M1 accounts and opening amounts
 
-M1a is `modules/finance.md`. It uses the same runner, financial idempotency, and advisory-lock helper. An account opening amount is not an obligation adjustment, not a movement, and not revenue (A-FIN-03). The M1a balance is that opening amount. Reads of accounts and the AMD total use one repeatable-read snapshot. The amount limits, the non-negative floor, the date order, and the view and management permissions are P-44, P-45, P-46, and P-47. Movement posting, the backdated balance walk, and P-48 are not implemented. The proposed checkpoint is `docs/reviews/finance-movement-foundation.md` and is not authorized. Q-20, Q-25, and Q-32 stay open except for the portions those approvals name.
+M1a and immediate transfers are `modules/finance.md`. They use the same runner, financial idempotency, and advisory-lock helper. An account opening amount is not an obligation adjustment, not a movement, and not revenue (A-FIN-03). The balance is that opening amount plus incoming movements minus outgoing movements, read in one repeatable-read snapshot. The amount limits, the non-negative floor, the date order, and the view and management permissions are P-44, P-45, P-46, and P-47. An immediate transfer locks both accounts in advisory-key order, appends one sequence per account, and checks every affected running balance. `AccountMovementWriter` is the only movement constructor. Generic movement posting and P-48 are not implemented. Fees and in-transit transfers stay open with Q-20. Q-25 and Q-32 stay open except for the portions the approvals name.
 
 ---
 

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,7 @@ import {
   type AccountsClient,
 } from './accountClient';
 import { viewEmployeesPermission } from '../people/employeesClient';
+import { transferBetweenAccountsPermission, transferDeclaration, type AccountTransfer, type TransfersClient } from './transferClient';
 
 const account: Account = {
   id: 'account-1',
@@ -41,12 +42,12 @@ const keeper: CurrentUser = {
   permissions: [viewAccountsPermission, manageAccountsPermission, viewEmployeesPermission],
 };
 
-function renderPage(user: CurrentUser, client: AccountsClient) {
+function renderPage(user: CurrentUser, client: AccountsClient, transfers: TransfersClient = transfersOf()) {
   return render(
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <MemoryRouter>
-        <CashBankPage user={user} client={client} loadEmployees={async () => []} />
+        <CashBankPage user={user} client={client} transferClient={transfers} loadEmployees={async () => []} />
       </MemoryRouter>
     </ThemeProvider>,
   );
@@ -62,15 +63,22 @@ describe('cash and bank accounts', () => {
     expect(screen.getByText('0 AMD')).toBeInTheDocument();
     expect(screen.getByText('2026-10-16 · 0 AMD')).toBeInTheDocument();
     expect(screen.queryByText('Nareh Petrosyan')).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Transactions' })).toBeDisabled();
+    expect(screen.getByRole('tab', { name: 'Transactions' })).toBeEnabled();
     expect(screen.getByRole('tab', { name: 'Employees' })).toBeDisabled();
-    expect(screen.getByText('Transactions and employee settlements are not available.')).toBeInTheDocument();
+    expect(screen.getByText('Employee settlements, payments, fees, and corrections are not available.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add account' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record payment' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Record transfer' })).not.toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Transactions' }));
+    expect(await screen.findByText('No transfers yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Record transfer' })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Accounts' }));
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Open' }));
     expect(screen.getByRole('heading', { name: 'Desk cash' })).toBeInTheDocument();
-    expect(screen.getByText('The opening amount is the balance at the start of this date. It is not a payment or revenue.')).toBeInTheDocument();
+    expect(screen.getByText('The opening amount is the balance at the start of this date. It is counted once and is not a movement, a payment, or revenue.')).toBeInTheDocument();
+    expect(await screen.findByText('No posted movements.')).toBeInTheDocument();
     expect(screen.getByText('Responsible employee is hidden.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close' })).toHaveClass('MuiButton-outlined');
   });
@@ -132,13 +140,127 @@ describe('cash and bank accounts', () => {
     expect(create.mock.calls[1][1]).toBe(firstKey);
     expect(create.mock.calls[1][0]).toMatchObject({ openingAmount: '25', currency: 'AMD', kind: 'cash' });
   });
+
+  it('records one transfer and keeps the original key while the outcome is uncertain', async () => {
+    const user = userEvent.setup();
+    const bank: Account = { ...account, id: 'account-2', name: 'City bank', kind: 'bank', balance: '0' };
+    const create = vi.fn();
+    const resolve = vi.fn();
+    const transfers = transfersOf([], create, resolve);
+    const mover: CurrentUser = {
+      id: 'user-3',
+      username: 'mover',
+      roles: ['Mover'],
+      permissions: [viewAccountsPermission, transferBetweenAccountsPermission],
+    };
+    renderPage(mover, clientOf([account, bank]), transfers);
+
+    await user.click(await screen.findByRole('tab', { name: 'Transactions' }));
+    await user.click(screen.getByRole('button', { name: 'Record transfer' }));
+    const panel = screen.getByTestId('transfer-panel');
+    await user.click(within(panel).getByRole('button', { name: 'Record transfer' }));
+    expect(screen.getAllByText('Choose an existing account.')).toHaveLength(2);
+    expect(screen.getByText('Enter a whole AMD amount from 1 through 999,999,999,999. Fractions are not rounded.')).toBeInTheDocument();
+    expect(screen.getByText('Enter the business date.')).toBeInTheDocument();
+    expect(screen.getByText(/Confirm that the money left the source account/)).toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+
+    await user.click(screen.getByLabelText('Source account'));
+    await user.click(screen.getByRole('option', { name: 'Desk cash' }));
+    await user.click(screen.getByLabelText('Destination account'));
+    await user.click(screen.getByRole('option', { name: 'City bank' }));
+    await user.type(screen.getByLabelText('Amount'), '1.5');
+    await user.type(screen.getByLabelText('Business date'), '2026-10-16');
+    await user.click(screen.getByRole('checkbox', { name: transferDeclaration }));
+    await user.click(within(panel).getByRole('button', { name: 'Record transfer' }));
+    expect(create).not.toHaveBeenCalled();
+    expect(screen.getByText('Enter a whole AMD amount from 1 through 999,999,999,999. Fractions are not rounded.')).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText('Amount'));
+    await user.type(screen.getByLabelText('Amount'), '1000');
+    await user.type(screen.getByLabelText('Note'), 'Petty cash');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('MuiButton-outlined');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Amount')).toHaveValue('1000');
+    expect(screen.getByRole('checkbox', { name: transferDeclaration })).toBeChecked();
+
+    create.mockRejectedValueOnce(new ApiRequestError(500, 'INTERNAL_ERROR', 'failed'));
+    create.mockRejectedValueOnce(new ApiRequestError(500, 'INTERNAL_ERROR', 'failed'));
+    await user.click(within(panel).getByRole('button', { name: 'Record transfer' }));
+    expect(await screen.findByText(/may still be saving/)).toBeInTheDocument();
+    expect(create).toHaveBeenCalledTimes(1);
+    const firstKey = create.mock.calls[0][1] as string;
+    expect(create.mock.calls[0][0]).toMatchObject({
+      sourceAccountId: 'account-1',
+      destinationAccountId: 'account-2',
+      amount: '1000',
+      currency: 'AMD',
+      businessOn: '2026-10-16',
+      note: 'Petty cash',
+      completionDeclared: true,
+    });
+    expect(screen.getByLabelText('Amount')).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Retry the original transfer' }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    expect(create.mock.calls[1][1]).toBe(firstKey);
+    expect(create.mock.calls[1][0]).toMatchObject({ amount: '1000', note: 'Petty cash' });
+
+    create.mockResolvedValueOnce(recordedTransfer);
+    await user.click(screen.getByRole('button', { name: 'Retry the original transfer' }));
+    expect(await screen.findByRole('heading', { name: 'Transfer' })).toBeInTheDocument();
+    expect(screen.getByText(transferDeclaration)).toBeInTheDocument();
+    expect(screen.getByText(/not a bank confirmation/)).toBeInTheDocument();
+    expect(screen.queryByText(/responsible employee/i)).not.toBeInTheDocument();
+    expect(resolve).not.toHaveBeenCalled();
+  });
 });
+
+const recordedTransfer: AccountTransfer = {
+  id: 'transfer-1',
+  sourceAccountId: 'account-1',
+  sourceAccountName: 'Desk cash',
+  sourceAccountKind: 'cash',
+  destinationAccountId: 'account-2',
+  destinationAccountName: 'City bank',
+  destinationAccountKind: 'bank',
+  amount: '1000',
+  currency: 'AMD',
+  businessOn: '2026-10-16',
+  note: 'Petty cash',
+  declaration: transferDeclaration,
+  sourcePostingSequence: 1,
+  destinationPostingSequence: 1,
+  recordedAt: '2026-10-16T12:00:00Z',
+};
 
 function clientOf(accounts: Account[], create = vi.fn()): AccountsClient {
   return {
     list: vi.fn(async () => ({ accounts, currency: 'AMD', balanceTotal: '0', page: 1, pageSize: 50, totalCount: accounts.length })),
     read: vi.fn(async () => accounts[0]),
+    history: vi.fn(async (id: string) => ({
+      accountId: id,
+      openingAmount: '0',
+      openingOn: '2026-10-16',
+      balance: '0',
+      currency: 'AMD',
+      entries: [],
+      page: 1,
+      pageSize: 50,
+      totalCount: 0,
+    })),
     create,
     resolve: vi.fn(),
+  };
+}
+
+function transfersOf(rows: AccountTransfer[] = [], create = vi.fn(), resolve = vi.fn()): TransfersClient {
+  return {
+    list: vi.fn(async () => ({ transfers: rows, page: 1, pageSize: 50, totalCount: rows.length })),
+    read: vi.fn(async () => rows[0]),
+    create,
+    resolve,
   };
 }

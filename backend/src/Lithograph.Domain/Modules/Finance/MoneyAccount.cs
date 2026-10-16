@@ -51,12 +51,44 @@ public static class AccountRules
 }
 
 /// <summary>
-/// M1a balance is the opening amount, counted once. A later slice adds signed movements
-/// after this amount, in <see cref="AccountRules.MovementOrder"/>, and checks every later balance.
+/// Balance is the opening amount, counted once, plus incoming movements minus outgoing movements.
+/// The walk checks every balance from the new leg through the latest posting.
 /// </summary>
 public static class AccountBalances
 {
-    public static decimal Current(decimal openingAmount) => openingAmount;
+    public static decimal Current(decimal openingAmount, decimal signedMovements = 0m) => openingAmount + signedMovements;
+
+    public static decimal Signed(string direction, decimal amount) =>
+        direction == AccountMovementDirection.In ? amount : -amount;
+
+    /// <summary>
+    /// <paramref name="priorSigned"/> is the sum of stored movements that sort before the staged leg.
+    /// <paramref name="laterSigned"/> are the stored movements that sort after it, already in order.
+    /// Returns the first balance outside 0 and <see cref="AccountRules.MaximumBalance"/>, or null.
+    /// </summary>
+    public static decimal? FirstAffectedBreach(
+        decimal openingAmount,
+        decimal priorSigned,
+        decimal stagedSigned,
+        IReadOnlyList<decimal> laterSigned)
+    {
+        var balance = openingAmount + priorSigned + stagedSigned;
+        if (balance < 0m || balance > AccountRules.MaximumBalance)
+        {
+            return balance;
+        }
+
+        foreach (var signed in laterSigned)
+        {
+            balance += signed;
+            if (balance < 0m || balance > AccountRules.MaximumBalance)
+            {
+                return balance;
+            }
+        }
+
+        return null;
+    }
 }
 
 /// <summary>One posted account. Its opening amount is not a movement and is not revised in place.</summary>

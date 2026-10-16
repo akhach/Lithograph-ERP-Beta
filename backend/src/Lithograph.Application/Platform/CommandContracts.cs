@@ -61,10 +61,13 @@ public sealed record IdempotencyScope(
 /// <summary>The resource a committed create should be read back from. No response body is stored.</summary>
 public readonly record struct IdempotencyOutcome(string ResourceType, Guid ResourceId);
 
-/// <summary>Transaction-scoped advisory lock. Rank and entity order are the deterministic acquisition key.</summary>
+/// <summary>
+/// Transaction-scoped advisory lock. <see cref="LockPlan"/> checks module rank, then entity order.
+/// Several locks of one entity are ordered by the caller. PostgreSQL waits on <see cref="Key1"/> and <see cref="Key2"/>.
+/// </summary>
 public sealed record AdvisoryLock(int ModuleRank, int EntityOrder, int Key1, int Key2);
 
-/// <summary>Ranks from the architecture module table. Lock order is rank, then entity, then id.</summary>
+/// <summary>Ranks from the architecture module table. LockPlan order is rank, then entity order.</summary>
 public static class ModuleRank
 {
     public const int Access = 1;
@@ -295,6 +298,31 @@ public static class FinanceAdvisoryLocks
     {
         var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.FinanceAccount, accountId);
         return new AdvisoryLock(ModuleRank.Finance, FinanceEntityOrder.Account, keys.Key1, keys.Key2);
+    }
+
+    /// <summary>
+    /// Account locks for one movement command, ordered by advisory key and then by account id.
+    /// Duplicate ids and duplicate keys are acquired once. Other modules do not use this order.
+    /// </summary>
+    public static IReadOnlyList<AdvisoryLock> Accounts(params IEnumerable<Guid> accountIds)
+    {
+        var seen = new HashSet<(int Key1, int Key2)>();
+        var locks = new List<AdvisoryLock>();
+        foreach (var item in accountIds
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .Select(id => (Id: id, Lock: Account(id)))
+            .OrderBy(item => item.Lock.Key1)
+            .ThenBy(item => item.Lock.Key2)
+            .ThenBy(item => item.Id))
+        {
+            if (seen.Add((item.Lock.Key1, item.Lock.Key2)))
+            {
+                locks.Add(item.Lock);
+            }
+        }
+
+        return locks;
     }
 
     public static AdvisoryLock Receivable(Guid orderId)

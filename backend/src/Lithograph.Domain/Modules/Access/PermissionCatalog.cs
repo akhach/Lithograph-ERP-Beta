@@ -90,7 +90,7 @@ public static class PermissionCatalog
         "finance",
         "account_money",
         true,
-        "See cash and bank accounts, their opening amounts, and their balances. This does not create an account or post a movement.");
+        "See cash and bank accounts, their opening amounts, their balances, and their transfer history. This does not create an account or record a transfer.");
 
     public const string ManageAccountsCode = "finance.manage_accounts";
 
@@ -100,7 +100,17 @@ public static class PermissionCatalog
         "finance",
         null,
         true,
-        "Create a cash or bank account and record its opening amount. This does not post a movement, transfer money, settle an obligation, or change an opening amount.");
+        "Create a cash or bank account and record its opening amount. This does not record a transfer, settle an obligation, or change an opening amount.");
+
+    public const string TransferBetweenAccountsCode = "finance.transfer_between_accounts";
+
+    public static readonly PermissionDefinition TransferBetweenAccounts = new(
+        TransferBetweenAccountsCode,
+        "Transfer between accounts",
+        "finance",
+        null,
+        true,
+        "Record an immediate fee-free transfer between two cash or bank accounts. This does not create an account, record a fee, post a customer or supplier payment, or correct a posted transfer.");
 
     public static readonly PermissionDefinition ViewEmployeeMoney = new(
         "finance.view_employee_money",
@@ -384,6 +394,7 @@ public static class PermissionCatalog
         ViewCustomerMoney,
         ViewAccounts,
         ManageAccounts,
+        TransferBetweenAccounts,
         ViewEmployeeMoney,
         UseCalculator,
         DesignTemplates,

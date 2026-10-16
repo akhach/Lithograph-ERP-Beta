@@ -1667,6 +1667,171 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.AccountMovement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateOnly>("BusinessOn")
+                        .HasColumnType("date")
+                        .HasColumnName("business_on");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("Direction")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("direction");
+
+                    b.Property<int>("PostingSequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("posting_sequence");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("purpose");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid>("TransferId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transfer_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId");
+
+                    b.HasIndex("AccountId", "PostingSequence")
+                        .IsUnique()
+                        .HasDatabaseName("finance_movements_account_sequence_uq");
+
+                    b.HasIndex("TransferId", "Direction")
+                        .IsUnique()
+                        .HasDatabaseName("finance_movements_transfer_direction_uq");
+
+                    b.HasIndex("AccountId", "BusinessOn", "PostingSequence")
+                        .HasDatabaseName("finance_movements_account_date_seq_idx");
+
+                    b.ToTable("movements", "finance", t =>
+                        {
+                            t.HasTrigger("finance_movements_seal");
+
+                            t.HasCheckConstraint("finance_movements_amount_ck", "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
+
+                            t.HasCheckConstraint("finance_movements_currency_ck", "currency = 'AMD'");
+
+                            t.HasCheckConstraint("finance_movements_direction_ck", "direction IN ('in', 'out')");
+
+                            t.HasCheckConstraint("finance_movements_purpose_ck", "purpose = 'internal_transfer'");
+
+                            t.HasCheckConstraint("finance_movements_sequence_ck", "posting_sequence >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.AccountTransfer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateOnly>("BusinessOn")
+                        .HasColumnType("date")
+                        .HasColumnName("business_on");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("Declaration")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("declaration");
+
+                    b.Property<Guid>("DestinationAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("destination_account_id");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid>("SourceAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_account_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DestinationAccountId");
+
+                    b.HasIndex("SourceAccountId");
+
+                    b.HasIndex("ActorUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("finance_transfers_actor_key_uq");
+
+                    b.HasIndex("BusinessOn", "Id")
+                        .HasDatabaseName("finance_transfers_business_id_idx");
+
+                    b.ToTable("transfers", "finance", t =>
+                        {
+                            t.HasTrigger("finance_transfers_pair_ck");
+
+                            t.HasTrigger("finance_transfers_seal");
+
+                            t.HasCheckConstraint("finance_transfers_accounts_ck", "source_account_id <> destination_account_id");
+
+                            t.HasCheckConstraint("finance_transfers_amount_ck", "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
+
+                            t.HasCheckConstraint("finance_transfers_currency_ck", "currency = 'AMD'");
+
+                            t.HasCheckConstraint("finance_transfers_declaration_ck", "declaration = 'The money left the source account and arrived in the destination account on this date, with no fee.'");
+
+                            t.HasCheckConstraint("finance_transfers_note_ck", "note IS NULL OR char_length(note) BETWEEN 1 AND 500");
+                        });
+                });
+
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.MoneyAccount", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4002,6 +4167,54 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("stored_files_uploaded_by_user_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.AccountMovement", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Finance.MoneyAccount", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_movements_account_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_movements_actor_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.AccountTransfer", null)
+                        .WithMany()
+                        .HasForeignKey("TransferId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_movements_transfer_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.AccountTransfer", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_transfers_actor_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.MoneyAccount", null)
+                        .WithMany()
+                        .HasForeignKey("DestinationAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_transfers_destination_account_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.MoneyAccount", null)
+                        .WithMany()
+                        .HasForeignKey("SourceAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_transfers_source_account_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.MoneyAccount", b =>

@@ -24,8 +24,11 @@ import {
   viewAccountsPermission,
   type Account,
   type AccountDraft,
+  type AccountHistory,
   type AccountsClient,
 } from './accountClient';
+import { CashBankTransfers } from './CashBankTransfers';
+import { transferBetweenAccountsPermission, transfersClient, type TransfersClient } from './transferClient';
 import {
   accountNotRecordedMessage,
   checkAccountLabel,
@@ -43,6 +46,7 @@ const openingMessage = 'Enter a whole AMD opening amount from 0 through 999,999,
 type CashBankPageProps = {
   user: CurrentUser;
   client?: AccountsClient;
+  transferClient?: TransfersClient;
   loadEmployees?: () => Promise<Employee[]>;
 };
 
@@ -50,10 +54,18 @@ function loadAllEmployees() {
   return employeesClient.list({ search: '', status: 'all' });
 }
 
-export function CashBankPage({ user, client = accountsClient, loadEmployees = loadAllEmployees }: CashBankPageProps) {
+export function CashBankPage({
+  user,
+  client = accountsClient,
+  transferClient = transfersClient,
+  loadEmployees = loadAllEmployees,
+}: CashBankPageProps) {
   const canView = user.permissions.includes(viewAccountsPermission);
   const canManage = canView && user.permissions.includes(manageAccountsPermission);
+  const canTransfer = canView && user.permissions.includes(transferBetweenAccountsPermission);
   const canNameEmployee = user.permissions.includes(viewEmployeesPermission);
+  const [section, setSection] = useState<'accounts' | 'transactions'>('accounts');
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [total, setTotal] = useState('0');
   const [search, setSearch] = useState('');
@@ -72,6 +84,7 @@ export function CashBankPage({ user, client = accountsClient, loadEmployees = lo
       const page = await client.list(term);
       setAccounts(page.accounts);
       setTotal(page.balanceTotal);
+      setSelected((current) => (current ? page.accounts.find((account) => account.id === current.id) ?? current : current));
     } catch (error) {
       setLoadError(failureMessage(error));
     } finally {
@@ -120,17 +133,17 @@ export function CashBankPage({ user, client = accountsClient, loadEmployees = lo
       }}
     >
       <Typography component="h1" sx={{ fontSize: 24, fontWeight: 700, flexShrink: 0 }}>Cash & Bank</Typography>
-      <Tabs value="accounts" aria-label="Cash and bank" sx={{ flexShrink: 0 }}>
+      <Tabs value={section} aria-label="Cash and bank" sx={{ flexShrink: 0 }} onChange={(_event, value: 'accounts' | 'transactions') => setSection(value)}>
         <Tab value="accounts" label="Accounts" />
-        <Tab value="transactions" label="Transactions" disabled />
+        <Tab value="transactions" label="Transactions" disabled={!canView} />
         <Tab value="employees" label="Employees" disabled />
       </Tabs>
       <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary', flexShrink: 0 }}>
-        Transactions and employee settlements are not available.
+        Employee settlements, payments, fees, and corrections are not available.
       </Typography>
       {!canView ? <EmptyState title="You do not have permission to view accounts." /> : null}
       {canView ? (
-        <Box sx={{ flex: '1 1 auto', minHeight: 0, display: 'grid', gap: 2, gridTemplateColumns: { md: 'minmax(0, 1fr) 400px' }, gridTemplateRows: 'minmax(0, 1fr)', alignItems: 'stretch' }}>
+        <Box sx={{ flex: '1 1 auto', minHeight: 0, display: section === 'accounts' ? 'grid' : 'none', gap: 2, gridTemplateColumns: { md: 'minmax(0, 1fr) 400px' }, gridTemplateRows: 'minmax(0, 1fr)', alignItems: 'stretch' }}>
           <Box data-testid="account-list" sx={{ display: 'grid', gap: 1.5, minWidth: 0, minHeight: 0, overflow: 'auto', alignContent: 'start' }}>
             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
               <TextField
@@ -177,15 +190,72 @@ export function CashBankPage({ user, client = accountsClient, loadEmployees = lo
                 }}
               />
             ) : null}
-            {selected && !creating ? <AccountDetails account={selected} canNameEmployee={canNameEmployee} onClose={() => setSelected(null)} /> : null}
+            {selected && !creating ? (
+              <AccountDetails
+                account={selected}
+                canNameEmployee={canNameEmployee}
+                client={client}
+                historyVersion={historyVersion}
+                onClose={() => setSelected(null)}
+              />
+            ) : null}
           </Box>
+        </Box>
+      ) : null}
+      {canView ? (
+        <Box sx={{ flex: '1 1 auto', minHeight: 0, display: section === 'transactions' ? 'flex' : 'none', flexDirection: 'column' }}>
+          <CashBankTransfers
+            canTransfer={canTransfer}
+            accountClient={client}
+            transferClient={transferClient}
+            onRecorded={() => {
+              setHistoryVersion((version) => version + 1);
+              void load(search);
+            }}
+          />
         </Box>
       ) : null}
     </Box>
   );
 }
 
-function AccountDetails({ account, canNameEmployee, onClose }: { account: Account; canNameEmployee: boolean; onClose: () => void }) {
+function AccountDetails({
+  account,
+  canNameEmployee,
+  client,
+  historyVersion,
+  onClose,
+}: {
+  account: Account;
+  canNameEmployee: boolean;
+  client: AccountsClient;
+  historyVersion: number;
+  onClose: () => void;
+}) {
+  const [history, setHistory] = useState<AccountHistory | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    let cancelled = false;
+    void client.history(account.id, page).then(
+      (result) => {
+        if (!cancelled) {
+          setHistory(result);
+          setHistoryError(null);
+        }
+      },
+      (error: unknown) => {
+        if (!cancelled) {
+          setHistoryError(failureMessage(error));
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [account.id, client, historyVersion, page]);
+
   return (
     <DetailsActionPanel
       title={account.name}
@@ -200,8 +270,25 @@ function AccountDetails({ account, canNameEmployee, onClose }: { account: Accoun
           {canNameEmployee ? `Responsible employee ${account.responsibleEmployee?.fullName ?? 'None'}` : 'Responsible employee is hidden.'}
         </Typography>
         <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
-          The opening amount is the balance at the start of this date. It is not a payment or revenue.
+          The opening amount is the balance at the start of this date. It is counted once and is not a movement, a payment, or revenue.
         </Typography>
+        <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>History</Typography>
+        <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
+          Order is the business date, then the posting sequence. The balance includes every posted movement.
+        </Typography>
+        {historyError ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{historyError}</Typography> : null}
+        {history && history.entries.length === 0 ? <Typography sx={{ fontSize: tokens.size.body }}>No posted movements.</Typography> : null}
+        {history?.entries.map((entry) => (
+          <Typography key={entry.id} sx={{ fontSize: tokens.size.body }}>
+            {entry.businessOn} · {entry.label} · {formatStoredDecimal(entry.amount)} {entry.currency} · {entry.counterpartyAccountName} · sequence {entry.postingSequence}
+          </Typography>
+        ))}
+        {history && history.totalCount > history.entries.length ? (
+          <Box sx={{ display: 'flex', gap: 1 }}>
+            {page > 1 ? <Button variant="outlined" onClick={() => setPage(page - 1)}>Previous</Button> : null}
+            {page * history.pageSize < history.totalCount ? <Button variant="outlined" onClick={() => setPage(page + 1)}>Next</Button> : null}
+          </Box>
+        ) : null}
       </Box>
     </DetailsActionPanel>
   );

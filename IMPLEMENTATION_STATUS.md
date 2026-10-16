@@ -1,8 +1,58 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 16 October 2026 (movement-foundation proposal). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`.
+Last updated: 16 October 2026 (immediate account transfers). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`.
 
 ## Current slice
+
+**Immediate account transfers. Not production-ready.** This checkpoint follows M1a. It adds the movement foundation and one public workflow: record an immediate, fee-free transfer between two existing AMD accounts. It does not complete M2. Fees, in-transit transfers, and generic movement posting are not implemented. M3 corrections, customer and supplier payments, employee settlements, and reconciliation are not started.
+
+P-50, P-51, P-52, P-53, and P-54 are confirmed. The business date is required and is not defaulted. The confirmation starts unchecked. The stored sentence is the user's declaration that the money had already moved with no fee, not a bank confirmation. An optional note is kept on the immutable transfer, up to 500 characters. P-55 is not approved, so this checkpoint has no reversal and no correction.
+
+A transfer writes one immutable transfer and two movements: outgoing on the source and incoming on the destination. Both use the same positive whole AMD amount and the same business date. The opening amount stays on the account and is counted once. No purchase, obligation, allocation, agreed price, cost, settlement, or work-completion row changes.
+
+`finance.transfer_between_accounts` is enforced, granted to Director by catalog sync, and delegable. Recording, replay, and recovery require it together with `finance.view_accounts`. `finance.post_account_movements` is still not in the catalog. `AccountMovementWriter` is the only movement constructor. Both account locks are taken, in advisory-key order, before the accounts are reread. Each movement receives the next per-account sequence. Account history is ordered by business date, then that sequence. From the affected date through the latest posting, both balances must stay from 0 through 9,999,999,999,999,999 AMD.
+
+Migration `20261016140655_AddImmediateAccountTransfers` creates `finance.transfers` and `finance.movements`, with row checks, unique posting sequences, Restrict foreign keys, update/delete seals, and a deferred constraint trigger for the committed pair. It seeds nothing. It was applied to `lithograph_beta_dev` only. Development accounts, users, and other data were not reset. `D:\Lithograph ERP` was not changed.
+
+### Endpoints
+
+| Route | Authorization |
+|---|---|
+| `GET /api/finance/transfers` | `finance.view_accounts` |
+| `GET /api/finance/transfers/{transferId}` | `finance.view_accounts` |
+| `POST /api/finance/transfers` | `finance.view_accounts` and `finance.transfer_between_accounts` |
+| `GET /api/finance/transfers/recoveries/{idempotencyKey}` | `finance.view_accounts` and `finance.transfer_between_accounts` |
+| `GET /api/finance/accounts/{accountId}/history` | `finance.view_accounts` |
+
+Account list, details, totals, and history include posted movements. A transfer response contains transfer facts only: no balances and no responsible employee. Transactions are ordered by business date descending, then transfer id descending. That order does not by itself keep an offset page stable across separate requests.
+
+### Checks
+
+- `dotnet test tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj -c Debug --nologo --filter "FullyQualifiedName~AccountRulesTests|FullyQualifiedName~MovementWriteBoundaryTests|FullyQualifiedName~AccessAdministrationRulesTests|FullyQualifiedName~ReviewedWriteSourceTests"` — exit 0. 29 passed, 0 failed, 1 second. The balance walk rejects a later negative balance and an intermediate balance above the ceiling. The transfer permission is enforced and is not Director-only. Account locks are ordered by advisory key, and duplicate keys are taken once. `new AccountMovement` and `.Movements.Add` appear only in `AccountMovementWriter.cs`. `finance.post_account_movements` is absent from the catalog.
+- `dotnet test tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj -c Debug --nologo --filter "FullyQualifiedName~TransferTests|FullyQualifiedName~AccountTests|FullyQualifiedName~AccessAuthenticationTests"` — exit 0. 23 passed, 0 failed, 18 seconds. Two earlier transfer assertions failed and were corrected before this run. The rejection test had counted every idempotency row, including the account-creation rows, and its backdated outgoing used an account that opened later. The paging test used a zero opening, so a backdated outgoing was below zero before the later incoming movements. After those fixtures were corrected, the combined run covered both legs, rollback after the first leg, replay, recovery, lost permission, malformed committed pairs, sealed rows, concurrent outgoing and opposite transfers, same-day sequence order, backdated lower-bound rejection, movement-aware balances and history, a repeatable-read snapshot, and unchanged obligations, purchases, prices, and work completion.
+- Frontend: the first full `npm test` failed. `src/app/AppRoutes.test.tsx` expected Transactions to stay disabled for a user who cannot view accounts. 1 failed, 228 passed, exit 1. Lint and typecheck had already passed in that run; the production build did not run. Transactions is now disabled unless the user can view accounts. The rerun was `npm test` on `AppRoutes.test.tsx` and `CashBankPage.test.tsx` (8 passed), then `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build`. Exit 0. 36 files, 229 tests passed. The build chunk is `dist/assets/index-RwSnRl6U.js`, 1,018.74 kB, gzip 288.59 kB. The existing chunk-size warning remains.
+- Migration `20261016140655_AddImmediateAccountTransfers` was reviewed and applied with `LITHOGRAPH_MIGRATION_TARGET=Development` after the connection-string variables were unset. EF reported `Applying migration '20261016140655_AddImmediateAccountTransfers'. Done.` The target is `lithograph_beta_dev`. The test database is migrated by the integration fixture and was reset afterward.
+- `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0, 305 ms after the browser session. `lithograph_beta_test` is setup-required with zero users. The development database was not reset.
+
+The next slice is not started. Fees and in-transit handling stay deferred, so M2 is not complete. P-55 is not approved, so M3 is not authorized. Customer and supplier payments, employee settlements, and reconciliation stay closed. Generic `finance.post_account_movements` stays out of the catalog. Name changes, responsible-employee changes, retirement, and opening corrections are not approved. Q-20, Q-25, and Q-32 stay open except for the portions already approved. A project selling price remains the Director-approved total (A-PRC-19) and is not derived from child calculations.
+
+### Isolated browser session
+
+`http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only). Google Chrome 155 used a temporary profile. The debugger was bound to 127.0.0.1. The session created the first director and signed in. Screenshots are in `frontend/evidence/transfers/`. Measurements are in `measurements.json`.
+
+The physical window, before emulation, was maximized: `window.innerWidth` 1920, `window.innerHeight` 953, `window.outerWidth` 1920, `window.outerHeight` 1040, device pixel ratio 1. The screenshots use device-metrics emulation in that same debugging session. Emulated 1366×768 PNGs are 1366×768. Emulated 1920×1080 PNGs are 1920×1080. After the override was cleared, the window returned to 1920×953.
+
+At the emulated 1366×768 viewport, the accounts workspace ran from y 52 to 768, height 716, with `overflow-y: hidden`. The transfer panel was 400×531 and scrolled internally (`scrollHeight` 686, `clientHeight` 531). The scrolled form shows the destination, the whole AMD amount, the explicit date, the note, the unchecked-then-checked confirmation, and Record transfer. Recording 1,000 AMD from Browser cash to Browser bank on 2026-10-16 left cash at 9,000 AMD and bank at 1,000 AMD. The total stayed 110,000 AMD. The transfer details name the source, destination, note, both posting sequences, and the declaration, and say it is not a bank confirmation, revenue, or an expense.
+
+An outgoing 9,001 AMD was rejected because it would take Browser cash below zero. A 5,000 AMD transfer dated 2026-10-02 was rejected for the same reason after later movements had already used the earlier balance. Dirty Cancel asked “Leave this draft? Unsaved edits will be discarded.” Stay kept the form. Submitting with the confirmation unchecked showed “Confirm that the money left the source account and arrived in the destination account on this date, with no fee.” Tab moved focus through the destination, amount, business date, note, and confirmation. The date control kept focus for several Tab events.
+
+A response failure after the server had accepted an 11 AMD transfer left the original amount, date, note, and key in place, with “This transfer may still be saving” and “Check whether the transfer was recorded.” Recovery opened that transfer. It did not send a second one. Browser cash history lists the opening once, then Transfer out and Transfer in rows ordered by business date and posting sequence. The 10 October outgoing has sequence 2 and appears before the 16 October movement with sequence 1.
+
+At the emulated 1920×1080 viewport, the account list shows Browser bank 1,010 AMD, Browser cash 99,990 AMD, and Browser reserve 9,000 AMD, total 110,000 AMD. Transactions lists the recorded transfers, newest business date first. A viewer with only `finance.view_accounts` can open Transactions and see the transfers. Record transfer, Add account, and Employees stay unavailable. The same restriction is visible at both emulated sizes.
+
+The temporary Chrome window, Vite on port 5174, and the Testing API on port 5181 were stopped. The development frontend on port 5173 was left running. The Development API was restarted with `dotnet run --launch-profile http -c Release --no-build` after the previous process was stopped. Hosting environment Development, listening on `http://localhost:5180`. `/health/live` 200, `/health/ready` 200, and anonymous `GET /api/purchasing/purchases` 401. The development frontend returned 200. The existing user Chrome process was left running.
+
+## M1a record
 
 **M1a — Cash and bank accounts and opening amounts. Not production-ready.** A cash or bank account stores an explicit AMD currency, an opening date, and one opening amount. The opening amount is the balance at the start of that date. It is not a movement, a payment, or revenue. In M1a the balance equals that opening amount, counted once. Transactions and Employees stay unavailable. Movements, transfers, corrections, payments, employee settlements, and reconciliation are not started.
 
@@ -32,7 +82,7 @@ Migration `20261016101543_AddCashAndBankAccounts` creates `finance.accounts` wit
 - Migration `20261016101543_AddCashAndBankAccounts` was reviewed and applied with `LITHOGRAPH_MIGRATION_TARGET=Development` after the connection-string variables were unset. EF reported `Applying migration '20261016101543_AddCashAndBankAccounts'. Done.` The target is `lithograph_beta_dev`. The test database is migrated by the integration fixture.
 - `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0, 203 ms before the browser session and 208 ms after it. `lithograph_beta_test` is setup-required with zero users. The development database was not reset.
 
-The next slice is not started. The proposed checkpoint is the movement foundation and immediate AMD transfers (`docs/reviews/finance-movement-foundation.md`). It is not authorized. Generic movement posting stays unauthorized, and M1a does not satisfy the original M2 prerequisite. Movements, corrections, payments, employee settlements, and reconciliation stay closed. Name changes, responsible-employee changes, retirement, and opening corrections are not approved. Q-20's transfer and reconciliation parts, Q-25, and Q-32 stay open. A project selling price is approved independently by a Director (A-PRC-19). It is not derived from child calculations. A project estimated-cost card stays not derived.
+This M1a record predates the immediate-transfer checkpoint above. At the time, movements and transfers were not started. The reviewed proposal was later implemented as that checkpoint. Fees, in-transit transfers, corrections, payments, employee settlements, and reconciliation stayed closed here. Name changes, responsible-employee changes, retirement, and opening corrections were not approved. Q-25 and Q-32 stayed open. A project selling price is approved independently by a Director (A-PRC-19). It is not derived from child calculations. A project estimated-cost card stays not derived.
 
 ### Isolated browser session
 
@@ -66,7 +116,7 @@ The display is 1920×1080. A normal window reached an inner size of 1920×1005; 
 
 ## Previous slice
 
-This is the completed B2 record. M1a, above, is the current slice.
+This is the completed B2 record. The current slice is immediate account transfers. The M1a record is above.
 
 **B2 — Cost information on Order details and Project details, with one optional estimated-cost designation (A-CAL-24). Not production-ready.** Actual cost is unchanged: it is the sum of effective allocations. An order shows its order-target allocations. A project shows its direct project allocations plus allocations to its current child orders, once each. Overhead and an unallocated purchase amount are excluded. Paying a purchase is not a cost event.
 

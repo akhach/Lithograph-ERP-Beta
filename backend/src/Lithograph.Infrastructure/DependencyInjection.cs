@@ -86,7 +86,10 @@ public static class DependencyInjection
         services.AddSingleton<ISettlementStateReader, UnavailableSettlementReader>();
         services.AddScoped<IFinanceAdministration, FinanceAdministration>();
         services.AddSingleton<IAccountCreateFault, NoAccountCreateFault>();
+        services.AddSingleton<IAccountReadFault, NoAccountReadFault>();
         services.AddScoped<IAccountAdministration, AccountAdministration>();
+        services.AddSingleton<ITransferRecordFault, NoTransferRecordFault>();
+        services.AddScoped<ITransferAdministration, TransferAdministration>();
         services.AddSingleton<IAgreedPriceFault, NoAgreedPriceFault>();
         services.AddSingleton<IRecordPurchaseFault, NoRecordPurchaseFault>();
         services.AddSingleton<IAllocatePurchaseFault, NoAllocatePurchaseFault>();

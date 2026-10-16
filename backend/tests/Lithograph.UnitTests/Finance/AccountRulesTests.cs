@@ -9,14 +9,33 @@ namespace Lithograph.UnitTests.Finance;
 public sealed class AccountRulesTests
 {
     [Fact]
-    public void Balance_EqualsTheOpeningAmountOnce()
+    public void Balance_AddsSignedMovementsToTheOpeningOnce()
     {
         Assert.Equal(0m, AccountBalances.Current(0m));
         Assert.Equal(AccountRules.MaximumOpening, AccountBalances.Current(AccountRules.MaximumOpening));
+        Assert.Equal(4_000m, AccountBalances.Current(5_000m, -1_000m));
+        Assert.Equal(1_000m, AccountBalances.Current(0m, 1_000m));
         Assert.Equal(9_999_999_999_999_999m, AccountRules.MaximumBalance);
         Assert.Equal(1m, AccountRules.MinimumMovement);
         Assert.Equal(999_999_999_999m, AccountRules.MaximumMovement);
         Assert.Equal("business_date, posting_sequence", AccountRules.MovementOrder);
+    }
+
+    [Fact]
+    public void AffectedBalance_RejectsALaterLowerBoundAndAnIntermediateUpperBound()
+    {
+        var belowZero = AccountBalances.FirstAffectedBreach(10_000m, 0m, -5_000m, [-9_000m, 100_000m]);
+        Assert.Equal(-4_000m, belowZero);
+
+        var aboveCeiling = AccountBalances.FirstAffectedBreach(
+            9_999_999_999_999_000m,
+            0m,
+            2_000m,
+            [-500_000m]);
+        Assert.Equal(10_000_000_000_001_000m, aboveCeiling);
+        Assert.True(aboveCeiling > AccountRules.MaximumBalance);
+
+        Assert.Null(AccountBalances.FirstAffectedBreach(10_000m, 0m, -1_000m, [-9_000m, 100_000m]));
     }
 
     [Theory]
@@ -97,6 +116,48 @@ public sealed class AccountRulesTests
         Assert.False(AccountValidation.CanNameEmployee(manager));
         Assert.True(AccountValidation.CanNameEmployee(CallerOf(PermissionCatalog.ViewEmployees.Code)));
         Assert.DoesNotContain(PermissionCatalog.All, definition => definition.Code == AccountRules.PostMovementsCode);
+        Assert.True(PermissionCatalog.TransferBetweenAccounts.Enforced);
+        Assert.Contains(PermissionCatalog.All, definition => definition.Code == PermissionCatalog.TransferBetweenAccountsCode);
+        Assert.NotEqual(PermissionCatalog.TransferBetweenAccountsCode, PermissionCatalog.AgreePrice.Code);
+        var transfer = CallerOf(PermissionCatalog.ViewAccountsCode, PermissionCatalog.TransferBetweenAccountsCode);
+        Assert.True(TransferValidation.CanTransfer(transfer));
+        Assert.False(TransferValidation.CanTransfer(viewer));
+        Assert.False(TransferValidation.CanTransfer(manager));
+        Assert.False(TransferValidation.CanTransfer(CallerOf(PermissionCatalog.TransferBetweenAccountsCode)));
+        Assert.False(TransferValidation.CanTransfer(postingOnly));
+    }
+
+    [Fact]
+    public void AccountLocks_OrderByAdvisoryKeyAndCollapseDuplicateKeys()
+    {
+        var first = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var second = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        var ordered = FinanceAdvisoryLocks.Accounts(second, first, first, Guid.Empty);
+        Assert.Equal(2, ordered.Count);
+        Assert.Equal(
+            ordered.Select(item => (item.Key1, item.Key2)).OrderBy(item => item.Key1).ThenBy(item => item.Key2).ToArray(),
+            ordered.Select(item => (item.Key1, item.Key2)).ToArray());
+
+        var seen = new Dictionary<int, Guid>();
+        Guid? left = null;
+        Guid? right = null;
+        for (var index = 0; index < 300_000 && left is null; index++)
+        {
+            var id = Guid.NewGuid();
+            var key = AdvisoryLockKeys.For(AdvisoryLockKeys.FinanceAccount, id).Key2;
+            if (seen.TryGetValue(key, out var earlier))
+            {
+                left = earlier;
+                right = id;
+                break;
+            }
+
+            seen[key] = id;
+        }
+
+        Assert.NotNull(left);
+        Assert.NotEqual(left, right);
+        Assert.Single(FinanceAdvisoryLocks.Accounts(left!.Value, right!.Value));
     }
 
     [Fact]

@@ -142,7 +142,7 @@ public sealed class AccountTests(AccessDatabaseFixture fixture)
             Assert.Equal(0, await CountAsync("finance.obligation_adjustments"));
             Assert.Equal(0, await CountAsync("purchasing.purchases"));
             Assert.Equal(0, await CountAsync("work.orders"));
-            Assert.True(await MoneyTablesStayAbsentAsync());
+            Assert.True(await MoneyPostingsStayEmptyAsync());
             await AssertSealedAsync(cash.Id);
         }
         finally
@@ -244,7 +244,7 @@ public sealed class AccountTests(AccessDatabaseFixture fixture)
             Assert.Equal(3, await CountAsync("finance.accounts"));
             Assert.Equal(0, await CountAsync("finance.obligations"));
             Assert.Equal(0, await CountAsync("purchasing.purchases"));
-            Assert.True(await MoneyTablesStayAbsentAsync());
+            Assert.True(await MoneyPostingsStayEmptyAsync());
         }
         finally
         {
@@ -374,7 +374,7 @@ public sealed class AccountTests(AccessDatabaseFixture fixture)
         return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    private async Task<bool> MoneyTablesStayAbsentAsync()
+    private async Task<bool> MoneyPostingsStayEmptyAsync()
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
@@ -387,8 +387,10 @@ public sealed class AccountTests(AccessDatabaseFixture fixture)
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT to_regclass('finance.payments') IS NULL
-               AND to_regclass('finance.movements') IS NULL
-               AND to_regclass('finance.transfers') IS NULL
+               AND to_regclass('finance.movements') IS NOT NULL
+               AND to_regclass('finance.transfers') IS NOT NULL
+               AND (SELECT COUNT(*) FROM finance.movements) = 0
+               AND (SELECT COUNT(*) FROM finance.transfers) = 0
             """;
         return Convert.ToBoolean(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
     }

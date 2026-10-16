@@ -57,6 +57,11 @@ public sealed class TrackedWriteInterceptor(CommandGate gate) : SaveChangesInter
                 throw new ModuleWriteException("A posted cash or bank account cannot be changed or deleted.");
             }
 
+            if (entry.Entity is AccountTransfer or AccountMovement && entry.State is EntityState.Modified or EntityState.Deleted)
+            {
+                throw new ModuleWriteException("A posted transfer or account movement cannot be changed or deleted.");
+            }
+
             if (entry.Entity is IImmutablePosting && entry.State is EntityState.Modified or EntityState.Deleted)
             {
                 throw new ModuleWriteException("A posted price version or adjustment cannot be changed or deleted.");

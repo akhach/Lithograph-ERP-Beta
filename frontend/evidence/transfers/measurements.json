@@ -1,0 +1,120 @@
+{
+  "physicalWindow": {
+    "note": "Measured before device-metrics emulation. Windows maximized the temporary Chrome window.",
+    "innerWidth": 1920,
+    "innerHeight": 953,
+    "outerWidth": 1920,
+    "outerHeight": 1040,
+    "devicePixelRatio": 1
+  },
+  "emulatedViewports": {
+    "note": "PNG pixel size matches the emulated viewport in the same debugging session, not the physical window.",
+    "1366x768": { "innerWidth": 1366, "innerHeight": 768, "devicePixelRatio": 1 },
+    "1920x1080": { "innerWidth": 1920, "innerHeight": 1080, "devicePixelRatio": 1 }
+  },
+  "steps": [
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "transactions-1920",
+        "png": {
+          "width": 1920,
+          "height": 1080
+        },
+        "viewport": {
+          "innerWidth": 1920,
+          "innerHeight": 1080,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "history-1366",
+        "png": {
+          "width": 1366,
+          "height": 768
+        },
+        "viewport": {
+          "innerWidth": 1366,
+          "innerHeight": 768,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "confirmation-1366",
+        "png": {
+          "width": 1366,
+          "height": 768
+        },
+        "viewport": {
+          "innerWidth": 1366,
+          "innerHeight": 768,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "uncertain-1366",
+        "png": {
+          "width": 1366,
+          "height": 768
+        },
+        "viewport": {
+          "innerWidth": 1366,
+          "innerHeight": 768,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "recovered",
+      "detail": true
+    },
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "viewer-1366",
+        "png": {
+          "width": 1366,
+          "height": 768
+        },
+        "viewport": {
+          "innerWidth": 1366,
+          "innerHeight": 768,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "viewer-1920",
+        "png": {
+          "width": 1920,
+          "height": 1080
+        },
+        "viewport": {
+          "innerWidth": 1920,
+          "innerHeight": 1080,
+          "dpr": 1
+        }
+      }
+    }
+  ],
+  "viewerHasRecord": false,
+  "viewerSeesTransfer": true,
+  "physicalAfter": {
+    "innerWidth": 1920,
+    "innerHeight": 953,
+    "outerWidth": 1920,
+    "outerHeight": 1040,
+    "dpr": 1
+  }
+}

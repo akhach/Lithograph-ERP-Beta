@@ -106,6 +106,10 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
 
     public DbSet<MoneyAccount> Accounts => Set<MoneyAccount>();
 
+    public DbSet<AccountTransfer> Transfers => Set<AccountTransfer>();
+
+    public DbSet<AccountMovement> Movements => Set<AccountMovement>();
+
     public DbSet<Obligation> Obligations => Set<Obligation>();
 
     public DbSet<ObligationAdjustment> ObligationAdjustments => Set<ObligationAdjustment>();

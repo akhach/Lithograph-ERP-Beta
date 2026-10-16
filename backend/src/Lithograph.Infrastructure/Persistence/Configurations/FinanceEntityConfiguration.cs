@@ -102,3 +102,99 @@ public sealed class ObligationAdjustmentConfiguration : IEntityTypeConfiguration
             .HasConstraintName("finance_obligation_adjustments_obligation_id_fkey");
     }
 }
+
+public sealed class AccountTransferConfiguration : IEntityTypeConfiguration<AccountTransfer>
+{
+    public void Configure(EntityTypeBuilder<AccountTransfer> entity)
+    {
+        entity.ToTable("transfers", LithographSchema.Finance, table =>
+        {
+            table.HasTrigger("finance_transfers_seal");
+            table.HasTrigger("finance_transfers_pair_ck");
+            table.HasCheckConstraint("finance_transfers_accounts_ck", "source_account_id <> destination_account_id");
+            table.HasCheckConstraint("finance_transfers_currency_ck", "currency = 'AMD'");
+            table.HasCheckConstraint(
+                "finance_transfers_amount_ck",
+                "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
+            table.HasCheckConstraint("finance_transfers_note_ck", "note IS NULL OR char_length(note) BETWEEN 1 AND 500");
+            table.HasCheckConstraint(
+                "finance_transfers_declaration_ck",
+                "declaration = 'The money left the source account and arrived in the destination account on this date, with no fee.'");
+        });
+        entity.HasKey(transfer => transfer.Id);
+        entity.Property(transfer => transfer.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(transfer => transfer.SourceAccountId).HasColumnName("source_account_id");
+        entity.Property(transfer => transfer.DestinationAccountId).HasColumnName("destination_account_id");
+        entity.Property(transfer => transfer.Amount).HasColumnName("amount").HasColumnType("numeric(18,2)");
+        entity.Property(transfer => transfer.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
+        entity.Property(transfer => transfer.BusinessOn).HasColumnName("business_on").HasColumnType("date");
+        entity.Property(transfer => transfer.Note).HasColumnName("note").HasMaxLength(TransferRules.NoteMax);
+        entity.Property(transfer => transfer.Declaration).HasColumnName("declaration").HasMaxLength(160).IsRequired();
+        entity.Property(transfer => transfer.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(transfer => transfer.IdempotencyKey).HasColumnName("idempotency_key");
+        entity.Property(transfer => transfer.RecordedAt).HasColumnName("recorded_at");
+        entity.HasIndex(transfer => new { transfer.ActorUserId, transfer.IdempotencyKey })
+            .IsUnique()
+            .HasDatabaseName("finance_transfers_actor_key_uq");
+        entity.HasIndex(transfer => new { transfer.BusinessOn, transfer.Id })
+            .HasDatabaseName("finance_transfers_business_id_idx");
+        entity.HasOne<MoneyAccount>()
+            .WithMany()
+            .HasForeignKey(transfer => transfer.SourceAccountId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_transfers_source_account_id_fkey");
+        entity.HasOne<MoneyAccount>()
+            .WithMany()
+            .HasForeignKey(transfer => transfer.DestinationAccountId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_transfers_destination_account_id_fkey");
+    }
+}
+
+public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<AccountMovement>
+{
+    public void Configure(EntityTypeBuilder<AccountMovement> entity)
+    {
+        entity.ToTable("movements", LithographSchema.Finance, table =>
+        {
+            table.HasTrigger("finance_movements_seal");
+            table.HasCheckConstraint("finance_movements_direction_ck", "direction IN ('in', 'out')");
+            table.HasCheckConstraint("finance_movements_purpose_ck", "purpose = 'internal_transfer'");
+            table.HasCheckConstraint("finance_movements_currency_ck", "currency = 'AMD'");
+            table.HasCheckConstraint(
+                "finance_movements_amount_ck",
+                "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
+            table.HasCheckConstraint("finance_movements_sequence_ck", "posting_sequence >= 1");
+        });
+        entity.HasKey(movement => movement.Id);
+        entity.Property(movement => movement.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(movement => movement.AccountId).HasColumnName("account_id");
+        entity.Property(movement => movement.TransferId).HasColumnName("transfer_id");
+        entity.Property(movement => movement.Direction).HasColumnName("direction").HasMaxLength(3).IsRequired();
+        entity.Property(movement => movement.Purpose).HasColumnName("purpose").HasMaxLength(40).IsRequired();
+        entity.Property(movement => movement.Amount).HasColumnName("amount").HasColumnType("numeric(18,2)");
+        entity.Property(movement => movement.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
+        entity.Property(movement => movement.BusinessOn).HasColumnName("business_on").HasColumnType("date");
+        entity.Property(movement => movement.PostingSequence).HasColumnName("posting_sequence");
+        entity.Property(movement => movement.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(movement => movement.RecordedAt).HasColumnName("recorded_at");
+        entity.HasIndex(movement => new { movement.AccountId, movement.PostingSequence })
+            .IsUnique()
+            .HasDatabaseName("finance_movements_account_sequence_uq");
+        entity.HasIndex(movement => new { movement.TransferId, movement.Direction })
+            .IsUnique()
+            .HasDatabaseName("finance_movements_transfer_direction_uq");
+        entity.HasIndex(movement => new { movement.AccountId, movement.BusinessOn, movement.PostingSequence })
+            .HasDatabaseName("finance_movements_account_date_seq_idx");
+        entity.HasOne<MoneyAccount>()
+            .WithMany()
+            .HasForeignKey(movement => movement.AccountId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_movements_account_id_fkey");
+        entity.HasOne<AccountTransfer>()
+            .WithMany()
+            .HasForeignKey(movement => movement.TransferId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_movements_transfer_id_fkey");
+    }
+}

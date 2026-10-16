@@ -42,6 +42,10 @@ public sealed class LithographApiFactory(
 
     public AccountCreateFaultGate AccountFault { get; } = new();
 
+    public AccountReadFaultGate AccountReadFault { get; } = new();
+
+    public TransferRecordFaultGate TransferFault { get; } = new();
+
     public AllocatePurchaseFaultGate AllocationFault { get; } = new();
 
     public PurchaseAllocationReadFaultGate AllocationReadFault { get; } = new();
@@ -113,6 +117,10 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<IRecordPurchaseFault>(PurchaseFault));
             services.AddSingleton(AccountFault);
             services.Replace(ServiceDescriptor.Singleton<IAccountCreateFault>(AccountFault));
+            services.AddSingleton(AccountReadFault);
+            services.Replace(ServiceDescriptor.Singleton<IAccountReadFault>(AccountReadFault));
+            services.AddSingleton(TransferFault);
+            services.Replace(ServiceDescriptor.Singleton<ITransferRecordFault>(TransferFault));
             services.AddSingleton(AllocationFault);
             services.Replace(ServiceDescriptor.Singleton<IAllocatePurchaseFault>(AllocationFault));
             services.AddSingleton(AllocationReadFault);
@@ -304,6 +312,82 @@ public sealed class AccountCreateFaultGate : IAccountCreateFault
     }
 
     public async Task AfterAccountHeldAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref pendingEntry, null);
+        if (entered is null || release is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await release.WaitAsync(cancellationToken);
+    }
+}
+
+public sealed class AccountReadFaultGate : IAccountReadFault
+{
+    private TaskCompletionSource? pendingEntry;
+
+    private Task? release;
+
+    public void ArmLock(TaskCompletionSource entered, Task releaseLock)
+    {
+        release = releaseLock;
+        pendingEntry = entered;
+    }
+
+    public void Clear()
+    {
+        release = null;
+        Interlocked.Exchange(ref pendingEntry, null);
+    }
+
+    public async Task AfterAccountListCountAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref pendingEntry, null);
+        if (entered is null || release is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await release.WaitAsync(cancellationToken);
+    }
+}
+
+public sealed class TransferRecordFaultGate : ITransferRecordFault
+{
+    private TaskCompletionSource? pendingEntry;
+
+    private Task? release;
+
+    public int AfterOutgoing { get; set; }
+
+    public void ArmLock(TaskCompletionSource entered, Task releaseLock)
+    {
+        release = releaseLock;
+        pendingEntry = entered;
+    }
+
+    public void Clear()
+    {
+        AfterOutgoing = 0;
+        release = null;
+        Interlocked.Exchange(ref pendingEntry, null);
+    }
+
+    public void AfterOutgoingFlush()
+    {
+        if (AfterOutgoing <= 0)
+        {
+            return;
+        }
+
+        AfterOutgoing--;
+        throw new InvalidOperationException("Transfer record fault.");
+    }
+
+    public async Task AfterTransferHeldAsync(CancellationToken cancellationToken)
     {
         var entered = Interlocked.Exchange(ref pendingEntry, null);
         if (entered is null || release is null)
