@@ -1689,6 +1689,10 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("business_on");
 
+                    b.Property<Guid?>("CorrectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("correction_id");
+
                     b.Property<string>("Currency")
                         .IsRequired()
                         .HasMaxLength(3)
@@ -1700,6 +1704,11 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasMaxLength(3)
                         .HasColumnType("character varying(3)")
                         .HasColumnName("direction");
+
+                    b.Property<string>("LegRole")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("leg_role");
 
                     b.Property<int>("PostingSequence")
                         .HasColumnType("integer")
@@ -1715,7 +1724,7 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("recorded_at");
 
-                    b.Property<Guid>("TransferId")
+                    b.Property<Guid?>("TransferId")
                         .HasColumnType("uuid")
                         .HasColumnName("transfer_id");
 
@@ -1727,6 +1736,11 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("finance_movements_account_sequence_uq");
 
+                    b.HasIndex("CorrectionId", "LegRole")
+                        .IsUnique()
+                        .HasDatabaseName("finance_movements_correction_role_uq")
+                        .HasFilter("correction_id IS NOT NULL");
+
                     b.HasIndex("TransferId", "Direction")
                         .IsUnique()
                         .HasDatabaseName("finance_movements_transfer_direction_uq");
@@ -1736,6 +1750,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                     b.ToTable("movements", "finance", t =>
                         {
+                            t.HasTrigger("finance_movements_correction_shape_ck");
+
                             t.HasTrigger("finance_movements_seal");
 
                             t.HasCheckConstraint("finance_movements_amount_ck", "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
@@ -1744,7 +1760,9 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("finance_movements_direction_ck", "direction IN ('in', 'out')");
 
-                            t.HasCheckConstraint("finance_movements_purpose_ck", "purpose = 'internal_transfer'");
+                            t.HasCheckConstraint("finance_movements_parent_ck", "(transfer_id IS NOT NULL AND correction_id IS NULL AND purpose = 'internal_transfer' AND leg_role IS NULL)\nOR (correction_id IS NOT NULL AND transfer_id IS NULL AND purpose = 'transfer_correction' AND leg_role IN ('offset_source', 'offset_destination', 'replacement_source', 'replacement_destination'))");
+
+                            t.HasCheckConstraint("finance_movements_purpose_ck", "purpose IN ('internal_transfer', 'transfer_correction')");
 
                             t.HasCheckConstraint("finance_movements_sequence_ck", "posting_sequence >= 1");
                         });
@@ -2018,6 +2036,106 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("finance_obligation_adjustments_delta_ck", "delta <> 0 AND delta = trunc(delta) AND delta BETWEEN -999999999999 AND 999999999999");
 
                             t.HasCheckConstraint("finance_obligation_adjustments_reason_ck", "char_length(reason) BETWEEN 1 AND 500");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.TransferCorrection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<string>("Declaration")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("declaration");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<decimal?>("ReplacementAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("replacement_amount");
+
+                    b.Property<DateOnly?>("ReplacementBusinessOn")
+                        .HasColumnType("date")
+                        .HasColumnName("replacement_business_on");
+
+                    b.Property<Guid?>("ReplacementDestinationAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("replacement_destination_account_id");
+
+                    b.Property<Guid?>("ReplacementSourceAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("replacement_source_account_id");
+
+                    b.Property<Guid?>("TargetCorrectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_correction_id");
+
+                    b.Property<Guid?>("TargetTransferId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_transfer_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReplacementDestinationAccountId");
+
+                    b.HasIndex("ReplacementSourceAccountId");
+
+                    b.HasIndex("TargetCorrectionId")
+                        .IsUnique()
+                        .HasDatabaseName("finance_transfer_corrections_target_correction_uq")
+                        .HasFilter("target_correction_id IS NOT NULL");
+
+                    b.HasIndex("TargetTransferId")
+                        .IsUnique()
+                        .HasDatabaseName("finance_transfer_corrections_target_transfer_uq")
+                        .HasFilter("target_transfer_id IS NOT NULL");
+
+                    b.HasIndex("ActorUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("finance_transfer_corrections_actor_key_uq");
+
+                    b.ToTable("transfer_corrections", "finance", t =>
+                        {
+                            t.HasTrigger("finance_transfer_corrections_seal");
+
+                            t.HasTrigger("finance_transfer_corrections_shape_ck");
+
+                            t.HasCheckConstraint("finance_transfer_corrections_action_ck", "action IN ('void', 'replace')");
+
+                            t.HasCheckConstraint("finance_transfer_corrections_declaration_ck", "declaration = 'This corrects a recording mistake. It does not mean the money moved again.'");
+
+                            t.HasCheckConstraint("finance_transfer_corrections_reason_ck", "char_length(reason) BETWEEN 1 AND 500");
+
+                            t.HasCheckConstraint("finance_transfer_corrections_replacement_ck", "(action = 'void' AND replacement_source_account_id IS NULL AND replacement_destination_account_id IS NULL AND replacement_amount IS NULL AND replacement_business_on IS NULL)\nOR (action = 'replace' AND replacement_source_account_id IS NOT NULL AND replacement_destination_account_id IS NOT NULL AND replacement_source_account_id <> replacement_destination_account_id AND replacement_amount = trunc(replacement_amount) AND replacement_amount BETWEEN 1 AND 999999999999 AND replacement_business_on IS NOT NULL)");
+
+                            t.HasCheckConstraint("finance_transfer_corrections_self_ck", "target_correction_id IS NULL OR target_correction_id <> id");
+
+                            t.HasCheckConstraint("finance_transfer_corrections_target_ck", "(target_transfer_id IS NOT NULL AND target_correction_id IS NULL) OR (target_transfer_id IS NULL AND target_correction_id IS NOT NULL)");
                         });
                 });
 
@@ -4185,11 +4303,16 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasConstraintName("finance_movements_actor_user_id_fkey");
 
+                    b.HasOne("Lithograph.Domain.Modules.Finance.TransferCorrection", null)
+                        .WithMany()
+                        .HasForeignKey("CorrectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("finance_movements_correction_id_fkey");
+
                     b.HasOne("Lithograph.Domain.Modules.Finance.AccountTransfer", null)
                         .WithMany()
                         .HasForeignKey("TransferId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("finance_movements_transfer_id_fkey");
                 });
 
@@ -4260,6 +4383,40 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasForeignKey("PriceVersionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("finance_obligation_adjustments_price_version_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.TransferCorrection", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_transfer_corrections_actor_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.MoneyAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacementDestinationAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("finance_transfer_corrections_replacement_destination_account_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.MoneyAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacementSourceAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("finance_transfer_corrections_replacement_source_account_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.TransferCorrection", null)
+                        .WithMany()
+                        .HasForeignKey("TargetCorrectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("finance_transfer_corrections_target_correction_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.AccountTransfer", null)
+                        .WithMany()
+                        .HasForeignKey("TargetTransferId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("finance_transfer_corrections_target_transfer_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Partners.Contact", b =>

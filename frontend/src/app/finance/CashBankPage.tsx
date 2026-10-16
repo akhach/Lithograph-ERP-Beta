@@ -28,6 +28,7 @@ import {
   type AccountsClient,
 } from './accountClient';
 import { CashBankTransfers } from './CashBankTransfers';
+import { correctionsClient, type CorrectionsClient } from './correctionClient';
 import { transferBetweenAccountsPermission, transfersClient, type TransfersClient } from './transferClient';
 import {
   accountNotRecordedMessage,
@@ -47,6 +48,7 @@ type CashBankPageProps = {
   user: CurrentUser;
   client?: AccountsClient;
   transferClient?: TransfersClient;
+  correctionClient?: CorrectionsClient;
   loadEmployees?: () => Promise<Employee[]>;
 };
 
@@ -58,11 +60,13 @@ export function CashBankPage({
   user,
   client = accountsClient,
   transferClient = transfersClient,
+  correctionClient = correctionsClient,
   loadEmployees = loadAllEmployees,
 }: CashBankPageProps) {
   const canView = user.permissions.includes(viewAccountsPermission);
   const canManage = canView && user.permissions.includes(manageAccountsPermission);
   const canTransfer = canView && user.permissions.includes(transferBetweenAccountsPermission);
+  const canCorrect = canView && user.roles.includes('Director');
   const canNameEmployee = user.permissions.includes(viewEmployeesPermission);
   const [section, setSection] = useState<'accounts' | 'transactions'>('accounts');
   const [historyVersion, setHistoryVersion] = useState(0);
@@ -139,7 +143,7 @@ export function CashBankPage({
         <Tab value="employees" label="Employees" disabled />
       </Tabs>
       <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary', flexShrink: 0 }}>
-        Employee settlements, payments, fees, and corrections are not available.
+        Employee settlements, payments, and fees are not available. A Director can correct an incorrect transfer record. That does not move money again.
       </Typography>
       {!canView ? <EmptyState title="You do not have permission to view accounts." /> : null}
       {canView ? (
@@ -206,8 +210,10 @@ export function CashBankPage({
         <Box sx={{ flex: '1 1 auto', minHeight: 0, display: section === 'transactions' ? 'flex' : 'none', flexDirection: 'column' }}>
           <CashBankTransfers
             canTransfer={canTransfer}
+            canCorrect={canCorrect}
             accountClient={client}
             transferClient={transferClient}
+            correctionClient={correctionClient}
             onRecorded={() => {
               setHistoryVersion((version) => version + 1);
               void load(search);
@@ -274,13 +280,13 @@ function AccountDetails({
         </Typography>
         <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>History</Typography>
         <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
-          Order is the business date, then the posting sequence. The balance includes every posted movement.
+          Order is the business date, then the posting sequence of the effective record. Each page is one snapshot; a later page can shift if another record is saved. Superseded facts and corrective bookkeeping stay on the transfer and are not part of this running balance.
         </Typography>
         {historyError ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{historyError}</Typography> : null}
         {history && history.entries.length === 0 ? <Typography sx={{ fontSize: tokens.size.body }}>No posted movements.</Typography> : null}
         {history?.entries.map((entry) => (
           <Typography key={entry.id} sx={{ fontSize: tokens.size.body }}>
-            {entry.businessOn} · {entry.label} · {formatStoredDecimal(entry.amount)} {entry.currency} · {entry.counterpartyAccountName} · sequence {entry.postingSequence}
+            {entry.businessOn} · {entry.label} · {formatStoredDecimal(entry.amount)} {entry.currency} · {entry.counterpartyAccountName} · sequence {entry.postingSequence} · balance {formatStoredDecimal(entry.balanceAfter)} AMD
           </Typography>
         ))}
         {history && history.totalCount > history.entries.length ? (

@@ -14,6 +14,7 @@ import {
   type AccountsClient,
 } from './accountClient';
 import { viewEmployeesPermission } from '../people/employeesClient';
+import { correctionDeclaration, type CorrectionDraft, type CorrectionsClient, type TransferCorrection } from './correctionClient';
 import { transferBetweenAccountsPermission, transferDeclaration, type AccountTransfer, type TransfersClient } from './transferClient';
 
 const account: Account = {
@@ -42,12 +43,17 @@ const keeper: CurrentUser = {
   permissions: [viewAccountsPermission, manageAccountsPermission, viewEmployeesPermission],
 };
 
-function renderPage(user: CurrentUser, client: AccountsClient, transfers: TransfersClient = transfersOf()) {
+function renderPage(
+  user: CurrentUser,
+  client: AccountsClient,
+  transfers: TransfersClient = transfersOf(),
+  corrections: CorrectionsClient = correctionsOf(),
+) {
   return render(
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <MemoryRouter>
-        <CashBankPage user={user} client={client} transferClient={transfers} loadEmployees={async () => []} />
+        <CashBankPage user={user} client={client} transferClient={transfers} correctionClient={corrections} loadEmployees={async () => []} />
       </MemoryRouter>
     </ThemeProvider>,
   );
@@ -65,7 +71,7 @@ describe('cash and bank accounts', () => {
     expect(screen.queryByText('Nareh Petrosyan')).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Transactions' })).toBeEnabled();
     expect(screen.getByRole('tab', { name: 'Employees' })).toBeDisabled();
-    expect(screen.getByText('Employee settlements, payments, fees, and corrections are not available.')).toBeInTheDocument();
+    expect(screen.getByText('Employee settlements, payments, and fees are not available. A Director can correct an incorrect transfer record. That does not move money again.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add account' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record payment' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record transfer' })).not.toBeInTheDocument();
@@ -78,6 +84,8 @@ describe('cash and bank accounts', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Open' }));
     expect(screen.getByRole('heading', { name: 'Desk cash' })).toBeInTheDocument();
     expect(screen.getByText('The opening amount is the balance at the start of this date. It is counted once and is not a movement, a payment, or revenue.')).toBeInTheDocument();
+    expect(screen.getByText(/Each page is one snapshot/)).toBeInTheDocument();
+    expect(screen.getByText(/not part of this running balance/)).toBeInTheDocument();
     expect(await screen.findByText('No posted movements.')).toBeInTheDocument();
     expect(screen.getByText('Responsible employee is hidden.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close' })).toHaveClass('MuiButton-outlined');
@@ -214,7 +222,119 @@ describe('cash and bank accounts', () => {
     expect(screen.getByText(transferDeclaration)).toBeInTheDocument();
     expect(screen.getByText(/not a bank confirmation/)).toBeInTheDocument();
     expect(screen.queryByText(/responsible employee/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Void this incorrect record' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Replace with corrected facts' })).not.toBeInTheDocument();
     expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('lets a director correct the current record and keeps the original key', async () => {
+    const user = userEvent.setup();
+    const create = vi.fn();
+    const resolve = vi.fn();
+    const read = vi.fn();
+    const bank: Account = { ...account, id: 'account-2', name: 'City bank', kind: 'bank', balance: '0' };
+    const transfers = transfersOf([recordedTransfer], vi.fn(), vi.fn(), read);
+    const corrections = correctionsOf(create, resolve);
+    const director: CurrentUser = {
+      id: 'user-4',
+      username: 'director',
+      roles: ['Director'],
+      permissions: [viewAccountsPermission, transferBetweenAccountsPermission],
+    };
+    renderPage(director, clientOf([account, bank]), transfers, corrections);
+
+    await user.click(await screen.findByRole('tab', { name: 'Transactions' }));
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    expect(screen.getByText(/Original record 2026-10-16/)).toBeInTheDocument();
+    expect(screen.getByText('This record is current.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /refund/i })).not.toBeInTheDocument();
+    const voidButton = screen.getByRole('button', { name: 'Void this incorrect record' });
+    expect(screen.getByRole('button', { name: 'Replace with corrected facts' })).toBeInTheDocument();
+    expect(screen.getByTestId('transfer-panel')).toHaveStyle({ overflow: 'auto' });
+    voidButton.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('Effective business date 2026-10-16. Removing the record uses that date.')).toBeInTheDocument();
+    expect(screen.getByText(/Money that actually moved back is recorded with Record transfer/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('MuiButton-outlined');
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveClass('MuiButton-outlined');
+
+    await user.click(screen.getByRole('button', { name: 'Void this incorrect record' }));
+    expect(screen.getByText('Enter a reason up to 500 characters.')).toBeInTheDocument();
+    expect(screen.getByText('Confirm that this corrects a recording mistake and does not mean the money moved again.')).toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText('Reason'), 'Recorded on the wrong day');
+    await user.click(screen.getByRole('checkbox', { name: correctionDeclaration }));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('MuiButton-outlined');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Reason')).toHaveValue('Recorded on the wrong day');
+
+    create.mockRejectedValueOnce(new ApiRequestError(500, 'INTERNAL_ERROR', 'failed'));
+    create.mockRejectedValueOnce(new ApiRequestError(500, 'INTERNAL_ERROR', 'failed'));
+    await user.click(screen.getByRole('button', { name: 'Void this incorrect record' }));
+    expect(await screen.findByText(/may still be saving/)).toBeInTheDocument();
+    expect(create).toHaveBeenCalledTimes(1);
+    const firstKey = create.mock.calls[0][1] as string;
+    expect(create.mock.calls[0][0]).toMatchObject({
+      action: 'void',
+      targetTransferId: 'transfer-1',
+      targetCorrectionId: null,
+      reason: 'Recorded on the wrong day',
+      correctionDeclared: true,
+    } satisfies Partial<CorrectionDraft>);
+    expect(screen.getByLabelText('Reason')).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Retry the original correction' }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    expect(create.mock.calls[1][1]).toBe(firstKey);
+    expect(create.mock.calls[1][0]).toMatchObject({ reason: 'Recorded on the wrong day', action: 'void' });
+
+    create.mockRejectedValueOnce(new ApiRequestError(422, 'IDEMPOTENCY_KEY_REUSED', 'reused'));
+    resolve.mockResolvedValueOnce(savedCorrection);
+    read.mockResolvedValueOnce(voidedTransfer);
+    await user.click(screen.getByRole('button', { name: 'Retry the original correction' }));
+    expect(await screen.findByText('This record is voided. Earlier records in the chain are not restored.')).toBeInTheDocument();
+    expect(screen.getByText(/Void superseded/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Void this incorrect record' })).not.toBeInTheDocument();
+    expect(resolve).toHaveBeenCalledWith(firstKey);
+    expect(create).toHaveBeenCalledTimes(3);
+  });
+
+  it('asks before leaving a replacement draft and does not default the date', async () => {
+    const user = userEvent.setup();
+    const create = vi.fn();
+    const bank: Account = { ...account, id: 'account-2', name: 'City bank', kind: 'bank', balance: '0' };
+    const director: CurrentUser = {
+      id: 'user-4',
+      username: 'director',
+      roles: ['Director'],
+      permissions: [viewAccountsPermission],
+    };
+    renderPage(director, clientOf([account, bank]), transfersOf([recordedTransfer]), correctionsOf(create));
+
+    await user.click(await screen.findByRole('tab', { name: 'Transactions' }));
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    await user.click(screen.getByRole('button', { name: 'Replace with corrected facts' }));
+    expect(screen.getByLabelText('Replacement business date')).toHaveValue('');
+    await user.click(screen.getByLabelText('Replacement source'));
+    await user.click(await screen.findByRole('option', { name: 'Desk cash' }));
+    await user.click(screen.getByLabelText('Replacement destination'));
+    await user.click(await screen.findByRole('option', { name: 'City bank' }));
+    await user.type(screen.getByLabelText('Replacement amount'), '4000');
+    await user.type(screen.getByLabelText('Replacement business date'), '2026-10-02');
+    expect(screen.getByText('Proposed replacement: 4000 AMD from Desk cash to City bank on 2026-10-02.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('MuiButton-outlined');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Replacement amount')).toHaveValue('4000');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Leave' }));
+    expect(screen.queryByLabelText('Replacement amount')).not.toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Replace with corrected facts' })).toBeInTheDocument();
   });
 });
 
@@ -234,6 +354,40 @@ const recordedTransfer: AccountTransfer = {
   sourcePostingSequence: 1,
   destinationPostingSequence: 1,
   recordedAt: '2026-10-16T12:00:00Z',
+  effect: 'recorded',
+  correctionTargetId: 'transfer-1',
+  correctionTargetKind: 'transfer',
+  chain: [],
+};
+
+const voidedTransfer: AccountTransfer = {
+  ...recordedTransfer,
+  effect: 'voided',
+  correctionTargetId: null,
+  correctionTargetKind: null,
+  chain: [{
+    id: 'correction-1',
+    action: 'void',
+    reason: 'Recorded on the wrong day',
+    declaration: correctionDeclaration,
+    recordedAt: '2026-10-16T12:05:00Z',
+    sourceAccountId: null,
+    sourceAccountName: null,
+    destinationAccountId: null,
+    destinationAccountName: null,
+    amount: null,
+    businessOn: null,
+    current: false,
+  }],
+};
+
+const savedCorrection: TransferCorrection = {
+  id: 'correction-1',
+  action: 'void',
+  rootTransferId: 'transfer-1',
+  reason: 'Recorded on the wrong day',
+  declaration: correctionDeclaration,
+  effect: 'voided',
 };
 
 function clientOf(accounts: Account[], create = vi.fn()): AccountsClient {
@@ -256,11 +410,15 @@ function clientOf(accounts: Account[], create = vi.fn()): AccountsClient {
   };
 }
 
-function transfersOf(rows: AccountTransfer[] = [], create = vi.fn(), resolve = vi.fn()): TransfersClient {
+function transfersOf(rows: AccountTransfer[] = [], create = vi.fn(), resolve = vi.fn(), read = vi.fn(async () => rows[0])): TransfersClient {
   return {
     list: vi.fn(async () => ({ transfers: rows, page: 1, pageSize: 50, totalCount: rows.length })),
-    read: vi.fn(async () => rows[0]),
+    read,
     create,
     resolve,
   };
+}
+
+function correctionsOf(create = vi.fn(), resolve = vi.fn()): CorrectionsClient {
+  return { create, resolve };
 }

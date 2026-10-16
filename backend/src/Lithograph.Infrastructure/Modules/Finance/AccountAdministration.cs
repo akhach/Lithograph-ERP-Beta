@@ -137,13 +137,11 @@ public sealed class AccountAdministration(
         var openingTotal = totalCount == 0
             ? 0m
             : await query.SumAsync(account => account.OpeningAmount, cancellationToken);
-        var movementTotal = totalCount == 0
-            ? 0m
-            : await db.Movements.AsNoTracking()
-                .Where(movement => query.Select(account => account.Id).Contains(movement.AccountId))
-                .SumAsync(
-                    movement => (decimal?)(movement.Direction == AccountMovementDirection.In ? movement.Amount : -movement.Amount),
-                    cancellationToken) ?? 0m;
+        var filteredIds = totalCount == 0
+            ? new List<Guid>()
+            : await query.Select(account => account.Id).ToListAsync(cancellationToken);
+        var filteredSnapshot = await FinanceLedger.LoadAsync(db, filteredIds, cancellationToken);
+        var movementTotal = filteredIds.Sum(accountId => FinanceLedger.Signed(filteredSnapshot, accountId));
         var balanceTotal = AccountBalances.Current(openingTotal, movementTotal);
         var rows = await query
             .OrderBy(account => account.Name)
@@ -183,45 +181,36 @@ public sealed class AccountAdministration(
             throw NotMatched();
         }
 
-        var movements = db.Movements.AsNoTracking().Where(movement => movement.AccountId == accountId);
-        var signed = await movements.SumAsync(
-            movement => (decimal?)(movement.Direction == AccountMovementDirection.In ? movement.Amount : -movement.Amount),
-            cancellationToken) ?? 0m;
-        var totalCount = await movements.CountAsync(cancellationToken);
-        var rows = await movements
-            .OrderBy(movement => movement.BusinessOn)
-            .ThenBy(movement => movement.PostingSequence)
+        var snapshot = await FinanceLedger.LoadAsync(db, [accountId], cancellationToken);
+        var ordered = EffectiveHistory.ForAccount(accountId, snapshot.Movements, snapshot.Transfers, snapshot.Corrections);
+        var walked = EffectiveHistory.WithBalances(account.OpeningAmount, ordered);
+        var signed = EffectiveHistory.SignedTotal(ordered);
+        var rows = walked
             .Skip((list.Page - 1) * list.PageSize)
             .Take(list.PageSize)
-            .ToListAsync(cancellationToken);
-        var transferIds = rows.Select(movement => movement.TransferId).Distinct().ToArray();
-        var transfers = await db.Transfers.AsNoTracking()
-            .Where(transfer => transferIds.Contains(transfer.Id))
-            .ToListAsync(cancellationToken);
-        var accountIds = transfers
-            .SelectMany(transfer => new[] { transfer.SourceAccountId, transfer.DestinationAccountId })
-            .Distinct()
             .ToArray();
-        var names = await db.Accounts.AsNoTracking()
-            .Where(candidate => accountIds.Contains(candidate.Id))
-            .Select(candidate => new { candidate.Id, candidate.Name })
-            .ToDictionaryAsync(candidate => candidate.Id, candidate => candidate.Name, cancellationToken);
-        var entries = rows.Select(movement =>
+        var counterpartyIds = rows.Select(row => row.Entry.CounterpartyAccountId).Distinct().ToArray();
+        var names = counterpartyIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Accounts.AsNoTracking()
+                .Where(candidate => counterpartyIds.Contains(candidate.Id))
+                .Select(candidate => new { candidate.Id, candidate.Name })
+                .ToDictionaryAsync(candidate => candidate.Id, candidate => candidate.Name, cancellationToken);
+        var entries = rows.Select(row =>
         {
-            var transfer = transfers.Single(candidate => candidate.Id == movement.TransferId);
-            var incoming = movement.Direction == AccountMovementDirection.In;
-            var counterpartyId = incoming ? transfer.SourceAccountId : transfer.DestinationAccountId;
+            var incoming = row.Entry.Direction == AccountMovementDirection.In;
             return new AccountHistoryEntry(
-                movement.Id,
-                movement.TransferId,
-                movement.Direction,
+                row.Entry.MovementId,
+                row.Entry.RootTransferId,
+                row.Entry.Direction,
                 incoming ? "Transfer in" : "Transfer out",
-                AccountValidation.FormatWhole(movement.Amount),
-                movement.Currency,
-                movement.BusinessOn.ToString("yyyy-MM-dd"),
-                movement.PostingSequence,
-                counterpartyId,
-                names[counterpartyId]);
+                AccountValidation.FormatWhole(row.Entry.Amount),
+                AccountRules.Amd,
+                row.Entry.BusinessOn.ToString("yyyy-MM-dd"),
+                row.Entry.EconomicSequence,
+                row.Entry.CounterpartyAccountId,
+                names[row.Entry.CounterpartyAccountId],
+                AccountValidation.FormatWhole(row.BalanceAfter));
         }).ToArray();
         return new AccountHistoryResponse(
             account.Id,
@@ -232,7 +221,7 @@ public sealed class AccountAdministration(
             entries,
             list.Page,
             list.PageSize,
-            totalCount);
+            walked.Count);
     }
 
     private async Task<Dictionary<Guid, decimal>> MovementSumsAsync(IReadOnlyCollection<Guid> accountIds, CancellationToken cancellationToken)
@@ -242,16 +231,8 @@ public sealed class AccountAdministration(
             return [];
         }
 
-        var rows = await db.Movements.AsNoTracking()
-            .Where(movement => accountIds.Contains(movement.AccountId))
-            .GroupBy(movement => movement.AccountId)
-            .Select(group => new
-            {
-                AccountId = group.Key,
-                Signed = group.Sum(movement => movement.Direction == AccountMovementDirection.In ? movement.Amount : -movement.Amount),
-            })
-            .ToListAsync(cancellationToken);
-        return rows.ToDictionary(row => row.AccountId, row => row.Signed);
+        var snapshot = await FinanceLedger.LoadAsync(db, accountIds, cancellationToken);
+        return accountIds.ToDictionary(accountId => accountId, accountId => FinanceLedger.Signed(snapshot, accountId));
     }
 
     private async Task<AccountResponse> ProjectAsync(Caller actor, MoneyAccount account, CancellationToken cancellationToken)

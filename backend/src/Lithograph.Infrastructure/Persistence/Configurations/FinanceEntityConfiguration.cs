@@ -158,8 +158,17 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
         entity.ToTable("movements", LithographSchema.Finance, table =>
         {
             table.HasTrigger("finance_movements_seal");
+            table.HasTrigger("finance_movements_correction_shape_ck");
             table.HasCheckConstraint("finance_movements_direction_ck", "direction IN ('in', 'out')");
-            table.HasCheckConstraint("finance_movements_purpose_ck", "purpose = 'internal_transfer'");
+            table.HasCheckConstraint(
+                "finance_movements_purpose_ck",
+                "purpose IN ('internal_transfer', 'transfer_correction')");
+            table.HasCheckConstraint(
+                "finance_movements_parent_ck",
+                """
+                (transfer_id IS NOT NULL AND correction_id IS NULL AND purpose = 'internal_transfer' AND leg_role IS NULL)
+                OR (correction_id IS NOT NULL AND transfer_id IS NULL AND purpose = 'transfer_correction' AND leg_role IN ('offset_source', 'offset_destination', 'replacement_source', 'replacement_destination'))
+                """);
             table.HasCheckConstraint("finance_movements_currency_ck", "currency = 'AMD'");
             table.HasCheckConstraint(
                 "finance_movements_amount_ck",
@@ -170,6 +179,8 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
         entity.Property(movement => movement.Id).HasColumnName("id").ValueGeneratedNever();
         entity.Property(movement => movement.AccountId).HasColumnName("account_id");
         entity.Property(movement => movement.TransferId).HasColumnName("transfer_id");
+        entity.Property(movement => movement.CorrectionId).HasColumnName("correction_id");
+        entity.Property(movement => movement.LegRole).HasColumnName("leg_role").HasMaxLength(40);
         entity.Property(movement => movement.Direction).HasColumnName("direction").HasMaxLength(3).IsRequired();
         entity.Property(movement => movement.Purpose).HasColumnName("purpose").HasMaxLength(40).IsRequired();
         entity.Property(movement => movement.Amount).HasColumnName("amount").HasColumnType("numeric(18,2)");
@@ -184,6 +195,10 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
         entity.HasIndex(movement => new { movement.TransferId, movement.Direction })
             .IsUnique()
             .HasDatabaseName("finance_movements_transfer_direction_uq");
+        entity.HasIndex(movement => new { movement.CorrectionId, movement.LegRole })
+            .IsUnique()
+            .HasFilter("correction_id IS NOT NULL")
+            .HasDatabaseName("finance_movements_correction_role_uq");
         entity.HasIndex(movement => new { movement.AccountId, movement.BusinessOn, movement.PostingSequence })
             .HasDatabaseName("finance_movements_account_date_seq_idx");
         entity.HasOne<MoneyAccount>()
@@ -196,5 +211,84 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
             .HasForeignKey(movement => movement.TransferId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("finance_movements_transfer_id_fkey");
+        entity.HasOne<TransferCorrection>()
+            .WithMany()
+            .HasForeignKey(movement => movement.CorrectionId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_movements_correction_id_fkey");
+    }
+}
+
+public sealed class TransferCorrectionConfiguration : IEntityTypeConfiguration<TransferCorrection>
+{
+    public void Configure(EntityTypeBuilder<TransferCorrection> entity)
+    {
+        entity.ToTable("transfer_corrections", LithographSchema.Finance, table =>
+        {
+            table.HasTrigger("finance_transfer_corrections_seal");
+            table.HasTrigger("finance_transfer_corrections_shape_ck");
+            table.HasCheckConstraint(
+                "finance_transfer_corrections_target_ck",
+                "(target_transfer_id IS NOT NULL AND target_correction_id IS NULL) OR (target_transfer_id IS NULL AND target_correction_id IS NOT NULL)");
+            table.HasCheckConstraint(
+                "finance_transfer_corrections_self_ck",
+                "target_correction_id IS NULL OR target_correction_id <> id");
+            table.HasCheckConstraint("finance_transfer_corrections_action_ck", "action IN ('void', 'replace')");
+            table.HasCheckConstraint("finance_transfer_corrections_reason_ck", "char_length(reason) BETWEEN 1 AND 500");
+            table.HasCheckConstraint(
+                "finance_transfer_corrections_declaration_ck",
+                "declaration = 'This corrects a recording mistake. It does not mean the money moved again.'");
+            table.HasCheckConstraint(
+                "finance_transfer_corrections_replacement_ck",
+                """
+                (action = 'void' AND replacement_source_account_id IS NULL AND replacement_destination_account_id IS NULL AND replacement_amount IS NULL AND replacement_business_on IS NULL)
+                OR (action = 'replace' AND replacement_source_account_id IS NOT NULL AND replacement_destination_account_id IS NOT NULL AND replacement_source_account_id <> replacement_destination_account_id AND replacement_amount = trunc(replacement_amount) AND replacement_amount BETWEEN 1 AND 999999999999 AND replacement_business_on IS NOT NULL)
+                """);
+        });
+        entity.HasKey(correction => correction.Id);
+        entity.Property(correction => correction.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(correction => correction.TargetTransferId).HasColumnName("target_transfer_id");
+        entity.Property(correction => correction.TargetCorrectionId).HasColumnName("target_correction_id");
+        entity.Property(correction => correction.Action).HasColumnName("action").HasMaxLength(16).IsRequired();
+        entity.Property(correction => correction.Reason).HasColumnName("reason").HasMaxLength(CorrectionRules.ReasonMax).IsRequired();
+        entity.Property(correction => correction.Declaration).HasColumnName("declaration").HasMaxLength(160).IsRequired();
+        entity.Property(correction => correction.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(correction => correction.IdempotencyKey).HasColumnName("idempotency_key");
+        entity.Property(correction => correction.RecordedAt).HasColumnName("recorded_at");
+        entity.Property(correction => correction.ReplacementSourceAccountId).HasColumnName("replacement_source_account_id");
+        entity.Property(correction => correction.ReplacementDestinationAccountId).HasColumnName("replacement_destination_account_id");
+        entity.Property(correction => correction.ReplacementAmount).HasColumnName("replacement_amount").HasColumnType("numeric(18,2)");
+        entity.Property(correction => correction.ReplacementBusinessOn).HasColumnName("replacement_business_on").HasColumnType("date");
+        entity.HasIndex(correction => new { correction.ActorUserId, correction.IdempotencyKey })
+            .IsUnique()
+            .HasDatabaseName("finance_transfer_corrections_actor_key_uq");
+        entity.HasIndex(correction => correction.TargetTransferId)
+            .IsUnique()
+            .HasFilter("target_transfer_id IS NOT NULL")
+            .HasDatabaseName("finance_transfer_corrections_target_transfer_uq");
+        entity.HasIndex(correction => correction.TargetCorrectionId)
+            .IsUnique()
+            .HasFilter("target_correction_id IS NOT NULL")
+            .HasDatabaseName("finance_transfer_corrections_target_correction_uq");
+        entity.HasOne<AccountTransfer>()
+            .WithMany()
+            .HasForeignKey(correction => correction.TargetTransferId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_transfer_corrections_target_transfer_id_fkey");
+        entity.HasOne<TransferCorrection>()
+            .WithMany()
+            .HasForeignKey(correction => correction.TargetCorrectionId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_transfer_corrections_target_correction_id_fkey");
+        entity.HasOne<MoneyAccount>()
+            .WithMany()
+            .HasForeignKey(correction => correction.ReplacementSourceAccountId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_transfer_corrections_replacement_source_account_id_fkey");
+        entity.HasOne<MoneyAccount>()
+            .WithMany()
+            .HasForeignKey(correction => correction.ReplacementDestinationAccountId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_transfer_corrections_replacement_destination_account_id_fkey");
     }
 }

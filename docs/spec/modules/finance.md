@@ -1,6 +1,6 @@
 # Cash & Bank — accounts and opening amounts (M1a)
 
-Status: **M1a and immediate transfers implemented**, revision 1.4 — 16 October 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. P-50, P-51, P-52, P-53, and P-54 are confirmed. P-55, P-56, P-57, and P-58 are not approved. Q-49 and Q-50 are resolved. P-48 is not approved. `finance.post_account_movements` is not in the catalog. Fees, in-transit transfers, corrections, customer and supplier payments, employee settlements, and reconciliation are not implemented. M3a is proposed in §16 and is not authorized. Q-20, Q-25, and Q-32 stay open except for the portions named in the approvals. B2, including A-CAL-24, is unchanged.
+Status: **M1a, immediate transfers, and M3a transfer-record correction implemented**, revision 1.5 — 16 October 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. P-50, P-51, P-52, P-53, and P-54 are confirmed. P-55, P-56, P-57, and P-58 are approved for immediate-transfer corrections only. Q-49 and Q-50 are resolved. P-48 is not approved. `finance.post_account_movements` is not in the catalog. Fees, in-transit transfers, customer and supplier payments, employee settlements, opening corrections, and reconciliation are not implemented. M3a does not complete M3. Q-20, Q-25, and Q-32 stay open except for the portions named in the approvals. B2, including A-CAL-24, is unchanged.
 
 Approved rules cited here keep their homes in the register: A-GEN-07, A-FIN-01…08, A-ACC-08, A-ACC-09, A-PRC-07, A-PRC-12, P-44, P-45, P-46, and P-47. This file is the mechanism.
 
@@ -12,7 +12,7 @@ An opening amount is a fact on the account. It is not a movement and it is not r
 
 An immediate transfer records money that has already moved. It does not start a bank transfer (A-GEN-07). It does not allocate to a receivable or a payable, and it does not change an agreed price, a purchase, an allocation, or order completion.
 
-The immediate-transfer checkpoint is implemented (§15). It is the movement foundation plus one fee-free transfer that leaves and arrives on the same business date. It is not all of M2: fees and in-transit handling stay deferred. M1a by itself did not satisfy that foundation. M3a (§16) proposes a correction of an already recorded immediate transfer. It is not authorized. Customer payments stay M4. Supplier payments and Paid now stay M5. Employee settlements stay M7 and M8. Counted balances stay M9. Named funding, loan, and equipment purposes stay M10.
+The immediate-transfer checkpoint is implemented (§15). It is the movement foundation plus one fee-free transfer that leaves and arrives on the same business date. It is not all of M2: fees and in-transit handling stay deferred. M1a by itself did not satisfy that foundation. M3a (§16) corrects an already recorded immediate transfer. It does not complete M3. Customer payments stay M4. Supplier payments and Paid now stay M5. Employee settlements stay M7 and M8. Counted balances stay M9. Named funding, loan, and equipment purposes stay M10.
 
 ## 2. Sequence
 
@@ -20,7 +20,7 @@ The immediate-transfer checkpoint is implemented (§15). It is the movement foun
 |---|---|---|
 | **M1a** | Implemented. Creates a cash or bank account and stores one opening amount and opening date. | Settlements, opening corrections, retirement. |
 | **Immediate transfers** | Implemented. One internal writer, one immediate fee-free transfer, transaction history, and account history (§15). | Fees, in-transit transfers, and a public generic incoming or outgoing endpoint. |
-| **M3a** | Proposed in §16. Not authorized. Void or replace one already recorded immediate fee-free AMD transfer. | Opening corrections, fees, in-transit transfers, payments, employee settlements, and reconciliation. |
+| **M3a** | Implemented in §16. Void or replace one already recorded immediate fee-free AMD transfer. This is not all of M3. | Opening corrections, fees, in-transit transfers, payments, employee settlements, reconciliation, and corrections of other movement kinds. |
 | **M1b** | A public single-movement post. | Not authorized. P-48 is not approved. M1a does not implement it. |
 
 ## 3. Amounts and currency
@@ -64,7 +64,7 @@ Under the account lock, the next sequence is one greater than the highest sequen
 
 The balance is the opening amount plus incoming movements minus outgoing movements. The opening amount is counted once and is not a movement. Account list, account details, the AMD total, and account history all use that balance inside one repeatable-read snapshot. The AMD total is the sum of those balances for the full matching set, not the sum of one page.
 
-A transfer command takes both account locks in §8 before it reads balances or writes, then reads the opening amount and the movements again. Because the new sequence is one greater than every sequence already stored, the new leg sorts after every stored movement on its business date and before every movement on a later date. The walk adds the stored movements on or before that date, adds the new leg, and then checks every later movement. A point below 0 or above 9,999,999,999,999,999 is rejected and the command rolls back (P-44, P-45). There is no overdraft allowance.
+A transfer command takes both account locks in §8 before it reads balances or writes, then reads the opening amount and the effective movements again. Because the new sequence is one greater than every sequence already stored, the new leg sorts after every effective movement on its business date and before every movement on a later date. The walk adds the effective movements on or before that date, adds the new leg, and then checks every later effective movement. A point below 0 or above 9,999,999,999,999,999 is rejected and the command rolls back (P-44, P-45). There is no overdraft allowance. With no corrections, every posted leg is effective. After a correction, only the effective entries in §16 are walked. Offset rows and superseded rows are not.
 
 Example, for that later slice. Opening 10,000 on 1 October. Incoming 50,000 is stored on 10 October at sequence 1. The balance on 16 October is 60,000. An outgoing 20,000 dated 2 October is assigned sequence 2 and sorts on 2 October, before the receipt. From 2 October through 9 October the balance would be −10,000, so the command is rejected. Today's remaining 40,000 does not make that posting valid.
 
@@ -97,23 +97,23 @@ P-47 is confirmed for view and management. Q-25 stays open for every other finan
 
 View, management, and transfer are ordinary catalog permissions. They are not Director-only (P-35). Catalog synchronization grants them to the Director role. It does not grant them to any other role. A later explicit grant is how anyone else receives them (A-ACC-07). The transfer code can be granted without making it Director-only.
 
-M3a recommends active Director membership plus `finance.view_accounts` (P-56). Transfer authority does not include correction. That recommendation is not approved. Management does not include correction (A-ACC-08).
+M3a correction authority is active Director membership plus `finance.view_accounts` (P-56). It is not a new delegable code. Transfer authority does not include correction. Management does not include correction (A-ACC-08). The command, replay, and recovery recheck both.
 
 ## 10. Later slices on this foundation
 
 - The immediate-transfer checkpoint uses the internal post in §5 and §6. It is implemented. A public generic incoming or outgoing endpoint stays unauthorized. The movement purpose check accepts only `internal_transfer`. A later workflow widens that check in its own migration and still creates the movement through `AccountMovementWriter`.
 - **M2** remains the later scope for a fee movement and explicit in-transit handling (A-FIN-05, Q-20). This checkpoint does not implement that scope. A completed fee-free pair does not increase both balances and does not change the AMD total.
-- **M3a** is the proposed correction of one already recorded immediate transfer (§16). It is not authorized. It appends a linked correction and does not edit the original (A-FIN-08). It does not by itself create a customer refund. A mistaken opening is corrected in a separately authorized slice, not by editing the account. Fees and in-transit transfers are not part of M3a.
+- **M3a** is the correction of one already recorded immediate transfer (§16). It is implemented for that record only. It appends a linked correction and does not edit the original (A-FIN-08). It does not by itself create a customer refund. A mistaken opening is corrected in a separately authorized slice, not by editing the account. Fees and in-transit transfers are not part of M3a. The rest of M3 is not implemented.
 - **M4** allocates an incoming movement to existing receivables of the same client. The movement remains the money record. The allocation is a different record (A-FIN-03, A-FIN-09). Unapplied amounts stay explicit. Q-33 stays open.
 - **M5** uses the same movement plus an allocation to the supplier payable created in B1. Paid now joins the purchase command. A failure leaves neither the purchase nor the movement (A-PUR-07).
 
-M3, M4, and M5 are not started.
+The rest of M3, and M4 and M5, are not started.
 
 ## 11. UI
 
 The approved structure stays (A-FIN-01): Transactions, Accounts, and Employees. References `05-transactions` and `06-accounts` supply the structure. Their rows are examples. Client payments, supplier payments, advances, salary, and the amounts in those images are not records from this checkpoint.
 
-Accounts and Transactions are usable. Transactions lists immediate transfers and can record one when the caller has transfer authority. Employees stays unavailable. Check balance stays unavailable (M9). There is no Record payment action, no fee, and no correction. M3a proposes a correction control on the transfer details (§16). It is not available. A viewer without transfer authority can read transfers and account history and cannot record a transfer.
+Accounts and Transactions are usable. Transactions lists immediate transfers and can record one when the caller has transfer authority. Employees stays unavailable. Check balance stays unavailable (M9). There is no Record payment action and no fee. An active Director who can view accounts can void or replace a current transfer record from its details (§16). A viewer without transfer authority can read transfers and account history and cannot record a transfer. Transfer authority without Director membership cannot correct a record.
 
 Accounts shows the name, the cash or bank kind, a cash icon for cash, the AMD balance, the opening date, and the opening amount. The responsible employee is shown when the caller has `people.view_employees`. A viewer can open details and cannot create an account. Create and details use the shared panel, with inline validation, an outlined Cancel, Close, dirty-draft protection, and loading, error, and empty states. An uncertain save keeps the original key.
 
@@ -161,13 +161,11 @@ Transaction history is ordered by business date descending, then transfer id des
 
 Replay and recovery recheck both permissions and rebuild the transfer from the committed rows. Another actor's key returns 404 and does not include the account names. Losing the transfer permission makes replay and recovery return 403.
 
-A reversal's business date, and what happens after a reversal is rejected, stay open (P-55). This checkpoint has no correction action. The single-leg walk above rejects a reversal dated on the original business date when a later balance would fall below zero or rise above the ceiling. That consequence is not an approval of M3. M3a (§16) recommends how a whole void or replacement is validated together. That recommendation is not approved.
+Correction of a recorded transfer is §16. The ordinary transfer command still adds one new leg. It walks the effective history, which is every posted leg when nothing has been corrected.
 
-## 16. M3a — correct one immediate transfer (proposed, not authorized)
+## 16. M3a — correct one immediate transfer record
 
-This section proposes the smallest correction needed before customer and supplier payments. It does not authorize implementation, a migration, or a permission change. P-55, P-56, P-57, and P-58 are not approved. The Opus review's reversal-date finding stays the open rule; this section does not repeat the rest of that review.
-
-M3a applies only to an already recorded immediate, fee-free AMD transfer (§15). Opening-balance corrections, account name or employee changes, fees, in-transit transfers, customer and supplier payments, refunds, and employee settlements stay outside it.
+P-55, P-56, P-57, and P-58 are approved for this section. M3a corrects a recorded immediate, fee-free AMD transfer (§15). It does not complete M3. Opening-balance corrections, account name or employee changes, fees, in-transit transfers, customer and supplier payments, refunds, employee settlements, and reconciliation stay outside it. Q-20, Q-25, Q-32, and Q-33 stay open.
 
 ### Two different actions
 
@@ -176,16 +174,17 @@ A recording mistake and a later real movement are not the same event (P-56).
 - **Correct the record.** The entered transfer was duplicated, the amount, account, or business date was wrong, or no transfer happened. The original row, its actor, its recorded time, and its declaration stay. A new correction record links to that target and says why. Its legs remove or replace the recorded effect. They are not a declaration that money moved again.
 - **Record a return.** The original transfer happened. Money later moved back. Use the existing Record transfer workflow, with the accounts reversed and the date the money actually returned. That command does not void or replace the original.
 
-### Recommended choices, still unapproved
+### Approved choices
 
-| Choice | Recommendation | Home |
+| Choice | Rule | Home |
 |---|---|---|
-| Void or replace | Void when the record should not exist. Replace when the amount, account, or date was wrong. Both are one command. A void has no replacement legs. | P-56 |
-| Dates | Offset legs use the original transfer's business date. A replacement date is explicit and is not defaulted. It must satisfy both accounts' opening dates and today. | P-55 |
+| Void or replace | Void when the record should not exist. Replace when the amount, account, or date was wrong. Each is one atomic command. The original row stays. | P-56 |
+| Dates | Offset legs use the target's business date. A replacement date is explicit and is not defaulted. It must meet both replacement accounts' opening dates and today in the company time zone. | P-55 |
 | Authority | An active Director, using the existing Director-membership check, plus `finance.view_accounts`. Transfer authority does not correct. Recheck on execution, replay, and recovery. | P-56 |
-| Reason and confirmation | A reason of 1 to 500 characters is required. The confirmation starts unchecked: "This corrects a recording mistake. It does not mean the money moved again." Store that sentence with the actor and the recorded time. | P-57 |
-| A later balance would break | Reject the whole command and keep the original. Do not add a transfer that did not happen. | P-55 |
-| A correction of a correction | Only the current effective record can be corrected, once. A later void does not revive the original. Restoring the old facts is a new explicit replacement. | P-58 |
+| Reason and confirmation | A reason of 1 to 500 characters is required. The confirmation starts unchecked: "This corrects a recording mistake. It does not mean the money moved again." Store that sentence with the actor and the recorded time. A missing or false confirmation is rejected. | P-57 |
+| Effective history | Validate the complete resulting effective history. Do not count a superseded record together with its offsets. Do not treat a temporary reversal as its own economic event. An offset cannot hide an invalid balance elsewhere in that history. | P-55, P-58 |
+| A corrected history would break | Reject the whole command and keep the original effective record. Write nothing. Do not invent a movement for money that did not move. | P-55 |
+| One current record | Only the current effective transfer or replacement can be corrected, once. Another key cannot correct that target again. A void ends the chain and does not revive an ancestor. | P-58 |
 
 ### What one command writes
 
@@ -195,45 +194,89 @@ The original transfer and its two movements stay sealed. The command inserts one
 
 The correction stores the target, the action, the reason, the confirmation sentence, the actor, the recorded time, and the idempotency key. A replacement also stores the corrected accounts, amount, and business date. Exactly one target is set: the original transfer, or the latest correction when that correction is itself the effective record. A unique target index prevents a second correction of the same target under another key. The command checks that under the account locks and the index is the backstop.
 
-The same actor, command, key, and payload return the one correction. A changed payload returns 422 `IDEMPOTENCY_KEY_REUSED`. An overlap returns 409. Recovery is actor- and command-scoped, rebuilds the correction from the committed rows, and does not return a stored response body. Another actor's key returns 404 and does not include the account names. Losing Director membership or account visibility returns 403 on replay and recovery. The client keeps the original key while the outcome is unknown.
+The fingerprint is the target, the action, the replacement accounts, amount, and business date, the reason, and the declaration. The same actor, command, key, and payload return the one correction. A changed payload returns 422 `IDEMPOTENCY_KEY_REUSED`. An overlap returns 409. Recovery is actor- and command-scoped, rebuilds the correction from the committed rows, and does not return a stored response body. Another actor's key returns 404 and does not include the account names. Losing Director membership or account visibility returns 403 on replay and recovery. The client keeps the original key while the outcome is unknown.
 
-### Locks, order, and the balance walk
+### Records
 
-Lock every distinct affected account through `FinanceAdvisoryLocks.Accounts` before reading balances or writing rows. A void locks the original source and destination. A replacement locks those accounts and any corrected account that differs. The advisory-key order in §15 stays the order. `LockPlan` stays unchanged.
+- **Original.** The immutable transfer and its two `internal_transfer` movements. They stay sealed.
+- **Superseded.** An original, or a replacement, that a later correction targets. It stays readable. It is not an economic entry.
+- **Replacement.** A `replace` correction. While it is the tip of the chain, its two replacement legs are the economic record of that chain.
+- **Voided.** A chain whose tip is a `void` correction. That chain has no economic entry. Ancestors do not become effective again.
 
-After the locks, re-read the accounts and the target, recheck Director membership and account visibility, and recheck every leg date with `context.UtcNow` and the company time zone. Assign sequences only then, one higher than the highest stored sequence for that account. Within the command, assign the offset legs before the replacement legs. Do not renumber stored rows.
+### Audit entries and economic entries
 
-Economic history and mechanical order are different. The business date decides which day a leg affects. The posting sequence only orders legs that share a date, and a new sequence always follows sequences already stored (P-46). A correction dated on the original day therefore sorts after the original and after other rows already stored for that day, and before every later business date, even when a later date has a lower sequence. The recorded time remains audit information.
+Offset legs are audit bookkeeping. A void stores two: incoming on the target's source account and outgoing on the target's destination, for the target's amount and currency, on the target's business date. A replacement stores those two and a corrected pair: outgoing on the corrected source and incoming on the corrected destination, for the corrected amount, on the replacement date. Their purpose is `transfer_correction`. They are not an `internal_transfer` and they do not use the P-53 sentence.
 
-`RejectBreachAsync` checks one staged leg against movements already stored. Using it for the offset and then again for the replacement can reject a correction whose combined result is inside the floor and ceiling. Example: opening 0 on account B. On 2 October a transfer in of 5,000 is stored, and it should have been 4,000. On 10 October B sends 4,000 onward. B's current balance is 1,000. An offset alone on 2 October returns B to 0 and the 10 October outgoing would be −4,000, so a reversal-first check fails. The same command with the 4,000 replacement on 2 October leaves 4,000 before 10 October and 0 after it. That complete result is valid. The correction command therefore stages every new leg, orders them by business date and then by the sequences just assigned, and walks each affected account once from the earliest staged date through the latest stored posting. The floor and ceiling stay 0 and 9,999,999,999,999,999. The ordinary transfer command keeps its single-leg walk. This is not a bypass.
+Economic entries are the only rows that affect a balance:
 
-The displayed balance is the opening amount plus every incoming movement minus every outgoing movement, including the original, the offset, and any replacement. Because the offset cancels the original amount on the original accounts, the current balance matches the latest effective facts: nothing, after a void, or the replacement, after a replacement. History shows every leg in business-date and sequence order. An offset leg is labeled as removing a record. A replacement leg is labeled as the corrected record. Neither label is revenue, an expense, or a statement that money moved again.
+- the two legs of a transfer that no correction targets;
+- the two replacement legs of the tip, when the tip is a replacement.
 
-A void that cannot pass the walk is rejected with no new rows. Example: A opens at 10,000 and B at 0 on 1 October. On 2 October an erroneous transfer moves 9,000 from A to B. On 3 October a real transfer moves 9,000 from B back to A. Voiding the 2 October record with an offset on 2 October leaves B at 0 on 2 October and then −9,000 on 3 October. The command stops. The 2 October transfer stays. The user is not told to record an incoming amount that did not arrive. If the 3 October transfer is itself an erroneous immediate transfer, that later record is the one to correct first. If it is a real movement, this void is not a factual correction, and a disagreement with a counted balance waits for M9.
+Offset legs, superseded transfer legs, and superseded replacement legs are not economic entries. A void therefore removes the target's economic effect. A replacement substitutes the corrected facts for the target. The walk does not count the superseded facts and the offsets as well, and it does not treat the offset-then-replacement steps as balances that happened.
 
-An opening-date failure is separate. A replacement dated before either corrected account opened is rejected. The offset date is the original date, which already satisfied the original accounts.
+### Effective order
 
-### Smallest change to the posted pair
+The only order is the business date, then the economic sequence (P-46). The recorded time is audit information. There is no third key.
 
-Reviewed at `dae98c4`. Ordinary transfer integrity stays.
+Every stored movement still receives an append-only `posting_sequence`, one higher than the highest sequence already stored for that account. That sequence keeps the unique audit index. It is not always the economic sequence.
 
-- `finance_transfers_pair_ck` runs when a transfer commits and requires exactly two `internal_transfer` legs, one out on the source and one in on the destination, with that transfer's amount, currency, and date. It does not run again for a later insert. `UNIQUE (transfer_id, direction)` then rejects another in or out on that transfer. Corrective legs cannot be added to the original transfer.
-- `transfer_id` is required, and `finance_movements_purpose_ck` allows only `internal_transfer`. The transfer declaration check allows only the P-53 sentence. A correction stored as another transfer would have to claim that the money moved.
-- The movement writer constructs only an `internal_transfer` leg for a transfer id. `RejectBreachAsync` cannot see a sibling leg staged in the same command.
+- An ordinary effective leg uses its `posting_sequence`.
+- A replacement leg on the **same account and the same business date** as the leg it substitutes uses that leg's economic sequence. It occupies the same slot. A later same-day movement keeps its place after that slot.
+- A replacement leg on a **different account or a different business date** has no slot to occupy. Its economic sequence is its own new `posting_sequence`. It follows every posting already stored on that account. On the replacement date it follows postings already on that date, because those have lower sequences, and it precedes later dates because the date is the first key. The command does not insert it between existing postings on that date.
 
-The proposed migration, when a later task authorizes it, adds a sealed `finance.transfer_corrections` table and lets a movement have either a transfer id or a correction id, not both. It widens the purpose check with `transfer_correction` and leaves the pair trigger requiring `internal_transfer`. A new deferred constraint trigger on the correction checks the void pair, or the void pair plus the replacement pair, at commit. Seals and Restrict foreign keys stay. The account seal, the balance columns, and the ordinary transfer unique pair stay as they are. `AccountMovementWriter` gains the correction construction in the same file. The architecture test continues to allow `new AccountMovement` only there. No event framework and no second movement writer.
+Same-date amount change. B opens at 0. On 2 October sequence 1, B receives 5,000. On 2 October sequence 2, B sends 4,000. Replacing the receipt with 4,000 on the same date and account puts the corrected 4,000 in sequence 1. The economic order stays receipt, then the real 4,000 outgoing. Balances are 4,000 then 0.
 
-A fault after the offset flush and before the replacement flush rolls the correction, the legs, and the idempotency claim back. The deferred trigger is the commit-time backstop, as it is for an ordinary transfer.
+Same-date amount change with a later date. B opens at 0. On 2 October sequence 1, B receives 5,000, and that should have been 4,000. On 10 October sequence 2, B sends 4,000. The corrected receipt occupies sequence 1 on 2 October. The 10 October outgoing stays sequence 2. Balances are 4,000 then 0. The offset outgoing of 5,000 is not an economic entry, so the walk does not stop at 0 on 2 October and then reject the later outgoing.
+
+Changed date. The replacement leaves the old date. On the new date its economic sequence is the new append-only sequence, so it sorts after economic entries already on that date. If that order would put a balance outside the floor or the ceiling, the correction is rejected. It is not moved ahead of those entries.
+
+Changed account. The old account loses the economic entry. The new account has no prior slot, so the new leg uses the next `posting_sequence` on that account and sorts by the replacement date and that sequence. A replacement that changes the source, the destination, or both locks every account that loses an entry and every account that gains one.
+
+### Balances
+
+The current balance is the opening amount plus the signed economic entries. The balance after each economic entry, in the order above, is the historical balance. Account list, account details, the AMD total, account history, correction validation, and the ordinary transfer walk all use this set. There is no stored balance column.
+
+Account history lists economic entries only, ordered by business date and economic sequence, with the balance after each entry taken from the full walk. A superseded fact and an offset are not history lines, so an offset is not shown as a movement that drives the running balance below zero. They remain on the transfer's correction chain. History is server-paged. Each request is one repeatable-read snapshot, so the count and the page agree. A transfer or correction committed between two page requests can still shift offset pages. The balance after an entry is the balance in the full effective history, not a balance restarted at the page.
+
+A well-formed correction keeps the sum of all stored signed movements equal to the economic sum, because each offset cancels the facts it supersedes and each replacement pair has equal opposite legs. Reads still use the economic set, so the displayed balance does not depend on that cancellation being re-derived by the caller. A fee-free void or replacement does not change the AMD total across accounts.
+
+### Locks and rejection
+
+The command reads the immutable target only to learn which accounts to lock, including any replacement account in the request. It then locks those accounts through `FinanceAdvisoryLocks.Accounts` before the financial re-read and before any write. After the locks it re-reads the target, the chain, and the accounts, rechecks Director membership and account visibility, and rechecks the replacement date with `context.UtcNow`. A target that is no longer the tip is rejected. A voided target is rejected. Sequences are assigned only then. Offset legs are assigned before replacement legs. Stored rows are not renumbered. `LockPlan` stays unchanged.
+
+The walk then covers the complete resulting effective history of every affected account, from the opening amount through the last economic entry. The floor and ceiling stay 0 and 9,999,999,999,999,999. One failure rejects the whole command. No correction and no leg is stored. The previous effective record stays.
+
+Near the ceiling, an offset that would temporarily return a large outgoing amount is not an economic incoming. A replacement whose economic history stays inside the ceiling is not rejected because that offset exists.
+
+An earlier invalid point is not hidden. Opening 0. On 2 October B receives 5,000. On 3 October B sends 4,000. On 10 October B receives 10,000. Replacing the 2 October receipt with 1,000 leaves 3 October at −3,000 even though the final balance would be positive. The command is rejected.
+
+A void that cannot pass the walk is rejected the same way. A opens at 10,000 and B at 0 on 1 October. On 2 October an erroneous transfer moves 9,000 from A to B. On 3 October a real transfer moves 9,000 from B back to A. Voiding the 2 October record removes B's incoming. B's 3 October outgoing is then −9,000. The command stops and the 2 October transfer stays. The user is not told to record an incoming amount that did not arrive. If the 3 October transfer is itself an erroneous immediate transfer, that later record is the one to correct first. If it was real, this void is not a factual correction, and a disagreement with a counted balance waits for M9.
+
+An opening-date failure is separate. A replacement dated before either corrected account opened is rejected. The offset date is the target's date, which already satisfied the target's accounts.
+
+The ordinary transfer command does not call this correction walk one leg at a time. It adds its one new leg to the same effective history and walks that history (§6). It does not treat offsets as economic entries.
+
+### Posted pair and correction shape
+
+Ordinary transfer integrity stays. `finance_transfers_pair_ck` still requires exactly two `internal_transfer` legs when a transfer commits. `UNIQUE (transfer_id, direction)` still rejects another in or out on that transfer. The transfer declaration check still allows only the P-53 sentence. A correction is not stored as another transfer, and its legs are not added to the original transfer.
+
+A movement has either a transfer id or a correction id, not both. `internal_transfer` belongs to a transfer and has no leg role. `transfer_correction` belongs to a correction and uses one of `offset_source`, `offset_destination`, `replacement_source`, or `replacement_destination`. `AccountMovementWriter` is still the only movement constructor.
+
+`finance.transfer_corrections` is sealed. Exactly one target is set: a transfer, or a correction. A unique index on each target column prevents a second correction of the same target. A void stores no replacement facts. A replacement stores the corrected accounts, amount, and business date. The reason, the P-57 sentence, the actor, and the recorded time are required. Update and delete of a committed correction or movement are rejected.
+
+Deferred constraint triggers check the correction shape at commit, and again if a later movement names that correction. A void has the two matching offset legs and nothing else. A replacement has those legs plus the corrected pair. A correction of a void, a cycle, a wrong account, amount, currency, direction, or date, and a late extra leg are rejected by the database. Ordinary `CHECK` constraints do not see another row, so the cross-row shape is a deferred constraint trigger. The correction-to-correction foreign key is deferred to commit so both rows of a cycle are visible to that trigger; a committed cycle is rejected. Seals and Restrict foreign keys stay. The account seal and the account's opening facts stay. The account gains no balance column and no sequence column.
+
+A fault after the offset flush and before the replacement flush rolls the correction, the legs, and the idempotency claim back.
 
 ### Reads and the screen
 
-Transfer details keep the original facts and add the chain: each correction's action, reason, actor, recorded time, declaration, and, for a replacement, the corrected facts. The effective result is the latest correction, or the original when nothing has corrected it. A void's effective result is that the record has no money effect. The original does not become effective again when a later correction is voided.
+Transfer details keep the original facts and the chain: each correction's action, reason, declaration, recorded time, and, for a replacement, the corrected facts. The chain says which record is current. A correction is not a second row in the transaction list. The list stays ordered by business date descending, then transfer id descending, one snapshot per request.
 
-Transactions stay ordered by business date descending, then id descending. That remains one snapshot per request. A correction is recognizable as a correction of a record, not as a second transfer. Account history uses business date and posting sequence, with the labels above.
+The controls sit in the existing transfer details panel. Only an active Director who can view accounts sees them. The two actions are separate: void this incorrect record, and replace with corrected facts. Neither is offered for a superseded or voided target. A replacement can be corrected while it is the current record. The panel shows the original facts, the proposed replacement when there is one, the effective business date, the affected accounts, the reason, and the unchecked declaration. It says that this does not move money again and that a real return uses Record transfer. Cancel is outlined. Close is outlined. A dirty draft asks before leaving. The panel scrolls inside the workspace. While the command is in progress, the original key is kept and the fields and the submit control stay disabled. A lost response uses that key. `IDEMPOTENCY_KEY_REUSED` resolves the original key and does not post a new correction.
 
-The control sits in the existing transfer details panel, inside the viewport-constrained workspace. It is available only to an active Director who can view accounts. The panel says that correcting a record is not recording a return, and it points a real return at Record transfer. Before confirmation it shows the original facts, the proposed action, the affected accounts, and the reason. The confirmation starts unchecked. Cancel is outlined. A dirty draft asks before leaving. Fields that do not fit scroll inside the panel. While the command is in progress, the key is kept and the fields and the submit control stay disabled.
+There is no refund, fee, in-transit, opening-correction, or reconciliation control.
 
-### Acceptance, once authorized
+### Acceptance
 
 1. Void one duplicate erroneous transfer. A second key targeting it is rejected. The original stays readable.
 2. Replace a wrong amount. The current balances match the corrected amount, and the original amount remains visible in the chain.

@@ -110,12 +110,11 @@ public sealed class TransferAdministration(
         }
 
         var recordedAt = context.UtcNow;
+        var transferId = Guid.CreateVersion7();
         var sourceSequence = await NextSequenceAsync(source.Id, cancellationToken);
         var destinationSequence = await NextSequenceAsync(destination.Id, cancellationToken);
-        await RejectBreachAsync(source, draft.BusinessOn, AccountMovementDirection.Out, draft.Amount, "sourceAccountId", cancellationToken);
-        await RejectBreachAsync(destination, draft.BusinessOn, AccountMovementDirection.In, draft.Amount, "destinationAccountId", cancellationToken);
-
-        var transferId = Guid.CreateVersion7();
+        await RejectBreachAsync(source, transferId, destination.Id, draft.BusinessOn, AccountMovementDirection.Out, draft.Amount, sourceSequence, "sourceAccountId", cancellationToken);
+        await RejectBreachAsync(destination, transferId, source.Id, draft.BusinessOn, AccountMovementDirection.In, draft.Amount, destinationSequence, "destinationAccountId", cancellationToken);
         db.Transfers.Add(new AccountTransfer
         {
             Id = transferId,
@@ -161,20 +160,33 @@ public sealed class TransferAdministration(
 
     private async Task RejectBreachAsync(
         MoneyAccount account,
+        Guid transferId,
+        Guid counterpartyAccountId,
         DateOnly businessOn,
         string direction,
         decimal amount,
+        int postingSequence,
         string field,
         CancellationToken cancellationToken)
     {
-        var prior = await SignedSumAsync(account.Id, movement => movement.BusinessOn <= businessOn, cancellationToken);
-        var later = await db.Movements.AsNoTracking()
-            .Where(movement => movement.AccountId == account.Id && movement.BusinessOn > businessOn)
-            .OrderBy(movement => movement.BusinessOn)
-            .ThenBy(movement => movement.PostingSequence)
-            .Select(movement => movement.Direction == AccountMovementDirection.In ? movement.Amount : -movement.Amount)
-            .ToListAsync(cancellationToken);
-        var breach = AccountBalances.FirstAffectedBreach(account.OpeningAmount, prior, AccountBalances.Signed(direction, amount), later);
+        var snapshot = await FinanceLedger.LoadAsync(db, [account.Id], cancellationToken);
+        var movements = snapshot.Movements.Append(new LedgerMovement(
+            Guid.CreateVersion7(),
+            account.Id,
+            transferId,
+            null,
+            direction,
+            TransferRules.Purpose,
+            null,
+            amount,
+            businessOn,
+            postingSequence)).ToArray();
+        var transfers = snapshot.Transfers.Append(new LedgerTransfer(
+            transferId,
+            direction == AccountMovementDirection.Out ? account.Id : counterpartyAccountId,
+            direction == AccountMovementDirection.In ? account.Id : counterpartyAccountId)).ToArray();
+        var entries = EffectiveHistory.ForAccount(account.Id, movements, transfers, snapshot.Corrections);
+        var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
         if (breach is null)
         {
             return;
@@ -182,18 +194,6 @@ public sealed class TransferAdministration(
 
         var message = breach < 0m ? TransferRules.BelowZeroMessage : TransferRules.AboveCeilingMessage;
         throw RequestException.Validation(field, $"{account.Name}: {message}");
-    }
-
-    private async Task<decimal> SignedSumAsync(
-        Guid accountId,
-        System.Linq.Expressions.Expression<Func<AccountMovement, bool>> predicate,
-        CancellationToken cancellationToken)
-    {
-        var sum = await db.Movements.AsNoTracking()
-            .Where(movement => movement.AccountId == accountId)
-            .Where(predicate)
-            .SumAsync(movement => (decimal?)(movement.Direction == AccountMovementDirection.In ? movement.Amount : -movement.Amount), cancellationToken);
-        return sum ?? 0m;
     }
 
     private async Task<int> NextSequenceAsync(Guid accountId, CancellationToken cancellationToken)
@@ -220,7 +220,8 @@ public sealed class TransferAdministration(
                     throw NotMatched();
                 }
 
-                return await ProjectAsync(transfer, token);
+                var chain = await LoadChainAsync(token);
+                return await ProjectAsync(transfer, chain, token);
             },
             cancellationToken);
 
@@ -234,19 +235,46 @@ public sealed class TransferAdministration(
             .Skip((list.Page - 1) * list.PageSize)
             .Take(list.PageSize)
             .ToListAsync(cancellationToken);
+        var chain = await LoadChainAsync(cancellationToken);
         var transfers = new List<TransferResponse>(rows.Count);
         foreach (var row in rows)
         {
-            transfers.Add(await ProjectAsync(row, cancellationToken));
+            transfers.Add(await ProjectAsync(row, chain, cancellationToken));
         }
 
         return new TransferListResponse(transfers, list.Page, list.PageSize, totalCount);
     }
 
-    private async Task<TransferResponse> ProjectAsync(AccountTransfer transfer, CancellationToken cancellationToken)
+    private async Task<TransferResponse> ProjectAsync(
+        AccountTransfer transfer,
+        ChainContext chain,
+        CancellationToken cancellationToken)
     {
+        var accountIds = new List<Guid> { transfer.SourceAccountId, transfer.DestinationAccountId };
+        var links = new List<TransferCorrection>();
+        var currentId = transfer.Id;
+        while (chain.ByTarget.TryGetValue(currentId, out var next))
+        {
+            links.Add(next);
+            if (next.ReplacementSourceAccountId is Guid sourceId)
+            {
+                accountIds.Add(sourceId);
+            }
+
+            if (next.ReplacementDestinationAccountId is Guid destinationId)
+            {
+                accountIds.Add(destinationId);
+            }
+
+            currentId = next.Id;
+            if (next.Action == CorrectionRules.Void)
+            {
+                break;
+            }
+        }
+
         var accounts = await db.Accounts.AsNoTracking()
-            .Where(account => account.Id == transfer.SourceAccountId || account.Id == transfer.DestinationAccountId)
+            .Where(account => accountIds.Contains(account.Id))
             .ToListAsync(cancellationToken);
         var source = accounts.Single(account => account.Id == transfer.SourceAccountId);
         var destination = accounts.Single(account => account.Id == transfer.DestinationAccountId);
@@ -254,6 +282,28 @@ public sealed class TransferAdministration(
             .Where(movement => movement.TransferId == transfer.Id)
             .Select(movement => new { movement.Direction, movement.PostingSequence })
             .ToListAsync(cancellationToken);
+        var tip = links.Count == 0 ? null : links[^1];
+        var effect = tip is null ? "recorded" : tip.Action == CorrectionRules.Void ? "voided" : "replaced";
+        Guid? targetId = effect == "voided" ? null : tip?.Id ?? transfer.Id;
+        var targetKind = effect switch
+        {
+            "voided" => null,
+            "replaced" => "correction",
+            _ => "transfer",
+        };
+        var entries = links.Select(link => new TransferChainEntry(
+            link.Id,
+            link.Action,
+            link.Reason,
+            link.Declaration,
+            link.RecordedAt,
+            link.ReplacementSourceAccountId,
+            link.ReplacementSourceAccountId is Guid replacementSource ? accounts.Single(account => account.Id == replacementSource).Name : null,
+            link.ReplacementDestinationAccountId,
+            link.ReplacementDestinationAccountId is Guid replacementDestination ? accounts.Single(account => account.Id == replacementDestination).Name : null,
+            link.ReplacementAmount is decimal amount ? AccountValidation.FormatWhole(amount) : null,
+            link.ReplacementBusinessOn?.ToString("yyyy-MM-dd"),
+            tip is not null && link.Id == tip.Id && tip.Action == CorrectionRules.Replace)).ToArray();
         return new TransferResponse(
             transfer.Id,
             source.Id,
@@ -269,8 +319,27 @@ public sealed class TransferAdministration(
             transfer.Declaration,
             sequences.Single(movement => movement.Direction == AccountMovementDirection.Out).PostingSequence,
             sequences.Single(movement => movement.Direction == AccountMovementDirection.In).PostingSequence,
-            transfer.RecordedAt);
+            transfer.RecordedAt,
+            effect,
+            targetId,
+            targetKind,
+            entries);
     }
+
+    private async Task<ChainContext> LoadChainAsync(CancellationToken cancellationToken)
+    {
+        var corrections = await db.TransferCorrections.AsNoTracking().ToListAsync(cancellationToken);
+        var byTarget = new Dictionary<Guid, TransferCorrection>();
+        foreach (var correction in corrections)
+        {
+            var targetId = correction.TargetTransferId ?? correction.TargetCorrectionId!.Value;
+            byTarget[targetId] = correction;
+        }
+
+        return new ChainContext(byTarget);
+    }
+
+    private sealed record ChainContext(IReadOnlyDictionary<Guid, TransferCorrection> ByTarget);
 
     private Task<string?> TimeZoneIdAsync(CancellationToken cancellationToken) =>
         db.CompanyProfiles.AsNoTracking().Select(profile => profile.TimeZone).SingleOrDefaultAsync(cancellationToken);

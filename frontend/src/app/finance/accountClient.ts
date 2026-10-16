@@ -14,6 +14,7 @@ export type AccountHistoryEntry = {
   postingSequence: number;
   counterpartyAccountId: string;
   counterpartyAccountName: string;
+  balanceAfter: string;
 };
 
 export type AccountHistory = {

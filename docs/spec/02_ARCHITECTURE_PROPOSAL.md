@@ -1,8 +1,8 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.24 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.25 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
 
-Revision 2.24: M3a is proposed in `modules/finance.md` §16 and is not authorized. Immediate-transfer account locks use advisory-key order, not account-id order.
+Revision 2.25: M3a is implemented for immediate-transfer record corrections. Account locks for a correction use the same advisory-key order as a transfer. Effective balances ignore offset and superseded rows (`modules/finance.md` §16).
 
 Revision 2.23: B1b, B1c, B1d, and B2 are implemented. A project estimated-cost card stays not derived. The project selling price is the separately approved total (A-PRC-19). Immediate fee-free transfers are implemented. Generic movement posting, fees, and in-transit transfers are not.
 
@@ -288,7 +288,7 @@ Lock-acquisition order is separate from business-operation order (P-37). A comma
    - Work: reference sequence → project → order.
    - Calculation: template → version (publish only).
    - Purchasing: supplier-price version → purchase → purchase line → cost allocation.
-   - Finance: accounts → obligations → advances. M1a locks one new account and no obligation. An immediate transfer locks its accounts (`modules/finance.md` §15). M3a is proposed and is not authorized.
+   - Finance: accounts → obligations → advances. M1a locks one new account and no obligation. An immediate transfer locks its accounts (`modules/finance.md` §15). A transfer correction locks every affected account in that same advisory-key order.
 3. **Within an entity type**, ID ascending. Finance account locks are the exception: `FinanceAdvisoryLocks.Accounts` orders them by advisory key and then by account id, because the key is a hash and id order can invert the wait (`modules/finance.md` §15).
 
 S1 uses one plan for every workflow that touches an order or its receivable: a child order locks its project and then the order; a standalone order locks the order; an approval or cancellation then locks the Finance receivable. Finish, reopen, move, and save take the Work locks as well, because those commands increment the order version. Taking the order lock only inside approval would not wait for a save that never takes it.
@@ -478,7 +478,7 @@ A failure at any step rolls back the version, the receivable and the adjustment 
 
 ### 8.9 M1 accounts and opening amounts
 
-M1a and immediate transfers are `modules/finance.md`. They use the same runner, financial idempotency, and advisory-lock helper. An account opening amount is not an obligation adjustment, not a movement, and not revenue (A-FIN-03). The balance is that opening amount plus incoming movements minus outgoing movements, read in one repeatable-read snapshot. The amount limits, the non-negative floor, the date order, and the view and management permissions are P-44, P-45, P-46, and P-47. An immediate transfer locks both accounts in advisory-key order, appends one sequence per account, and checks every affected running balance. `AccountMovementWriter` is the only movement constructor. Generic movement posting and P-48 are not implemented. M3a, a correction of one immediate transfer, is proposed in `modules/finance.md` §16 and is not authorized. Fees and in-transit transfers stay open with Q-20. Q-25 and Q-32 stay open except for the portions the approvals name.
+M1a and immediate transfers are `modules/finance.md`. They use the same runner, financial idempotency, and advisory-lock helper. An account opening amount is not an obligation adjustment, not a movement, and not revenue (A-FIN-03). The balance is that opening amount plus effective incoming movements minus effective outgoing movements, read in one repeatable-read snapshot. Offset and superseded rows stay for audit and are not counted again (`modules/finance.md` §16). The amount limits, the non-negative floor, the date order, and the view and management permissions are P-44, P-45, P-46, and P-47. An immediate transfer locks both accounts in advisory-key order, appends one sequence per account, and checks every affected running balance. `AccountMovementWriter` is the only movement constructor. Generic movement posting and P-48 are not implemented. M3a, a correction of one immediate transfer record, is implemented in `modules/finance.md` §16. It does not complete M3. Fees and in-transit transfers stay open with Q-20. Q-25 and Q-32 stay open except for the portions the approvals name.
 
 ---
 

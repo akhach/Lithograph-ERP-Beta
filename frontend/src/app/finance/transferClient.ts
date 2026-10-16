@@ -21,6 +21,25 @@ export type AccountTransfer = {
   sourcePostingSequence: number;
   destinationPostingSequence: number;
   recordedAt: string;
+  effect: 'recorded' | 'replaced' | 'voided';
+  correctionTargetId: string | null;
+  correctionTargetKind: 'transfer' | 'correction' | null;
+  chain: TransferChainEntry[];
+};
+
+export type TransferChainEntry = {
+  id: string;
+  action: 'void' | 'replace';
+  reason: string;
+  declaration: string;
+  recordedAt: string;
+  sourceAccountId: string | null;
+  sourceAccountName: string | null;
+  destinationAccountId: string | null;
+  destinationAccountName: string | null;
+  amount: string | null;
+  businessOn: string | null;
+  current: boolean;
 };
 
 export type TransferList = {

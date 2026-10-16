@@ -88,7 +88,8 @@ public sealed record AccountHistoryEntry(
     string BusinessOn,
     int PostingSequence,
     Guid CounterpartyAccountId,
-    string CounterpartyAccountName);
+    string CounterpartyAccountName,
+    string BalanceAfter);
 
 public sealed record AccountHistoryResponse(
     Guid AccountId,

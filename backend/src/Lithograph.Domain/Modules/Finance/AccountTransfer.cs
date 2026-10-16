@@ -79,7 +79,11 @@ public sealed class AccountMovement : IImmutablePosting
 
     public Guid AccountId { get; set; }
 
-    public Guid TransferId { get; set; }
+    public Guid? TransferId { get; set; }
+
+    public Guid? CorrectionId { get; set; }
+
+    public string? LegRole { get; set; }
 
     public string Direction { get; set; } = string.Empty;
 

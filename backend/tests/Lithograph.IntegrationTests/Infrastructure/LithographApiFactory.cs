@@ -46,6 +46,8 @@ public sealed class LithographApiFactory(
 
     public TransferRecordFaultGate TransferFault { get; } = new();
 
+    public CorrectionRecordFaultGate TransferCorrectionFault { get; } = new();
+
     public AllocatePurchaseFaultGate AllocationFault { get; } = new();
 
     public PurchaseAllocationReadFaultGate AllocationReadFault { get; } = new();
@@ -121,6 +123,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<IAccountReadFault>(AccountReadFault));
             services.AddSingleton(TransferFault);
             services.Replace(ServiceDescriptor.Singleton<ITransferRecordFault>(TransferFault));
+            services.AddSingleton(TransferCorrectionFault);
+            services.Replace(ServiceDescriptor.Singleton<ICorrectionRecordFault>(TransferCorrectionFault));
             services.AddSingleton(AllocationFault);
             services.Replace(ServiceDescriptor.Singleton<IAllocatePurchaseFault>(AllocationFault));
             services.AddSingleton(AllocationReadFault);
@@ -189,7 +193,7 @@ public sealed class LogCapture : ILoggerProvider
                 messages.Add(formatter(state, exception));
                 if (exception is not null)
                 {
-                    messages.Add(exception.GetType().Name);
+                    messages.Add(exception.GetType().Name + ": " + exception.Message);
                 }
             }
         }
@@ -388,6 +392,51 @@ public sealed class TransferRecordFaultGate : ITransferRecordFault
     }
 
     public async Task AfterTransferHeldAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref pendingEntry, null);
+        if (entered is null || release is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await release.WaitAsync(cancellationToken);
+    }
+}
+
+public sealed class CorrectionRecordFaultGate : ICorrectionRecordFault
+{
+    private TaskCompletionSource? pendingEntry;
+
+    private Task? release;
+
+    public int AfterOffset { get; set; }
+
+    public void ArmLock(TaskCompletionSource entered, Task releaseLock)
+    {
+        release = releaseLock;
+        pendingEntry = entered;
+    }
+
+    public void Clear()
+    {
+        AfterOffset = 0;
+        release = null;
+        Interlocked.Exchange(ref pendingEntry, null);
+    }
+
+    public void AfterOffsetFlush()
+    {
+        if (AfterOffset <= 0)
+        {
+            return;
+        }
+
+        AfterOffset--;
+        throw new InvalidOperationException("Correction record fault.");
+    }
+
+    public async Task AfterCorrectionHeldAsync(CancellationToken cancellationToken)
     {
         var entered = Interlocked.Exchange(ref pendingEntry, null);
         if (entered is null || release is null)

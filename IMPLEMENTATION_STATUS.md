@@ -1,12 +1,58 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 16 October 2026 (immediate account transfers). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`.
+Last updated: 16 October 2026 (M3a transfer-record correction). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`.
 
 ## Current slice
 
-**Immediate account transfers. Not production-ready.** This checkpoint follows M1a. It adds the movement foundation and one public workflow: record an immediate, fee-free transfer between two existing AMD accounts. It does not complete M2. Fees, in-transit transfers, and generic movement posting are not implemented. M3 corrections, customer and supplier payments, employee settlements, and reconciliation are not started.
+**M3a — correct one recorded immediate transfer. Not production-ready.** This corrects a recording mistake in an immediate, fee-free AMD transfer. It does not complete M3. Fees, in-transit transfers, customer and supplier payments, employee settlements, opening corrections, and reconciliation are not implemented. A real return is still recorded with Record transfer on the date the money moved.
 
-P-50, P-51, P-52, P-53, and P-54 are confirmed. The business date is required and is not defaulted. The confirmation starts unchecked. The stored sentence is the user's declaration that the money had already moved with no fee, not a bank confirmation. An optional note is kept on the immutable transfer, up to 500 characters. P-55 is not approved, so this checkpoint has no reversal and no correction.
+P-55, P-56, P-57, and P-58 are approved for this scope. A void removes an erroneous record's economic effect. A replacement substitutes the corrected amount, accounts, or business date. The original row stays sealed. Offset legs and superseded rows stay available for audit and are not economic entries. The only economic order is the business date, then the economic sequence. A replacement on the same account and the same business date keeps the substituted leg's place. A replacement on a different account or a different date uses its new append-only posting sequence. There is no third sort key. Every effective balance must stay from 0 through 9,999,999,999,999,999 AMD. A breach rejects the whole command and writes nothing.
+
+Correction requires an active Director and `finance.view_accounts`, rechecked on the command, replay, and recovery. Transfer permission does not authorize it. The reason is 1 to 500 characters. The confirmation starts unchecked and must be the sentence "This corrects a recording mistake. It does not mean the money moved again." Only the current effective transfer or replacement can be corrected, once. A void ends the chain and does not revive an ancestor.
+
+`finance.correct_immediate_transfer` is one financial command. A void writes the correction and two offset legs. A replacement writes those legs and the corrected pair. `AccountMovementWriter` remains the only movement constructor. The command locks every affected account in advisory-key order before the financial re-read. Deferred constraint triggers reject an incomplete pair, a late extra leg, a cycle, and a second correction of the same target. Ordinary transfer pairs, transfer seals, movement seals, and account seals stay in place.
+
+Account list, details, totals, history, ordinary transfer validation, and correction validation use the same effective history. History is server-paged. Each request is one repeatable-read snapshot. A later page can shift if another record is saved between requests. There is no stored balance column.
+
+Migrations `20261016173921_AddImmediateTransferCorrections` and `20261016181500_ClarifyCorrectionShapeFunction` were reviewed and applied to `lithograph_beta_dev` only. The second replaces the correction-shape function after the first migration had already been applied to the test database with an ambiguous PL/pgSQL variable. A fresh database creates the corrected function and then replaces it with the same text. Neither migration seeds data. Development accounts, users, and other data were not reset. `D:\Lithograph ERP` was not changed.
+
+### Endpoints
+
+| Route | Authorization |
+|---|---|
+| `POST /api/finance/transfer-corrections` | Active Director and `finance.view_accounts` |
+| `GET /api/finance/transfer-corrections/{id}` | `finance.view_accounts` |
+| `GET /api/finance/transfer-corrections/recoveries/{idempotencyKey}` | Active Director and `finance.view_accounts` |
+
+The command returns the updated transfer chain. A correction is not a second row in the transaction list.
+
+### Checks
+
+- `dotnet test tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj -c Debug --nologo --filter "FullyQualifiedName~EffectiveHistoryTests|FullyQualifiedName~AccountRulesTests|FullyQualifiedName~MovementWriteBoundaryTests|FullyQualifiedName~LockPlanTests|FullyQualifiedName~ReviewedWriteSourceTests|FullyQualifiedName~ProjectDependencyTests"` — exit 0. 41 passed, 0 failed, 1 second. The walk covers the 5,000-to-4,000 replacement, a same-day slot, a changed date, a changed account, a void that does not revive an ancestor, an offset that is not an economic incoming near the ceiling, and an earlier balance that a later receipt cannot hide. The ceiling case is a unit walk. An HTTP request cannot reach 9,999,999,999,999,999 because an opening is at most 999,999,999,999 and one movement is at most 999,999,999,999.
+- `dotnet test tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj -c Debug --nologo --filter "FullyQualifiedName~TransferCorrectionTests"` — the first run failed all 4. The deferred function's variable `correction_id` was ambiguous with the column (`42702`). The migration source now uses `posted_id`, and `20261016181500_ClarifyCorrectionShapeFunction` replaces the function on a database that already applied the first migration. After that, the four correction tests passed. One assertion expected the wrong history balance and was corrected before the regression run.
+- `dotnet test tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj -c Debug --nologo --filter "FullyQualifiedName~TransferTests|FullyQualifiedName~AccountTests|FullyQualifiedName~AccessAuthenticationTests|FullyQualifiedName~TransferCorrectionTests"` — exit 0. 27 passed, 0 failed, 27 seconds. This includes the earlier account and transfer regressions.
+- Frontend, after the final panel change: `npm run typecheck`, `npm run lint` (`eslint . --max-warnings 0`), `npm test`, and `npm run build`. Exit 0. 36 files, 231 tests passed. The build chunk is `dist/assets/index-laFMHDRp.js`, 1,028.51 kB, gzip 290.64 kB. The existing chunk-size warning remains. An earlier lint run failed on a `setState` inside an effect; the panel now remounts when the selected transfer changes, and this run passed.
+- `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0, 250 ms after the browser session. `lithograph_beta_test` is setup-required with zero users. The development database was not reset.
+
+### Isolated browser session
+
+`http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only). Google Chrome used a temporary profile. The debugger was bound to 127.0.0.1. Screenshots are in `frontend/evidence/m3a/`. Measurements are in `measurements.json`.
+
+The physical window, before emulation, was `window.innerWidth` 1904, `window.innerHeight` 985, `window.outerWidth` 1920, `window.outerHeight` 1080, device pixel ratio 1. The screenshots use device-metrics emulation in that same debugging session. Emulated 1366×768 PNGs are 1366×768. Emulated 1920×1080 PNGs are 1920×1080. After the override was cleared, the window returned to 1904×985.
+
+At the emulated 1366×768 viewport, the accounts workspace ran from y 52 to 768, height 716, with `overflow-y: hidden`. The replacement panel scrolled internally (`scrollHeight` 1068, `clientHeight` 531). The replacement date started empty. Replacing a 5,000 AMD transfer from Desk cash to Desk bank with 4,000 AMD on the same date left the original 5,000 visible and marked the 4,000 replacement current. A later replacement of 20,000 AMD was rejected because it would take Desk cash below zero, and the 4,000 record stayed. Voiding a separate 1,000 AMD transfer to Desk reserve, after a lost response, recovered the same correction. The original stayed readable, the chain says it is voided, and earlier records were not restored. Desk bank history shows one effective Transfer in of 4,000 AMD, sequence 1, balance 4,000 AMD. The list total stayed 15,000 AMD: Desk cash 6,000, Desk bank 4,000, Desk reserve 5,000.
+
+Dirty Cancel asked “Leave this draft? Unsaved edits will be discarded.” Stay kept the reason. Tab from the replacement date stayed on that date for three Tab presses, then moved to the reason, the confirmation, and Replace with corrected facts. A user named mover, with View accounts and Transfer between accounts and without the Director role, can record a transfer and can read the chain. Void and Replace are not offered. That check was repeated at the emulated 1920×1080 viewport.
+
+Switching from a void draft on one transfer to another transfer cleared the draft. That check used an effect. Lint rejected setState in the effect, so the panel now remounts when the selected transfer id changes. The remount was not repeated in the browser after the test database had been reset.
+
+The temporary Chrome window, Vite on port 5174, and the Testing API on port 5181 were stopped. The development frontend on port 5173 was left running. The Development API was restarted with `dotnet run --launch-profile http -c Release --no-build` after the previous process was stopped. Hosting environment Development, listening on `http://localhost:5180`. `/health/live` 200, `/health/ready` 200, and anonymous `GET /api/purchasing/purchases` 401. The development frontend returned 200.
+
+## Immediate transfer record
+
+**Immediate account transfers. Not production-ready.** This checkpoint follows M1a. It adds the movement foundation and one public workflow: record an immediate, fee-free transfer between two existing AMD accounts. It does not complete M2. Fees, in-transit transfers, and generic movement posting are not implemented. Customer and supplier payments, employee settlements, and reconciliation are not started. Correction of a recorded transfer is the M3a slice above.
+
+P-50, P-51, P-52, P-53, and P-54 are confirmed. The business date is required and is not defaulted. The confirmation starts unchecked. The stored sentence is the user's declaration that the money had already moved with no fee, not a bank confirmation. An optional note is kept on the immutable transfer, up to 500 characters. This checkpoint has no reversal and no correction.
 
 A transfer writes one immutable transfer and two movements: outgoing on the source and incoming on the destination. Both use the same positive whole AMD amount and the same business date. The opening amount stays on the account and is counted once. No purchase, obligation, allocation, agreed price, cost, settlement, or work-completion row changes.
 
@@ -34,7 +80,7 @@ Account list, details, totals, and history include posted movements. A transfer 
 - Migration `20261016140655_AddImmediateAccountTransfers` was reviewed and applied with `LITHOGRAPH_MIGRATION_TARGET=Development` after the connection-string variables were unset. EF reported `Applying migration '20261016140655_AddImmediateAccountTransfers'. Done.` The target is `lithograph_beta_dev`. The test database is migrated by the integration fixture and was reset afterward.
 - `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0, 305 ms after the browser session. `lithograph_beta_test` is setup-required with zero users. The development database was not reset.
 
-M3a is specified as a proposal in `docs/spec/modules/finance.md` §16. It is not authorized and nothing was implemented for it. P-55, P-56, P-57, and P-58 are not approved. Fees and in-transit handling stay deferred, so M2 is not complete. M3 beyond that proposal is not authorized. Customer and supplier payments, employee settlements, and reconciliation stay closed. Generic `finance.post_account_movements` stays out of the catalog. Name changes, responsible-employee changes, retirement, and opening corrections are not approved. Q-20, Q-25, and Q-32 stay open except for the portions already approved. A project selling price remains the Director-approved total (A-PRC-19) and is not derived from child calculations.
+Correction of a recorded immediate transfer is the M3a slice above. Fees and in-transit handling stay deferred, so M2 is not complete. M3 beyond transfer-record correction is not authorized. Customer and supplier payments, employee settlements, and reconciliation stay closed. Generic `finance.post_account_movements` stays out of the catalog. Name changes, responsible-employee changes, retirement, and opening corrections are not approved. Q-20, Q-25, and Q-32 stay open except for the portions already approved. A project selling price remains the Director-approved total (A-PRC-19) and is not derived from child calculations.
 
 ### Isolated browser session
 

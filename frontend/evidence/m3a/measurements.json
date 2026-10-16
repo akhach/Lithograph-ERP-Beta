@@ -1,0 +1,335 @@
+{
+  "steps": [
+    {
+      "step": "physical-before",
+      "detail": {
+        "innerWidth": 1904,
+        "innerHeight": 985,
+        "outerWidth": 1920,
+        "outerHeight": 1080,
+        "dpr": 1
+      }
+    },
+    {
+      "step": "physical-before",
+      "detail": {
+        "innerWidth": 1904,
+        "innerHeight": 985,
+        "outerWidth": 1920,
+        "outerHeight": 1080,
+        "dpr": 1
+      }
+    },
+    {
+      "step": "viewport",
+      "detail": {
+        "width": 1366,
+        "height": 768,
+        "metrics": {
+          "innerWidth": 1366,
+          "innerHeight": 768,
+          "outerWidth": 1920,
+          "outerHeight": 1080,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "workspace-1366",
+      "detail": {
+        "top": 52,
+        "height": 716,
+        "overflowY": "hidden"
+      }
+    },
+    {
+      "step": "replacement-date-starts-empty",
+      "detail": true
+    },
+    {
+      "step": "panel-scroll-1366",
+      "detail": {
+        "beforeScroll": {
+          "scrollHeight": 1068,
+          "clientHeight": 531,
+          "scrollTop": 0
+        },
+        "afterScroll": {
+          "scrollHeight": 1068,
+          "clientHeight": 531,
+          "scrollTop": 537
+        }
+      }
+    },
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "replace-form-1366",
+        "png": {
+          "width": 1366,
+          "height": 768
+        },
+        "viewport": {
+          "innerWidth": 1366,
+          "innerHeight": 768,
+          "outerWidth": 1920,
+          "outerHeight": 1080,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "keyboard-tab",
+      "detail": [
+        "Replacement business date",
+        "Replacement business date",
+        "Replacement business date",
+        "Reason",
+        "INPUT",
+        "Replace with corrected facts"
+      ]
+    },
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "cancel-stay-1366",
+        "png": {
+          "width": 1366,
+          "height": 768
+        },
+        "viewport": {
+          "innerWidth": 1366,
+          "innerHeight": 768,
+          "outerWidth": 1920,
+          "outerHeight": 1080,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "cancel-stay-kept-reason",
+      "detail": true
+    },
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "replaced-chain-1366",
+        "png": {
+          "width": 1366,
+          "height": 768
+        },
+        "viewport": {
+          "innerWidth": 1366,
+          "innerHeight": 768,
+          "outerWidth": 1920,
+          "outerHeight": 1080,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "viewport",
+      "detail": {
+        "width": 1366,
+        "height": 768,
+        "metrics": {
+          "innerWidth": 1366,
+          "innerHeight": 768,
+          "outerWidth": 1920,
+          "outerHeight": 1080,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "rejection-1366",
+        "png": {
+          "width": 1366,
+          "height": 768
+        },
+        "viewport": {
+          "innerWidth": 1366,
+          "innerHeight": 768,
+          "outerWidth": 1920,
+          "outerHeight": 1080,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "lost-response-failed",
+      "detail": "http://127.0.0.1:5174/api/finance/transfer-corrections"
+    },
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "uncertain-1366",
+        "png": {
+          "width": 1366,
+          "height": 768
+        },
+        "viewport": {
+          "innerWidth": 1366,
+          "innerHeight": 768,
+          "outerWidth": 1920,
+          "outerHeight": 1080,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "void-buttons-hidden",
+      "detail": true
+    },
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "voided-chain-1366",
+        "png": {
+          "width": 1366,
+          "height": 768
+        },
+        "viewport": {
+          "innerWidth": 1366,
+          "innerHeight": 768,
+          "outerWidth": 1920,
+          "outerHeight": 1080,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "bank-history-hides-original-amount",
+      "detail": true
+    },
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "history-1366",
+        "png": {
+          "width": 1366,
+          "height": 768
+        },
+        "viewport": {
+          "innerWidth": 1366,
+          "innerHeight": 768,
+          "outerWidth": 1920,
+          "outerHeight": 1080,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "viewport",
+      "detail": {
+        "width": 1920,
+        "height": 1080,
+        "metrics": {
+          "innerWidth": 1920,
+          "innerHeight": 1080,
+          "outerWidth": 1920,
+          "outerHeight": 1080,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "balances-1920",
+        "png": {
+          "width": 1920,
+          "height": 1080
+        },
+        "viewport": {
+          "innerWidth": 1920,
+          "innerHeight": 1080,
+          "outerWidth": 1920,
+          "outerHeight": 1080,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "chain-1920",
+        "png": {
+          "width": 1920,
+          "height": 1080
+        },
+        "viewport": {
+          "innerWidth": 1920,
+          "innerHeight": 1080,
+          "outerWidth": 1920,
+          "outerHeight": 1080,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "physical-before",
+      "detail": {
+        "innerWidth": 1904,
+        "innerHeight": 985,
+        "outerWidth": 1920,
+        "outerHeight": 1080,
+        "dpr": 1
+      }
+    },
+    {
+      "step": "mover-1920-check",
+      "detail": {
+        "canCorrect": false,
+        "seesChain": true,
+        "canTransfer": true
+      }
+    },
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "mover-1920",
+        "png": {
+          "width": 1920,
+          "height": 1080
+        },
+        "viewport": {
+          "innerWidth": 1920,
+          "innerHeight": 1080,
+          "outerWidth": 1920,
+          "outerHeight": 1080,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "screenshot",
+      "detail": {
+        "name": "mover-1366",
+        "png": {
+          "width": 1366,
+          "height": 768
+        },
+        "viewport": {
+          "innerWidth": 1366,
+          "innerHeight": 768,
+          "outerWidth": 1920,
+          "outerHeight": 1080,
+          "dpr": 1
+        }
+      }
+    },
+    {
+      "step": "physical-after",
+      "detail": {
+        "innerWidth": 1904,
+        "innerHeight": 985,
+        "outerWidth": 1920,
+        "outerHeight": 1080,
+        "dpr": 1
+      }
+    }
+  ]
+}

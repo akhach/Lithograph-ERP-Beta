@@ -70,7 +70,25 @@ public sealed record TransferResponse(
     string Declaration,
     int SourcePostingSequence,
     int DestinationPostingSequence,
-    DateTimeOffset RecordedAt);
+    DateTimeOffset RecordedAt,
+    string Effect,
+    Guid? CorrectionTargetId,
+    string? CorrectionTargetKind,
+    IReadOnlyList<TransferChainEntry> Chain);
+
+public sealed record TransferChainEntry(
+    Guid Id,
+    string Action,
+    string Reason,
+    string Declaration,
+    DateTimeOffset RecordedAt,
+    Guid? SourceAccountId,
+    string? SourceAccountName,
+    Guid? DestinationAccountId,
+    string? DestinationAccountName,
+    string? Amount,
+    string? BusinessOn,
+    bool Current);
 
 public sealed record TransferListResponse(
     IReadOnlyList<TransferResponse> Transfers,

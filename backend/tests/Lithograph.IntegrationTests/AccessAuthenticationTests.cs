@@ -168,10 +168,18 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
             DO $$
             BEGIN
                 ALTER TABLE finance.movements DISABLE TRIGGER USER;
+                ALTER TABLE finance.transfer_corrections DISABLE TRIGGER USER;
                 ALTER TABLE finance.transfers DISABLE TRIGGER USER;
                 DELETE FROM finance.movements;
+                WHILE EXISTS (SELECT 1 FROM finance.transfer_corrections) LOOP
+                    DELETE FROM finance.transfer_corrections AS child
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM finance.transfer_corrections AS parent
+                        WHERE parent.target_correction_id = child.id);
+                END LOOP;
                 DELETE FROM finance.transfers;
                 ALTER TABLE finance.transfers ENABLE TRIGGER USER;
+                ALTER TABLE finance.transfer_corrections ENABLE TRIGGER USER;
                 ALTER TABLE finance.movements ENABLE TRIGGER USER;
                 ALTER TABLE finance.accounts DISABLE TRIGGER USER;
                 DELETE FROM finance.accounts;
@@ -286,10 +294,18 @@ public sealed class AccessAuthenticationTests(AccessDatabaseFixture fixture)
             DO $$
             BEGIN
                 ALTER TABLE finance.movements DISABLE TRIGGER USER;
+                ALTER TABLE finance.transfer_corrections DISABLE TRIGGER USER;
                 ALTER TABLE finance.transfers DISABLE TRIGGER USER;
                 DELETE FROM finance.movements;
+                WHILE EXISTS (SELECT 1 FROM finance.transfer_corrections) LOOP
+                    DELETE FROM finance.transfer_corrections AS child
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM finance.transfer_corrections AS parent
+                        WHERE parent.target_correction_id = child.id);
+                END LOOP;
                 DELETE FROM finance.transfers;
                 ALTER TABLE finance.transfers ENABLE TRIGGER USER;
+                ALTER TABLE finance.transfer_corrections ENABLE TRIGGER USER;
                 ALTER TABLE finance.movements ENABLE TRIGGER USER;
                 ALTER TABLE finance.accounts DISABLE TRIGGER USER;
                 DELETE FROM finance.accounts;
