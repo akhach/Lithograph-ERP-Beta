@@ -26,6 +26,10 @@ public sealed class Obligation
 
     public Guid OwnerId { get; set; }
 
+    public Guid? CustomerCompanyId { get; set; }
+
+    public Guid? CustomerContactId { get; set; }
+
     public string Currency { get; set; } = string.Empty;
 
     public string CancellationTreatment { get; set; } = FinanceRules.CancellationNone;

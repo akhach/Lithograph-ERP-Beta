@@ -537,7 +537,6 @@ public sealed class PurchaseAllocationTests(AccessDatabaseFixture fixture)
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT to_regclass('finance.payments') IS NULL
-               AND to_regclass('finance.movements') IS NULL
                AND to_regclass('warehouse.movements') IS NULL
                AND to_regclass('warehouse.stock_movements') IS NULL
             """;

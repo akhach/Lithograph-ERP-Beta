@@ -48,11 +48,17 @@ public sealed class ObligationConfiguration : IEntityTypeConfiguration<Obligatio
             table.HasCheckConstraint(
                 "finance_obligations_cancellation_ck",
                 "(cancellation_treatment = 'none' AND cancellation_marked_at IS NULL) OR (cancellation_treatment = 'pending' AND cancellation_marked_at IS NOT NULL)");
+            table.HasCheckConstraint(
+                "finance_obligations_customer_ck",
+                "(kind = 'customer_receivable' AND ((customer_company_id IS NOT NULL AND customer_contact_id IS NULL) OR (customer_company_id IS NULL AND customer_contact_id IS NOT NULL))) OR (kind = 'supplier_payable' AND customer_company_id IS NULL AND customer_contact_id IS NULL)");
+            table.HasTrigger("finance_obligations_customer_seal");
         });
         entity.HasKey(obligation => obligation.Id);
         entity.Property(obligation => obligation.Id).HasColumnName("id").ValueGeneratedNever();
         entity.Property(obligation => obligation.Kind).HasColumnName("kind").HasMaxLength(40).IsRequired();
         entity.Property(obligation => obligation.OwnerId).HasColumnName("owner_id");
+        entity.Property(obligation => obligation.CustomerCompanyId).HasColumnName("customer_company_id");
+        entity.Property(obligation => obligation.CustomerContactId).HasColumnName("customer_contact_id");
         entity.Property(obligation => obligation.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
         entity.Property(obligation => obligation.CancellationTreatment).HasColumnName("cancellation_treatment").HasMaxLength(20).IsRequired();
         entity.Property(obligation => obligation.CancellationMarkedAt).HasColumnName("cancellation_marked_at");
@@ -69,6 +75,7 @@ public sealed class ObligationAdjustmentConfiguration : IEntityTypeConfiguration
     {
         entity.ToTable("obligation_adjustments", LithographSchema.Finance, table =>
         {
+            table.HasTrigger("finance_obligation_adjustments_allocation_floor_ck");
             table.HasCheckConstraint(
                 "finance_obligation_adjustments_delta_ck",
                 "delta <> 0 AND delta = trunc(delta) AND delta BETWEEN -999999999999 AND 999999999999");
@@ -325,6 +332,7 @@ public sealed class ReceiptCorrectionConfiguration : IEntityTypeConfiguration<Re
         entity.Property(correction => correction.ReplacementAmount).HasColumnName("replacement_amount").HasColumnType("numeric(18,2)");
         entity.Property(correction => correction.ReplacementBusinessOn).HasColumnName("replacement_business_on").HasColumnType("date");
         entity.Property(correction => correction.ReplacementNote).HasColumnName("replacement_note").HasMaxLength(ReceiptRules.NoteMax);
+        entity.Property(correction => correction.FinishedWorkLeftOutstanding).HasColumnName("finished_work_left_outstanding");
         entity.HasIndex(correction => new { correction.ActorUserId, correction.IdempotencyKey })
             .IsUnique()
             .HasDatabaseName("finance_receipt_corrections_actor_key_uq");
@@ -424,5 +432,52 @@ public sealed class TransferCorrectionConfiguration : IEntityTypeConfiguration<T
             .HasForeignKey(correction => correction.ReplacementDestinationAccountId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("finance_transfer_corrections_replacement_destination_account_id_fkey");
+    }
+}
+
+public sealed class ReceiptAllocationConfiguration : IEntityTypeConfiguration<ReceiptAllocation>
+{
+    public void Configure(EntityTypeBuilder<ReceiptAllocation> entity)
+    {
+        entity.ToTable("receipt_allocations", LithographSchema.Finance, table =>
+        {
+            table.HasTrigger("finance_receipt_allocations_seal");
+            table.HasTrigger("finance_receipt_allocations_capacity_ck");
+            table.HasCheckConstraint(
+                "finance_receipt_allocations_kind_ck",
+                "kind IN ('allocate', 'release', 'correction', 'price_change')");
+            table.HasCheckConstraint(
+                "finance_receipt_allocations_delta_ck",
+                """
+                delta <> 0 AND delta = trunc(delta) AND delta BETWEEN -999999999999 AND 999999999999
+                AND ((kind = 'allocate' AND delta > 0) OR (kind = 'release' AND delta < 0) OR (kind = 'correction') OR (kind = 'price_change' AND delta < 0))
+                """);
+        });
+        entity.HasKey(row => row.Id);
+        entity.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(row => row.ReceiptId).HasColumnName("receipt_id");
+        entity.Property(row => row.ObligationId).HasColumnName("obligation_id");
+        entity.Property(row => row.Kind).HasColumnName("kind").HasMaxLength(20).IsRequired();
+        entity.Property(row => row.Delta).HasColumnName("delta").HasColumnType("numeric(18,2)");
+        entity.Property(row => row.PostingSequence)
+            .HasColumnName("posting_sequence")
+            .ValueGeneratedOnAdd()
+            .HasDefaultValueSql("nextval('finance.allocation_posting_seq')");
+        entity.Property(row => row.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(row => row.IdempotencyKey).HasColumnName("idempotency_key");
+        entity.Property(row => row.RecordedAt).HasColumnName("recorded_at");
+        entity.HasIndex(row => row.PostingSequence).IsUnique().HasDatabaseName("finance_receipt_allocations_posting_sequence_uq");
+        entity.HasIndex(row => row.ReceiptId).HasDatabaseName("finance_receipt_allocations_receipt_idx");
+        entity.HasIndex(row => row.ObligationId).HasDatabaseName("finance_receipt_allocations_obligation_idx");
+        entity.HasOne<CustomerReceipt>()
+            .WithMany()
+            .HasForeignKey(row => row.ReceiptId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_receipt_allocations_receipt_id_fkey");
+        entity.HasOne<Obligation>()
+            .WithMany()
+            .HasForeignKey(row => row.ObligationId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_receipt_allocations_obligation_id_fkey");
     }
 }

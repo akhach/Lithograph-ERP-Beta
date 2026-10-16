@@ -116,6 +116,8 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
 
     public DbSet<ReceiptCorrection> ReceiptCorrections => Set<ReceiptCorrection>();
 
+    public DbSet<ReceiptAllocation> ReceiptAllocations => Set<ReceiptAllocation>();
+
     public DbSet<Obligation> Obligations => Set<Obligation>();
 
     public DbSet<ObligationAdjustment> ObligationAdjustments => Set<ObligationAdjustment>();

@@ -16,7 +16,7 @@ import {
 import { viewEmployeesPermission } from '../people/employeesClient';
 import { correctionDeclaration, type CorrectionDraft, type CorrectionsClient, type TransferCorrection } from './correctionClient';
 import { transferBetweenAccountsPermission, transferDeclaration, type AccountTransfer, type TransfersClient } from './transferClient';
-import { recordCustomerReceiptsPermission, viewCustomerMoneyPermission, type CustomerReceipt, type ReceiptsClient } from './receiptClient';
+import { allocateCustomerReceiptsPermission, recordCustomerReceiptsPermission, viewCustomerMoneyPermission, type CustomerReceipt, type ReceiptsClient } from './receiptClient';
 
 const account: Account = {
   id: 'account-1',
@@ -51,6 +51,10 @@ function receiptsOf(receipts: CustomerReceipt[] = []): ReceiptsClient {
     create: async () => receipts[0],
     resolve: async () => receipts[0],
     searchCustomers: async () => ({ customers: [], page: 1, pageSize: 50, totalCount: 0 }),
+    obligations: async () => [],
+    customerObligations: async () => [],
+    allocate: async () => receipts[0],
+    resolveAllocation: async () => receipts[0],
     correct: async () => {
       throw new Error('not used');
     },
@@ -89,7 +93,7 @@ describe('cash and bank accounts', () => {
     expect(screen.queryByText('Nareh Petrosyan')).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Transactions' })).toBeEnabled();
     expect(screen.getByRole('tab', { name: 'Employees' })).toBeDisabled();
-    expect(screen.getByText('Supplier payments, refunds, fees, and employee settlements are not available. A customer receipt stays unapplied. A Director can correct an incorrect transfer or an unallocated receipt. That does not move money again.')).toBeInTheDocument();
+    expect(screen.getByText('Supplier payments, refunds, fees, and employee settlements are not available. A customer receipt can stay unapplied or be allocated to that customer’s obligations. Allocation does not move account money or mark work paid. A Director can correct an incorrect transfer or receipt. That does not move money again.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add account' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record payment' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record transfer' })).not.toBeInTheDocument();
@@ -597,6 +601,81 @@ describe('cash and bank accounts', () => {
     expect(create.mock.calls[1][1]).toBe(firstKey);
     expect(screen.queryByText('Paid')).not.toBeInTheDocument();
     expect(screen.queryByText('Settled')).not.toBeInTheDocument();
+    expect(screen.queryByText('Completed')).not.toBeInTheDocument();
+  });
+
+  it('allocates and releases without showing an account to an allocation-only user', async () => {
+    const user = userEvent.setup();
+    const receipt: CustomerReceipt = {
+      id: 'receipt-1',
+      accountId: null,
+      accountName: null,
+      customerKind: 'company',
+      customerId: 'company-1',
+      customerName: 'North Press',
+      customerIsActive: true,
+      amount: '250',
+      currency: 'AMD',
+      businessOn: '2026-10-16',
+      note: null,
+      effect: 'Unapplied',
+      unappliedAmount: '250',
+      allocatedAmount: '0',
+      allocationVersion: 1,
+      declaration: 'The money was received into this account on this date.',
+      isCurrent: true,
+      state: 'current',
+      postingSequence: null,
+      recordedAt: '2026-10-16T12:00:00Z',
+      chain: [],
+    };
+    const allocate = vi.fn(async () => ({
+      ...receipt,
+      allocatedAmount: '40',
+      unappliedAmount: '210',
+      allocationVersion: 2,
+    }));
+    const receipts = receiptsOf([receipt]);
+    receipts.obligations = async () => [{
+      obligationId: 'obligation-1',
+      obligationAmount: '100',
+      allocatedAmount: '0',
+      remainingAmount: '100',
+      allocatedHere: '0',
+      cancellationTreatment: 'none',
+      canAllocate: true,
+    }];
+    receipts.allocate = allocate;
+    const allocator: CurrentUser = {
+      id: 'user-9',
+      username: 'allocator',
+      roles: ['Allocator'],
+      permissions: [viewCustomerMoneyPermission, allocateCustomerReceiptsPermission],
+    };
+    renderPage(allocator, clientOf([]), transfersOf(), correctionsOf(), receipts);
+
+    expect(screen.getByText('You do not have permission to view accounts.')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Account' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Desk cash')).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Open' }));
+    expect(await screen.findByText('Allocated 0 AMD')).toBeInTheDocument();
+    expect(screen.getByText('Unapplied 250 AMD')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Remaining 100 AMD/ }));
+    await user.type(screen.getByLabelText('Allocation amount'), '40');
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Leave this draft? Unsaved edits will be discarded.');
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Allocate' }));
+    expect(allocate).toHaveBeenCalledWith('receipt-1', 'allocate', 'obligation-1', '40', expect.any(String));
+    expect(await screen.findByText('Allocated 40 AMD')).toBeInTheDocument();
+    expect(screen.getByText('Unapplied 210 AMD')).toBeInTheDocument();
+
+    allocate.mockRejectedValueOnce(new ApiRequestError(400, 'VALIDATION', 'The allocation is more than this receipt.'));
+    await user.type(screen.getByLabelText('Allocation amount'), '999');
+    await user.click(screen.getByRole('button', { name: 'Release' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The allocation is more than this receipt.');
+    expect(screen.queryByText('Paid')).not.toBeInTheDocument();
     expect(screen.queryByText('Completed')).not.toBeInTheDocument();
   });
 });

@@ -79,6 +79,71 @@ public sealed class CalculationAcceptanceTests(AccessDatabaseFixture fixture)
     }
 
     [Fact]
+    public async Task Accept_RejectsACalculatedPriceBelowAllocatedReceipts()
+    {
+        await fixture.ResetAsync();
+        fixture.Factory.Clock.SetUtc(new DateTimeOffset(2026, 10, 16, 19, 0, 0, TimeSpan.Zero));
+        try
+        {
+            using var director = await DirectorClientAsync();
+            var template = await PublishAsync(director, "price");
+            var orderType = await CreateOrderTypeAsync(director, "Brochure");
+            await LinkAsync(director, orderType, template.TemplateId);
+            var company = await CreateCompanyAsync(director, "North client");
+            var order = await CreateOrderAsync(director, company.Id, orderType.Id, "Poster");
+            var saved = await SaveAsync(director, order, template, 0, "150000");
+            var priced = await AcceptAsync(director, order, saved, template.PriceId, 0, AgreedPriceRules.IncludesTax, null);
+            using var document = System.Text.Json.JsonDocument.Parse(await director.GetStringAsync($"/api/work/orders/{order.Id}", TestContext.Current.CancellationToken));
+            var obligationId = document.RootElement.GetProperty("receivable").GetProperty("obligationId").GetGuid();
+            var account = await AuthClient.PostAsync(director, "/api/finance/accounts", new
+            {
+                idempotencyKey = Guid.NewGuid(),
+                name = "Desk cash",
+                kind = "cash",
+                currency = "AMD",
+                openingAmount = "0",
+                openingOn = "2026-10-10",
+                responsibleEmployeeId = (Guid?)null,
+            });
+            Assert.Equal(HttpStatusCode.OK, account.StatusCode);
+            var accountId = (await account.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(TestContext.Current.CancellationToken)).GetProperty("id").GetGuid();
+            var allocated = await AuthClient.PostAsync(director, "/api/finance/receipts/with-allocations", new
+            {
+                idempotencyKey = Guid.NewGuid(),
+                accountId,
+                customerKind = "company",
+                customerId = company.Id,
+                amount = "120000",
+                currency = "AMD",
+                businessOn = "2026-10-16",
+                note = (string?)null,
+                receiptDeclared = true,
+                allocations = new[] { new { obligationId, amount = "120000" } },
+            });
+            Assert.Equal(HttpStatusCode.OK, allocated.StatusCode);
+            var lower = await SaveAsync(director, priced, template, 1, "100000");
+            var priceKey = Guid.NewGuid();
+            var rejected = await PostAcceptAsync(director, priced, lower, template.PriceId, 1, AgreedPriceRules.IncludesTax, "Below the receipt", priceKey);
+            await AuthClient.AssertErrorAsync(rejected, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
+            Assert.Equal(1, await VersionCountAsync(order.Id));
+            await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+                Assert.Equal(0, await db.IdempotencyRecords.CountAsync(record => record.IdempotencyKey == priceKey, TestContext.Current.CancellationToken));
+            }
+
+            var covered = await SaveAsync(director, priced, template, 2, "140000");
+            var accepted = await AcceptAsync(director, priced, covered, template.PriceId, 1, AgreedPriceRules.IncludesTax, "Still covered", priceKey);
+            Assert.Equal(140_000m, accepted.Receivable!.Amount);
+            Assert.Equal(2, await VersionCountAsync(order.Id));
+        }
+        finally
+        {
+            fixture.Factory.Clock.Reset();
+        }
+    }
+
+    [Fact]
     public async Task Accept_UsesOnlyTheSelectedOutput()
     {
         await fixture.ResetAsync();

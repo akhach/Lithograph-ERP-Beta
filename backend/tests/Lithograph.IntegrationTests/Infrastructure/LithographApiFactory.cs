@@ -467,6 +467,8 @@ public sealed class ReceiptRecordFaultGate : IReceiptRecordFault
 
     public int AfterOffset { get; set; }
 
+    public int AfterAllocation { get; set; }
+
     public void ArmLock(TaskCompletionSource entered, Task releaseLock)
     {
         release = releaseLock;
@@ -479,6 +481,7 @@ public sealed class ReceiptRecordFaultGate : IReceiptRecordFault
         AfterMovement = 0;
         AfterCorrection = 0;
         AfterOffset = 0;
+        AfterAllocation = 0;
         release = null;
         Interlocked.Exchange(ref pendingEntry, null);
     }
@@ -491,9 +494,13 @@ public sealed class ReceiptRecordFaultGate : IReceiptRecordFault
 
     public void AfterCorrectionOffsetFlush() => ThrowOnce(() => AfterOffset, value => AfterOffset = value, "Receipt offset fault.");
 
+    public void AfterAllocationFlush() => ThrowOnce(() => AfterAllocation, value => AfterAllocation = value, "Receipt allocation fault.");
+
     public Task AfterReceiptHeldAsync(CancellationToken cancellationToken) => HoldAsync(cancellationToken);
 
     public Task AfterCorrectionHeldAsync(CancellationToken cancellationToken) => HoldAsync(cancellationToken);
+
+    public Task AfterAllocationHeldAsync(CancellationToken cancellationToken) => HoldAsync(cancellationToken);
 
     private static void ThrowOnce(Func<int> read, Action<int> write, string message)
     {

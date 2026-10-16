@@ -122,7 +122,17 @@ public static class PermissionCatalog
         "finance",
         null,
         true,
-        "Record money already received from a customer into a cash or bank account. The receipt stays unapplied. This does not allocate it, settle work, transfer between accounts, or correct a receipt.");
+        "Record money already received from a customer into a cash or bank account. Recording alone leaves the receipt unapplied. This does not allocate it, settle work, transfer between accounts, or correct a receipt.");
+
+    public const string AllocateCustomerReceiptsCode = "finance.allocate_customer_receipts";
+
+    public static readonly PermissionDefinition AllocateCustomerReceipts = new(
+        AllocateCustomerReceiptsCode,
+        "Allocate customer receipts",
+        "finance",
+        null,
+        true,
+        "Allocate a customer receipt to that customer's receivables, or release that allocation. This does not move account money, reveal an account balance, record a receipt, or settle work.");
 
     public static readonly PermissionDefinition ViewEmployeeMoney = new(
         "finance.view_employee_money",
@@ -408,6 +418,7 @@ public static class PermissionCatalog
         ManageAccounts,
         TransferBetweenAccounts,
         RecordCustomerReceipts,
+        AllocateCustomerReceipts,
         ViewEmployeeMoney,
         UseCalculator,
         DesignTemplates,

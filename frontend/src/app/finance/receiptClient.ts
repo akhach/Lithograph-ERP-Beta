@@ -2,6 +2,7 @@ import { apiRequest } from '../api/client';
 
 export const viewCustomerMoneyPermission = 'finance.view_customer_money';
 export const recordCustomerReceiptsPermission = 'finance.record_customer_receipts';
+export const allocateCustomerReceiptsPermission = 'finance.allocate_customer_receipts';
 
 export const receiptDeclaration = 'The money was received into this account on this date.';
 
@@ -38,7 +39,7 @@ export type CustomerReceipt = {
   currency: string | null;
   businessOn: string | null;
   note: string | null;
-  effect: 'Unapplied' | 'Superseded' | 'Voided' | null;
+  effect: 'Unapplied' | 'Allocated' | 'Superseded' | 'Voided' | null;
   unappliedAmount: string | null;
   declaration: string | null;
   isCurrent: boolean | null;
@@ -46,6 +47,8 @@ export type CustomerReceipt = {
   postingSequence: number | null;
   recordedAt: string | null;
   chain: ReceiptChainEntry[] | null;
+  allocatedAmount?: string | null;
+  allocationVersion?: number | null;
 };
 
 export type ReceiptList = {
@@ -71,6 +74,17 @@ export type ReceiptDraft = {
   businessOn: string;
   note: string | null;
   receiptDeclared: boolean;
+  allocations?: { obligationId: string; amount: string }[];
+};
+
+export type EligibleObligation = {
+  obligationId: string;
+  obligationAmount: string;
+  allocatedAmount: string;
+  remainingAmount: string;
+  allocatedHere: string;
+  cancellationTreatment: string;
+  canAllocate: boolean;
 };
 
 export type ReceiptCorrection = {
@@ -102,6 +116,7 @@ export type ReceiptCorrectionDraft = {
   note: string | null;
   reason: string;
   correctionDeclared: boolean;
+  outstandingConfirmed?: boolean;
 };
 
 export type ReceiptsClient = {
@@ -110,6 +125,10 @@ export type ReceiptsClient = {
   create: (draft: ReceiptDraft, idempotencyKey: string) => Promise<CustomerReceipt>;
   resolve: (idempotencyKey: string) => Promise<CustomerReceipt>;
   searchCustomers: (search: string) => Promise<ReceiptCustomerList>;
+  obligations: (receiptId: string) => Promise<EligibleObligation[]>;
+  customerObligations: (kind: 'company' | 'contact', customerId: string) => Promise<EligibleObligation[]>;
+  allocate: (receiptId: string, action: 'allocate' | 'release', obligationId: string, amount: string, idempotencyKey: string) => Promise<CustomerReceipt>;
+  resolveAllocation: (idempotencyKey: string) => Promise<CustomerReceipt>;
   correct: (draft: ReceiptCorrectionDraft, idempotencyKey: string) => Promise<ReceiptCorrection>;
   resolveCorrection: (idempotencyKey: string) => Promise<ReceiptCorrection>;
 };
@@ -117,9 +136,31 @@ export type ReceiptsClient = {
 export const receiptsClient: ReceiptsClient = {
   list: (page, search) => apiRequest<ReceiptList>(`/api/finance/receipts?page=${page}&pageSize=50&search=${encodeURIComponent(search)}`, 'GET'),
   read: (id) => apiRequest<CustomerReceipt>(`/api/finance/receipts/${id}`, 'GET'),
-  create: (draft, idempotencyKey) => apiRequest<CustomerReceipt>('/api/finance/receipts', 'POST', { idempotencyKey, ...draft }),
+  create: (draft, idempotencyKey) => apiRequest<CustomerReceipt>(
+    draft.allocations && draft.allocations.length > 0 ? '/api/finance/receipts/with-allocations' : '/api/finance/receipts',
+    'POST',
+    { idempotencyKey, ...draft },
+  ),
   resolve: (idempotencyKey) => apiRequest<CustomerReceipt>(`/api/finance/receipts/recoveries/${idempotencyKey}`, 'GET'),
   searchCustomers: (search) => apiRequest<ReceiptCustomerList>(`/api/finance/receipts/customers?page=1&pageSize=50&search=${encodeURIComponent(search)}`, 'GET'),
+  obligations: async (receiptId) => {
+    const result = await apiRequest<{ obligations: EligibleObligation[] }>(`/api/finance/receipts/obligations?receiptId=${receiptId}`, 'GET');
+    return result.obligations;
+  },
+  customerObligations: async (kind, customerId) => {
+    const result = await apiRequest<{ obligations: EligibleObligation[] }>(
+      `/api/finance/receipts/obligations?customerKind=${kind}&customerId=${customerId}`,
+      'GET',
+    );
+    return result.obligations;
+  },
+  allocate: (receiptId, action, obligationId, amount, idempotencyKey) => apiRequest<CustomerReceipt>('/api/finance/receipt-allocations', 'POST', {
+    idempotencyKey,
+    receiptId,
+    action,
+    lines: [{ obligationId, amount }],
+  }),
+  resolveAllocation: (idempotencyKey) => apiRequest<CustomerReceipt>(`/api/finance/receipt-allocations/recoveries/${idempotencyKey}`, 'GET'),
   correct: (draft, idempotencyKey) => apiRequest<ReceiptCorrection>('/api/finance/receipt-corrections', 'POST', { idempotencyKey, ...draft }),
   resolveCorrection: (idempotencyKey) => apiRequest<ReceiptCorrection>(`/api/finance/receipt-corrections/recoveries/${idempotencyKey}`, 'GET'),
 };

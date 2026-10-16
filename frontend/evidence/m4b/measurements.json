@@ -1,0 +1,107 @@
+{
+  "physicalBefore": {
+    "innerWidth": 1904,
+    "innerHeight": 985,
+    "outerWidth": 1920,
+    "outerHeight": 1080,
+    "devicePixelRatio": 1,
+    "href": "http://127.0.0.1:5174/"
+  },
+  "physicalAfter": {
+    "innerWidth": 1904,
+    "innerHeight": 985,
+    "outerWidth": 1920,
+    "outerHeight": 1080,
+    "devicePixelRatio": 1,
+    "href": "http://127.0.0.1:5174/"
+  },
+  "focused": {
+    "stayed": true,
+    "active": "Allocation amount"
+  },
+  "panel": {
+    "scrollHeight": 822,
+    "clientHeight": 822
+  },
+  "recovered": true,
+  "screenshots": [
+    {
+      "file": "receipt-allocated-1366.png",
+      "bytes": 73975,
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "balance-after-allocation-1366.png",
+      "bytes": 35686,
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "dirty-stay-1366.png",
+      "bytes": 86468,
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "allocation-rejected-1366.png",
+      "bytes": 74628,
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "released-1366.png",
+      "bytes": 73753,
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "lost-response-1366.png",
+      "bytes": 74370,
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "recovered-1366.png",
+      "bytes": 76199,
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "allocated-1920.png",
+      "bytes": 85718,
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "file": "allocator-no-account-1920.png",
+      "bytes": 17592,
+      "width": 1920,
+      "height": 1080
+    }
+  ],
+  "notes": [
+    "physical before 1904x985 outer 1920x1080",
+    "setup obligation present opening 1000",
+    "recorded contains allocated true unapplied true paid false completed false",
+    "receipt-allocated-1366.png 1366x768",
+    "balance-after-allocation-1366.png 1366x768",
+    "dirty-stay-1366.png 1366x768",
+    "dirty stay kept 10: true; focus after Tab: Allocation amount",
+    "allocation-rejected-1366.png 1366x768",
+    "released-1366.png 1366x768",
+    "lost-response-1366.png 1366x768",
+    "recovery matched 35/215: true",
+    "recovered-1366.png 1366x768",
+    "allocated-1920.png 1920x1080",
+    "1920 panel scroll 822 client 822",
+    "allocator-no-account-1920.png 1920x1080",
+    "allocator sees Desk cash: false; sees North Press: false; sees account column: false",
+    "physical after 1904x985 outer 1920x1080",
+    "follow-up: the first allocator capture was the Orders page after login, so North Press was absent there",
+    "follow-up Cash and Bank: accounts permission denied, North Press visible, Desk cash absent, no Account column, no AMD balance",
+    "follow-up rejection alert: This allocation is more than the unapplied receipt. Allocated stayed 35 AMD and Unapplied stayed 215 AMD",
+    "follow-up keyboard: a CDP Tab from the allocation amount moved focus to the Allocate button",
+    "the first Tab note was a DOM keydown that left focus on Allocation amount"
+  ]
+}

@@ -1,3 +1,4 @@
+using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Finance;
 using Lithograph.Application.Modules.Work;
@@ -30,11 +31,18 @@ public sealed class FinanceAdministration(LithographDbContext db) : IFinanceAdmi
                 throw new InvalidOperationException("This work already has a receivable.");
             }
 
+            if ((price.CustomerCompanyId is null) == (price.CustomerContactId is null))
+            {
+                throw RequestException.Validation("amount", AllocationRules.NoCustomerMessage);
+            }
+
             obligation = new Obligation
             {
                 Id = Guid.CreateVersion7(),
                 Kind = FinanceRules.CustomerReceivable,
                 OwnerId = price.OwnerId,
+                CustomerCompanyId = price.CustomerCompanyId,
+                CustomerContactId = price.CustomerContactId,
                 Currency = AgreedPriceRules.Amd,
                 CancellationTreatment = FinanceRules.CancellationNone,
                 CreatedAt = context.UtcNow,
@@ -50,6 +58,18 @@ public sealed class FinanceAdministration(LithographDbContext db) : IFinanceAdmi
             }
 
             var delta = price.Amount - previous;
+            var currentTotal = await db.ObligationAdjustments
+                .Where(adjustment => adjustment.ObligationId == obligation.Id)
+                .SumAsync(adjustment => (decimal?)adjustment.Delta, cancellationToken) ?? 0m;
+            var allocated = await db.ReceiptAllocations
+                .Where(row => row.ObligationId == obligation.Id)
+                .SumAsync(row => (decimal?)row.Delta, cancellationToken) ?? 0m;
+            var nextTotal = currentTotal + delta;
+            if (nextTotal < 0 || nextTotal < allocated)
+            {
+                throw RequestException.Validation("amount", AllocationRules.BelowAllocatedMessage);
+            }
+
             db.ObligationAdjustments.Add(Adjustment(
                 obligation.Id,
                 delta,
@@ -96,6 +116,7 @@ public sealed class FinanceAdministration(LithographDbContext db) : IFinanceAdmi
             .Select(adjustment => new ReceivableAdjustmentResponse(adjustment.Id, adjustment.Delta, adjustment.Reason, adjustment.PriceVersionId))
             .ToArrayAsync(cancellationToken);
         return new ReceivableResponse(
+            obligation.Id,
             adjustments.Sum(adjustment => adjustment.Delta),
             obligation.Currency,
             obligation.CancellationTreatment,

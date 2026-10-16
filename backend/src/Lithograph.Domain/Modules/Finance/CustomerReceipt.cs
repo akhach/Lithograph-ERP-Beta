@@ -24,7 +24,7 @@ public static class ReceiptRules
 
     public const string CustomerMessage = "Choose the company or the personal client.";
 
-    public const string RepresentativeMessage = "A company contact is not the customer.";
+    public const string RepresentativeMessage = "A representative is not a personal customer unless that contact is also a client.";
 
     public const string AccountMessage = "Choose an existing account.";
 
@@ -56,8 +56,8 @@ public static class ReceiptCorrectionRules
     public const string AboveCeilingMessage = "This correction would take the account above 9,999,999,999,999,999 AMD.";
 
     /// <summary>
-    /// M4a stores no allocations, so every receipt on this path has a net of zero.
-    /// M4b must pass the real net. A non-zero net is rejected here and is not corrected.
+    /// A caller that has not loaded the allocation plan still fails closed.
+    /// The receipt correction command restates the real net instead of calling this with zero.
     /// </summary>
     public const int M4aNetAllocation = 0;
 
@@ -70,7 +70,7 @@ public static class ReceiptCorrectionRules
     }
 }
 
-/// <summary>Money already received from one customer into one account. The row stays unallocated in M4a.</summary>
+/// <summary>Money already received from one customer into one account. Allocation is separate history.</summary>
 public sealed class CustomerReceipt : IImmutablePosting
 {
     public Guid Id { get; set; }
@@ -133,4 +133,6 @@ public sealed class ReceiptCorrection : IImmutablePosting
     public DateOnly? ReplacementBusinessOn { get; set; }
 
     public string? ReplacementNote { get; set; }
+
+    public bool FinishedWorkLeftOutstanding { get; set; }
 }

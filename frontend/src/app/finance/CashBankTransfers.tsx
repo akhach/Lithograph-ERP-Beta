@@ -75,6 +75,8 @@ type CashBankTransfersProps = {
   canRecordReceipt?: boolean;
   canCorrectReceipt?: boolean;
   canSeeCustomerMoney?: boolean;
+  canAllocateReceipt?: boolean;
+  canViewAccounts?: boolean;
   accountClient?: AccountsClient;
   transferClient?: TransfersClient;
   correctionClient?: CorrectionsClient;
@@ -88,6 +90,8 @@ export function CashBankTransfers({
   canRecordReceipt = false,
   canCorrectReceipt = false,
   canSeeCustomerMoney = false,
+  canAllocateReceipt = false,
+  canViewAccounts = true,
   accountClient = accountsClient,
   transferClient = transfersClient,
   correctionClient = correctionsClient,
@@ -97,7 +101,7 @@ export function CashBankTransfers({
   const [page, setPage] = useState(1);
   const [transfers, setTransfers] = useState<AccountTransfer[]>([]);
   const [totalCount, setTotalCount] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(canViewAccounts);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<AccountTransfer | null>(null);
   const [recording, setRecording] = useState(false);
@@ -178,6 +182,9 @@ export function CashBankTransfers({
   }
 
   useEffect(() => {
+    if (!canViewAccounts) {
+      return undefined;
+    }
     let cancelled = false;
     void transferClient.list(1).then(
       (result) => {
@@ -199,25 +206,27 @@ export function CashBankTransfers({
     return () => {
       cancelled = true;
     };
-  }, [transferClient]);
+  }, [canViewAccounts, transferClient]);
 
   return (
     <Box sx={{ flex: '1 1 auto', minHeight: 0, display: 'grid', gap: 2, gridTemplateColumns: { md: 'minmax(0, 1fr) 400px' }, gridTemplateRows: 'minmax(0, 1fr)', alignItems: 'stretch' }}>
       <Box data-testid="transfer-list" sx={{ display: 'grid', gap: 1.5, minWidth: 0, minHeight: 0, overflow: 'auto', alignContent: 'start' }}>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-          {canTransfer ? <Button variant="contained" disabled={draft.locked} onClick={() => requestNavigation({ kind: 'record' })}>Record transfer</Button> : null}
+          {canViewAccounts && canTransfer ? <Button variant="contained" disabled={draft.locked} onClick={() => requestNavigation({ kind: 'record' })}>Record transfer</Button> : null}
           {page > 1 ? <Button variant="outlined" onClick={() => void load(page - 1)}>Previous</Button> : null}
           {page * 50 < totalCount ? <Button variant="outlined" onClick={() => void load(page + 1)}>Next</Button> : null}
         </Box>
-        <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
-          Each page is its own snapshot. A transfer saved between page requests can move rows between pages. A correction is not a separate row.
-        </Typography>
-        {loading ? <LoadingState label="Loading transfers" /> : null}
-        {loadError ? <ErrorState title="Transfers could not be loaded" detail={loadError} onRetry={() => void load(page)} /> : null}
-        {!loading && !loadError && transfers.length === 0 ? (
+        {canViewAccounts ? (
+          <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
+            Each page is its own snapshot. A transfer saved between page requests can move rows between pages. A correction is not a separate row.
+          </Typography>
+        ) : null}
+        {canViewAccounts && loading ? <LoadingState label="Loading transfers" /> : null}
+        {canViewAccounts && loadError ? <ErrorState title="Transfers could not be loaded" detail={loadError} onRetry={() => void load(page)} /> : null}
+        {canViewAccounts && !loading && !loadError && transfers.length === 0 ? (
           <EmptyState title="No transfers yet." detail="A transfer records money that has already moved. It is not revenue or an expense." />
         ) : null}
-        {!loading && !loadError && transfers.length > 0 ? (
+        {canViewAccounts && !loading && !loadError && transfers.length > 0 ? (
           <DataTable
             rows={transfers}
             getRowKey={(transfer) => transfer.id}
@@ -234,6 +243,8 @@ export function CashBankTransfers({
         <ReceiptList
           canRecord={canRecordReceipt}
           canSeeCustomer={canSeeCustomerMoney}
+          canAllocate={canAllocateReceipt}
+          canSeeAccount={canViewAccounts}
           locked={draft.locked}
           client={receiptClient}
           version={receiptVersion}
@@ -277,6 +288,7 @@ export function CashBankTransfers({
           <ReceiptDraftPanel
             accountClient={accountClient}
             receiptClient={receiptClient}
+            canAllocate={canAllocateReceipt}
             onActivity={reportActivity}
             onClose={() => setRecordingReceipt(false)}
             onRecorded={(receipt) => {
@@ -293,6 +305,7 @@ export function CashBankTransfers({
             key={selectedReceipt.id}
             receipt={selectedReceipt}
             canCorrect={canCorrectReceipt}
+            canAllocate={canAllocateReceipt}
             accountClient={accountClient}
             receiptClient={receiptClient}
             onActivity={reportActivity}

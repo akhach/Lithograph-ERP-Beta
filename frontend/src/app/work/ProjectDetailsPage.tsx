@@ -21,6 +21,8 @@ import { safeHistoryReturn } from '../partners/historyReturn';
 import { avatarColor } from '../people/avatarColors';
 import { ContactPerson } from './ContactPerson';
 import { AgreedPriceCard } from './AgreedPriceCard';
+import { canRecordWorkReceipt } from './workReceiptAccess';
+import { WorkReceiptPanel } from './WorkReceiptPanel';
 import { ProjectCostSections } from './JobCosts';
 import { DeadlineField, ProjectColumns } from './ProjectColumns';
 import { projectFieldSx } from './projectFieldSx';
@@ -105,11 +107,12 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
   const [actionDetailsFor, setActionDetailsFor] = useState<string | null>(null);
   const actionDetailsOpen = actionDetailsFor === projectId;
   const [recoveryNote, setRecoveryNote] = useState<string | null>(null);
+  const [receiptActivity, setReceiptActivity] = useState({ dirty: false, locked: false });
   const priceKey = useRef(crypto.randomUUID());
   const clean = project && draft ? draftFromProject(project) : null;
   const dirty = Boolean(project && draft && clean && (!sameProjectDraft(draft, clean) || baseVersion !== project.version));
   const priceChangesPending = dirty || conflict || saveUnconfirmed;
-  const guard = useLeaveGuard(dirty);
+  const guard = useLeaveGuard(dirty || receiptActivity.dirty || receiptActivity.locked);
   const canView = user.permissions.includes(viewWorkPermission);
   const canEdit = user.permissions.includes(editWorkPermission);
   const open = Boolean(project && !project.workFinishedAt && !project.cancelledAt);
@@ -374,7 +377,7 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
   const canCancel = user.permissions.includes(cancelWorkPermission) && !project.cancelledAt;
   const canCreate = user.permissions.includes(createWorkPermission) && !project.cancelledAt;
   const lastPage = orders ? Math.max(1, Math.ceil(orders.total / orders.pageSize)) : 1;
-  const blocked = busy || dirty;
+  const blocked = busy || dirty || receiptActivity.dirty || receiptActivity.locked;
 
   return (
     <Box sx={{ height: 'calc(100vh - 52px)', minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -465,14 +468,25 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
         canUpload={user.permissions.includes(uploadFilesPermission)}
         upload={client.uploadImage}
         onChange={setDraft}
-        pricing={project.agreedPrice || project.canApprovePrice ? (
-          <AgreedPriceCard
-            subject={project}
-            busy={busy}
-            changesPending={priceChangesPending}
-            changesSentence="Save or discard project changes before approving a price."
-            onApprove={approvePrice}
-          />
+        pricing={project.agreedPrice || project.canApprovePrice || canRecordWorkReceipt(user, project.customer, project.receivable) ? (
+          <>
+            {project.agreedPrice || project.canApprovePrice ? (
+              <AgreedPriceCard
+                subject={project}
+                busy={busy}
+                changesPending={priceChangesPending}
+                changesSentence="Save or discard project changes before approving a price."
+                onApprove={approvePrice}
+              />
+            ) : null}
+            <WorkReceiptPanel
+              user={user}
+              customer={project.customer}
+              receivable={project.receivable}
+              suspended={busy}
+              onActivity={setReceiptActivity}
+            />
+          </>
         ) : undefined}
         orders={(
           <Box sx={{ minWidth: 0 }}>

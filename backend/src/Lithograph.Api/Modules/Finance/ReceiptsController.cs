@@ -3,6 +3,7 @@ using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Finance;
 using Lithograph.Domain.Modules.Access;
+using Lithograph.Domain.Modules.Finance;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -27,6 +28,15 @@ public sealed class ReceiptsController(IReceiptAdministration receipts, ICallerA
     [Authorize(Policy = PermissionCatalog.RecordCustomerReceiptsCode)]
     public async Task<ReceiptResponse> Resolve(Guid idempotencyKey, CancellationToken cancellationToken) =>
         await receipts.ResolveAsync(await RequireCallerAsync(cancellationToken), idempotencyKey, cancellationToken);
+
+    [HttpGet("obligations")]
+    [Authorize(Policy = PermissionCatalog.ViewCustomerMoneyCode)]
+    public async Task<EligibleObligationListResponse> Obligations(
+        [FromQuery] string? customerKind,
+        [FromQuery] Guid? customerId,
+        [FromQuery] Guid? receiptId,
+        CancellationToken cancellationToken = default) =>
+        await receipts.EligibleObligationsAsync(await RequireCallerAsync(cancellationToken), customerKind, customerId, receiptId, cancellationToken);
 
     [HttpGet("customers")]
     [Authorize(Policy = PermissionCatalog.ViewCustomerMoneyCode)]
@@ -68,11 +78,44 @@ public sealed class ReceiptsController(IReceiptAdministration receipts, ICallerA
             cancellationToken);
     }
 
+    [HttpPost("with-allocations")]
+    [Authorize(Policy = PermissionCatalog.ViewAccountsCode)]
+    [Authorize(Policy = PermissionCatalog.ViewCustomerMoneyCode)]
+    [Authorize(Policy = PermissionCatalog.RecordCustomerReceiptsCode)]
+    [Authorize(Policy = PermissionCatalog.AllocateCustomerReceiptsCode)]
+    public async Task<ReceiptResponse> CreateWithAllocations([FromBody] AllocatedReceiptBody request, CancellationToken cancellationToken)
+    {
+        if (request.IdempotencyKey is not Guid idempotencyKey || idempotencyKey == Guid.Empty)
+        {
+            throw RequestException.Validation("idempotencyKey", "Enter an idempotency key.");
+        }
+
+        if (request.Allocations is null || request.Allocations.Count == 0)
+        {
+            throw RequestException.Validation("allocations", AllocationRules.LinesMessage);
+        }
+
+        return await receipts.CreateAsync(
+            await RequireCallerAsync(cancellationToken),
+            new ReceiptInput(
+                request.AccountId,
+                request.CustomerKind,
+                request.CustomerId,
+                request.Amount,
+                request.Currency,
+                request.BusinessOn,
+                request.Note,
+                request.ReceiptDeclared,
+                request.Allocations.Select(line => new AllocationInput(line.ObligationId, line.Amount)).ToArray()),
+            idempotencyKey,
+            cancellationToken);
+    }
+
     private async Task<Caller> RequireCallerAsync(CancellationToken cancellationToken) =>
         await callers.GetAsync(cancellationToken)
         ?? throw new RequestException(ErrorCodes.Unauthenticated, "Authentication is required.", StatusCodes.Status401Unauthorized);
 
-    public sealed class ReceiptBody
+    public class ReceiptBody
     {
         public Guid? IdempotencyKey { get; set; }
 
@@ -91,5 +134,17 @@ public sealed class ReceiptsController(IReceiptAdministration receipts, ICallerA
         public string? Note { get; set; }
 
         public bool? ReceiptDeclared { get; set; }
+    }
+
+    public sealed class AllocatedReceiptBody : ReceiptBody
+    {
+        public List<AllocationBody>? Allocations { get; set; }
+    }
+
+    public sealed class AllocationBody
+    {
+        public Guid? ObligationId { get; set; }
+
+        public string? Amount { get; set; }
     }
 }

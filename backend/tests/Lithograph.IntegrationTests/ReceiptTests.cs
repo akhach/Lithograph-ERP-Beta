@@ -12,7 +12,7 @@ namespace Lithograph.IntegrationTests;
 
 [Collection(nameof(AccessDatabaseCollection))]
 [Trait("Category", "Database")]
-public sealed class ReceiptTests(AccessDatabaseFixture fixture)
+public sealed partial class ReceiptTests(AccessDatabaseFixture fixture)
 {
     private const string Password = "Test-Director-1";
     private const string ClerkPassword = "Test-Clerk-1";
@@ -86,7 +86,8 @@ public sealed class ReceiptTests(AccessDatabaseFixture fixture)
             var inactive = await CreateCompanyAsync(director, "Old Press", true, false);
             var supplier = await CreateCompanyAsync(director, "Paper Mill", false, true);
             var person = await CreateContactAsync(director, "Ani Barseghyan", null, true);
-            var representative = await CreateContactAsync(director, "Office Ani", company.Id, true);
+            var representative = await CreateContactAsync(director, "Office Ani", company.Id, false);
+            var linkedClient = await CreateContactAsync(director, "Ani Client", company.Id, true);
 
             await RejectAsync(director, cash.Id, "company", company.Id, "0", Today, "amount");
             await RejectAsync(director, cash.Id, "company", company.Id, "10.50", Today, "amount");
@@ -104,11 +105,14 @@ public sealed class ReceiptTests(AccessDatabaseFixture fixture)
             var inactiveReceipt = await CreateReceiptAsync(director, cash.Id, "company", inactive.Id, "20", Today, Guid.NewGuid(), null);
             Assert.Equal("Old Press", inactiveReceipt.CustomerName);
             Assert.False(inactiveReceipt.CustomerIsActive);
+            var linked = await CreateReceiptAsync(director, cash.Id, "contact", linkedClient.Id, "10", Today, Guid.NewGuid(), null);
+            Assert.Equal("Ani Client", linked.CustomerName);
             var accounts = await director.GetFromJsonAsync<AccountPage>("/api/finance/accounts?pageSize=50", TestContext.Current.CancellationToken);
-            Assert.Equal("35", accounts!.Accounts.Single().Balance);
-            Assert.Equal(2, await CountAsync("finance.movements"));
+            Assert.Equal("45", accounts!.Accounts.Single().Balance);
+            Assert.Equal(3, await CountAsync("finance.movements"));
             var customers = await director.GetFromJsonAsync<CustomerPage>("/api/finance/receipts/customers?search=Ani&pageSize=50", TestContext.Current.CancellationToken);
-            Assert.Equal("Ani Barseghyan", customers!.Customers.Single().Name);
+            Assert.Contains(customers!.Customers, customer => customer.Name == "Ani Barseghyan");
+            Assert.Contains(customers.Customers, customer => customer.Name == "Ani Client");
             Assert.DoesNotContain(customers.Customers, customer => customer.Name == "Office Ani");
         }
         finally
@@ -153,7 +157,7 @@ public sealed class ReceiptTests(AccessDatabaseFixture fixture)
             var record = IdOf(PermissionCatalog.RecordCustomerReceiptsCode);
             var transfer = IdOf(PermissionCatalog.TransferBetweenAccountsCode);
             var manage = IdOf(PermissionCatalog.ManageAccountsCode);
-            Assert.DoesNotContain(PermissionCatalog.All, definition => definition.Code == "finance.allocate_customer_receipts");
+            Assert.Contains(PermissionCatalog.All, definition => definition.Code == PermissionCatalog.AllocateCustomerReceiptsCode && definition.Enforced);
             Assert.NotEqual(PermissionCatalog.RecordCustomerReceiptsCode, PermissionCatalog.AgreePrice.Code);
             var viewerRole = await CreateRoleAsync(director, "Account viewer", [view]);
             var recorderRole = await CreateRoleAsync(director, "Receipt recorder", [view, money, record]);

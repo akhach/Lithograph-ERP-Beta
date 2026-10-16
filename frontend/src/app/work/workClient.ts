@@ -205,6 +205,7 @@ export type OrderDetail = {
   checklist: ChecklistItem[];
   canApprovePrice?: boolean;
   agreedPrice?: AgreedPrice | null;
+  receivable?: WorkReceivable | null;
 };
 
 export type AgreedPriceVersion = {
@@ -364,6 +365,14 @@ export type OrderCreationMatch = {
   version: number;
 };
 
+export type WorkReceivable = {
+  obligationId?: string;
+  amount: number;
+  currency: string;
+  cancellationTreatment: string;
+  adjustments: { id: string; delta: number; reason: string; priceVersionId: string | null }[];
+};
+
 export type ProjectParty = {
   kind: string;
   id: string;
@@ -396,12 +405,7 @@ export type ProjectDetail = {
   cancelledChildCount: number;
   canApprovePrice?: boolean;
   agreedPrice?: AgreedPrice | null;
-  receivable?: {
-    amount: number;
-    currency: string;
-    cancellationTreatment: string;
-    adjustments: { id: string; delta: number; reason: string; priceVersionId: string | null }[];
-  } | null;
+  receivable?: WorkReceivable | null;
 };
 
 export type ProjectListItem = {

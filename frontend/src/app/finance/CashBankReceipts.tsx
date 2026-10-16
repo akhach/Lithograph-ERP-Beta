@@ -23,6 +23,7 @@ import {
   receiptDeclaration,
   type CustomerReceipt,
   type ReceiptCorrectionDraft,
+  type EligibleObligation,
   type ReceiptCustomer,
   type ReceiptDraft,
   type ReceiptsClient,
@@ -49,6 +50,8 @@ type DraftActivity = { dirty: boolean; locked: boolean };
 export function ReceiptList({
   canRecord,
   canSeeCustomer,
+  canAllocate = false,
+  canSeeAccount = true,
   locked,
   client,
   version,
@@ -57,6 +60,8 @@ export function ReceiptList({
 }: {
   canRecord: boolean;
   canSeeCustomer: boolean;
+  canAllocate?: boolean;
+  canSeeAccount?: boolean;
   locked: boolean;
   client: ReceiptsClient;
   version: number;
@@ -112,7 +117,9 @@ export function ReceiptList({
         {page * 50 < totalCount ? <Button variant="outlined" onClick={() => setPage((current) => current + 1)}>Next receipts</Button> : null}
       </Box>
       <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
-        A receipt records money already received. It stays unapplied until a later allocation, which is not available here.
+        {canAllocate
+          ? 'A receipt records money already received. Allocate it to that customer’s obligations, or leave it unapplied. Allocation does not move the account balance or mark work paid.'
+          : 'A receipt records money already received. Allocating it to an obligation is not available with these permissions.'}
       </Typography>
       {loading ? <LoadingState label="Loading receipts" /> : null}
       {loadError ? <ErrorState title="Receipts could not be loaded" detail={loadError} onRetry={() => setReload((current) => current + 1)} /> : null}
@@ -125,7 +132,7 @@ export function ReceiptList({
           columns={[
             { id: 'date', header: 'Date', render: (receipt) => receipt.businessOn ?? '' },
             { id: 'who', header: 'Receipt', render: (receipt) => (canSeeCustomer && receipt.customerName ? receipt.customerName : 'Customer receipt') },
-            { id: 'account', header: 'Account', render: (receipt) => receipt.accountName ?? '' },
+            ...(canSeeAccount ? [{ id: 'account', header: 'Account', render: (receipt: CustomerReceipt) => receipt.accountName ?? '' }] : []),
             { id: 'amount', header: 'Amount', render: (receipt) => (receipt.amount ? `${formatStoredDecimal(receipt.amount)} AMD` : '') },
             { id: 'effect', header: 'Effect', render: (receipt) => receipt.effect ?? '' },
             { id: 'open', header: 'Details', render: (receipt) => <Button size="small" disabled={locked} onClick={() => onOpen(receipt)}>Open</Button> },
@@ -139,12 +146,14 @@ export function ReceiptList({
 export function ReceiptDraftPanel({
   accountClient,
   receiptClient,
+  canAllocate = false,
   onActivity,
   onClose,
   onRecorded,
 }: {
   accountClient: AccountsClient;
   receiptClient: ReceiptsClient;
+  canAllocate?: boolean;
   onActivity: (activity: DraftActivity) => void;
   onClose: () => void;
   onRecorded: (receipt: CustomerReceipt) => void;
@@ -161,6 +170,9 @@ export function ReceiptDraftPanel({
   const [businessOn, setBusinessOn] = useState('');
   const [note, setNote] = useState('');
   const [confirmed, setConfirmed] = useState(false);
+  const [obligations, setObligations] = useState<EligibleObligation[]>([]);
+  const [obligationId, setObligationId] = useState('');
+  const [allocationAmount, setAllocationAmount] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -168,7 +180,7 @@ export function ReceiptDraftPanel({
   const [reused, setReused] = useState(false);
   const [checking, setChecking] = useState(false);
   const [cancelAsked, setCancelAsked] = useState(false);
-  const dirty = accountId !== '' || customer !== null || customerQuery.trim() !== '' || amount.trim() !== '' || businessOn !== '' || note.trim() !== '' || confirmed;
+  const dirty = accountId !== '' || customer !== null || customerQuery.trim() !== '' || amount.trim() !== '' || businessOn !== '' || note.trim() !== '' || confirmed || allocationAmount.trim() !== '';
   const guard = useLeaveGuard(dirty && !submitting && !uncertain && !reused);
   const locked = submitting || uncertain || reused || checking;
 
@@ -215,6 +227,28 @@ export function ReceiptDraftPanel({
     };
   }, [customerQuery, receiptClient]);
 
+  useEffect(() => {
+    if (!canAllocate || !customer) {
+      return undefined;
+    }
+    let cancelled = false;
+    void receiptClient.customerObligations(customer.kind, customer.id).then(
+      (result) => {
+        if (!cancelled) {
+          setObligations(result);
+        }
+      },
+      () => {
+        if (!cancelled) {
+          setObligations([]);
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [canAllocate, customer, receiptClient]);
+
   function discard() {
     pending.current = null;
     onClose();
@@ -240,6 +274,10 @@ export function ReceiptDraftPanel({
     if (!confirmed) {
       next.receiptDeclared = 'Confirm that the money was received into this account on this date.';
     }
+    const allocation = allocationAmount.trim();
+    if (allocation !== '' && (!obligationId || !movementInRange(allocation))) {
+      next.allocations = 'Choose an obligation and enter a whole AMD allocation.';
+    }
     setFields(next);
     if (Object.keys(next).length > 0 || !customer) {
       return null;
@@ -253,6 +291,7 @@ export function ReceiptDraftPanel({
       businessOn,
       note: note.trim() === '' ? null : note.trim(),
       receiptDeclared: true,
+      allocations: allocation === '' ? undefined : [{ obligationId, amount: allocation }],
     };
   }
 
@@ -321,7 +360,7 @@ export function ReceiptDraftPanel({
     >
       <Box sx={{ display: 'grid', gap: 1.5 }}>
         <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
-          This records money already received. It stays unapplied. It does not change an agreed price or mark work paid.
+          This records money already received. An initial allocation is optional. It does not change an agreed price or mark work paid.
         </Typography>
         <TextField select label="Account" value={accountId} disabled={locked} error={Boolean(fields.accountId)} helperText={fields.accountId} onChange={(event) => setAccountId(event.target.value)}>
           <MenuItem value="">Choose</MenuItem>
@@ -332,7 +371,7 @@ export function ReceiptDraftPanel({
           value={customerQuery}
           disabled={locked}
           error={Boolean(fields.customerId)}
-          helperText={fields.customerId || 'Search for the company or the personal client. A company contact is not the customer.'}
+          helperText={fields.customerId || 'Search for the company or the personal client. A representative is not a personal customer unless that contact is also a client.'}
           onChange={(event) => setCustomerQuery(event.target.value)}
         />
         <Box role="listbox" aria-label="Customers" sx={{ display: 'grid', gap: 0.5, maxHeight: 160, overflow: 'auto' }}>
@@ -349,6 +388,17 @@ export function ReceiptDraftPanel({
           ))}
         </Box>
         {customer ? <Typography sx={{ fontSize: tokens.size.body }}>Selected customer {customer.name}{customer.isActive ? '' : ' (inactive)'}</Typography> : null}
+        {canAllocate && customer ? (
+          <Box sx={{ display: 'grid', gap: 1 }}>
+            <Typography sx={{ fontSize: tokens.size.body }}>Initial allocation is optional. Leave it blank to keep the receipt unapplied.</Typography>
+            {obligations.filter((item) => item.canAllocate).map((item) => (
+              <Button key={item.obligationId} variant={obligationId === item.obligationId ? 'contained' : 'outlined'} disabled={locked} onClick={() => setObligationId(item.obligationId)} sx={{ justifyContent: 'flex-start' }}>
+                Remaining {formatStoredDecimal(item.remainingAmount)} AMD
+              </Button>
+            ))}
+            <TextField label="Initial allocation" value={allocationAmount} disabled={locked} error={Boolean(fields.allocations)} helperText={fields.allocations || 'Optional whole AMD amount for the selected obligation.'} onChange={(event) => setAllocationAmount(event.target.value)} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+          </Box>
+        ) : null}
         <TextField label="Amount" value={amount} disabled={locked} error={Boolean(fields.amount)} helperText={fields.amount || amountMessage} onChange={(event) => setAmount(event.target.value)} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
         <TextField label="Business date" type="date" value={businessOn} disabled={locked} error={Boolean(fields.businessOn)} helperText={fields.businessOn || 'Enter the date the money was received. It is not filled in for you.'} onChange={(event) => setBusinessOn(event.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField label="Note" value={note} disabled={locked} error={Boolean(fields.note)} helperText={fields.note || 'Optional. Up to 500 characters.'} onChange={(event) => setNote(event.target.value)} />
@@ -376,6 +426,7 @@ export function ReceiptDraftPanel({
 export function ReceiptDetails({
   receipt,
   canCorrect,
+  canAllocate = false,
   accountClient,
   receiptClient,
   onActivity,
@@ -384,6 +435,7 @@ export function ReceiptDetails({
 }: {
   receipt: CustomerReceipt;
   canCorrect: boolean;
+  canAllocate?: boolean;
   accountClient: AccountsClient;
   receiptClient: ReceiptsClient;
   onActivity: (activity: DraftActivity) => void;
@@ -394,6 +446,7 @@ export function ReceiptDetails({
   const [dirty, setDirty] = useState(false);
   const [locked, setLocked] = useState(false);
   const [pendingClose, setPendingClose] = useState(false);
+  const guard = useLeaveGuard(dirty || locked);
   const current = receipt.isCurrent === true;
 
   useEffect(() => {
@@ -420,7 +473,11 @@ export function ReceiptDetails({
         </Typography>
         {receipt.customerName ? <Typography sx={{ fontSize: tokens.size.body }}>Customer {receipt.customerName}{receipt.customerIsActive === false ? ' (inactive)' : ''}</Typography> : <Typography sx={{ fontSize: tokens.size.body }}>Customer receipt</Typography>}
         {receipt.note ? <Typography sx={{ fontSize: tokens.size.body }}>Note {receipt.note}</Typography> : null}
-        <Typography sx={{ fontSize: tokens.size.body }}>{receipt.effect === 'Unapplied' ? `Unapplied ${receipt.unappliedAmount ? formatStoredDecimal(receipt.unappliedAmount) : ''} AMD` : receipt.effect}</Typography>
+        {receipt.allocatedAmount != null ? <Typography sx={{ fontSize: tokens.size.body }}>Allocated {formatStoredDecimal(receipt.allocatedAmount)} AMD</Typography> : null}
+        {receipt.unappliedAmount != null ? <Typography sx={{ fontSize: tokens.size.body }}>Unapplied {formatStoredDecimal(receipt.unappliedAmount)} AMD</Typography> : <Typography sx={{ fontSize: tokens.size.body }}>{receipt.effect}</Typography>}
+        {canAllocate && current && mode === null ? (
+          <ReceiptAllocationForm receipt={receipt} client={receiptClient} onDirty={setDirty} onLocked={setLocked} onChanged={onChanged} />
+        ) : null}
         {receipt.declaration ? <Typography sx={{ fontSize: tokens.size.body }}>{receipt.declaration}</Typography> : null}
         {receipt.state === 'current' ? <Typography sx={{ fontSize: tokens.size.body }}>This record is current.</Typography> : null}
         {receipt.state === 'superseded' ? <Typography sx={{ fontSize: tokens.size.body }}>This original is superseded. Earlier records in the chain are not restored.</Typography> : null}
@@ -435,8 +492,8 @@ export function ReceiptDetails({
         ))}
         {canCorrect && current && mode === null ? (
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-            <Button variant="outlined" onClick={() => setMode('void')}>Void this incorrect receipt</Button>
-            <Button variant="outlined" onClick={() => setMode('replace')}>Replace with corrected facts</Button>
+            <Button variant="outlined" disabled={dirty || locked} onClick={() => setMode('void')}>Void this incorrect receipt</Button>
+            <Button variant="outlined" disabled={dirty || locked} onClick={() => setMode('replace')}>Replace with corrected facts</Button>
           </Box>
         ) : null}
         {canCorrect && current && mode !== null ? (
@@ -457,14 +514,126 @@ export function ReceiptDetails({
           />
         ) : null}
       </Box>
-      <Dialog open={pendingClose} onClose={() => setPendingClose(false)}>
+      <Dialog open={pendingClose || guard.pendingTo !== null} onClose={() => { setPendingClose(false); guard.stay(); }}>
         <DialogContent><Typography>Leave this draft? Unsaved edits will be discarded.</Typography></DialogContent>
         <DialogActions>
-          <Button variant="outlined" onClick={() => setPendingClose(false)}>Stay</Button>
-          <Button variant="contained" onClick={() => { setPendingClose(false); onClose(); }}>Leave</Button>
+          <Button variant="outlined" onClick={() => { setPendingClose(false); guard.stay(); }}>Stay</Button>
+          <Button variant="contained" onClick={() => { setPendingClose(false); if (guard.pendingTo) { guard.leave(); } else { onClose(); } }}>Leave</Button>
         </DialogActions>
       </Dialog>
     </DetailsActionPanel>
+  );
+}
+
+function ReceiptAllocationForm({
+  receipt,
+  client,
+  onDirty,
+  onLocked,
+  onChanged,
+}: {
+  receipt: CustomerReceipt;
+  client: ReceiptsClient;
+  onDirty: (dirty: boolean) => void;
+  onLocked: (locked: boolean) => void;
+  onChanged: (receipt: CustomerReceipt) => void;
+}) {
+  const keyRef = useRef(crypto.randomUUID());
+  const [obligations, setObligations] = useState<EligibleObligation[]>([]);
+  const [obligationId, setObligationId] = useState('');
+  const [amount, setAmount] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const dirty = amount.trim() !== '';
+  const locked = busy || uncertain;
+
+  useEffect(() => {
+    onDirty(dirty);
+    onLocked(locked);
+  }, [dirty, locked, onDirty, onLocked]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void client.obligations(receipt.id).then(
+      (result) => {
+        if (!cancelled) {
+          setObligations(result);
+        }
+      },
+      (caught: unknown) => {
+        if (!cancelled) {
+          setError(failureMessage(caught));
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [client, receipt.id, receipt.allocationVersion]);
+
+  async function submit(action: 'allocate' | 'release') {
+    if (locked || !obligationId || !movementInRange(amount)) {
+      setError(amountMessage);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await client.allocate(receipt.id, action, obligationId, amount.trim(), keyRef.current);
+      keyRef.current = crypto.randomUUID();
+      setAmount('');
+      setUncertain(false);
+      onChanged(next);
+    } catch (caught) {
+      const failure = classifyReceiptFailure(caught);
+      if (failure === 'uncertain' || failure === 'reused') {
+        setUncertain(true);
+        setError(uncertainReceiptMessage);
+        return;
+      }
+      keyRef.current = crypto.randomUUID();
+      const details = fieldErrors(caught);
+      setError(Object.values(details)[0] || failureMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function lookup() {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await client.resolveAllocation(keyRef.current);
+      keyRef.current = crypto.randomUUID();
+      setAmount('');
+      setUncertain(false);
+      onChanged(next);
+    } catch {
+      setError(uncertainReceiptUncheckedMessage);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Box sx={{ display: 'grid', gap: 1 }}>
+      <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
+        Allocation applies this receipt to an obligation. Release makes that amount unapplied again. Neither one moves account money.
+      </Typography>
+      {obligations.map((item) => (
+        <Button key={item.obligationId} variant={obligationId === item.obligationId ? 'contained' : 'outlined'} disabled={locked} onClick={() => setObligationId(item.obligationId)} sx={{ justifyContent: 'flex-start' }}>
+          Remaining {formatStoredDecimal(item.remainingAmount)} AMD · Here {formatStoredDecimal(item.allocatedHere)} AMD{item.canAllocate ? '' : ' · not open for a new allocation'}
+        </Button>
+      ))}
+      <TextField label="Allocation amount" value={amount} disabled={locked} onChange={(event) => setAmount(event.target.value)} helperText={amountMessage} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+        <Button variant="contained" disabled={locked} onClick={() => void submit('allocate')}>Allocate</Button>
+        <Button variant="outlined" disabled={locked} onClick={() => void submit('release')}>Release</Button>
+        {uncertain ? <Button variant="outlined" disabled={busy} onClick={() => void lookup()}>{checkReceiptLabel}</Button> : null}
+      </Box>
+      {error ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{error}</Typography> : null}
+    </Box>
   );
 }
 
@@ -500,13 +669,14 @@ function ReceiptCorrectionForm({
   const [note, setNote] = useState('');
   const [reason, setReason] = useState('');
   const [confirmed, setConfirmed] = useState(false);
+  const [outstandingConfirmed, setOutstandingConfirmed] = useState(false);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [reused, setReused] = useState(false);
   const [checking, setChecking] = useState(false);
-  const dirty = reason.trim() !== '' || confirmed || (mode === 'replace' && (accountId !== '' || customer !== null || amount.trim() !== '' || businessOn !== '' || note.trim() !== ''));
+  const dirty = reason.trim() !== '' || confirmed || outstandingConfirmed || (mode === 'replace' && (accountId !== '' || customer !== null || amount.trim() !== '' || businessOn !== '' || note.trim() !== ''));
   const locked = submitting || uncertain || reused || checking;
 
   useEffect(() => {
@@ -584,6 +754,7 @@ function ReceiptCorrectionForm({
       note: mode === 'replace' && note.trim() !== '' ? note.trim() : null,
       reason: reason.trim(),
       correctionDeclared: true,
+      outstandingConfirmed,
     };
   }
 
@@ -666,6 +837,9 @@ function ReceiptCorrectionForm({
       ) : null}
       <TextField label="Reason" value={reason} disabled={locked} error={Boolean(fields.reason)} helperText={fields.reason} onChange={(event) => setReason(event.target.value)} />
       <FormControlLabel control={<Checkbox checked={confirmed} disabled={locked} onChange={(event) => setConfirmed(event.target.checked)} />} label={receiptCorrectionDeclaration} />
+      {fields.outstandingConfirmed ? (
+        <FormControlLabel control={<Checkbox checked={outstandingConfirmed} disabled={locked} onChange={(event) => setOutstandingConfirmed(event.target.checked)} />} label="Confirm that finished work would be left outstanding. This does not mark the work unpaid or reopen production." />
+      ) : null}
       {fields.correctionDeclared ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{fields.correctionDeclared}</Typography> : null}
       {error ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{error}</Typography> : null}
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>

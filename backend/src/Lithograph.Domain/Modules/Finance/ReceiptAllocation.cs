@@ -1,0 +1,65 @@
+using Lithograph.Domain.Modules;
+
+namespace Lithograph.Domain.Modules.Finance;
+
+public static class AllocationRules
+{
+    public const string Command = "finance.allocate_customer_receipt";
+
+    public const string Allocate = "allocate";
+
+    public const string Release = "release";
+
+    public const string Correction = "correction";
+
+    public const string PriceChange = "price_change";
+
+    public const string BelowAllocatedMessage = "This price is below the amount already allocated to this work.";
+
+    public const string OverReceiptMessage = "This allocation is more than the unapplied receipt.";
+
+    public const string OverObligationMessage = "This allocation is more than the remaining obligation.";
+
+    public const string CustomerMessage = "This receipt and this obligation are not for the same customer.";
+
+    public const string PendingMessage = "This obligation is waiting for cancellation treatment.";
+
+    public const string CurrentMessage = "Only the current receipt can be allocated.";
+
+    public const string ObligationMessage = "Choose a receivable for this customer.";
+
+    public const string NameAllocationsMessage = "Name the allocations this amount still covers.";
+
+    public const string CustomerChangeMessage = "A customer change releases the original allocations. It does not move them.";
+
+    public const string OutstandingMessage = "Confirm that finished work would be left outstanding. This does not mark the work unpaid or reopen production.";
+
+    public const string NoCustomerMessage = "This work has no customer.";
+
+    public const string LinesMessage = "Name at least one allocation.";
+}
+
+/// <summary>
+/// One append-only allocation effect. A later change adds another row.
+/// The net on a receipt and obligation is the sum of these deltas.
+/// </summary>
+public sealed class ReceiptAllocation : IImmutablePosting
+{
+    public Guid Id { get; set; }
+
+    public Guid ReceiptId { get; set; }
+
+    public Guid ObligationId { get; set; }
+
+    public string Kind { get; set; } = string.Empty;
+
+    public decimal Delta { get; set; }
+
+    public long PostingSequence { get; set; }
+
+    public Guid ActorUserId { get; set; }
+
+    public Guid IdempotencyKey { get; set; }
+
+    public DateTimeOffset RecordedAt { get; set; }
+}

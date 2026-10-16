@@ -1,20 +1,79 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 16 October 2026 (M4a unallocated customer receipts). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`.
+Last updated: 17 October 2026 (M4b customer-receipt allocations). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`.
 
 ## Current slice
 
-**M4a — receipt-aware account history, unallocated customer receipts, and corrections of those receipts. Not production-ready.** This does not complete M4. Allocations, order-payment controls, settlement activation, price reductions below allocations, cancelled-child finish changes, supplier payments, refunds, fees, employee settlements, and currency conversion are not implemented. The next checkpoint is M4b. It was not started.
+**M4b — customer-receipt allocations and the safeguards required when money is allocated. Not production-ready.** This does not complete M4. Settlement stays unavailable. Payments do not activate Completed. Dashboard settlement queries were not changed. The cancelled-child finish rule was not changed. Customer-credit price reductions, refunds, supplier payments, fees, and employee settlements are not implemented. The next checkpoint is M4c. It was not started.
 
-A receipt records money already received: one existing AMD cash or bank account, one company or personal-contact customer, one positive whole-AMD amount, and an explicit business date. A company contact is not the customer. An inactive customer may pay. One receipt creates one incoming movement. It does not change an agreed price, an obligation amount, a purchase, a cost, work status, or an account opening. The unapplied amount is the receipt amount. There is no second movement for it. The screen says Unapplied. It does not say Paid, Settled, or Completed.
+A company-linked contact who is a client can be a personal customer. Representing a company does not make that contact a personal customer. A company receipt does not pay the representative’s personal obligation. An inactive eligible customer may still pay. M4a’s report said a company contact cannot be the customer. That restriction was in the code, not only in the wording. M4b removes it. Matching uses the company or contact stored on the receivable. Allocation does not read Work tables to decide the customer.
 
-`finance.record_customer_receipts` is enforced. Catalog sync grants it to Director only, and it stays delegable. Recording, replay, and recovery also require `finance.view_accounts` and `finance.view_customer_money`. Transfer permission, account management, and price approval do not grant it. `finance.allocate_customer_receipts` is not in the catalog. Correcting a receipt requires an active Director plus both view permissions, rechecked on the command, replay, and recovery.
+Allocation applies effective receipt money to an eligible receivable of the same customer and currency. It does not move account money. A release makes that amount unapplied again. It does not refund it. Project-child targets and receivables waiting for cancellation treatment are rejected for a new allocation. A release of an existing allocation is still allowed. The original allocation rows stay. Changes append history. The posting order is the database sequence `finance.allocation_posting_seq`. A read returns the receipt total, the allocated amount, the unapplied remainder, and the allocation version from one snapshot.
+
+`finance.allocate_customer_receipts` is enforced. It requires `finance.view_customer_money`. It does not grant account visibility. Catalog sync grants it to Director only, and it stays delegable. Transfer permission grants neither recording nor allocation. Recording a receipt with an initial allocation is one command, `POST /api/finance/receipts/with-allocations`. It requires receipt recording, allocation, account visibility, and customer-money visibility. The receipt, the incoming movement, and the initial allocation commit together or not at all. A receipt with no initial allocation still uses `POST /api/finance/receipts`.
+
+Until customer credit exists, every agreed-price path rejects a price below the amount already allocated to that work. The rejected command leaves the price version, the receivable, the allocations, and the idempotency row unchanged. The database trigger is the backstop. Customer credit is not implemented.
+
+An allocated receipt is corrected in the same command as its allocations. A void releases them. A same-customer replacement moves them only when the new amount covers them, or when the request names the kept amounts. A customer change releases the original customer’s allocations and does not copy them. If a correction would leave finished work outstanding, the command asks for confirmation before it writes. That confirmation does not mark the work unpaid, does not clear the finished mark, and does not make derived status Awaiting payment or Completed.
+
+Migration `20261016205818_AddCustomerReceiptAllocations` was reviewed and applied to `lithograph_beta_dev` only. It backfills the customer on existing receivables from the work owner and fails if that data is inconsistent. It seeds nothing. Development users and business records were not reset. `D:\Lithograph ERP` was not changed. The guarded test database receives the migration through the test host and is reset after the browser session.
+
+### Endpoints
+
+| Route | Authorization |
+|---|---|
+| `POST /api/finance/receipts/with-allocations` | `finance.view_accounts`, `finance.view_customer_money`, `finance.record_customer_receipts`, and `finance.allocate_customer_receipts` |
+| `GET /api/finance/receipts/obligations` | `finance.view_customer_money` |
+| `POST /api/finance/receipt-allocations` | `finance.view_customer_money` and `finance.allocate_customer_receipts` |
+| `GET /api/finance/receipt-allocations/recoveries/{idempotencyKey}` | the same two permissions, for the original actor |
+
+The M4a receipt and correction routes remain. A correction body may now name kept allocations and the finished-work confirmation.
+
+### Checks
+
+- `dotnet test backend\tests\Lithograph.UnitTests\Lithograph.UnitTests.csproj --nologo` — exit 0. 319 passed, 0 failed. This includes architecture, the movement-write boundary, lock order, and effective history. The near-ceiling integration fixture was not run. 10,000 × 999,999,999,999 = 9,999,999,999,990,000, which is 9,999 below the ceiling.
+- `dotnet test backend\tests\Lithograph.IntegrationTests\Lithograph.IntegrationTests.csproj --nologo --filter "FullyQualifiedName~Receipt|FullyQualifiedName~Allocation_|FullyQualifiedName~TransferTests|FullyQualifiedName~TransferCorrectionTests|FullyQualifiedName~AccountTests|FullyQualifiedName~WorkAgreedPrice|FullyQualifiedName~WorkProjectPrice|FullyQualifiedName~CalculationAcceptance|FullyQualifiedName~AccessAuthenticationTests"` — exit 0. 47 passed, 0 failed, about 59 seconds. This includes company and personal-client identity, a company-linked client, inactive customers, partial allocation, release, no account movement, the combined receipt command, concurrency, the price-reduction rejection, allocated corrections, cancellation-pending refusal, permissions, and recovery.
+- Frontend, after the final allocation-form change: `npm run lint` (`eslint . --max-warnings 0`) exit 0. `npx vitest run --maxWorkers 4 --testTimeout 20000` — 36 files, 236 tests passed. `npm run build` (`tsc -b` and the production bundle) exit 0. The chunk is `dist/assets/index-gfS0fyVy.js`, 1,058.47 kB, gzip 296.66 kB. The existing chunk-size warning remains. An earlier full run at the default 5-second timeout failed three unrelated tests at exactly 5 seconds under 36 workers. Those files passed in the 4-worker run. The default-timeout run is not claimed as passed.
+
+### Isolated browser session
+
+`http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only). External Google Chrome used a new temporary profile. The debugger was bound to 127.0.0.1. This was not the embedded browser. Screenshots are in `frontend/evidence/m4b/`. Measurements are in `measurements.json`.
+
+The physical window, before and after emulation, was `window.innerWidth` 1904, `window.innerHeight` 985, `window.outerWidth` 1920, `window.outerHeight` 1080, device pixel ratio 1. Emulated PNGs are 1366×768 and 1920×1080.
+
+Setup created North Press as a client company, Ani Client as a representative who is also a client, and Office Ani as a representative who is not a client. Searching Ani offered Ani Client and did not offer Office Ani. A standalone order had an agreed price of 150,000 AMD. Desk cash opened at 1,000 AMD on 2026-10-17.
+
+A 250 AMD receipt with an initial allocation of 40 AMD showed Allocated 40 AMD and Unapplied 210 AMD. The screen did not say Paid or Completed. The accounts tab then showed Desk cash at 1,250 AMD, the opening plus the receipt. The 40 AMD allocation did not add a further movement. Releasing 10 AMD left Allocated 30 AMD and Unapplied 220 AMD. A later recovered allocation left Allocated 35 AMD and Unapplied 215 AMD.
+
+A dirty allocation amount of 10, followed by the Orders link, asked “Leave this draft? Unsaved edits will be discarded.” Stay kept 10. A DOM Tab keydown on that field did not move focus. A later Chrome DevTools Tab, sent as a real key, moved focus from the allocation amount to the Allocate button.
+
+Allocating 999,999 AMD was rejected with “This allocation is more than the unapplied receipt.” Allocated stayed 35 AMD and Unapplied stayed 215 AMD.
+
+A lost response was produced by dropping the browser’s view of a committed 5 AMD allocation. Record transfer, Record receipt, and Open were disabled. Check whether the receipt was recorded restored Allocated 35 AMD and Unapplied 215 AMD. That screenshot still shows the uncertain sentence because the form did not clear it. The form now clears that sentence and the amount after a successful check. That cleared state was not photographed again.
+
+At 1920×1080 the receipt panel fit: `scrollHeight` 822 and `clientHeight` 822. A 1366 scroll height was not measured.
+
+An allocation-only user opened Cash & Bank. The page said “You do not have permission to view accounts.” The receipt list showed North Press and 250 AMD, with no Account column, no Desk cash, and no AMD balance. The first capture of that user was the Orders page after sign-in, which only said they cannot view orders. The Cash & Bank capture is `allocator-no-account-1920.png`.
+
+The order and project receipt panel is implemented. This browser session did not open an order or a project and did not click that panel. The combined command was used from the Cash & Bank receipt draft.
+
+The temporary Chrome window, Vite on port 5174, and the Testing API on port 5181 were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed after the browser session, 219 ms. `lithograph_beta_test` is setup-required with zero users. The development database was not reset. The development frontend on port 5173 was left running and returned 200. The Development API was restarted on `http://localhost:5180` after a Release build, hosting environment Development. Access catalog synchronized. `/health/live` 200 and `/health/ready` 200.
+
+## M4a — unallocated customer receipts
+
+**M4a — receipt-aware account history, unallocated customer receipts, and corrections of those receipts. Not production-ready.** Superseded as the current slice by M4b above. M4a records the receipt and its one incoming movement. It does not allocate.
+
+A receipt records money already received: one existing AMD cash or bank account, one company or personal-contact customer, one positive whole-AMD amount, and an explicit business date. An inactive customer may pay. One receipt creates one incoming movement. It does not change an agreed price, an obligation amount, a purchase, a cost, work status, or an account opening. At the end of M4a the unapplied amount was the receipt amount. The screen says Unapplied. It does not say Paid, Settled, or Completed.
+
+`finance.record_customer_receipts` is enforced. Catalog sync grants it to Director only, and it stays delegable. Recording, replay, and recovery also require `finance.view_accounts` and `finance.view_customer_money`. Transfer permission, account management, and price approval do not grant it. At the end of M4a, `finance.allocate_customer_receipts` was not in the catalog. M4b adds it. Correcting a receipt requires an active Director plus both view permissions, rechecked on the command, replay, and recovery.
 
 Account-only readers see the amount, the date, and the label Customer receipt. They do not see the payer, the note, or a work link. Customer-money visibility does not reveal account names or balances. The same projection is used for the list, details, search, history, errors, and recovery.
 
 Effective history now includes receipts and receipt corrections. An unknown movement purpose throws. Account balances, totals, account history, ordinary-transfer validation, transfer-correction validation, and receipt validation use that walk. Opening amounts are still counted once. A transfer correction still follows the M3a order. Every affected balance, including the upper bound, is checked inside the transaction after the locks. There is no stored balance column.
 
-One receipt and its incoming movement commit together. Deferred checks reject a missing, duplicate, mismatched, or late movement. A receipt is not an internal transfer. A correction keeps the original and appends a link. A replacement is a new receipt. Only the current receipt can be corrected. A void ends the chain. A wrong customer is a void and a new receipt in the same command, not a refund and not a second real payment. The correction path rejects a non-zero allocation, so it cannot silently correct an allocated receipt when allocations arrive.
+One receipt and its incoming movement commit together. Deferred checks reject a missing, duplicate, mismatched, or late movement. A receipt is not an internal transfer. A correction keeps the original and appends a link. A replacement is a new receipt. Only the current receipt can be corrected. A void ends the chain. A wrong customer is a void and a new receipt in the same command, not a refund and not a second real payment. M4a rejected a correction while any allocation was non-zero. M4b replaces that stop with an atomic restatement or release.
+
+M4a’s report said a company contact cannot be the customer. The code rejected a contact solely because a company was linked. M4b allows a company-linked contact who is also a client. A representative who is not a client is still not a personal customer.
 
 Migration `20261016195214_AddUnallocatedCustomerReceipts` was reviewed and applied to `lithograph_beta_dev` only. It seeds nothing. Development users, accounts, and other data were not reset. `D:\Lithograph ERP` was not changed. The guarded test database received the same migration through the test host and was reset afterward.
 
@@ -99,7 +158,7 @@ The temporary Chrome window, Vite on port 5174, and the Testing API on port 5181
 
 ## M4 preparation
 
-M4a, above, implements the unallocated receipt part of this design. The preparation text below is the revision that approved it. The mechanism is `modules/finance.md` §17. A-PRC-20, A-FIN-19…A-FIN-23, A-CMP-08, P-31, and P-59…P-65 are confirmed for the scopes named there. Q-33 is customer credit. The finish part of Q-10 is A-CMP-08. Charges, receivable write-down, and refund authorization stay open. Refund due is M6. M4a is the implemented checkpoint. M4b is next and was not started.
+M4a, below this preparation note, implements the unallocated receipt part of this design. M4b, the current slice, implements allocation. The preparation text below is the revision that approved the design. The mechanism is `modules/finance.md` §17. A-PRC-20, A-FIN-19…A-FIN-23, A-CMP-08, P-31, and P-59…P-65 are confirmed for the scopes named there. Q-33 is customer credit and is not implemented. The finish part of Q-10 is A-CMP-08. Charges, receivable write-down, and refund authorization stay open. Refund due is M6. M4c was not started.
 
 Opening another transaction or choosing Record transfer now asks before it discards a dirty new-transfer draft or a dirty correction draft. Stay keeps the selected record and the fields. Leave performs the transition. A clean draft does not ask. While a save is unresolved, those controls are disabled so the original key stays mounted. Close, Cancel, and route leave still use the same sentence.
 

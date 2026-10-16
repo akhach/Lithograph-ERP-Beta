@@ -329,6 +329,31 @@ public static class FinanceAdvisoryLocks
         return locks;
     }
 
+    /// <summary>
+    /// Receivable locks for one command, ordered by advisory key and then by owner id.
+    /// The key is the work owner id, the same key a price change and a cancellation use.
+    /// </summary>
+    public static IReadOnlyList<AdvisoryLock> Receivables(IEnumerable<Guid> ownerIds)
+    {
+        var seen = new HashSet<(int Key1, int Key2)>();
+        var locks = new List<AdvisoryLock>();
+        foreach (var item in ownerIds
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .Select(id => (Id: id, Lock: Receivable(id)))
+            .OrderBy(item => item.Lock.Key1)
+            .ThenBy(item => item.Lock.Key2)
+            .ThenBy(item => item.Id))
+        {
+            if (seen.Add((item.Lock.Key1, item.Lock.Key2)))
+            {
+                locks.Add(item.Lock);
+            }
+        }
+
+        return locks;
+    }
+
     public static AdvisoryLock Receipt(Guid receiptId)
     {
         var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.FinanceReceipt, receiptId);

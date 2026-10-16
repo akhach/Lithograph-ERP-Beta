@@ -28,7 +28,7 @@ import {
   type AccountsClient,
 } from './accountClient';
 import { CashBankTransfers } from './CashBankTransfers';
-import { receiptsClient, recordCustomerReceiptsPermission, viewCustomerMoneyPermission, type ReceiptsClient } from './receiptClient';
+import { allocateCustomerReceiptsPermission, receiptsClient, recordCustomerReceiptsPermission, viewCustomerMoneyPermission, type ReceiptsClient } from './receiptClient';
 import { correctionsClient, type CorrectionsClient } from './correctionClient';
 import { transferBetweenAccountsPermission, transfersClient, type TransfersClient } from './transferClient';
 import {
@@ -71,10 +71,11 @@ export function CashBankPage({
   const canManage = canView && user.permissions.includes(manageAccountsPermission);
   const canTransfer = canView && user.permissions.includes(transferBetweenAccountsPermission);
   const canRecordReceipt = canView && canSeeCustomerMoney && user.permissions.includes(recordCustomerReceiptsPermission);
+  const canAllocateReceipt = canSeeCustomerMoney && user.permissions.includes(allocateCustomerReceiptsPermission);
   const canCorrect = canView && user.roles.includes('Director');
   const canCorrectReceipt = canCorrect && canSeeCustomerMoney;
   const canNameEmployee = user.permissions.includes(viewEmployeesPermission);
-  const [section, setSection] = useState<'accounts' | 'transactions'>('accounts');
+  const [section, setSection] = useState<'accounts' | 'transactions'>(user.permissions.includes(viewAccountsPermission) ? 'accounts' : 'transactions');
   const [historyVersion, setHistoryVersion] = useState(0);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [total, setTotal] = useState('0');
@@ -145,11 +146,11 @@ export function CashBankPage({
       <Typography component="h1" sx={{ fontSize: 24, fontWeight: 700, flexShrink: 0 }}>Cash & Bank</Typography>
       <Tabs value={section} aria-label="Cash and bank" sx={{ flexShrink: 0 }} onChange={(_event, value: 'accounts' | 'transactions') => setSection(value)}>
         <Tab value="accounts" label="Accounts" />
-        <Tab value="transactions" label="Transactions" disabled={!canView} />
+        <Tab value="transactions" label="Transactions" disabled={!canView && !canSeeCustomerMoney} />
         <Tab value="employees" label="Employees" disabled />
       </Tabs>
       <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary', flexShrink: 0 }}>
-        Supplier payments, refunds, fees, and employee settlements are not available. A customer receipt stays unapplied. A Director can correct an incorrect transfer or an unallocated receipt. That does not move money again.
+        Supplier payments, refunds, fees, and employee settlements are not available. A customer receipt can stay unapplied or be allocated to that customer’s obligations. Allocation does not move account money or mark work paid. A Director can correct an incorrect transfer or receipt. That does not move money again.
       </Typography>
       {!canView ? <EmptyState title="You do not have permission to view accounts." /> : null}
       {canView ? (
@@ -212,7 +213,7 @@ export function CashBankPage({
           </Box>
         </Box>
       ) : null}
-      {canView ? (
+      {canView || canSeeCustomerMoney ? (
         <Box sx={{ flex: '1 1 auto', minHeight: 0, display: section === 'transactions' ? 'flex' : 'none', flexDirection: 'column' }}>
           <CashBankTransfers
             canTransfer={canTransfer}
@@ -220,6 +221,8 @@ export function CashBankPage({
             canRecordReceipt={canRecordReceipt}
             canCorrectReceipt={canCorrectReceipt}
             canSeeCustomerMoney={canSeeCustomerMoney}
+            canAllocateReceipt={canAllocateReceipt}
+            canViewAccounts={canView}
             accountClient={client}
             transferClient={transferClient}
             correctionClient={correctionClient}

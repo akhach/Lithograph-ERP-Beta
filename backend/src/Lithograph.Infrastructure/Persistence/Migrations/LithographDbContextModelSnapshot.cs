@@ -2057,6 +2057,14 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(3)")
                         .HasColumnName("currency");
 
+                    b.Property<Guid?>("CustomerCompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_company_id");
+
+                    b.Property<Guid?>("CustomerContactId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_contact_id");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -2069,15 +2077,23 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CustomerCompanyId");
+
+                    b.HasIndex("CustomerContactId");
+
                     b.HasIndex("Kind", "OwnerId")
                         .IsUnique()
                         .HasDatabaseName("finance_obligations_kind_owner_uq");
 
                     b.ToTable("obligations", "finance", t =>
                         {
+                            t.HasTrigger("finance_obligations_customer_seal");
+
                             t.HasCheckConstraint("finance_obligations_cancellation_ck", "(cancellation_treatment = 'none' AND cancellation_marked_at IS NULL) OR (cancellation_treatment = 'pending' AND cancellation_marked_at IS NOT NULL)");
 
                             t.HasCheckConstraint("finance_obligations_currency_ck", "currency = 'AMD'");
+
+                            t.HasCheckConstraint("finance_obligations_customer_ck", "(kind = 'customer_receivable' AND ((customer_company_id IS NOT NULL AND customer_contact_id IS NULL) OR (customer_company_id IS NULL AND customer_contact_id IS NOT NULL))) OR (kind = 'supplier_payable' AND customer_company_id IS NULL AND customer_contact_id IS NULL)");
 
                             t.HasCheckConstraint("finance_obligations_kind_ck", "kind IN ('customer_receivable', 'supplier_payable')");
                         });
@@ -2143,9 +2159,79 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                     b.ToTable("obligation_adjustments", "finance", t =>
                         {
+                            t.HasTrigger("finance_obligation_adjustments_allocation_floor_ck");
+
                             t.HasCheckConstraint("finance_obligation_adjustments_delta_ck", "delta <> 0 AND delta = trunc(delta) AND delta BETWEEN -999999999999 AND 999999999999");
 
                             t.HasCheckConstraint("finance_obligation_adjustments_reason_ck", "char_length(reason) BETWEEN 1 AND 500");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.ReceiptAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<decimal>("Delta")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("delta");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("ObligationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("obligation_id");
+
+                    b.Property<long>("PostingSequence")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("posting_sequence")
+                        .HasDefaultValueSql("nextval('finance.allocation_posting_seq')");
+
+                    b.Property<Guid>("ReceiptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("receipt_id");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId");
+
+                    b.HasIndex("ObligationId")
+                        .HasDatabaseName("finance_receipt_allocations_obligation_idx");
+
+                    b.HasIndex("PostingSequence")
+                        .IsUnique()
+                        .HasDatabaseName("finance_receipt_allocations_posting_sequence_uq");
+
+                    b.HasIndex("ReceiptId")
+                        .HasDatabaseName("finance_receipt_allocations_receipt_idx");
+
+                    b.ToTable("receipt_allocations", "finance", t =>
+                        {
+                            t.HasTrigger("finance_receipt_allocations_capacity_ck");
+
+                            t.HasTrigger("finance_receipt_allocations_seal");
+
+                            t.HasCheckConstraint("finance_receipt_allocations_delta_ck", "delta <> 0 AND delta = trunc(delta) AND delta BETWEEN -999999999999 AND 999999999999\nAND ((kind = 'allocate' AND delta > 0) OR (kind = 'release' AND delta < 0) OR (kind = 'correction') OR (kind = 'price_change' AND delta < 0))");
+
+                            t.HasCheckConstraint("finance_receipt_allocations_kind_ck", "kind IN ('allocate', 'release', 'correction', 'price_change')");
                         });
                 });
 
@@ -2170,6 +2256,10 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)")
                         .HasColumnName("declaration");
+
+                    b.Property<bool>("FinishedWorkLeftOutstanding")
+                        .HasColumnType("boolean")
+                        .HasColumnName("finished_work_left_outstanding");
 
                     b.Property<Guid>("IdempotencyKey")
                         .HasColumnType("uuid")
@@ -4613,6 +4703,21 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasConstraintName("finance_accounts_responsible_employee_id_fkey");
                 });
 
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.Obligation", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Partners.PartnerCompany", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerCompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("finance_obligations_customer_company_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Partners.Contact", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerContactId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("finance_obligations_customer_contact_id_fkey");
+                });
+
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.ObligationAdjustment", b =>
                 {
                     b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
@@ -4640,6 +4745,30 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasForeignKey("PriceVersionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("finance_obligation_adjustments_price_version_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.ReceiptAllocation", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_receipt_allocations_actor_user_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.Obligation", null)
+                        .WithMany()
+                        .HasForeignKey("ObligationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_receipt_allocations_obligation_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.CustomerReceipt", null)
+                        .WithMany()
+                        .HasForeignKey("ReceiptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_receipt_allocations_receipt_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.ReceiptCorrection", b =>

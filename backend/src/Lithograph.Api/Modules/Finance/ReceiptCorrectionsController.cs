@@ -45,7 +45,9 @@ public sealed class ReceiptCorrectionsController(IReceiptAdministration receipts
                 request.BusinessOn,
                 request.Note,
                 request.Reason,
-                request.CorrectionDeclared),
+                request.CorrectionDeclared,
+                request.KeptAllocations?.Select(line => new AllocationInput(line.ObligationId, line.Amount)).ToArray(),
+                request.OutstandingConfirmed),
             idempotencyKey,
             cancellationToken);
     }
@@ -77,5 +79,9 @@ public sealed class ReceiptCorrectionsController(IReceiptAdministration receipts
         public string? Reason { get; set; }
 
         public bool? CorrectionDeclared { get; set; }
+
+        public List<ReceiptsController.AllocationBody>? KeptAllocations { get; set; }
+
+        public bool? OutstandingConfirmed { get; set; }
     }
 }

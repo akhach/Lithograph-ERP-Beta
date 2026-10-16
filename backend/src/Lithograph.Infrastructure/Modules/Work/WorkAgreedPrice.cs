@@ -113,7 +113,15 @@ public sealed partial class WorkAdministration
             : sequence == 0 ? "Approved the agreed price." : "Changed the agreed price.";
         AddActivity(order.Id, null, actor.UserId, WorkActions.PriceApproved, summary, context.UtcNow);
         await context.FlushAsync(ModuleNames.Work, cancellationToken);
-        return new RecordedAgreedPrice(next.Id, order.Id, next.Sequence, next.Amount, current?.Amount, command.Reason);
+        return new RecordedAgreedPrice(
+            next.Id,
+            order.Id,
+            next.Sequence,
+            next.Amount,
+            current?.Amount,
+            command.Reason,
+            order.CustomerCompanyId,
+            order.CustomerContactId);
     }
 
     public async Task<RecordedAgreedPrice> RecordProjectAgreedPriceAsync(
@@ -170,7 +178,15 @@ public sealed partial class WorkAdministration
         var summary = sequence == 0 ? "Approved the agreed price." : "Changed the agreed price.";
         AddActivity(null, project.Id, actor.UserId, WorkActions.PriceApproved, summary, context.UtcNow);
         await context.FlushAsync(ModuleNames.Work, cancellationToken);
-        return new RecordedAgreedPrice(next.Id, project.Id, next.Sequence, next.Amount, current?.Amount, command.Reason);
+        return new RecordedAgreedPrice(
+            next.Id,
+            project.Id,
+            next.Sequence,
+            next.Amount,
+            current?.Amount,
+            command.Reason,
+            project.CustomerCompanyId,
+            project.CustomerContactId);
     }
 
     public async Task<AgreedPriceResponse?> ReadProjectPriceAsync(Caller actor, Guid projectId, CancellationToken cancellationToken = default)

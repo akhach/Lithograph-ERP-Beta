@@ -18,6 +18,8 @@ import { ErrorState, LoadingState } from '../../shared/states/AsyncStates';
 import { UrgentFlame, UrgentIndicator } from '../../shared/urgency/UrgentFlame';
 import { tokens } from '../../theme/tokens';
 import { AgreedPriceCard } from './AgreedPriceCard';
+import { canRecordWorkReceipt } from './workReceiptAccess';
+import { WorkReceiptPanel } from './WorkReceiptPanel';
 import { ContactPerson } from './ContactPerson';
 import { OrderColumns } from './OrderColumns';
 import { OrderCostSections } from './JobCosts';
@@ -81,6 +83,7 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
   const [reasonAction, setReasonAction] = useState<'reopen' | 'cancel' | null>(null);
   const [reason, setReason] = useState('');
   const [recoveryNote, setRecoveryNote] = useState<string | null>(null);
+  const [receiptActivity, setReceiptActivity] = useState({ dirty: false, locked: false });
   const priceKey = useRef(crypto.randomUUID());
   const orderRef = useRef(order);
   const draftRef = useRef(draft);
@@ -91,7 +94,7 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
   const clean = order ? draftFromOrder(order) : null;
   const dirty = Boolean(order && draft && clean && (!sameDraft(draft, clean) || baseVersion !== order.version));
   const priceChangesPending = dirty || conflict || saveUnconfirmed;
-  const guard = useLeaveGuard(dirty);
+  const guard = useLeaveGuard(dirty || receiptActivity.dirty || receiptActivity.locked);
   const canEdit = user.permissions.includes(editWorkPermission);
   const open = Boolean(order && !order.workFinishedAt && !order.cancelledAt);
   const editable = canEdit && open;
@@ -373,7 +376,7 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
   const canFinish = user.permissions.includes(finishWorkPermission) && open;
   const canReopen = user.permissions.includes(reopenWorkPermission) && Boolean(order.workFinishedAt) && !order.cancelledAt;
   const canCancel = user.permissions.includes(cancelWorkPermission) && !order.cancelledAt;
-  const blocked = dirty || busy;
+  const blocked = dirty || busy || receiptActivity.dirty || receiptActivity.locked;
 
   function changeDate(value: string) {
     if (!value) {
@@ -502,8 +505,19 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
         upload={client.uploadImage}
         onChange={setDraft}
         projectOrder={order.kind === 'project'}
-        pricing={order.kind === 'standalone' && (order.agreedPrice || order.canApprovePrice) ? (
-          <AgreedPriceCard subject={order} busy={busy} changesPending={priceChangesPending} onApprove={approvePrice} />
+        pricing={order.kind === 'standalone' && (order.agreedPrice || order.canApprovePrice || canRecordWorkReceipt(user, order.customer, order.receivable)) ? (
+          <>
+            {order.agreedPrice || order.canApprovePrice ? (
+              <AgreedPriceCard subject={order} busy={busy} changesPending={priceChangesPending} onApprove={approvePrice} />
+            ) : null}
+            <WorkReceiptPanel
+              user={user}
+              customer={order.customer}
+              receivable={order.receivable}
+              suspended={busy || receiptActivity.locked}
+              onActivity={setReceiptActivity}
+            />
+          </>
         ) : null}
         calculator={user.permissions.includes(useCalculatorPermission) ? (
           <OrderCalculator

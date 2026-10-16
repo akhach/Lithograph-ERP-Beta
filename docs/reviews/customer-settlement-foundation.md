@@ -1,12 +1,12 @@
 # Customer receipts, allocations, and settlement
 
-Status: **design revised after review `9357e2d`**. The approved behavior is `modules/finance.md` §17. M4a is implemented. Allocations, order-payment controls, and settlement activation are not. Sections 3–9 and 12–13 below are the proposal that was reviewed. Where they conflict with §17, §17 wins. Dispositions are §15.
+Status: **design revised after review `9357e2d`**. The approved behavior is `modules/finance.md` §17. M4a and M4b are implemented. Settlement activation and customer credit are not. Sections 3–9 and 12–13 below are the proposal that was reviewed. Where they conflict with §17, §17 wins. Dispositions are §15.
 
 Review history: this packet was written at `e9bf934` and reviewed at `9357e2d`. Q-33, the finish part of Q-10, and P-31 are now decided. The rest of Q-10 stays open.
 
 ## 1. Implemented baseline
 
-M4a is the current finance slice. M3a corrects one recorded immediate transfer and does not complete M3. The table below is the baseline the review inspected.
+M4a was the current finance slice when this packet was revised. M4b is now implemented. M3a corrects one recorded immediate transfer and does not complete M3. The table below is the baseline the review inspected, not the M4b result.
 
 | Fact | Path |
 |---|---|
@@ -177,17 +177,17 @@ The review at `9357e2d` is unchanged. These dispositions point at the revised de
 | Finding | Disposition |
 |---|---|
 | H1 Effective history ignores non-transfer movements | Addressed in design. M4a widens every balance consumer and throws on an unknown purpose (§17.2). |
-| H2 No code rejects a price below allocations | Addressed in design. The guard and the adjustment trigger arrive with the M4b allocation schema, not before, and are not described as already implemented (§17.6). |
+| H2 No code rejects a price below allocations | Implemented in M4b. Manual order approval, calculation-sourced approval, project approval, and the adjustment trigger reject a total below the allocated sum. Customer credit is not implemented (§17.6). |
 | H3 Parameterless settlement reader | Addressed in design. M4c joins a per-owner SQL expression at the listed Work queries. It is not a class swap (§17.7). |
 | H4 Refund due can double the excess | Addressed by decision. M4 creates customer credit only. Refund due is M6 and is not written here (A-PRC-20). |
-| H5 Deferred sums allow write skew | Addressed in design. Deferred triggers take row locks on the receipt and the obligation before summing (§17.4). |
-| M1 Customer not stored on the obligation | Addressed in design. M4b stores the company or personal-contact pair and backfills it in the allocation migration (§17.3). |
-| M2 Replacement facts only on the correction | Addressed in design. A replacement is a new receipt row. A superseded receipt has zero net allocation (§17.3). |
-| M3 Two calls from the order screen | Addressed in design. One command carries the first allocations. Recovery returns both (A-FIN-22). M4b. |
+| H5 Deferred sums allow write skew | Implemented in M4b. The deferred allocation trigger locks the receipt row and the obligation row before summing (§17.4). |
+| M1 Customer not stored on the obligation | Implemented in M4b. The obligation stores the company or personal-contact pair. Migration `20261016205818_AddCustomerReceiptAllocations` backfills it and fails on inconsistent rows (§17.3). |
+| M2 Replacement facts only on the correction | Implemented in M4b. A replacement is a new receipt row. A voided or superseded receipt has zero net allocation at commit (§17.3). |
+| M3 Two calls from the order screen | Implemented in M4b. `POST /api/finance/receipts/with-allocations` records the receipt, the incoming movement, and the first allocations in one command. Cash & Bank, the standalone order screen, and the project screen use it. Recovery returns that one result (A-FIN-22). |
 | M4 Permission contradiction and history leak | Addressed in design. Recording needs both views. Account history shows "Customer receipt" only (A-FIN-20, A-FIN-21). |
 | M5 Receipt lock after the obligation | Addressed in design. Receipt sits between Account and Obligation. M4d locks receipts before the obligation and retries if the set grew (§17.4). |
-| M6 Allocation to a pending cancellation | Addressed by decision. New allocations are rejected. The receipt may stay unapplied (A-FIN-22). M4b. |
+| M6 Allocation to a pending cancellation | Implemented in M4b. A new allocation to a cancellation-pending receivable is rejected. The receipt may stay unapplied (A-FIN-22). |
 | M7 Settled project with a cancelled child | Addressed in design. M4c applies A-CMP-08. Until then the finish command stays as it is. A settled unfinished project leaves Awaiting payment under A-ORD-16 and remains on the project list. |
 | L1 Ten-movement ceiling arithmetic | Addressed. The gap is 9,999 after 10,000 maximum transfers. The fixture is specified and was not run (§17.8). |
-| L2 Correction can un-complete work | Addressed by decision. Warn and require confirmation. Keep the finished mark. Do not reopen production (A-FIN-23). M4b. |
+| L2 Correction can un-complete work | Implemented in M4b. The correction asks for confirmation before finished work would stay outstanding. The finished mark stays. Production is not reopened. Settlement stays unavailable, so derived status does not become Awaiting payment until M4c (A-FIN-23). |
 | Dirty-draft navigation | Fixed in `CashBankTransfers.tsx`. Stay keeps the draft. Leave performs the transition. An unresolved save disables the transition. Separate from the financial design. |

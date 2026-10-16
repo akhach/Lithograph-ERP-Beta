@@ -380,6 +380,7 @@ public sealed record AgreedPriceResponse(
 public sealed record ReceivableAdjustmentResponse(Guid Id, decimal Delta, string Reason, Guid? PriceVersionId);
 
 public sealed record ReceivableResponse(
+    Guid ObligationId,
     decimal Amount,
     string Currency,
     string CancellationTreatment,
@@ -404,7 +405,9 @@ public sealed record RecordedAgreedPrice(
     int Sequence,
     decimal Amount,
     decimal? PreviousAmount,
-    string? Reason);
+    string? Reason,
+    Guid? CustomerCompanyId,
+    Guid? CustomerContactId);
 
 public sealed record PartnerHistoryItemResponse(
     string Kind,

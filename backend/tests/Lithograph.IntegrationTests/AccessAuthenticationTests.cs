@@ -64,6 +64,9 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 ALTER TABLE purchasing.purchase_lines DISABLE TRIGGER USER;
                 ALTER TABLE purchasing.purchases DISABLE TRIGGER USER;
                 DELETE FROM finance.obligation_adjustments;
+                ALTER TABLE finance.receipt_allocations DISABLE TRIGGER USER;
+                DELETE FROM finance.receipt_allocations;
+                ALTER TABLE finance.receipt_allocations ENABLE TRIGGER USER;
             END $$;
             """);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligations");
@@ -144,6 +147,9 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 ALTER TABLE finance.obligation_adjustments DISABLE TRIGGER USER;
                 DELETE FROM finance.obligation_adjustments;
                 ALTER TABLE finance.obligation_adjustments ENABLE TRIGGER USER;
+                ALTER TABLE finance.receipt_allocations DISABLE TRIGGER USER;
+                DELETE FROM finance.receipt_allocations;
+                ALTER TABLE finance.receipt_allocations ENABLE TRIGGER USER;
             END $$;
             """);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligations");
@@ -164,13 +170,16 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
             DO $$
             BEGIN
                 ALTER TABLE finance.movements DISABLE TRIGGER USER;
+                ALTER TABLE finance.receipt_allocations DISABLE TRIGGER USER;
                 ALTER TABLE finance.receipt_corrections DISABLE TRIGGER USER;
                 ALTER TABLE finance.receipts DISABLE TRIGGER USER;
                 DELETE FROM finance.movements;
+                DELETE FROM finance.receipt_allocations;
                 DELETE FROM finance.receipt_corrections;
                 DELETE FROM finance.receipts;
                 ALTER TABLE finance.receipts ENABLE TRIGGER USER;
                 ALTER TABLE finance.receipt_corrections ENABLE TRIGGER USER;
+                ALTER TABLE finance.receipt_allocations ENABLE TRIGGER USER;
                 ALTER TABLE finance.movements ENABLE TRIGGER USER;
             END $$;
             """);
@@ -289,6 +298,16 @@ public sealed class AccessAuthenticationTests(AccessDatabaseFixture fixture)
         await AuthClient.AssertErrorAsync(again, HttpStatusCode.Conflict, "SETUP_ALREADY_COMPLETED");
 
         await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligation_adjustments", TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            DO $$
+            BEGIN
+                ALTER TABLE finance.receipt_allocations DISABLE TRIGGER USER;
+                DELETE FROM finance.receipt_allocations;
+                ALTER TABLE finance.receipt_allocations ENABLE TRIGGER USER;
+            END $$;
+            """,
+            TestContext.Current.CancellationToken);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligations", TestContext.Current.CancellationToken);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.agreed_price_versions", TestContext.Current.CancellationToken);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.checklist_assignments", TestContext.Current.CancellationToken);

@@ -21,6 +21,17 @@ public interface IReceiptAdministration
 
     Task<ReceiptCustomerListResponse> SearchCustomersAsync(Caller actor, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 
+    Task<EligibleObligationListResponse> EligibleObligationsAsync(
+        Caller actor,
+        string? customerKind,
+        Guid? customerId,
+        Guid? receiptId,
+        CancellationToken cancellationToken = default);
+
+    Task<ReceiptResponse> AllocateAsync(Caller actor, AllocationCommandInput input, Guid idempotencyKey, CancellationToken cancellationToken = default);
+
+    Task<ReceiptResponse> ResolveAllocationAsync(Caller actor, Guid idempotencyKey, CancellationToken cancellationToken = default);
+
     Task<ReceiptCorrectionResponse> CorrectAsync(Caller actor, ReceiptCorrectionInput input, Guid idempotencyKey, CancellationToken cancellationToken = default);
 
     Task<ReceiptCorrectionResponse> ReadCorrectionAsync(Caller actor, Guid correctionId, CancellationToken cancellationToken = default);
@@ -42,6 +53,10 @@ public interface IReceiptRecordFault
     Task AfterReceiptHeldAsync(CancellationToken cancellationToken);
 
     Task AfterCorrectionHeldAsync(CancellationToken cancellationToken);
+
+    void AfterAllocationFlush();
+
+    Task AfterAllocationHeldAsync(CancellationToken cancellationToken);
 }
 
 public sealed class NoReceiptRecordFault : IReceiptRecordFault
@@ -65,7 +80,17 @@ public sealed class NoReceiptRecordFault : IReceiptRecordFault
     public Task AfterReceiptHeldAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public Task AfterCorrectionHeldAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public void AfterAllocationFlush()
+    {
+    }
+
+    public Task AfterAllocationHeldAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
+
+public sealed record AllocationInput(Guid? ObligationId, string? Amount);
+
+public sealed record AllocationDraft(Guid ObligationId, decimal Amount);
 
 public sealed record ReceiptInput(
     Guid? AccountId,
@@ -75,7 +100,8 @@ public sealed record ReceiptInput(
     string? Currency,
     string? BusinessOn,
     string? Note,
-    bool? ReceiptDeclared);
+    bool? ReceiptDeclared,
+    IReadOnlyList<AllocationInput>? Allocations = null);
 
 public sealed record ReceiptDraft(
     Guid AccountId,
@@ -84,7 +110,8 @@ public sealed record ReceiptDraft(
     decimal Amount,
     string Currency,
     DateOnly BusinessOn,
-    string? Note);
+    string? Note,
+    IReadOnlyList<AllocationDraft> Allocations);
 
 public sealed record ReceiptChainEntry(
     Guid ReceiptId,
@@ -115,7 +142,27 @@ public sealed record ReceiptResponse(
     string? State,
     int? PostingSequence,
     DateTimeOffset? RecordedAt,
-    IReadOnlyList<ReceiptChainEntry>? Chain);
+    IReadOnlyList<ReceiptChainEntry>? Chain,
+    string? AllocatedAmount = null,
+    long? AllocationVersion = null,
+    IReadOnlyList<ReceiptAllocationItem>? Allocations = null);
+
+public sealed record ReceiptAllocationItem(Guid ObligationId, string Amount, string? Kind);
+
+public sealed record EligibleObligationItem(
+    Guid ObligationId,
+    string ObligationAmount,
+    string AllocatedAmount,
+    string RemainingAmount,
+    string AllocatedHere,
+    string CancellationTreatment,
+    bool CanAllocate);
+
+public sealed record EligibleObligationListResponse(IReadOnlyList<EligibleObligationItem> Obligations);
+
+public sealed record AllocationCommandInput(Guid? ReceiptId, string? Action, IReadOnlyList<AllocationInput>? Lines);
+
+public sealed record AllocationCommandDraft(Guid ReceiptId, string Action, IReadOnlyList<AllocationDraft> Lines);
 
 public sealed record ReceiptListResponse(
     IReadOnlyList<ReceiptResponse> Receipts,
@@ -141,7 +188,9 @@ public sealed record ReceiptCorrectionInput(
     string? BusinessOn,
     string? Note,
     string? Reason,
-    bool? CorrectionDeclared);
+    bool? CorrectionDeclared,
+    IReadOnlyList<AllocationInput>? KeptAllocations = null,
+    bool? OutstandingConfirmed = null);
 
 public sealed record ReceiptCorrectionDraft(
     Guid TargetReceiptId,
@@ -152,7 +201,9 @@ public sealed record ReceiptCorrectionDraft(
     decimal? Amount,
     DateOnly? BusinessOn,
     string? Note,
-    string Reason);
+    string Reason,
+    IReadOnlyList<AllocationDraft>? KeptAllocations = null,
+    bool OutstandingConfirmed = false);
 
 public sealed record ReceiptCorrectionResponse(
     Guid Id,
@@ -169,7 +220,8 @@ public sealed record ReceiptCorrectionResponse(
     string? ReplacementAmount,
     string? ReplacementBusinessOn,
     string? ReplacementNote,
-    DateTimeOffset RecordedAt);
+    DateTimeOffset RecordedAt,
+    bool? FinishedWorkLeftOutstanding = null);
 
 public static class ReceiptValidation
 {
@@ -182,6 +234,10 @@ public static class ReceiptValidation
 
     public static bool CanSeeCustomer(Caller actor) =>
         actor.Permissions.Contains(PermissionCatalog.ViewCustomerMoneyCode);
+
+    public static bool CanAllocate(Caller actor) =>
+        actor.Permissions.Contains(PermissionCatalog.AllocateCustomerReceiptsCode)
+        && actor.Permissions.Contains(PermissionCatalog.ViewCustomerMoneyCode);
 
     public static ReceiptDraft Normalize(ReceiptInput input, DateOnly today)
     {
@@ -196,11 +252,22 @@ public static class ReceiptValidation
             throw RequestException.Validation("receiptDeclared", ReceiptRules.ConfirmationMessage);
         }
 
-        return new ReceiptDraft(accountId, kind, customerId, amount, currency, businessOn, note);
+        var allocations = NormalizeLines(input.Allocations, "allocations");
+        if (allocations.Count > 0)
+        {
+            var allocated = allocations.Sum(line => line.Amount);
+            if (allocated > amount)
+            {
+                throw RequestException.Validation("allocations", AllocationRules.OverReceiptMessage);
+            }
+        }
+
+        return new ReceiptDraft(accountId, kind, customerId, amount, currency, businessOn, note, allocations);
     }
 
-    public static string Fingerprint(ReceiptDraft draft) =>
-        RequestFingerprint.Of(new Dictionary<string, string?>
+    public static string Fingerprint(ReceiptDraft draft)
+    {
+        var fields = new Dictionary<string, string?>
         {
             ["accountId"] = draft.AccountId.ToString("D"),
             ["customerKind"] = draft.CustomerKind,
@@ -211,7 +278,14 @@ public static class ReceiptValidation
             ["note"] = draft.Note,
             ["declaration"] = ReceiptRules.Declaration,
             ["receiptDeclared"] = "true",
-        });
+        };
+        if (draft.Allocations.Count > 0)
+        {
+            fields["allocations"] = FormatLines(draft.Allocations);
+        }
+
+        return RequestFingerprint.Of(fields);
+    }
 
     public static IdempotencyScope Scope(Guid actorUserId, Guid idempotencyKey, ReceiptDraft draft) =>
         new(actorUserId, ReceiptRules.Command, idempotencyKey, Fingerprint(draft), IdempotencyRecord.Financial);
@@ -238,12 +312,24 @@ public static class ReceiptValidation
                 || input.CustomerId is not null
                 || !string.IsNullOrWhiteSpace(input.Amount)
                 || !string.IsNullOrWhiteSpace(input.BusinessOn)
-                || !string.IsNullOrWhiteSpace(input.Note))
+                || !string.IsNullOrWhiteSpace(input.Note)
+                || input.KeptAllocations is not null)
             {
                 throw RequestException.Validation("action", "A void has no replacement facts.");
             }
 
-            return new ReceiptCorrectionDraft(targetId, action, null, null, null, null, null, null, reason);
+            return new ReceiptCorrectionDraft(
+                targetId,
+                action,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                reason,
+                null,
+                input.OutstandingConfirmed == true);
         }
 
         var accountId = RequiredId(input.AccountId, "accountId", ReceiptRules.AccountMessage);
@@ -257,11 +343,43 @@ public static class ReceiptValidation
             ParseAmount(input.Amount),
             ParseDate(input.BusinessOn, today),
             CleanNote(input.Note),
-            reason);
+            reason,
+            input.KeptAllocations is null ? null : NormalizeLines(input.KeptAllocations, "keptAllocations"),
+            input.OutstandingConfirmed == true);
     }
 
-    public static string CorrectionFingerprint(ReceiptCorrectionDraft draft) =>
+    public static AllocationCommandDraft NormalizeAllocation(AllocationCommandInput input)
+    {
+        var receiptId = RequiredId(input.ReceiptId, "receiptId", ReceiptRules.NotFoundMessage);
+        var action = input.Action?.Trim() ?? string.Empty;
+        if (action is not (AllocationRules.Allocate or AllocationRules.Release))
+        {
+            throw RequestException.Validation("action", "Choose allocate or release.");
+        }
+
+        var lines = NormalizeLines(input.Lines, "lines");
+        if (lines.Count == 0)
+        {
+            throw RequestException.Validation("lines", AllocationRules.LinesMessage);
+        }
+
+        return new AllocationCommandDraft(receiptId, action, lines);
+    }
+
+    public static string AllocationFingerprint(AllocationCommandDraft draft) =>
         RequestFingerprint.Of(new Dictionary<string, string?>
+        {
+            ["receiptId"] = draft.ReceiptId.ToString("D"),
+            ["action"] = draft.Action,
+            ["lines"] = FormatLines(draft.Lines),
+        });
+
+    public static IdempotencyScope AllocationScope(Guid actorUserId, Guid idempotencyKey, AllocationCommandDraft draft) =>
+        new(actorUserId, AllocationRules.Command, idempotencyKey, AllocationFingerprint(draft), IdempotencyRecord.Financial);
+
+    public static string CorrectionFingerprint(ReceiptCorrectionDraft draft)
+    {
+        var fields = new Dictionary<string, string?>
         {
             ["targetReceiptId"] = draft.TargetReceiptId.ToString("D"),
             ["action"] = draft.Action,
@@ -274,10 +392,50 @@ public static class ReceiptValidation
             ["reason"] = draft.Reason,
             ["declaration"] = CorrectionRules.Declaration,
             ["correctionDeclared"] = "true",
-        });
+        };
+        if (draft.KeptAllocations is not null)
+        {
+            fields["keptAllocations"] = FormatLines(draft.KeptAllocations);
+        }
+
+        if (draft.OutstandingConfirmed)
+        {
+            fields["outstandingConfirmed"] = "true";
+        }
+
+        return RequestFingerprint.Of(fields);
+    }
 
     public static IdempotencyScope CorrectionScope(Guid actorUserId, Guid idempotencyKey, ReceiptCorrectionDraft draft) =>
         new(actorUserId, ReceiptCorrectionRules.Command, idempotencyKey, CorrectionFingerprint(draft), IdempotencyRecord.Financial);
+
+    public static IReadOnlyList<AllocationDraft> NormalizeLines(IReadOnlyList<AllocationInput>? lines, string field)
+    {
+        if (lines is null || lines.Count == 0)
+        {
+            return [];
+        }
+
+        var seen = new HashSet<Guid>();
+        var drafts = new List<AllocationDraft>(lines.Count);
+        foreach (var line in lines)
+        {
+            var obligationId = RequiredId(line.ObligationId, field, AllocationRules.ObligationMessage);
+            if (!seen.Add(obligationId))
+            {
+                throw RequestException.Validation(field, AllocationRules.ObligationMessage);
+            }
+
+            drafts.Add(new AllocationDraft(obligationId, ParseAmount(line.Amount, field)));
+        }
+
+        return drafts.OrderBy(line => line.ObligationId).ToArray();
+    }
+
+    public static string FormatLines(IReadOnlyList<AllocationDraft> lines) =>
+        string.Join(
+            ";",
+            lines.OrderBy(line => line.ObligationId).Select(line => line.ObligationId.ToString("D") + ":" + AccountValidation.FormatWhole(line.Amount)));
 
     private static Guid RequiredId(Guid? value, string field, string message)
     {
@@ -300,14 +458,16 @@ public static class ReceiptValidation
         return (code, id);
     }
 
-    private static decimal ParseAmount(string? text)
+    private static decimal ParseAmount(string? text) => ParseAmount(text, "amount");
+
+    private static decimal ParseAmount(string? text, string field)
     {
         var trimmed = text?.Trim() ?? string.Empty;
         if (!Regex.IsMatch(trimmed, @"^[1-9]\d{0,11}$")
             || !decimal.TryParse(trimmed, NumberStyles.None, CultureInfo.InvariantCulture, out var amount)
             || !TransferRules.IsMovementAmount(amount))
         {
-            throw RequestException.Validation("amount", TransferRules.AmountMessage);
+            throw RequestException.Validation(field, TransferRules.AmountMessage);
         }
 
         return amount;

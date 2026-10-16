@@ -1,6 +1,7 @@
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Finance;
+using Lithograph.Application.Modules.Work;
 using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules;
 using Lithograph.Domain.Modules.Finance;
@@ -11,12 +12,13 @@ using Npgsql;
 
 namespace Lithograph.Infrastructure.Modules.Finance;
 
-public sealed class ReceiptAdministration(
+public sealed partial class ReceiptAdministration(
     LithographDbContext db,
     ICommandRunner runner,
     TimeProvider clock,
     IDirectorMembership directors,
-    IReceiptRecordFault faults) : IReceiptAdministration
+    IReceiptRecordFault faults,
+    IFinishedWorkLookup finishedWork) : IReceiptAdministration
 {
     public Task<ReceiptListResponse> ListAsync(
         Caller actor,
@@ -50,11 +52,16 @@ public sealed class ReceiptAdministration(
         RequireRecord(actor);
         var today = AccountValidation.Today(clock.GetUtcNow(), await TimeZoneIdAsync(cancellationToken));
         var draft = ReceiptValidation.Normalize(input, today);
+        if (draft.Allocations.Count > 0)
+        {
+            RequireAllocate(actor);
+        }
+
         var scope = ReceiptValidation.Scope(actor.UserId, idempotencyKey, draft);
         return await runner.RunIdempotentAsync(
             scope,
             (context, token) => PostAsync(actor, draft, idempotencyKey, context, token),
-            (receiptId, token) => ReadForRecorderAsync(actor, receiptId, token),
+            (receiptId, token) => ReadRecordedAsync(actor, receiptId, idempotencyKey, token),
             cancellationToken);
     }
 
@@ -67,7 +74,7 @@ public sealed class ReceiptAdministration(
             throw NotMatched();
         }
 
-        return await ReadForRecorderAsync(actor, resource.ResourceId, cancellationToken);
+        return await ReadRecordedAsync(actor, resource.ResourceId, idempotencyKey, cancellationToken);
     }
 
     public Task<ReceiptCustomerListResponse> SearchCustomersAsync(
@@ -134,6 +141,11 @@ public sealed class ReceiptAdministration(
         CancellationToken cancellationToken)
     {
         RequireRecord(actor);
+        if (draft.Allocations.Count > 0)
+        {
+            RequireAllocate(actor);
+        }
+
         await context.AcquireAsync(FinanceAdvisoryLocks.Account(draft.AccountId), cancellationToken);
         var today = AccountValidation.Today(context.UtcNow, await TimeZoneIdAsync(cancellationToken));
         if (draft.BusinessOn > today)
@@ -160,6 +172,10 @@ public sealed class ReceiptAdministration(
         var customer = await RequireCustomerAsync(draft.CustomerKind, draft.CustomerId, cancellationToken);
         var recordedAt = context.UtcNow;
         var receiptId = Guid.CreateVersion7();
+        if (draft.Allocations.Count > 0)
+        {
+            await PrepareInitialTargetsAsync(context, receiptId, customer, draft, cancellationToken);
+        }
         var sequence = await NextSequenceAsync(account.Id, cancellationToken);
         var snapshot = await FinanceLedger.LoadAsync(db, [account.Id], cancellationToken);
         var movements = snapshot.Movements.Append(Incoming(account.Id, receiptId, draft.Amount, draft.BusinessOn, sequence)).ToArray();
@@ -203,6 +219,14 @@ public sealed class ReceiptAdministration(
             recordedAt);
         await context.FlushAsync(ModuleNames.Finance, cancellationToken);
         faults.AfterMovementFlush();
+        if (draft.Allocations.Count > 0)
+        {
+            AddRows(receiptId, draft.Allocations, AllocationRules.Allocate, 1m, actor, idempotencyKey, recordedAt);
+            await context.FlushAsync(ModuleNames.Finance, cancellationToken);
+            faults.AfterAllocationFlush();
+            await faults.AfterAllocationHeldAsync(cancellationToken);
+        }
+
         await faults.AfterReceiptHeldAsync(cancellationToken);
         return new IdempotencyOutcome(ReceiptRules.Resource, receiptId);
     }
@@ -215,7 +239,6 @@ public sealed class ReceiptAdministration(
         CancellationToken cancellationToken)
     {
         await RequireCorrectAsync(actor, cancellationToken);
-        ReceiptCorrectionRules.RejectAllocated(ReceiptCorrectionRules.M4aNetAllocation);
         var target = await db.Receipts.AsNoTracking().SingleOrDefaultAsync(receipt => receipt.Id == draft.TargetReceiptId, cancellationToken);
         if (target is null)
         {
@@ -278,6 +301,7 @@ public sealed class ReceiptAdministration(
             replacementCustomer = await RequireCustomerAsync(draft.CustomerKind!, draft.CustomerId!.Value, cancellationToken);
         }
 
+        var restatement = await RestateAllocationsAsync(context, target, draft, replacementCustomer, cancellationToken);
         var recordedAt = context.UtcNow;
         var correctionId = Guid.CreateVersion7();
         var replacementId = draft.Action == CorrectionRules.Replace ? Guid.CreateVersion7() : (Guid?)null;
@@ -359,6 +383,7 @@ public sealed class ReceiptAdministration(
             ReplacementAmount = draft.Amount,
             ReplacementBusinessOn = draft.BusinessOn,
             ReplacementNote = draft.Note,
+            FinishedWorkLeftOutstanding = restatement.FinishedWorkLeftOutstanding,
         });
         try
         {
@@ -395,6 +420,23 @@ public sealed class ReceiptAdministration(
                 actor.UserId,
                 recordedAt);
             await context.FlushAsync(ModuleNames.Finance, cancellationToken);
+        }
+
+        if (restatement.Releases.Count > 0)
+        {
+            AddRows(target.Id, restatement.Releases, AllocationRules.Correction, -1m, actor, idempotencyKey, recordedAt);
+        }
+
+        if (replacementId is Guid allocatedReceiptId && restatement.Kept.Count > 0)
+        {
+            AddRows(allocatedReceiptId, restatement.Kept, AllocationRules.Correction, 1m, actor, idempotencyKey, recordedAt);
+        }
+
+        if (restatement.Releases.Count > 0 || restatement.Kept.Count > 0)
+        {
+            await context.FlushAsync(ModuleNames.Finance, cancellationToken);
+            faults.AfterAllocationFlush();
+            await faults.AfterAllocationHeldAsync(cancellationToken);
         }
 
         await faults.AfterCorrectionHeldAsync(cancellationToken);
@@ -456,7 +498,18 @@ public sealed class ReceiptAdministration(
             .ToListAsync(cancellationToken);
         var names = await NamesAsync(rows, accounts, customer, cancellationToken);
         var sequences = await SequencesAsync(rows.Select(receipt => receipt.Id).ToArray(), cancellationToken);
-        var receipts = rows.Select(receipt => Project(receipt, corrections, names, sequences, accounts, customer, chain: null)).ToArray();
+        var allocations = customer
+            ? await LoadAllocationFactsAsync(receiptIds, history: false, cancellationToken)
+            : null;
+        var receipts = rows.Select(receipt => Project(
+            receipt,
+            corrections,
+            names,
+            sequences,
+            accounts,
+            customer,
+            chain: null,
+            allocations is null ? null : allocations.GetValueOrDefault(receipt.Id))).ToArray();
         return new ReceiptListResponse(receipts, list.Page, list.PageSize, totalCount);
     }
 
@@ -480,7 +533,14 @@ public sealed class ReceiptAdministration(
             .ThenBy(candidate => candidate.Id)
             .Select(candidate => ChainEntry(candidate, corrections, names, accounts))
             .ToArray();
-        return Project(receipt, corrections, names, sequences, accounts, customer, chain);
+        AllocationFacts? facts = null;
+        if (customer)
+        {
+            var loaded = await LoadAllocationFactsAsync([receipt.Id], history: true, cancellationToken);
+            facts = loaded.GetValueOrDefault(receipt.Id);
+        }
+
+        return Project(receipt, corrections, names, sequences, accounts, customer, chain, facts);
     }
 
     private async Task<ReceiptCorrectionResponse> ReadCorrectionOneAsync(Caller actor, Guid correctionId, CancellationToken cancellationToken)
@@ -542,7 +602,8 @@ public sealed class ReceiptAdministration(
             correction.ReplacementAmount is decimal amount ? AccountValidation.FormatWhole(amount) : null,
             correction.ReplacementBusinessOn?.ToString("yyyy-MM-dd"),
             customer ? correction.ReplacementNote : null,
-            correction.RecordedAt);
+            correction.RecordedAt,
+            customer ? correction.FinishedWorkLeftOutstanding : null);
     }
 
     private async Task<ReceiptCustomerListResponse> ReadCustomersAsync(string? search, ReceiptPage list, CancellationToken cancellationToken)
@@ -551,7 +612,7 @@ public sealed class ReceiptAdministration(
             .Where(company => company.IsClient)
             .Select(company => new { Kind = CustomerParty.Company, company.Id, company.Name, company.IsActive });
         var contacts = db.Contacts.AsNoTracking()
-            .Where(contact => contact.IsClient && contact.CompanyId == null)
+            .Where(contact => contact.IsClient)
             .Select(contact => new { Kind = CustomerParty.Contact, contact.Id, contact.Name, contact.IsActive });
         var combined = companies.Concat(contacts);
         var pattern = LikePattern(search);
@@ -583,12 +644,9 @@ public sealed class ReceiptAdministration(
             .SingleOrDefaultAsync(candidate => candidate.Id == customerId, cancellationToken);
         if (contact is null || !contact.IsClient)
         {
-            throw RequestException.Validation("customerId", ReceiptRules.CustomerMessage);
-        }
-
-        if (contact.CompanyId is not null)
-        {
-            throw RequestException.Validation("customerId", ReceiptRules.RepresentativeMessage);
+            throw RequestException.Validation(
+                "customerId",
+                contact is { IsRepresentative: true } ? ReceiptRules.RepresentativeMessage : ReceiptRules.CustomerMessage);
         }
 
         return new CustomerPair(null, contact.Id);
@@ -645,7 +703,8 @@ public sealed class ReceiptAdministration(
         IReadOnlyDictionary<Guid, int> sequences,
         bool accounts,
         bool customer,
-        IReadOnlyList<ReceiptChainEntry>? chain)
+        IReadOnlyList<ReceiptChainEntry>? chain,
+        AllocationFacts? allocation = null)
     {
         var correction = corrections.SingleOrDefault(candidate => candidate.TargetReceiptId == receipt.Id);
         var state = correction is null
@@ -672,6 +731,11 @@ public sealed class ReceiptAdministration(
         }
 
         var amount = AccountValidation.FormatWhole(receipt.Amount);
+        var allocated = customer ? allocation?.Allocated ?? 0 : 0;
+        var unapplied = current ? receipt.Amount - allocated : 0;
+        var effect = !current
+            ? state == "voided" ? "Voided" : "Superseded"
+            : customer && unapplied == 0 && allocated > 0 ? "Allocated" : ReceiptRules.Unapplied;
         return new ReceiptResponse(
             receipt.Id,
             accounts ? receipt.AccountId : null,
@@ -684,14 +748,17 @@ public sealed class ReceiptAdministration(
             receipt.Currency,
             receipt.BusinessOn.ToString("yyyy-MM-dd"),
             customer ? receipt.Note : null,
-            current ? ReceiptRules.Unapplied : state == "voided" ? "Voided" : "Superseded",
-            current ? amount : "0",
+            effect,
+            customer ? AccountValidation.FormatWhole(unapplied) : current ? amount : "0",
             receipt.Declaration,
             current,
             state,
             accounts && sequences.TryGetValue(receipt.Id, out var sequence) ? sequence : null,
             receipt.RecordedAt,
-            chain);
+            chain,
+            customer ? AccountValidation.FormatWhole(allocated) : null,
+            customer ? allocation?.Version ?? 0 : null,
+            customer ? allocation?.History : null);
     }
 
     private static ReceiptChainEntry ChainEntry(
@@ -855,6 +922,25 @@ public sealed class ReceiptAdministration(
         {
             throw Forbidden();
         }
+    }
+
+    private static void RequireAllocate(Caller actor)
+    {
+        if (!ReceiptValidation.CanAllocate(actor))
+        {
+            throw Forbidden();
+        }
+    }
+
+    private async Task<ReceiptResponse> ReadRecordedAsync(Caller actor, Guid receiptId, Guid idempotencyKey, CancellationToken cancellationToken)
+    {
+        RequireRecord(actor);
+        if (await RecordedWithAllocationAsync(receiptId, idempotencyKey, cancellationToken))
+        {
+            RequireAllocate(actor);
+        }
+
+        return await ReadForRecorderAsync(actor, receiptId, cancellationToken);
     }
 
     private async Task RequireCorrectAsync(Caller actor, CancellationToken cancellationToken)
