@@ -1,8 +1,10 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.27 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.28 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
 
-Revision 2.27: Q-33 is resolved as customer credit (A-PRC-20). The price-reduction guard is not in the current adjustment code. Payments are not implemented.
+Revision 2.28: M4a records an unallocated customer receipt and corrects that receipt. The settlement reader still returns unavailable. Allocations and the price-reduction guard are not implemented.
+
+Revision 2.27: Q-33 is resolved as customer credit (A-PRC-20). The price-reduction guard is not in the current adjustment code. Payments were not implemented at that revision.
 
 Revision 2.26: the M4 preparation records a recommended treatment for a price reduced below allocations (P-64). It does not answer Q-33. Payments are not implemented.
 

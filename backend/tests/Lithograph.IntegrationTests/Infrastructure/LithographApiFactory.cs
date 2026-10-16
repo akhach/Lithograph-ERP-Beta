@@ -48,6 +48,8 @@ public sealed class LithographApiFactory(
 
     public CorrectionRecordFaultGate TransferCorrectionFault { get; } = new();
 
+    public ReceiptRecordFaultGate ReceiptFault { get; } = new();
+
     public AllocatePurchaseFaultGate AllocationFault { get; } = new();
 
     public PurchaseAllocationReadFaultGate AllocationReadFault { get; } = new();
@@ -125,6 +127,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<ITransferRecordFault>(TransferFault));
             services.AddSingleton(TransferCorrectionFault);
             services.Replace(ServiceDescriptor.Singleton<ICorrectionRecordFault>(TransferCorrectionFault));
+            services.AddSingleton(ReceiptFault);
+            services.Replace(ServiceDescriptor.Singleton<IReceiptRecordFault>(ReceiptFault));
             services.AddSingleton(AllocationFault);
             services.Replace(ServiceDescriptor.Singleton<IAllocatePurchaseFault>(AllocationFault));
             services.AddSingleton(AllocationReadFault);
@@ -437,6 +441,73 @@ public sealed class CorrectionRecordFaultGate : ICorrectionRecordFault
     }
 
     public async Task AfterCorrectionHeldAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref pendingEntry, null);
+        if (entered is null || release is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await release.WaitAsync(cancellationToken);
+    }
+}
+
+public sealed class ReceiptRecordFaultGate : IReceiptRecordFault
+{
+    private TaskCompletionSource? pendingEntry;
+
+    private Task? release;
+
+    public int AfterReceipt { get; set; }
+
+    public int AfterMovement { get; set; }
+
+    public int AfterCorrection { get; set; }
+
+    public int AfterOffset { get; set; }
+
+    public void ArmLock(TaskCompletionSource entered, Task releaseLock)
+    {
+        release = releaseLock;
+        pendingEntry = entered;
+    }
+
+    public void Clear()
+    {
+        AfterReceipt = 0;
+        AfterMovement = 0;
+        AfterCorrection = 0;
+        AfterOffset = 0;
+        release = null;
+        Interlocked.Exchange(ref pendingEntry, null);
+    }
+
+    public void AfterReceiptFlush() => ThrowOnce(() => AfterReceipt, value => AfterReceipt = value, "Receipt record fault.");
+
+    public void AfterMovementFlush() => ThrowOnce(() => AfterMovement, value => AfterMovement = value, "Receipt movement fault.");
+
+    public void AfterCorrectionFlush() => ThrowOnce(() => AfterCorrection, value => AfterCorrection = value, "Receipt correction fault.");
+
+    public void AfterCorrectionOffsetFlush() => ThrowOnce(() => AfterOffset, value => AfterOffset = value, "Receipt offset fault.");
+
+    public Task AfterReceiptHeldAsync(CancellationToken cancellationToken) => HoldAsync(cancellationToken);
+
+    public Task AfterCorrectionHeldAsync(CancellationToken cancellationToken) => HoldAsync(cancellationToken);
+
+    private static void ThrowOnce(Func<int> read, Action<int> write, string message)
+    {
+        var remaining = read();
+        if (remaining <= 0)
+        {
+            return;
+        }
+
+        write(remaining - 1);
+        throw new InvalidOperationException(message);
+    }
+
+    private async Task HoldAsync(CancellationToken cancellationToken)
     {
         var entered = Interlocked.Exchange(ref pendingEntry, null);
         if (entered is null || release is null)

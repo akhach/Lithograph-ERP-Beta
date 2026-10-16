@@ -159,6 +159,21 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.order_types");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.reference_counters");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM platform.idempotency_records");
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            DO $$
+            BEGIN
+                ALTER TABLE finance.movements DISABLE TRIGGER USER;
+                ALTER TABLE finance.receipt_corrections DISABLE TRIGGER USER;
+                ALTER TABLE finance.receipts DISABLE TRIGGER USER;
+                DELETE FROM finance.movements;
+                DELETE FROM finance.receipt_corrections;
+                DELETE FROM finance.receipts;
+                ALTER TABLE finance.receipts ENABLE TRIGGER USER;
+                ALTER TABLE finance.receipt_corrections ENABLE TRIGGER USER;
+                ALTER TABLE finance.movements ENABLE TRIGGER USER;
+            END $$;
+            """);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM partners.contacts");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM partners.companies");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM company.profile");
@@ -195,6 +210,8 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         Factory.AccountFault.Clear();
         Factory.AccountReadFault.Clear();
         Factory.TransferFault.Clear();
+        Factory.TransferCorrectionFault.Clear();
+        Factory.ReceiptFault.Clear();
         Factory.AllocationFault.Clear();
         Factory.AllocationReadFault.Clear();
         Factory.CorrectionFault.Clear();

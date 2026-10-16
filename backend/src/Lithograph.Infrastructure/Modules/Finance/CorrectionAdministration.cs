@@ -296,7 +296,13 @@ public sealed class CorrectionAdministration(
 
         foreach (var account in Ordered(accounts))
         {
-            var entries = EffectiveHistory.ForAccount(account.Id, movements, snapshot.Transfers, corrections);
+            var entries = EffectiveHistory.ForAccount(
+                account.Id,
+                movements,
+                snapshot.Transfers,
+                corrections,
+                snapshot.Receipts,
+                snapshot.ReceiptCorrections);
             var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
             if (breach is null)
             {

@@ -61,7 +61,7 @@ V1 rules that the beta **re-adopts** are listed with reasons in `01_V1_TO_BETA_R
 | `04_IMPLEMENTATION_PLAN.md` | Dependency-ordered vertical slices with prerequisites, scope, exclusions, acceptance, evidence | Proposal (binding once approved) |
 | `modules/calculation.md` | Calculator engine, template, and order-calculation mechanisms for C4–C7 | C4 engine mechanisms are approved (P-39…P-43). A purchase price is a third manual source (A-PUR-30). The engine stays 3.0. C5–C7 mechanisms stay proposals where they depend on open questions. Business rules stay in `03` |
 | `modules/purchasing.md` | B1 purchase, payable, allocation, correction, and purchase-sourced price mechanisms | A-PUR-20…30 are approved. B1a, B1b, B1c, and B1d are implemented. A purchase-sourced price read returns original purchase facts only with purchase access. A calculator may select that price manually. Payments are not implemented |
-| `modules/finance.md` | M1a accounts, opening amounts, immediate fee-free transfers, M3a transfer-record correction, and the approved M4 design in §17 | M1a, immediate transfers, and M3a are implemented. §17 is not implemented. A-PRC-20, A-FIN-19…A-FIN-23, A-CMP-08, P-31, and P-59…P-65 are confirmed for the scopes named there. The receipt permission codes are not in the catalog. The rest of Q-10 stays open. Q-06 stays open and is not part of M4 |
+| `modules/finance.md` | M1a accounts, opening amounts, immediate fee-free transfers, M3a transfer-record correction, and M4a unallocated receipts in §17 | M1a, immediate transfers, M3a, and M4a are implemented. Allocations, order-payment controls, and settlement activation are not implemented. A-PRC-20, A-FIN-19…A-FIN-23, A-CMP-08, P-31, and P-59…P-65 are confirmed for the scopes named there. `finance.record_customer_receipts` is in the catalog. `finance.allocate_customer_receipts` is not. The rest of Q-10 stays open. Q-06 stays open and is not part of M4 |
 
 ### 2.3 Blueprint (`docs/beta-blueprint/`) — overview and reference material
 
@@ -87,7 +87,7 @@ Do not edit the blueprint files. If a blueprint statement needs correction, reco
 |---|---|
 | `project-handoff.md` | Completed stages, the next proposed checkpoint, and the reviews still required. Linked from `IMPLEMENTATION_STATUS.md`. |
 | `finance-movement-foundation.md` | The review packet for the movement foundation. The approved immediate-transfer behavior now lives in `modules/finance.md` and P-50…P-54. Fees and in-transit transfers remain deferred. |
-| `customer-settlement-foundation.md` | The M4 design for customer receipts, allocations, and settlement. The approved behavior is `modules/finance.md` §17. Dispositions of the Opus findings are §15 of this packet. Payments are not implemented. |
+| `customer-settlement-foundation.md` | The M4 design for customer receipts, allocations, and settlement. The approved behavior is `modules/finance.md` §17. Dispositions of the Opus findings are §15 of this packet. M4a is implemented. Allocations and settlement activation are not. |
 
 ---
 

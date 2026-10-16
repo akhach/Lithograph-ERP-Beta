@@ -10,7 +10,21 @@ public sealed record LedgerMovement(
     string? LegRole,
     decimal Amount,
     DateOnly BusinessOn,
-    int PostingSequence);
+    int PostingSequence,
+    Guid? ReceiptId = null,
+    Guid? ReceiptCorrectionId = null);
+
+public sealed record LedgerReceipt(
+    Guid Id,
+    Guid AccountId,
+    decimal Amount,
+    DateOnly BusinessOn);
+
+public sealed record LedgerReceiptCorrection(
+    Guid Id,
+    Guid TargetReceiptId,
+    string Action,
+    Guid? ReplacementReceiptId);
 
 public sealed record LedgerTransfer(
     Guid Id,
@@ -30,13 +44,14 @@ public sealed record LedgerCorrection(
 public sealed record EconomicEntry(
     Guid MovementId,
     Guid AccountId,
-    Guid RootTransferId,
+    string Source,
+    Guid RootId,
     Guid? CorrectionId,
     string Direction,
     decimal Amount,
     DateOnly BusinessOn,
     int EconomicSequence,
-    Guid CounterpartyAccountId);
+    Guid? CounterpartyAccountId);
 
 public readonly record struct ValuedEntry(EconomicEntry Entry, decimal BalanceAfter);
 
@@ -51,8 +66,25 @@ public static class EffectiveHistory
         Guid accountId,
         IReadOnlyList<LedgerMovement> movements,
         IReadOnlyList<LedgerTransfer> transfers,
-        IReadOnlyList<LedgerCorrection> corrections)
+        IReadOnlyList<LedgerCorrection> corrections,
+        IReadOnlyList<LedgerReceipt>? receipts = null,
+        IReadOnlyList<LedgerReceiptCorrection>? receiptCorrections = null)
     {
+        receipts ??= [];
+        receiptCorrections ??= [];
+        foreach (var movement in movements)
+        {
+            if (movement.AccountId != accountId)
+            {
+                continue;
+            }
+
+            if (movement.Purpose is not (TransferRules.Purpose or CorrectionRules.Purpose or ReceiptRules.Purpose or ReceiptCorrectionRules.Purpose))
+            {
+                throw new InvalidOperationException("An account movement has an unsupported purpose.");
+            }
+        }
+
         var correctionById = corrections.ToDictionary(correction => correction.Id);
         var byTarget = new Dictionary<Guid, LedgerCorrection>();
         foreach (var correction in corrections)
@@ -133,6 +165,8 @@ public static class EffectiveHistory
             }
         }
 
+        results.AddRange(ReceiptEntries(accountId, movements, receipts, receiptCorrections));
+
         var ordered = results
             .OrderBy(entry => entry.BusinessOn)
             .ThenBy(entry => entry.EconomicSequence)
@@ -195,6 +229,7 @@ public static class EffectiveHistory
         new(
             movement.Id,
             movement.AccountId,
+            "transfer",
             rootTransferId,
             correctionId,
             movement.Direction,
@@ -202,6 +237,174 @@ public static class EffectiveHistory
             movement.BusinessOn,
             economicSequence,
             counterpartyAccountId);
+
+    private static IEnumerable<EconomicEntry> ReceiptEntries(
+        Guid accountId,
+        IReadOnlyList<LedgerMovement> movements,
+        IReadOnlyList<LedgerReceipt> receipts,
+        IReadOnlyList<LedgerReceiptCorrection> corrections)
+    {
+        var receiptsById = receipts.ToDictionary(receipt => receipt.Id);
+        var createdBy = new Dictionary<Guid, LedgerReceiptCorrection>();
+        var byTarget = new Dictionary<Guid, LedgerReceiptCorrection>();
+        foreach (var correction in corrections)
+        {
+            if (!byTarget.TryAdd(correction.TargetReceiptId, correction))
+            {
+                throw new InvalidOperationException("A receipt correction chain is ambiguous.");
+            }
+
+            if (correction.ReplacementReceiptId is Guid replacementId && !createdBy.TryAdd(replacementId, correction))
+            {
+                throw new InvalidOperationException("A receipt correction chain is ambiguous.");
+            }
+        }
+
+        var roots = new HashSet<Guid>();
+        foreach (var movement in movements)
+        {
+            if (movement.AccountId != accountId)
+            {
+                continue;
+            }
+
+            if (movement.Purpose == ReceiptRules.Purpose)
+            {
+                if (movement.ReceiptId is not Guid receiptId || !receiptsById.ContainsKey(receiptId))
+                {
+                    throw new InvalidOperationException("An effective receipt is missing its record.");
+                }
+
+                roots.Add(RootReceipt(receiptId, createdBy));
+            }
+            else if (movement.Purpose == ReceiptCorrectionRules.Purpose)
+            {
+                if (movement.ReceiptCorrectionId is not Guid correctionId)
+                {
+                    throw new InvalidOperationException("A receipt correction is missing its record.");
+                }
+
+                var correction = corrections.SingleOrDefault(candidate => candidate.Id == correctionId)
+                    ?? throw new InvalidOperationException("A receipt correction is missing its record.");
+                roots.Add(RootReceipt(correction.TargetReceiptId, createdBy));
+            }
+        }
+
+        foreach (var root in roots)
+        {
+            var tip = ResolveReceiptTip(root, byTarget);
+            if (tip.Voided || tip.ReceiptId is not Guid receiptId)
+            {
+                continue;
+            }
+
+            if (!receiptsById.TryGetValue(receiptId, out var receipt))
+            {
+                throw new InvalidOperationException("An effective receipt is missing its record.");
+            }
+
+            if (receipt.AccountId != accountId)
+            {
+                continue;
+            }
+
+            var movement = movements.SingleOrDefault(candidate =>
+                candidate.AccountId == accountId
+                && candidate.ReceiptId == receiptId
+                && candidate.Purpose == ReceiptRules.Purpose);
+            if (movement is null)
+            {
+                throw new InvalidOperationException("An effective receipt is missing its movement.");
+            }
+
+            var sequence = ReceiptSequence(movement, movements, createdBy, []);
+            yield return new EconomicEntry(
+                movement.Id,
+                accountId,
+                ReceiptRules.Source,
+                root,
+                null,
+                movement.Direction,
+                movement.Amount,
+                movement.BusinessOn,
+                sequence,
+                null);
+        }
+    }
+
+    private readonly record struct ReceiptTip(bool Voided, Guid? ReceiptId);
+
+    private static ReceiptTip ResolveReceiptTip(Guid receiptId, IReadOnlyDictionary<Guid, LedgerReceiptCorrection> byTarget)
+    {
+        var current = receiptId;
+        var guard = 0;
+        while (byTarget.TryGetValue(current, out var next))
+        {
+            if (++guard > byTarget.Count + 1)
+            {
+                throw new InvalidOperationException("A receipt correction chain cannot cycle.");
+            }
+
+            if (next.Action == CorrectionRules.Void)
+            {
+                return new ReceiptTip(true, null);
+            }
+
+            if (next.Action != CorrectionRules.Replace || next.ReplacementReceiptId is not Guid replacementId)
+            {
+                throw new InvalidOperationException("A receipt correction action must be void or replace.");
+            }
+
+            current = replacementId;
+        }
+
+        return new ReceiptTip(false, current);
+    }
+
+    private static Guid RootReceipt(Guid receiptId, IReadOnlyDictionary<Guid, LedgerReceiptCorrection> createdBy)
+    {
+        var current = receiptId;
+        var guard = 0;
+        while (createdBy.TryGetValue(current, out var correction))
+        {
+            if (++guard > createdBy.Count + 1)
+            {
+                throw new InvalidOperationException("A receipt correction chain cannot cycle.");
+            }
+
+            current = correction.TargetReceiptId;
+        }
+
+        return current;
+    }
+
+    private static int ReceiptSequence(
+        LedgerMovement movement,
+        IReadOnlyList<LedgerMovement> movements,
+        IReadOnlyDictionary<Guid, LedgerReceiptCorrection> createdBy,
+        HashSet<Guid> visiting)
+    {
+        if (movement.ReceiptId is not Guid receiptId || !createdBy.TryGetValue(receiptId, out var creator))
+        {
+            return movement.PostingSequence;
+        }
+
+        if (!visiting.Add(movement.Id))
+        {
+            throw new InvalidOperationException("A receipt correction chain cannot cycle.");
+        }
+
+        var substituted = movements.SingleOrDefault(candidate =>
+            candidate.ReceiptId == creator.TargetReceiptId && candidate.Purpose == ReceiptRules.Purpose);
+        if (substituted is not null
+            && substituted.AccountId == movement.AccountId
+            && substituted.BusinessOn == movement.BusinessOn)
+        {
+            return ReceiptSequence(substituted, movements, createdBy, visiting);
+        }
+
+        return movement.PostingSequence;
+    }
 
     private readonly record struct Tip(string Kind, Guid? CorrectionId);
 

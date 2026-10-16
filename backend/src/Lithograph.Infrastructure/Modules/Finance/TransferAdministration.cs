@@ -185,7 +185,13 @@ public sealed class TransferAdministration(
             transferId,
             direction == AccountMovementDirection.Out ? account.Id : counterpartyAccountId,
             direction == AccountMovementDirection.In ? account.Id : counterpartyAccountId)).ToArray();
-        var entries = EffectiveHistory.ForAccount(account.Id, movements, transfers, snapshot.Corrections);
+        var entries = EffectiveHistory.ForAccount(
+            account.Id,
+            movements,
+            transfers,
+            snapshot.Corrections,
+            snapshot.Receipts,
+            snapshot.ReceiptCorrections);
         var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
         if (breach is null)
         {

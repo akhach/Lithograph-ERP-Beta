@@ -182,14 +182,25 @@ public sealed class AccountAdministration(
         }
 
         var snapshot = await FinanceLedger.LoadAsync(db, [accountId], cancellationToken);
-        var ordered = EffectiveHistory.ForAccount(accountId, snapshot.Movements, snapshot.Transfers, snapshot.Corrections);
+        var ordered = EffectiveHistory.ForAccount(
+            accountId,
+            snapshot.Movements,
+            snapshot.Transfers,
+            snapshot.Corrections,
+            snapshot.Receipts,
+            snapshot.ReceiptCorrections);
         var walked = EffectiveHistory.WithBalances(account.OpeningAmount, ordered);
         var signed = EffectiveHistory.SignedTotal(ordered);
         var rows = walked
             .Skip((list.Page - 1) * list.PageSize)
             .Take(list.PageSize)
             .ToArray();
-        var counterpartyIds = rows.Select(row => row.Entry.CounterpartyAccountId).Distinct().ToArray();
+        var counterpartyIds = rows
+            .Select(row => row.Entry.CounterpartyAccountId)
+            .Where(id => id is not null)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToArray();
         var names = counterpartyIds.Length == 0
             ? new Dictionary<Guid, string>()
             : await db.Accounts.AsNoTracking()
@@ -198,18 +209,19 @@ public sealed class AccountAdministration(
                 .ToDictionaryAsync(candidate => candidate.Id, candidate => candidate.Name, cancellationToken);
         var entries = rows.Select(row =>
         {
+            var receipt = row.Entry.Source == ReceiptRules.Source;
             var incoming = row.Entry.Direction == AccountMovementDirection.In;
             return new AccountHistoryEntry(
                 row.Entry.MovementId,
-                row.Entry.RootTransferId,
+                receipt ? null : row.Entry.RootId,
                 row.Entry.Direction,
-                incoming ? "Transfer in" : "Transfer out",
+                receipt ? ReceiptRules.Label : incoming ? "Transfer in" : "Transfer out",
                 AccountValidation.FormatWhole(row.Entry.Amount),
                 AccountRules.Amd,
                 row.Entry.BusinessOn.ToString("yyyy-MM-dd"),
                 row.Entry.EconomicSequence,
                 row.Entry.CounterpartyAccountId,
-                names[row.Entry.CounterpartyAccountId],
+                row.Entry.CounterpartyAccountId is Guid counterpartyId ? names[counterpartyId] : null,
                 AccountValidation.FormatWhole(row.BalanceAfter));
         }).ToArray();
         return new AccountHistoryResponse(

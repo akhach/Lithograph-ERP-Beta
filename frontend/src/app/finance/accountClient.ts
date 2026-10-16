@@ -5,15 +5,15 @@ export const manageAccountsPermission = 'finance.manage_accounts';
 
 export type AccountHistoryEntry = {
   id: string;
-  transferId: string;
+  transferId: string | null;
   direction: 'in' | 'out';
   label: string;
   amount: string;
   currency: string;
   businessOn: string;
   postingSequence: number;
-  counterpartyAccountId: string;
-  counterpartyAccountName: string;
+  counterpartyAccountId: string | null;
+  counterpartyAccountName: string | null;
   balanceAfter: string;
 };
 

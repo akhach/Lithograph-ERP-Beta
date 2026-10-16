@@ -171,6 +171,10 @@ public sealed class AccountRulesTests
         Assert.Equal(AdvisoryLockKeys.FinanceAccount, account.Key1);
         Assert.NotEqual(obligation.Key1, account.Key1);
         Assert.NotEqual(obligation.EntityOrder, account.EntityOrder);
+        var receipt = FinanceAdvisoryLocks.Receipt(id);
+        Assert.True(account.EntityOrder < receipt.EntityOrder);
+        Assert.True(receipt.EntityOrder < obligation.EntityOrder);
+        Assert.Equal(AdvisoryLockKeys.FinanceReceipt, receipt.Key1);
     }
 
     private static AccountInput Draft(string amount, string? kind = "cash", string? currency = "AMD", string? openingOn = "2026-10-16", string? name = "Desk cash") =>

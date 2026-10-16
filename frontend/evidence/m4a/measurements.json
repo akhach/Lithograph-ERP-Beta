@@ -1,0 +1,179 @@
+{
+  "physicalBefore": {
+    "innerWidth": 1904,
+    "innerHeight": 985,
+    "outerWidth": 1920,
+    "outerHeight": 1080,
+    "devicePixelRatio": 1
+  },
+  "physicalAfter": {
+    "innerWidth": 1904,
+    "innerHeight": 985,
+    "outerWidth": 1920,
+    "outerHeight": 1080,
+    "devicePixelRatio": 1
+  },
+  "screenshots": [
+    {
+      "file": "receipt-unapplied-1366.png",
+      "bytes": 59644,
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "balance-after-receipt-1366.png",
+      "bytes": 35631,
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "voided-receipt-1366.png",
+      "bytes": 60818,
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "dirty-stay-1366.png",
+      "bytes": 79114,
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "lost-response-1366.png",
+      "bytes": 68043,
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "recovered-receipt-1366.png",
+      "bytes": 64913,
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "balance-after-recovery-1920.png",
+      "bytes": 39722,
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "file": "voided-receipt-1920.png",
+      "bytes": 66678,
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "file": "reader-hidden-customer-1366.png",
+      "bytes": 37769,
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "reader-details-1366.png",
+      "bytes": 57796,
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "reader-details-1920.png",
+      "bytes": 62459,
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "file": "clerk-no-correction-1366.png",
+      "bytes": 59071,
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "clerk-no-correction-1920.png",
+      "bytes": 63816,
+      "width": 1920,
+      "height": 1080
+    }
+  ],
+  "keyboard": [
+    "Business date",
+    "Business date",
+    "Business date",
+    "Business date"
+  ],
+  "scroll": [
+    {
+      "viewport": "1366x768",
+      "scrollHeight": 510,
+      "clientHeight": 510,
+      "overflow": "auto"
+    },
+    {
+      "viewport": "1920x1080",
+      "scrollHeight": 843,
+      "clientHeight": 843,
+      "overflow": "auto"
+    }
+  ],
+  "checks": [
+    {
+      "name": "representative omitted from Ani search",
+      "value": true
+    },
+    {
+      "name": "receipt shows unapplied",
+      "value": true
+    },
+    {
+      "name": "balance includes the receipt once",
+      "value": true
+    },
+    {
+      "name": "void does not restore an ancestor",
+      "value": true
+    },
+    {
+      "name": "voided receipt leaves the first balance",
+      "value": true
+    },
+    {
+      "name": "stay keeps the receipt amount",
+      "value": true
+    },
+    {
+      "name": "amount can take focus",
+      "value": true
+    },
+    {
+      "name": "recovery did not ask for a new receipt",
+      "value": true
+    },
+    {
+      "name": "recovered receipt is counted once",
+      "value": true
+    },
+    {
+      "name": "account reader cannot record",
+      "value": true
+    },
+    {
+      "name": "account search hides the customer",
+      "value": true
+    },
+    {
+      "name": "account reader sees the generic label",
+      "value": true
+    },
+    {
+      "name": "account details omit the payer and note",
+      "value": true
+    },
+    {
+      "name": "clerk can see the customer and record",
+      "value": true
+    },
+    {
+      "name": "clerk cannot correct",
+      "value": true
+    }
+  ],
+  "lostResponse": "recovered with the original check"
+}

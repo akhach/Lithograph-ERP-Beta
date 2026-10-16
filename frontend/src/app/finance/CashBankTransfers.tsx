@@ -41,6 +41,12 @@ import {
   uncertainCorrectionMessage,
   uncertainUncheckedMessage as correctionUncertainUncheckedMessage,
 } from './correctionRecovery';
+import { ReceiptDetails, ReceiptDraftPanel, ReceiptList } from './CashBankReceipts';
+import {
+  type CustomerReceipt,
+  type ReceiptsClient,
+  receiptsClient,
+} from './receiptClient';
 import {
   checkTransferLabel,
   classifyTransferFailure,
@@ -57,23 +63,35 @@ const amountMessage = 'Enter a whole AMD amount from 1 through 999,999,999,999. 
 
 type DraftActivity = { dirty: boolean; locked: boolean };
 
-type DraftNavigation = { kind: 'open'; transfer: AccountTransfer } | { kind: 'record' };
+type DraftNavigation =
+  | { kind: 'open'; transfer: AccountTransfer }
+  | { kind: 'record' }
+  | { kind: 'open-receipt'; receipt: CustomerReceipt }
+  | { kind: 'record-receipt' };
 
 type CashBankTransfersProps = {
   canTransfer: boolean;
   canCorrect: boolean;
+  canRecordReceipt?: boolean;
+  canCorrectReceipt?: boolean;
+  canSeeCustomerMoney?: boolean;
   accountClient?: AccountsClient;
   transferClient?: TransfersClient;
   correctionClient?: CorrectionsClient;
+  receiptClient?: ReceiptsClient;
   onRecorded?: () => void;
 };
 
 export function CashBankTransfers({
   canTransfer,
   canCorrect,
+  canRecordReceipt = false,
+  canCorrectReceipt = false,
+  canSeeCustomerMoney = false,
   accountClient = accountsClient,
   transferClient = transfersClient,
   correctionClient = correctionsClient,
+  receiptClient = receiptsClient,
   onRecorded,
 }: CashBankTransfersProps) {
   const [page, setPage] = useState(1);
@@ -83,6 +101,9 @@ export function CashBankTransfers({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<AccountTransfer | null>(null);
   const [recording, setRecording] = useState(false);
+  const [selectedReceipt, setSelectedReceipt] = useState<CustomerReceipt | null>(null);
+  const [recordingReceipt, setRecordingReceipt] = useState(false);
+  const [receiptVersion, setReceiptVersion] = useState(0);
   const [draft, setDraft] = useState<DraftActivity>({ dirty: false, locked: false });
   const [pendingNavigation, setPendingNavigation] = useState<DraftNavigation | null>(null);
   const reportActivity = useCallback((next: DraftActivity) => {
@@ -93,10 +114,28 @@ export function CashBankTransfers({
     setPendingNavigation(null);
     if (next.kind === 'record') {
       setSelected(null);
+      setSelectedReceipt(null);
+      setRecordingReceipt(false);
       setRecording(true);
       return;
     }
+    if (next.kind === 'record-receipt') {
+      setSelected(null);
+      setRecording(false);
+      setSelectedReceipt(null);
+      setRecordingReceipt(true);
+      return;
+    }
+    if (next.kind === 'open-receipt') {
+      setSelected(null);
+      setRecording(false);
+      setRecordingReceipt(false);
+      setSelectedReceipt(next.receipt);
+      return;
+    }
     setRecording(false);
+    setRecordingReceipt(false);
+    setSelectedReceipt(null);
     setSelected(next.transfer);
   }
 
@@ -107,7 +146,13 @@ export function CashBankTransfers({
     if (next.kind === 'record' && recording) {
       return;
     }
-    if (next.kind === 'open' && !recording && selected?.id === next.transfer.id) {
+    if (next.kind === 'record-receipt' && recordingReceipt) {
+      return;
+    }
+    if (next.kind === 'open' && !recording && !recordingReceipt && selected?.id === next.transfer.id) {
+      return;
+    }
+    if (next.kind === 'open-receipt' && !recordingReceipt && selectedReceipt?.id === next.receipt.id) {
       return;
     }
     if (draft.dirty) {
@@ -186,6 +231,15 @@ export function CashBankTransfers({
             ]}
           />
         ) : null}
+        <ReceiptList
+          canRecord={canRecordReceipt}
+          canSeeCustomer={canSeeCustomerMoney}
+          locked={draft.locked}
+          client={receiptClient}
+          version={receiptVersion}
+          onRecord={() => requestNavigation({ kind: 'record-receipt' })}
+          onOpen={(receipt) => requestNavigation({ kind: 'open-receipt', receipt })}
+        />
       </Box>
       <Box data-testid="transfer-panel" sx={{ minWidth: 0, minHeight: 0, overflow: 'auto' }}>
         {recording && canTransfer ? (
@@ -202,7 +256,7 @@ export function CashBankTransfers({
             }}
           />
         ) : null}
-        {selected && !recording ? (
+        {selected && !recording && !recordingReceipt ? (
           <TransferDetails
             key={selected.id}
             transfer={selected}
@@ -216,6 +270,37 @@ export function CashBankTransfers({
               setSelected(transfer);
               onRecorded?.();
               void load(1);
+            }}
+          />
+        ) : null}
+        {recordingReceipt && canRecordReceipt ? (
+          <ReceiptDraftPanel
+            accountClient={accountClient}
+            receiptClient={receiptClient}
+            onActivity={reportActivity}
+            onClose={() => setRecordingReceipt(false)}
+            onRecorded={(receipt) => {
+              setRecordingReceipt(false);
+              setSelectedReceipt(receipt);
+              setReceiptVersion((current) => current + 1);
+              onRecorded?.();
+              void load(1);
+            }}
+          />
+        ) : null}
+        {selectedReceipt && !recordingReceipt && !recording ? (
+          <ReceiptDetails
+            key={selectedReceipt.id}
+            receipt={selectedReceipt}
+            canCorrect={canCorrectReceipt}
+            accountClient={accountClient}
+            receiptClient={receiptClient}
+            onActivity={reportActivity}
+            onClose={() => setSelectedReceipt(null)}
+            onChanged={(receipt) => {
+              setSelectedReceipt(receipt);
+              setReceiptVersion((current) => current + 1);
+              onRecorded?.();
             }}
           />
         ) : null}

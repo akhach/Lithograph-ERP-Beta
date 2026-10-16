@@ -16,6 +16,7 @@ import {
 import { viewEmployeesPermission } from '../people/employeesClient';
 import { correctionDeclaration, type CorrectionDraft, type CorrectionsClient, type TransferCorrection } from './correctionClient';
 import { transferBetweenAccountsPermission, transferDeclaration, type AccountTransfer, type TransfersClient } from './transferClient';
+import { recordCustomerReceiptsPermission, viewCustomerMoneyPermission, type CustomerReceipt, type ReceiptsClient } from './receiptClient';
 
 const account: Account = {
   id: 'account-1',
@@ -43,17 +44,34 @@ const keeper: CurrentUser = {
   permissions: [viewAccountsPermission, manageAccountsPermission, viewEmployeesPermission],
 };
 
+function receiptsOf(receipts: CustomerReceipt[] = []): ReceiptsClient {
+  return {
+    list: async () => ({ receipts, page: 1, pageSize: 50, totalCount: receipts.length }),
+    read: async (id) => receipts.find((receipt) => receipt.id === id) ?? receipts[0],
+    create: async () => receipts[0],
+    resolve: async () => receipts[0],
+    searchCustomers: async () => ({ customers: [], page: 1, pageSize: 50, totalCount: 0 }),
+    correct: async () => {
+      throw new Error('not used');
+    },
+    resolveCorrection: async () => {
+      throw new Error('not used');
+    },
+  };
+}
+
 function renderPage(
   user: CurrentUser,
   client: AccountsClient,
   transfers: TransfersClient = transfersOf(),
   corrections: CorrectionsClient = correctionsOf(),
+  receipts: ReceiptsClient = receiptsOf(),
 ) {
   return render(
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <MemoryRouter>
-        <CashBankPage user={user} client={client} transferClient={transfers} correctionClient={corrections} loadEmployees={async () => []} />
+        <CashBankPage user={user} client={client} transferClient={transfers} correctionClient={corrections} receiptClient={receipts} loadEmployees={async () => []} />
       </MemoryRouter>
     </ThemeProvider>,
   );
@@ -71,7 +89,7 @@ describe('cash and bank accounts', () => {
     expect(screen.queryByText('Nareh Petrosyan')).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Transactions' })).toBeEnabled();
     expect(screen.getByRole('tab', { name: 'Employees' })).toBeDisabled();
-    expect(screen.getByText('Employee settlements, payments, and fees are not available. A Director can correct an incorrect transfer record. That does not move money again.')).toBeInTheDocument();
+    expect(screen.getByText('Supplier payments, refunds, fees, and employee settlements are not available. A customer receipt stays unapplied. A Director can correct an incorrect transfer or an unallocated receipt. That does not move money again.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add account' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record payment' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record transfer' })).not.toBeInTheDocument();
@@ -512,6 +530,74 @@ describe('cash and bank accounts', () => {
     await user.click(screen.getByRole('button', { name: 'Retry the original transfer' }));
     await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
     expect(create.mock.calls[1][1]).toBe(firstKey);
+  });
+
+  it('asks before a receipt draft is left and keeps an uncertain receipt key', async () => {
+    const user = userEvent.setup();
+    const create = vi.fn();
+    const cashier: CurrentUser = {
+      id: 'user-5',
+      username: 'cashier',
+      roles: ['Cashier'],
+      permissions: [viewAccountsPermission, viewCustomerMoneyPermission, recordCustomerReceiptsPermission, transferBetweenAccountsPermission],
+    };
+    const receipts = receiptsOf();
+    receipts.searchCustomers = async () => ({
+      customers: [{ kind: 'company', id: 'company-1', name: 'North Print', isActive: true }],
+      page: 1,
+      pageSize: 50,
+      totalCount: 1,
+    });
+    receipts.create = create;
+    renderPage(cashier, clientOf([account]), transfersOf(), correctionsOf(), receipts);
+
+    await user.click(await screen.findByRole('tab', { name: 'Transactions' }));
+    await user.click(screen.getByRole('button', { name: 'Record receipt' }));
+    await user.click(screen.getByRole('button', { name: 'North Print' }));
+    await user.type(screen.getByLabelText('Amount'), '250');
+    await user.click(screen.getByRole('button', { name: 'Record transfer' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Leave this draft? Unsaved edits will be discarded.');
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Amount')).toHaveValue('250');
+    expect(screen.getByText('Selected customer North Print')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Business date'), '2026-10-16');
+    await user.click(screen.getByRole('checkbox', { name: 'The money was received into this account on this date.' }));
+    await user.click(screen.getByLabelText('Account'));
+    await user.click(await screen.findByRole('option', { name: 'Desk cash' }));
+    create.mockRejectedValueOnce(new ApiRequestError(500, 'INTERNAL_ERROR', 'failed'));
+    await user.click(screen.getAllByRole('button', { name: 'Record receipt' })[1]);
+    expect(await screen.findByText(/may still be saving/)).toBeInTheDocument();
+    const firstKey = create.mock.calls[0][1] as string;
+    expect(screen.getByRole('button', { name: 'Record transfer' })).toBeDisabled();
+    create.mockResolvedValueOnce({
+      id: 'receipt-1',
+      accountId: account.id,
+      accountName: 'Desk cash',
+      customerKind: 'company',
+      customerId: 'company-1',
+      customerName: 'North Print',
+      customerIsActive: true,
+      amount: '250',
+      currency: 'AMD',
+      businessOn: '2026-10-16',
+      note: null,
+      effect: 'Unapplied',
+      unappliedAmount: '250',
+      declaration: 'The money was received into this account on this date.',
+      isCurrent: true,
+      state: 'current',
+      postingSequence: 1,
+      recordedAt: '2026-10-16T12:00:00Z',
+      chain: [],
+    });
+    await user.click(screen.getByRole('button', { name: 'Retry the original receipt' }));
+    expect(await screen.findByText(/Unapplied/)).toBeInTheDocument();
+    expect(create.mock.calls[1][1]).toBe(firstKey);
+    expect(screen.queryByText('Paid')).not.toBeInTheDocument();
+    expect(screen.queryByText('Settled')).not.toBeInTheDocument();
+    expect(screen.queryByText('Completed')).not.toBeInTheDocument();
   });
 });
 

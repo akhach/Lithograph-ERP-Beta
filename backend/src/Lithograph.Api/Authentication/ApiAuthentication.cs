@@ -47,6 +47,9 @@ public static class ApiAuthentication
                 policy.Requirements.Add(new PermissionRequirement(PermissionCatalog.ViewPartners.Code));
                 policy.Requirements.Add(new PermissionRequirement(PermissionCatalog.CreatePartners.Code));
             });
+            options.AddPolicy(FinancePolicies.ReadReceipts, policy => policy.Requirements.Add(new AnyPermissionRequirement(
+                PermissionCatalog.ViewAccountsCode,
+                PermissionCatalog.ViewCustomerMoneyCode)));
             options.AddPolicy(PurchasingPolicies.ReadPrices, policy => policy.Requirements.Add(new AnyPermissionRequirement(
                 PermissionCatalog.ViewSupplierPricesCode,
                 PermissionCatalog.ManageSupplierPricesCode)));

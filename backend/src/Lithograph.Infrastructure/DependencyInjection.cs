@@ -92,6 +92,8 @@ public static class DependencyInjection
         services.AddScoped<ITransferAdministration, TransferAdministration>();
         services.AddSingleton<ICorrectionRecordFault, NoCorrectionRecordFault>();
         services.AddScoped<ICorrectionAdministration, CorrectionAdministration>();
+        services.AddSingleton<IReceiptRecordFault, NoReceiptRecordFault>();
+        services.AddScoped<IReceiptAdministration, ReceiptAdministration>();
         services.AddSingleton<IAgreedPriceFault, NoAgreedPriceFault>();
         services.AddSingleton<IRecordPurchaseFault, NoRecordPurchaseFault>();
         services.AddSingleton<IAllocatePurchaseFault, NoAllocatePurchaseFault>();

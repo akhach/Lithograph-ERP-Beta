@@ -7,7 +7,9 @@ namespace Lithograph.Infrastructure.Modules.Finance;
 public sealed record FinanceSnapshot(
     IReadOnlyList<LedgerMovement> Movements,
     IReadOnlyList<LedgerTransfer> Transfers,
-    IReadOnlyList<LedgerCorrection> Corrections);
+    IReadOnlyList<LedgerCorrection> Corrections,
+    IReadOnlyList<LedgerReceipt> Receipts,
+    IReadOnlyList<LedgerReceiptCorrection> ReceiptCorrections);
 
 public static class FinanceLedger
 {
@@ -33,10 +35,25 @@ public static class FinanceLedger
             : await db.Transfers.AsNoTracking()
                 .Where(transfer => transferIds.Contains(transfer.Id))
                 .ToListAsync(cancellationToken);
+        var receiptCorrections = await db.ReceiptCorrections.AsNoTracking().ToListAsync(cancellationToken);
+        var receiptIds = movements
+            .Where(movement => movement.ReceiptId is not null)
+            .Select(movement => movement.ReceiptId!.Value)
+            .Concat(receiptCorrections.Select(correction => correction.TargetReceiptId))
+            .Concat(receiptCorrections.Where(correction => correction.ReplacementReceiptId is not null).Select(correction => correction.ReplacementReceiptId!.Value))
+            .Distinct()
+            .ToArray();
+        var receipts = receiptIds.Length == 0
+            ? []
+            : await db.Receipts.AsNoTracking()
+                .Where(receipt => receiptIds.Contains(receipt.Id))
+                .ToListAsync(cancellationToken);
         return new FinanceSnapshot(
             movements.Select(MapMovement).ToArray(),
             transfers.Select(MapTransfer).ToArray(),
-            corrections.Select(MapCorrection).ToArray());
+            corrections.Select(MapCorrection).ToArray(),
+            receipts.Select(MapReceipt).ToArray(),
+            receiptCorrections.Select(MapReceiptCorrection).ToArray());
     }
 
     public static decimal Signed(FinanceSnapshot snapshot, Guid accountId) =>
@@ -44,7 +61,9 @@ public static class FinanceLedger
             accountId,
             snapshot.Movements,
             snapshot.Transfers,
-            snapshot.Corrections));
+            snapshot.Corrections,
+            snapshot.Receipts,
+            snapshot.ReceiptCorrections));
 
     private static LedgerMovement MapMovement(AccountMovement movement) =>
         new(
@@ -57,7 +76,15 @@ public static class FinanceLedger
             movement.LegRole,
             movement.Amount,
             movement.BusinessOn,
-            movement.PostingSequence);
+            movement.PostingSequence,
+            movement.ReceiptId,
+            movement.ReceiptCorrectionId);
+
+    private static LedgerReceipt MapReceipt(CustomerReceipt receipt) =>
+        new(receipt.Id, receipt.AccountId, receipt.Amount, receipt.BusinessOn);
+
+    private static LedgerReceiptCorrection MapReceiptCorrection(ReceiptCorrection correction) =>
+        new(correction.Id, correction.TargetReceiptId, correction.Action, correction.ReplacementReceiptId);
 
     private static LedgerTransfer MapTransfer(AccountTransfer transfer) =>
         new(transfer.Id, transfer.SourceAccountId, transfer.DestinationAccountId);

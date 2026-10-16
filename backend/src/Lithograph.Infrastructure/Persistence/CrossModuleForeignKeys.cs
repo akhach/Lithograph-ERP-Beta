@@ -168,6 +168,42 @@ public static class CrossModuleForeignKeys
             .HasForeignKey(correction => correction.ActorUserId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("finance_transfer_corrections_actor_user_id_fkey");
+        modelBuilder.Entity<CustomerReceipt>()
+            .HasOne<UserAccount>()
+            .WithMany()
+            .HasForeignKey(receipt => receipt.ActorUserId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_receipts_actor_user_id_fkey");
+        modelBuilder.Entity<CustomerReceipt>()
+            .HasOne<PartnerCompany>()
+            .WithMany()
+            .HasForeignKey(receipt => receipt.CustomerCompanyId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_receipts_customer_company_id_fkey");
+        modelBuilder.Entity<CustomerReceipt>()
+            .HasOne<Contact>()
+            .WithMany()
+            .HasForeignKey(receipt => receipt.CustomerContactId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_receipts_customer_contact_id_fkey");
+        modelBuilder.Entity<ReceiptCorrection>()
+            .HasOne<UserAccount>()
+            .WithMany()
+            .HasForeignKey(correction => correction.ActorUserId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_receipt_corrections_actor_user_id_fkey");
+        modelBuilder.Entity<ReceiptCorrection>()
+            .HasOne<PartnerCompany>()
+            .WithMany()
+            .HasForeignKey(correction => correction.ReplacementCustomerCompanyId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_receipt_corrections_replacement_customer_company_id_fkey");
+        modelBuilder.Entity<ReceiptCorrection>()
+            .HasOne<Contact>()
+            .WithMany()
+            .HasForeignKey(correction => correction.ReplacementCustomerContactId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_receipt_corrections_replacement_customer_contact_id_fkey");
         modelBuilder.Entity<MoneyAccount>()
             .HasOne<Employee>()
             .WithMany()

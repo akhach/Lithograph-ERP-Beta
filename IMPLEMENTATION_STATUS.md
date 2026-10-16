@@ -1,8 +1,57 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 16 October 2026 (M4 design revision and Cash & Bank draft guard). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`.
+Last updated: 16 October 2026 (M4a unallocated customer receipts). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`.
 
 ## Current slice
+
+**M4a — receipt-aware account history, unallocated customer receipts, and corrections of those receipts. Not production-ready.** This does not complete M4. Allocations, order-payment controls, settlement activation, price reductions below allocations, cancelled-child finish changes, supplier payments, refunds, fees, employee settlements, and currency conversion are not implemented. The next checkpoint is M4b. It was not started.
+
+A receipt records money already received: one existing AMD cash or bank account, one company or personal-contact customer, one positive whole-AMD amount, and an explicit business date. A company contact is not the customer. An inactive customer may pay. One receipt creates one incoming movement. It does not change an agreed price, an obligation amount, a purchase, a cost, work status, or an account opening. The unapplied amount is the receipt amount. There is no second movement for it. The screen says Unapplied. It does not say Paid, Settled, or Completed.
+
+`finance.record_customer_receipts` is enforced. Catalog sync grants it to Director only, and it stays delegable. Recording, replay, and recovery also require `finance.view_accounts` and `finance.view_customer_money`. Transfer permission, account management, and price approval do not grant it. `finance.allocate_customer_receipts` is not in the catalog. Correcting a receipt requires an active Director plus both view permissions, rechecked on the command, replay, and recovery.
+
+Account-only readers see the amount, the date, and the label Customer receipt. They do not see the payer, the note, or a work link. Customer-money visibility does not reveal account names or balances. The same projection is used for the list, details, search, history, errors, and recovery.
+
+Effective history now includes receipts and receipt corrections. An unknown movement purpose throws. Account balances, totals, account history, ordinary-transfer validation, transfer-correction validation, and receipt validation use that walk. Opening amounts are still counted once. A transfer correction still follows the M3a order. Every affected balance, including the upper bound, is checked inside the transaction after the locks. There is no stored balance column.
+
+One receipt and its incoming movement commit together. Deferred checks reject a missing, duplicate, mismatched, or late movement. A receipt is not an internal transfer. A correction keeps the original and appends a link. A replacement is a new receipt. Only the current receipt can be corrected. A void ends the chain. A wrong customer is a void and a new receipt in the same command, not a refund and not a second real payment. The correction path rejects a non-zero allocation, so it cannot silently correct an allocated receipt when allocations arrive.
+
+Migration `20261016195214_AddUnallocatedCustomerReceipts` was reviewed and applied to `lithograph_beta_dev` only. It seeds nothing. Development users, accounts, and other data were not reset. `D:\Lithograph ERP` was not changed. The guarded test database received the same migration through the test host and was reset afterward.
+
+### Endpoints
+
+| Route | Authorization |
+|---|---|
+| `GET /api/finance/receipts` | `finance.view_accounts` or `finance.view_customer_money` |
+| `GET /api/finance/receipts/{receiptId}` | `finance.view_accounts` or `finance.view_customer_money` |
+| `GET /api/finance/receipts/customers` | `finance.view_customer_money` |
+| `POST /api/finance/receipts` | `finance.view_accounts`, `finance.view_customer_money`, and `finance.record_customer_receipts` |
+| `GET /api/finance/receipts/recoveries/{idempotencyKey}` | the same three permissions, for the original actor |
+| `POST /api/finance/receipt-corrections` | both view permissions; the service also requires an active Director |
+| `GET /api/finance/receipt-corrections/{correctionId}` | `finance.view_accounts` or `finance.view_customer_money` |
+| `GET /api/finance/receipt-corrections/recoveries/{idempotencyKey}` | both view permissions; the service also requires an active Director, for the original actor |
+
+### Checks
+
+- `dotnet test tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj -c Debug --nologo` — exit 0. 319 passed, 0 failed. This includes effective history, the unallocated-correction boundary, account rules, the movement-write boundary, lock order, reviewed write sources, and the cross-module foreign-key inventory. The first full run failed the foreign-key inventory because the new receipt relationships were missing from the expected list. The inventory now includes them. The near-ceiling integration fixture in `modules/finance.md` §17.8 was not run. 10,000 × 999,999,999,999 = 9,999,999,999,990,000, which is 9,999 below the ceiling. Ten maximum movements do not approach it.
+- `dotnet test tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj -c Debug --nologo --filter "FullyQualifiedName~AccountTests|FullyQualifiedName~TransferTests|FullyQualifiedName~TransferCorrectionTests|FullyQualifiedName~ReceiptTests|FullyQualifiedName~AccessAuthenticationTests"` — exit 0. 32 passed, 0 failed, 33 seconds. Receipt coverage includes one balance effect, an explicit unapplied amount, invalid money and dates, company and personal customers, a rejected representative, mixed transfer history, void and replacement, a historical zero breach, idempotency and recovery, permission omission, and the database shape checks. Obligations, prices, purchases, costs, and work completion stayed unchanged in that test.
+- Frontend, after the final list-refresh change: `npm run typecheck`, `npm run lint` (`eslint . --max-warnings 0`), `npm test`, and `npm run build`, from `frontend`. Exit 0. 36 files, 235 tests passed. The build chunk is `dist/assets/index-DuNdTtPT.js`, 1,046.91 kB, gzip 293.79 kB. The existing chunk-size warning remains.
+
+### Isolated browser session
+
+`http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only). Google Chrome used a new temporary profile. The debugger was bound to 127.0.0.1. Screenshots are in `frontend/evidence/m4a/`. Measurements are in `measurements.json`.
+
+The physical window, before emulation, was `window.innerWidth` 1904, `window.innerHeight` 985, `window.outerWidth` 1920, `window.outerHeight` 1080, device pixel ratio 1. The screenshots use device-metrics emulation in that session. Emulated 1366×768 PNGs are 1366×768. Emulated 1920×1080 PNGs are 1920×1080. After the override was cleared, the window returned to 1904×985.
+
+At the emulated 1366×768 viewport, a 250 AMD receipt from North Print into Desk cash, dated 2026-10-16, showed Unapplied 250 AMD. Desk cash moved from an opening of 1,000 AMD to 1,250 AMD. The AMD total was 1,250. A separate 80 AMD receipt from Ani Personal was voided. The original stayed readable, the effect was Voided, and the balance returned to 1,250 AMD. Searching for Ani offered Ani Personal and did not offer the company contact Office Ani. A dirty amount of 10 asked “Leave this draft? Unsaved edits will be discarded.” Stay kept 10. The amount field took focus. Four Tab presses then stayed on the business-date control. The record panel at 1366 shows a vertical scrollbar. The void-details panel fit: `scrollHeight` 510 and `clientHeight` 510. At 1920×1080 the void-details panel also fit: 843 and 843.
+
+A lost response was produced by dropping the browser’s view of a committed 15 AMD receipt. Record transfer, Record receipt, and Open were disabled, and the original amount stayed in the form. Check whether the receipt was recorded recovered that receipt. The AMD total became 1,265: Desk cash 1,265 and Desk bank 0. That check was repeated on the accounts tab at the emulated 1920×1080 viewport.
+
+An account-only user saw Customer receipt, the amount, the date, and Desk cash. Searching North Print returned no receipts. Searching Desk cash returned the rows without the payer or the note. The details omitted North Print, Ani Personal, and the note, and offered no correction. A clerk with record permission and both views, and without the Director role, saw North Print and the note, could open Record receipt, and was not offered Void or Replace. Those two checks were captured at both emulated sizes.
+
+The temporary Chrome window, Vite on port 5174, and the Testing API on port 5181 were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed after the browser session, 222 ms. `lithograph_beta_test` is setup-required with zero users. The development database was not reset. The development frontend on port 5173 was left running and returned 200. The Development API was restarted on `http://localhost:5180` after the migration, hosting environment Development. `/health/live` 200 and `/health/ready` 200.
+
+## M3a — correct one recorded immediate transfer
 
 **M3a — correct one recorded immediate transfer. Not production-ready.** This corrects a recording mistake in an immediate, fee-free AMD transfer. It does not complete M3. Fees, in-transit transfers, customer and supplier payments, employee settlements, opening corrections, and reconciliation are not implemented. A real return is still recorded with Record transfer on the date the money moved.
 
@@ -50,7 +99,7 @@ The temporary Chrome window, Vite on port 5174, and the Testing API on port 5181
 
 ## M4 preparation
 
-The design is approved and not implemented. No receipt command, migration, permission-catalog change, or development-data change. The mechanism is `modules/finance.md` §17. A-PRC-20, A-FIN-19…A-FIN-23, A-CMP-08, P-31, and P-59…P-65 are confirmed for the scopes named there. Q-33 is customer credit. The finish part of Q-10 is A-CMP-08. Charges, receivable write-down, and refund authorization stay open. Refund due is M6. The next implementation checkpoint is M4a: receipt-aware history and unallocated receipts, including the fail-closed unknown purpose. M3a remains the implemented finance slice.
+M4a, above, implements the unallocated receipt part of this design. The preparation text below is the revision that approved it. The mechanism is `modules/finance.md` §17. A-PRC-20, A-FIN-19…A-FIN-23, A-CMP-08, P-31, and P-59…P-65 are confirmed for the scopes named there. Q-33 is customer credit. The finish part of Q-10 is A-CMP-08. Charges, receivable write-down, and refund authorization stay open. Refund due is M6. M4a is the implemented checkpoint. M4b is next and was not started.
 
 Opening another transaction or choosing Record transfer now asks before it discards a dirty new-transfer draft or a dirty correction draft. Stay keeps the selected record and the fields. Leave performs the transition. A clean draft does not ask. While a save is unresolved, those controls are disabled so the original key stays mounted. Close, Cancel, and route leave still use the same sentence.
 

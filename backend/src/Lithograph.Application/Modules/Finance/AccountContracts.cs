@@ -80,15 +80,15 @@ public sealed record AccountListResponse(
 
 public sealed record AccountHistoryEntry(
     Guid Id,
-    Guid TransferId,
+    Guid? TransferId,
     string Direction,
     string Label,
     string Amount,
     string Currency,
     string BusinessOn,
     int PostingSequence,
-    Guid CounterpartyAccountId,
-    string CounterpartyAccountName,
+    Guid? CounterpartyAccountId,
+    string? CounterpartyAccountName,
     string BalanceAfter);
 
 public sealed record AccountHistoryResponse(

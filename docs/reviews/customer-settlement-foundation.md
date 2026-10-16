@@ -1,12 +1,12 @@
 # Customer receipts, allocations, and settlement
 
-Status: **design revised after review `9357e2d`**. The approved behavior is `modules/finance.md` §17. Nothing in that design is implemented. Sections 3–9 and 12–13 below are the proposal that was reviewed. Where they conflict with §17, §17 wins. Dispositions are §15.
+Status: **design revised after review `9357e2d`**. The approved behavior is `modules/finance.md` §17. M4a is implemented. Allocations, order-payment controls, and settlement activation are not. Sections 3–9 and 12–13 below are the proposal that was reviewed. Where they conflict with §17, §17 wins. Dispositions are §15.
 
 Review history: this packet was written at `e9bf934` and reviewed at `9357e2d`. Q-33, the finish part of Q-10, and P-31 are now decided. The rest of Q-10 stays open.
 
 ## 1. Implemented baseline
 
-M3a is the current finance slice. It corrects one recorded immediate transfer. It does not complete M3 and it does not record a receipt.
+M4a is the current finance slice. M3a corrects one recorded immediate transfer and does not complete M3. The table below is the baseline the review inspected.
 
 | Fact | Path |
 |---|---|

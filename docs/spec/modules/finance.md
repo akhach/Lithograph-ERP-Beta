@@ -1,6 +1,6 @@
 # Cash & Bank — accounts and opening amounts (M1a)
 
-Status: **M1a, immediate transfers, and M3a transfer-record correction implemented**, revision 1.7 — 16 October 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. P-50, P-51, P-52, P-53, and P-54 are confirmed. P-55, P-56, P-57, and P-58 are approved for immediate-transfer corrections only. Q-49 and Q-50 are resolved. P-48 is not approved. `finance.post_account_movements` is not in the catalog. Fees, in-transit transfers, customer and supplier payments, employee settlements, opening corrections, and reconciliation are not implemented. M3a does not complete M3. §17 records the approved M4 design and is not implemented. A-PRC-20, A-FIN-19…A-FIN-23, A-CMP-08, and P-31 are approved for the scopes named there. The customer-receipt permission codes are not in the catalog. Q-20, Q-25, and Q-32 stay open except for the portions named in the approvals. The rest of Q-10 stays open. B2, including A-CAL-24, is unchanged.
+Status: **M1a, immediate transfers, M3a transfer-record correction, and M4a unallocated customer receipts implemented**, revision 1.8 — 16 October 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. P-50, P-51, P-52, P-53, and P-54 are confirmed. P-55, P-56, P-57, and P-58 are approved for immediate-transfer corrections only. Q-49 and Q-50 are resolved. P-48 is not approved. `finance.post_account_movements` is not in the catalog. `finance.record_customer_receipts` is in the catalog and catalog sync grants it to Director only. `finance.allocate_customer_receipts` is not in the catalog. Fees, in-transit transfers, supplier payments, refunds, employee settlements, opening corrections, and reconciliation are not implemented. M3a does not complete M3. M4a (§17) records an unallocated customer receipt and can correct that receipt. Allocations, order-payment controls, and settlement activation are not implemented. A-PRC-20, A-FIN-19…A-FIN-23, A-CMP-08, and P-31 are approved for the scopes named there. Q-20, Q-25, and Q-32 stay open except for the portions named in the approvals. The rest of Q-10 stays open. B2, including A-CAL-24, is unchanged.
 
 Approved rules cited here keep their homes in the register: A-GEN-07, A-FIN-01…08, A-ACC-08, A-ACC-09, A-PRC-07, A-PRC-12, P-44, P-45, P-46, and P-47. This file is the mechanism.
 
@@ -12,7 +12,7 @@ An opening amount is a fact on the account. It is not a movement and it is not r
 
 An immediate transfer records money that has already moved. It does not start a bank transfer (A-GEN-07). It does not allocate to a receivable or a payable, and it does not change an agreed price, a purchase, an allocation, or order completion.
 
-The immediate-transfer checkpoint is implemented (§15). It is the movement foundation plus one fee-free transfer that leaves and arrives on the same business date. It is not all of M2: fees and in-transit handling stay deferred. M1a by itself did not satisfy that foundation. M3a (§16) corrects an already recorded immediate transfer. It does not complete M3. Customer payments stay M4. Supplier payments and Paid now stay M5. Employee settlements stay M7 and M8. Counted balances stay M9. Named funding, loan, and equipment purposes stay M10.
+The immediate-transfer checkpoint is implemented (§15). It is the movement foundation plus one fee-free transfer that leaves and arrives on the same business date. It is not all of M2: fees and in-transit handling stay deferred. M1a by itself did not satisfy that foundation. M3a (§16) corrects an already recorded immediate transfer. It does not complete M3. M4a (§17) records an unallocated customer receipt and corrects that receipt. Allocations and settlement stay later M4 checkpoints. Supplier payments and Paid now stay M5. Employee settlements stay M7 and M8. Counted balances stay M9. Named funding, loan, and equipment purposes stay M10.
 
 ## 2. Sequence
 
@@ -21,6 +21,7 @@ The immediate-transfer checkpoint is implemented (§15). It is the movement foun
 | **M1a** | Implemented. Creates a cash or bank account and stores one opening amount and opening date. | Settlements, opening corrections, retirement. |
 | **Immediate transfers** | Implemented. One internal writer, one immediate fee-free transfer, transaction history, and account history (§15). | Fees, in-transit transfers, and a public generic incoming or outgoing endpoint. |
 | **M3a** | Implemented in §16. Void or replace one already recorded immediate fee-free AMD transfer. This is not all of M3. | Opening corrections, fees, in-transit transfers, payments, employee settlements, reconciliation, and corrections of other movement kinds. |
+| **M4a** | Implemented in §17. Receipt-aware balances and history, one unallocated customer receipt, and correction of that receipt from Cash & Bank. | Allocations, order-payment controls, settlement activation, supplier payments, refunds, fees, and employee settlements. |
 | **M1b** | A public single-movement post. | Not authorized. P-48 is not approved. M1a does not implement it. |
 
 ## 3. Amounts and currency
@@ -290,9 +291,9 @@ There is no refund, fee, in-transit, opening-correction, or reconciliation contr
 10. A fee-free void or replacement leaves the sum of AMD balances unchanged.
 11. Obligations, purchases, allocations, agreed prices, costs, and work completion stay unchanged.
 
-## 17. Customer receipts — approved design, not implemented
+## 17. Customer receipts — M4a implemented
 
-The M4 preparation task approved the decisions below. It did not implement them, add permission codes, or create a migration. The mechanism lives here. Refund due, outgoing refunds, supplier payments, fees, in-transit transfers, salaries, employee settlements, and foreign currency stay out.
+M4a implements receipt-aware effective history, an unallocated customer receipt, and correction of that receipt from Cash & Bank. Migration `20261016195214_AddUnallocatedCustomerReceipts`. Every M4a receipt stays unapplied. There is no allocation table, no order-payment route, and the settlement reader still returns `unavailable`. `finance.record_customer_receipts` is enforced and catalog sync grants it to Director only. `finance.allocate_customer_receipts` is not in the catalog. Refund due, outgoing refunds, supplier payments, fees, in-transit transfers, salaries, employee settlements, and foreign currency stay out.
 
 A receipt records money already received. It is one incoming movement on one existing AMD cash or bank account, through a new `AccountMovementWriter` method and purpose `customer_receipt`. It is not an internal transfer. Allocation writes no movement. One receipt is one row from Cash & Bank or from the order or project (A-FIN-02). A receipt does not change an agreed price or a cost (A-FIN-03).
 
@@ -308,11 +309,11 @@ A receipt records money already received. It is one incoming movement on one exi
 | A-FIN-22 | The order or project screen posts the receipt and its first allocations in one command. The same key recovers both. An inactive customer may still pay and may still be allocated. A receivable marked cancellation pending accepts no new allocation; the receipt can stay unapplied. |
 | A-FIN-23 | A wrong customer is corrected by one void-and-replace. Old allocations are released. The replacement receipt is unallocated. The command rejects if the unwind is unsafe. It does not post a refund or a second real receipt. If the correction would make finished work outstanding, the user must confirm. The finished mark stays. The derived status becomes Awaiting payment. Production is not reopened. |
 
-The codes are not in `PermissionCatalog` yet.
+`finance.record_customer_receipts` is in `PermissionCatalog`. `finance.allocate_customer_receipts` is not.
 
 ### 17.2 Effective history
 
-`EffectiveHistory.ForAccount` currently keeps a movement only when it resolves to a transfer (`EffectiveHistory.cs`). A receipt would not change the balance. M4a changes that walk before any receipt is saved.
+`EffectiveHistory.ForAccount` includes effective receipts and receipt corrections (`EffectiveHistory.cs`). A receipt increases the account balance once. An unknown movement purpose throws.
 
 - A `customer_receipt` movement is an economic incoming. It has no counterparty account. The history line does not invent one.
 - A receipt-correction offset is not economic. A superseded receipt movement is not economic.
@@ -405,7 +406,7 @@ The domain walks in `EffectiveHistoryTests` stay. One later opt-in integration t
 
 Each checkpoint can stop. No route appears before the invariants it depends on.
 
-1. **M4a.** Receipt-aware history, including the fail-closed unknown purpose, and unallocated receipt recording and correction from Cash & Bank. A customer correction with nothing allocated is the void-and-replace. Settlement stays `unavailable`. There is no allocation and no order-payment route.
+1. **M4a.** Implemented. Receipt-aware history, including the fail-closed unknown purpose, and unallocated receipt recording and correction from Cash & Bank. A customer correction with nothing allocated is the void-and-replace. Settlement stays `unavailable`. There is no allocation and no order-payment route.
 2. **M4b.** Allocation tables, the obligation customer backfill, the row-locking triggers, and the price-reduction rejection, in one migration. The receipt-plus-first-allocation command and the order and project screen. Correction of an allocated receipt, including the completion confirmation. New allocations to a cancellation-pending receivable are rejected. The reader still returns `unavailable`.
 3. **M4c.** Per-record settlement at every site in §17.7, and the cancelled-child finish rule. Not a swap of the parameterless reader.
 4. **M4d.** The customer-credit price command replaces the M4b rejection. Refund due is not part of it.

@@ -74,13 +74,15 @@ public static class PermissionCatalog
         true,
         "Allocate a purchase's actual cost to an order, a project, or company overhead. This does not record a purchase, confirm tax, change a payable, or record a payment.");
 
+    public const string ViewCustomerMoneyCode = "finance.view_customer_money";
+
     public static readonly PermissionDefinition ViewCustomerMoney = new(
-        "finance.view_customer_money",
+        ViewCustomerMoneyCode,
         "View customer money",
         "finance",
         "customer_money",
-        false,
-        "Not used by a screen yet.");
+        true,
+        "See who paid, receipt notes, and that a receipt is unapplied. This does not show account names or balances, and it does not record a receipt.");
 
     public const string ViewAccountsCode = "finance.view_accounts";
 
@@ -90,7 +92,7 @@ public static class PermissionCatalog
         "finance",
         "account_money",
         true,
-        "See cash and bank accounts, their opening amounts, their balances, and their transfer history. This does not create an account or record a transfer.");
+        "See cash and bank accounts, their opening amounts, their balances, and their movement history. A customer receipt is shown as Customer receipt, without the payer. This does not create an account or record a receipt.");
 
     public const string ManageAccountsCode = "finance.manage_accounts";
 
@@ -110,7 +112,17 @@ public static class PermissionCatalog
         "finance",
         null,
         true,
-        "Record an immediate fee-free transfer between two cash or bank accounts. This does not create an account, record a fee, post a customer or supplier payment, or correct a posted transfer.");
+        "Record an immediate fee-free transfer between two cash or bank accounts. This does not create an account, record a fee, record a customer receipt, or correct a posted transfer.");
+
+    public const string RecordCustomerReceiptsCode = "finance.record_customer_receipts";
+
+    public static readonly PermissionDefinition RecordCustomerReceipts = new(
+        RecordCustomerReceiptsCode,
+        "Record customer receipts",
+        "finance",
+        null,
+        true,
+        "Record money already received from a customer into a cash or bank account. The receipt stays unapplied. This does not allocate it, settle work, transfer between accounts, or correct a receipt.");
 
     public static readonly PermissionDefinition ViewEmployeeMoney = new(
         "finance.view_employee_money",
@@ -395,6 +407,7 @@ public static class PermissionCatalog
         ViewAccounts,
         ManageAccounts,
         TransferBetweenAccounts,
+        RecordCustomerReceipts,
         ViewEmployeeMoney,
         UseCalculator,
         DesignTemplates,

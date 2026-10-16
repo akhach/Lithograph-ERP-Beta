@@ -160,14 +160,18 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
             table.HasTrigger("finance_movements_seal");
             table.HasTrigger("finance_movements_correction_shape_ck");
             table.HasCheckConstraint("finance_movements_direction_ck", "direction IN ('in', 'out')");
+            table.HasTrigger("finance_movements_receipt_shape_ck");
+            table.HasTrigger("finance_movements_receipt_correction_shape_ck");
             table.HasCheckConstraint(
                 "finance_movements_purpose_ck",
-                "purpose IN ('internal_transfer', 'transfer_correction')");
+                "purpose IN ('internal_transfer', 'transfer_correction', 'customer_receipt', 'receipt_correction')");
             table.HasCheckConstraint(
                 "finance_movements_parent_ck",
                 """
-                (transfer_id IS NOT NULL AND correction_id IS NULL AND purpose = 'internal_transfer' AND leg_role IS NULL)
-                OR (correction_id IS NOT NULL AND transfer_id IS NULL AND purpose = 'transfer_correction' AND leg_role IN ('offset_source', 'offset_destination', 'replacement_source', 'replacement_destination'))
+                (transfer_id IS NOT NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND purpose = 'internal_transfer' AND leg_role IS NULL)
+                OR (correction_id IS NOT NULL AND transfer_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND purpose = 'transfer_correction' AND leg_role IN ('offset_source', 'offset_destination', 'replacement_source', 'replacement_destination'))
+                OR (receipt_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_correction_id IS NULL AND purpose = 'customer_receipt' AND leg_role IS NULL AND direction = 'in')
+                OR (receipt_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND purpose = 'receipt_correction' AND leg_role = 'offset' AND direction = 'out')
                 """);
             table.HasCheckConstraint("finance_movements_currency_ck", "currency = 'AMD'");
             table.HasCheckConstraint(
@@ -180,6 +184,8 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
         entity.Property(movement => movement.AccountId).HasColumnName("account_id");
         entity.Property(movement => movement.TransferId).HasColumnName("transfer_id");
         entity.Property(movement => movement.CorrectionId).HasColumnName("correction_id");
+        entity.Property(movement => movement.ReceiptId).HasColumnName("receipt_id");
+        entity.Property(movement => movement.ReceiptCorrectionId).HasColumnName("receipt_correction_id");
         entity.Property(movement => movement.LegRole).HasColumnName("leg_role").HasMaxLength(40);
         entity.Property(movement => movement.Direction).HasColumnName("direction").HasMaxLength(3).IsRequired();
         entity.Property(movement => movement.Purpose).HasColumnName("purpose").HasMaxLength(40).IsRequired();
@@ -199,6 +205,14 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
             .IsUnique()
             .HasFilter("correction_id IS NOT NULL")
             .HasDatabaseName("finance_movements_correction_role_uq");
+        entity.HasIndex(movement => movement.ReceiptId)
+            .IsUnique()
+            .HasFilter("receipt_id IS NOT NULL")
+            .HasDatabaseName("finance_movements_receipt_uq");
+        entity.HasIndex(movement => movement.ReceiptCorrectionId)
+            .IsUnique()
+            .HasFilter("receipt_correction_id IS NOT NULL")
+            .HasDatabaseName("finance_movements_receipt_correction_uq");
         entity.HasIndex(movement => new { movement.AccountId, movement.BusinessOn, movement.PostingSequence })
             .HasDatabaseName("finance_movements_account_date_seq_idx");
         entity.HasOne<MoneyAccount>()
@@ -216,6 +230,126 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
             .HasForeignKey(movement => movement.CorrectionId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("finance_movements_correction_id_fkey");
+        entity.HasOne<CustomerReceipt>()
+            .WithMany()
+            .HasForeignKey(movement => movement.ReceiptId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_movements_receipt_id_fkey");
+        entity.HasOne<ReceiptCorrection>()
+            .WithMany()
+            .HasForeignKey(movement => movement.ReceiptCorrectionId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_movements_receipt_correction_id_fkey");
+    }
+}
+
+public sealed class CustomerReceiptConfiguration : IEntityTypeConfiguration<CustomerReceipt>
+{
+    public void Configure(EntityTypeBuilder<CustomerReceipt> entity)
+    {
+        entity.ToTable("receipts", LithographSchema.Finance, table =>
+        {
+            table.HasTrigger("finance_receipts_seal");
+            table.HasTrigger("finance_receipts_shape_ck");
+            table.HasCheckConstraint(
+                "finance_receipts_customer_ck",
+                "(customer_company_id IS NOT NULL AND customer_contact_id IS NULL) OR (customer_company_id IS NULL AND customer_contact_id IS NOT NULL)");
+            table.HasCheckConstraint("finance_receipts_currency_ck", "currency = 'AMD'");
+            table.HasCheckConstraint(
+                "finance_receipts_amount_ck",
+                "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
+            table.HasCheckConstraint("finance_receipts_note_ck", "note IS NULL OR char_length(note) BETWEEN 1 AND 500");
+            table.HasCheckConstraint(
+                "finance_receipts_declaration_ck",
+                "declaration = 'The money was received into this account on this date.'");
+        });
+        entity.HasKey(receipt => receipt.Id);
+        entity.Property(receipt => receipt.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(receipt => receipt.AccountId).HasColumnName("account_id");
+        entity.Property(receipt => receipt.CustomerCompanyId).HasColumnName("customer_company_id");
+        entity.Property(receipt => receipt.CustomerContactId).HasColumnName("customer_contact_id");
+        entity.Property(receipt => receipt.Amount).HasColumnName("amount").HasColumnType("numeric(18,2)");
+        entity.Property(receipt => receipt.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
+        entity.Property(receipt => receipt.BusinessOn).HasColumnName("business_on").HasColumnType("date");
+        entity.Property(receipt => receipt.Note).HasColumnName("note").HasMaxLength(ReceiptRules.NoteMax);
+        entity.Property(receipt => receipt.Declaration).HasColumnName("declaration").HasMaxLength(80).IsRequired();
+        entity.Property(receipt => receipt.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(receipt => receipt.IdempotencyKey).HasColumnName("idempotency_key");
+        entity.Property(receipt => receipt.RecordedAt).HasColumnName("recorded_at");
+        entity.HasIndex(receipt => new { receipt.ActorUserId, receipt.IdempotencyKey })
+            .IsUnique()
+            .HasDatabaseName("finance_receipts_actor_key_uq");
+        entity.HasIndex(receipt => new { receipt.BusinessOn, receipt.Id })
+            .HasDatabaseName("finance_receipts_business_id_idx");
+        entity.HasOne<MoneyAccount>()
+            .WithMany()
+            .HasForeignKey(receipt => receipt.AccountId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_receipts_account_id_fkey");
+    }
+}
+
+public sealed class ReceiptCorrectionConfiguration : IEntityTypeConfiguration<ReceiptCorrection>
+{
+    public void Configure(EntityTypeBuilder<ReceiptCorrection> entity)
+    {
+        entity.ToTable("receipt_corrections", LithographSchema.Finance, table =>
+        {
+            table.HasTrigger("finance_receipt_corrections_seal");
+            table.HasTrigger("finance_receipt_corrections_shape_ck");
+            table.HasCheckConstraint("finance_receipt_corrections_action_ck", "action IN ('void', 'replace')");
+            table.HasCheckConstraint("finance_receipt_corrections_reason_ck", "char_length(reason) BETWEEN 1 AND 500");
+            table.HasCheckConstraint(
+                "finance_receipt_corrections_declaration_ck",
+                "declaration = 'This corrects a recording mistake. It does not mean the money moved again.'");
+            table.HasCheckConstraint(
+                "finance_receipt_corrections_replacement_ck",
+                """
+                (action = 'void' AND replacement_receipt_id IS NULL AND replacement_account_id IS NULL AND replacement_customer_company_id IS NULL AND replacement_customer_contact_id IS NULL AND replacement_amount IS NULL AND replacement_business_on IS NULL AND replacement_note IS NULL)
+                OR (action = 'replace' AND replacement_receipt_id IS NOT NULL AND replacement_account_id IS NOT NULL AND replacement_amount = trunc(replacement_amount) AND replacement_amount BETWEEN 1 AND 999999999999 AND replacement_business_on IS NOT NULL AND ((replacement_customer_company_id IS NOT NULL AND replacement_customer_contact_id IS NULL) OR (replacement_customer_company_id IS NULL AND replacement_customer_contact_id IS NOT NULL)) AND (replacement_note IS NULL OR char_length(replacement_note) BETWEEN 1 AND 500))
+                """);
+        });
+        entity.HasKey(correction => correction.Id);
+        entity.Property(correction => correction.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(correction => correction.TargetReceiptId).HasColumnName("target_receipt_id");
+        entity.Property(correction => correction.Action).HasColumnName("action").HasMaxLength(16).IsRequired();
+        entity.Property(correction => correction.Reason).HasColumnName("reason").HasMaxLength(CorrectionRules.ReasonMax).IsRequired();
+        entity.Property(correction => correction.Declaration).HasColumnName("declaration").HasMaxLength(160).IsRequired();
+        entity.Property(correction => correction.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(correction => correction.IdempotencyKey).HasColumnName("idempotency_key");
+        entity.Property(correction => correction.RecordedAt).HasColumnName("recorded_at");
+        entity.Property(correction => correction.ReplacementReceiptId).HasColumnName("replacement_receipt_id");
+        entity.Property(correction => correction.ReplacementAccountId).HasColumnName("replacement_account_id");
+        entity.Property(correction => correction.ReplacementCustomerCompanyId).HasColumnName("replacement_customer_company_id");
+        entity.Property(correction => correction.ReplacementCustomerContactId).HasColumnName("replacement_customer_contact_id");
+        entity.Property(correction => correction.ReplacementAmount).HasColumnName("replacement_amount").HasColumnType("numeric(18,2)");
+        entity.Property(correction => correction.ReplacementBusinessOn).HasColumnName("replacement_business_on").HasColumnType("date");
+        entity.Property(correction => correction.ReplacementNote).HasColumnName("replacement_note").HasMaxLength(ReceiptRules.NoteMax);
+        entity.HasIndex(correction => new { correction.ActorUserId, correction.IdempotencyKey })
+            .IsUnique()
+            .HasDatabaseName("finance_receipt_corrections_actor_key_uq");
+        entity.HasIndex(correction => correction.TargetReceiptId)
+            .IsUnique()
+            .HasDatabaseName("finance_receipt_corrections_target_receipt_uq");
+        entity.HasIndex(correction => correction.ReplacementReceiptId)
+            .IsUnique()
+            .HasFilter("replacement_receipt_id IS NOT NULL")
+            .HasDatabaseName("finance_receipt_corrections_replacement_receipt_uq");
+        entity.HasOne<CustomerReceipt>()
+            .WithMany()
+            .HasForeignKey(correction => correction.TargetReceiptId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_receipt_corrections_target_receipt_id_fkey");
+        entity.HasOne<CustomerReceipt>()
+            .WithMany()
+            .HasForeignKey(correction => correction.ReplacementReceiptId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_receipt_corrections_replacement_receipt_id_fkey");
+        entity.HasOne<MoneyAccount>()
+            .WithMany()
+            .HasForeignKey(correction => correction.ReplacementAccountId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_receipt_corrections_replacement_account_id_fkey");
     }
 }
 

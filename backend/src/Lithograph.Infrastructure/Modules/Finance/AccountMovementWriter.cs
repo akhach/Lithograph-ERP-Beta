@@ -24,6 +24,8 @@ public static class AccountMovementWriter
             AccountId = accountId,
             TransferId = transferId,
             CorrectionId = null,
+            ReceiptId = null,
+            ReceiptCorrectionId = null,
             LegRole = null,
             Direction = direction,
             Purpose = TransferRules.Purpose,
@@ -57,9 +59,77 @@ public static class AccountMovementWriter
             AccountId = accountId,
             TransferId = null,
             CorrectionId = correctionId,
+            ReceiptId = null,
+            ReceiptCorrectionId = null,
             LegRole = legRole,
             Direction = direction,
             Purpose = CorrectionRules.Purpose,
+            Amount = amount,
+            Currency = currency,
+            BusinessOn = businessOn,
+            PostingSequence = postingSequence,
+            ActorUserId = actorUserId,
+            RecordedAt = recordedAt,
+        };
+        db.Movements.Add(movement);
+        return movement;
+    }
+
+    public static AccountMovement AddReceipt(
+        LithographDbContext db,
+        Guid accountId,
+        Guid receiptId,
+        decimal amount,
+        string currency,
+        DateOnly businessOn,
+        int postingSequence,
+        Guid actorUserId,
+        DateTimeOffset recordedAt)
+    {
+        var movement = new AccountMovement
+        {
+            Id = Guid.CreateVersion7(),
+            AccountId = accountId,
+            TransferId = null,
+            CorrectionId = null,
+            ReceiptId = receiptId,
+            ReceiptCorrectionId = null,
+            LegRole = null,
+            Direction = AccountMovementDirection.In,
+            Purpose = ReceiptRules.Purpose,
+            Amount = amount,
+            Currency = currency,
+            BusinessOn = businessOn,
+            PostingSequence = postingSequence,
+            ActorUserId = actorUserId,
+            RecordedAt = recordedAt,
+        };
+        db.Movements.Add(movement);
+        return movement;
+    }
+
+    public static AccountMovement AddReceiptOffset(
+        LithographDbContext db,
+        Guid accountId,
+        Guid receiptCorrectionId,
+        decimal amount,
+        string currency,
+        DateOnly businessOn,
+        int postingSequence,
+        Guid actorUserId,
+        DateTimeOffset recordedAt)
+    {
+        var movement = new AccountMovement
+        {
+            Id = Guid.CreateVersion7(),
+            AccountId = accountId,
+            TransferId = null,
+            CorrectionId = null,
+            ReceiptId = null,
+            ReceiptCorrectionId = receiptCorrectionId,
+            LegRole = ReceiptCorrectionRules.Offset,
+            Direction = AccountMovementDirection.Out,
+            Purpose = ReceiptCorrectionRules.Purpose,
             Amount = amount,
             Currency = currency,
             BusinessOn = businessOn,

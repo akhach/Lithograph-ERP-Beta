@@ -28,6 +28,7 @@ import {
   type AccountsClient,
 } from './accountClient';
 import { CashBankTransfers } from './CashBankTransfers';
+import { receiptsClient, recordCustomerReceiptsPermission, viewCustomerMoneyPermission, type ReceiptsClient } from './receiptClient';
 import { correctionsClient, type CorrectionsClient } from './correctionClient';
 import { transferBetweenAccountsPermission, transfersClient, type TransfersClient } from './transferClient';
 import {
@@ -49,6 +50,7 @@ type CashBankPageProps = {
   client?: AccountsClient;
   transferClient?: TransfersClient;
   correctionClient?: CorrectionsClient;
+  receiptClient?: ReceiptsClient;
   loadEmployees?: () => Promise<Employee[]>;
 };
 
@@ -61,12 +63,16 @@ export function CashBankPage({
   client = accountsClient,
   transferClient = transfersClient,
   correctionClient = correctionsClient,
+  receiptClient = receiptsClient,
   loadEmployees = loadAllEmployees,
 }: CashBankPageProps) {
   const canView = user.permissions.includes(viewAccountsPermission);
+  const canSeeCustomerMoney = user.permissions.includes(viewCustomerMoneyPermission);
   const canManage = canView && user.permissions.includes(manageAccountsPermission);
   const canTransfer = canView && user.permissions.includes(transferBetweenAccountsPermission);
+  const canRecordReceipt = canView && canSeeCustomerMoney && user.permissions.includes(recordCustomerReceiptsPermission);
   const canCorrect = canView && user.roles.includes('Director');
+  const canCorrectReceipt = canCorrect && canSeeCustomerMoney;
   const canNameEmployee = user.permissions.includes(viewEmployeesPermission);
   const [section, setSection] = useState<'accounts' | 'transactions'>('accounts');
   const [historyVersion, setHistoryVersion] = useState(0);
@@ -143,7 +149,7 @@ export function CashBankPage({
         <Tab value="employees" label="Employees" disabled />
       </Tabs>
       <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary', flexShrink: 0 }}>
-        Employee settlements, payments, and fees are not available. A Director can correct an incorrect transfer record. That does not move money again.
+        Supplier payments, refunds, fees, and employee settlements are not available. A customer receipt stays unapplied. A Director can correct an incorrect transfer or an unallocated receipt. That does not move money again.
       </Typography>
       {!canView ? <EmptyState title="You do not have permission to view accounts." /> : null}
       {canView ? (
@@ -211,9 +217,13 @@ export function CashBankPage({
           <CashBankTransfers
             canTransfer={canTransfer}
             canCorrect={canCorrect}
+            canRecordReceipt={canRecordReceipt}
+            canCorrectReceipt={canCorrectReceipt}
+            canSeeCustomerMoney={canSeeCustomerMoney}
             accountClient={client}
             transferClient={transferClient}
             correctionClient={correctionClient}
+            receiptClient={receiptClient}
             onRecorded={() => {
               setHistoryVersion((version) => version + 1);
               void load(search);
@@ -286,7 +296,7 @@ function AccountDetails({
         {history && history.entries.length === 0 ? <Typography sx={{ fontSize: tokens.size.body }}>No posted movements.</Typography> : null}
         {history?.entries.map((entry) => (
           <Typography key={entry.id} sx={{ fontSize: tokens.size.body }}>
-            {entry.businessOn} · {entry.label} · {formatStoredDecimal(entry.amount)} {entry.currency} · {entry.counterpartyAccountName} · sequence {entry.postingSequence} · balance {formatStoredDecimal(entry.balanceAfter)} AMD
+            {entry.businessOn} · {entry.label} · {formatStoredDecimal(entry.amount)} {entry.currency}{entry.counterpartyAccountName ? ` · ${entry.counterpartyAccountName}` : ''} · sequence {entry.postingSequence} · balance {formatStoredDecimal(entry.balanceAfter)} AMD
           </Typography>
         ))}
         {history && history.totalCount > history.entries.length ? (

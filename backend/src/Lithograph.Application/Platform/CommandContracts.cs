@@ -196,7 +196,9 @@ public static class FinanceEntityOrder
 {
     public const int Account = 1;
 
-    public const int Obligation = 2;
+    public const int Receipt = 2;
+
+    public const int Obligation = 3;
 }
 
 /// <summary>
@@ -216,6 +218,8 @@ public static class AdvisoryLockKeys
     public const int FinanceAccount = 2_000_001;
 
     public const int FinanceObligation = 2_000_002;
+
+    public const int FinanceReceipt = 2_000_003;
 
     public const int PurchasingPurchase = 1_900_003;
 
@@ -323,6 +327,12 @@ public static class FinanceAdvisoryLocks
         }
 
         return locks;
+    }
+
+    public static AdvisoryLock Receipt(Guid receiptId)
+    {
+        var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.FinanceReceipt, receiptId);
+        return new AdvisoryLock(ModuleRank.Finance, FinanceEntityOrder.Receipt, keys.Key1, keys.Key2);
     }
 
     public static AdvisoryLock Receivable(Guid orderId)

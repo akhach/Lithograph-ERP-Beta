@@ -180,6 +180,178 @@ public sealed class EffectiveHistoryTests
             EffectiveHistory.ForAccount(Account, [Leg(transfer, Account, "in", 1m, October2, 1)], Transfers(transfer), corrections));
     }
 
+    [Fact]
+    public void UnknownPurpose_FailsClosed()
+    {
+        var movement = new LedgerMovement(
+            Guid.CreateVersion7(),
+            Account,
+            null,
+            null,
+            "in",
+            "fee",
+            null,
+            10m,
+            October2,
+            1);
+
+        Assert.Throws<InvalidOperationException>(() => EffectiveHistory.ForAccount(Account, [movement], [], []));
+    }
+
+    [Fact]
+    public void Receipt_IncreasesTheBalanceOnce_AndAVoidRemovesIt()
+    {
+        var receipt = Guid.CreateVersion7();
+        var correction = Guid.CreateVersion7();
+        var movement = ReceiptMovement(receipt, Account, 250m, October2, 1);
+        var open = EffectiveHistory.ForAccount(Account, [movement], [], [], [new LedgerReceipt(receipt, Account, 250m, October2)], []);
+        Assert.Equal(250m, EffectiveHistory.SignedTotal(open));
+        Assert.Equal(350m, EffectiveHistory.WithBalances(100m, open).Single().BalanceAfter);
+
+        var voided = EffectiveHistory.ForAccount(
+            Account,
+            [movement, ReceiptOffset(correction, Account, 250m, October2, 2)],
+            [],
+            [],
+            [new LedgerReceipt(receipt, Account, 250m, October2)],
+            [new LedgerReceiptCorrection(correction, receipt, CorrectionRules.Void, null)]);
+        Assert.Empty(voided);
+        Assert.Equal(100m, EffectiveHistory.WithBalances(100m, voided).Count == 0 ? 100m : -1m);
+    }
+
+    [Fact]
+    public void ReceiptReplacement_KeepsTheSameDateSequence_AndDoesNotReviveAnAncestor()
+    {
+        var original = Guid.CreateVersion7();
+        var first = Guid.CreateVersion7();
+        var replacement = Guid.CreateVersion7();
+        var second = Guid.CreateVersion7();
+        var later = Guid.CreateVersion7();
+        var movements = new List<LedgerMovement>
+        {
+            ReceiptMovement(original, Account, 500m, October2, 1),
+            ReceiptOffset(first, Account, 500m, October2, 2),
+            ReceiptMovement(replacement, Account, 200m, October2, 3),
+            ReceiptOffset(second, Account, 200m, October2, 4),
+            ReceiptMovement(later, Account, 80m, October10, 5),
+        };
+        var receipts = new[]
+        {
+            new LedgerReceipt(original, Account, 500m, October2),
+            new LedgerReceipt(replacement, Account, 200m, October2),
+            new LedgerReceipt(later, Account, 80m, October10),
+        };
+        var corrections = new[]
+        {
+            new LedgerReceiptCorrection(first, original, CorrectionRules.Replace, replacement),
+            new LedgerReceiptCorrection(second, replacement, CorrectionRules.Replace, later),
+        };
+
+        var sameDate = EffectiveHistory.ForAccount(
+            Account,
+            movements.Take(3).ToArray(),
+            [],
+            [],
+            receipts.Take(2).ToArray(),
+            corrections.Take(1).ToArray());
+        Assert.Equal(200m, sameDate.Single().Amount);
+        Assert.Equal(1, sameDate.Single().EconomicSequence);
+
+        var entries = EffectiveHistory.ForAccount(Account, movements, [], [], receipts, corrections);
+        Assert.Equal(original, entries.Single().RootId);
+        Assert.Equal(80m, entries.Single().Amount);
+        Assert.Equal(5, entries.Single().EconomicSequence);
+        Assert.Equal(80m, EffectiveHistory.SignedTotal(entries));
+
+        var voided = corrections.Append(new LedgerReceiptCorrection(Guid.CreateVersion7(), later, CorrectionRules.Void, null)).ToArray();
+        Assert.Empty(EffectiveHistory.ForAccount(
+            Account,
+            movements.Append(ReceiptOffset(voided[^1].Id, Account, 80m, October10, 6)).ToArray(),
+            [],
+            [],
+            receipts,
+            voided));
+        Assert.Throws<InvalidOperationException>(() => EffectiveHistory.ForAccount(
+            Account,
+            movements,
+            [],
+            [],
+            receipts,
+            corrections.Append(new LedgerReceiptCorrection(Guid.CreateVersion7(), original, CorrectionRules.Replace, Guid.CreateVersion7())).ToArray()));
+    }
+
+    [Fact]
+    public void ReceiptOnAnotherAccountOrDate_UsesItsOwnPostingSequence()
+    {
+        var original = Guid.CreateVersion7();
+        var correction = Guid.CreateVersion7();
+        var replacement = Guid.CreateVersion7();
+        var movements = new[]
+        {
+            ReceiptMovement(original, Account, 40m, October2, 1),
+            ReceiptOffset(correction, Account, 40m, October2, 2),
+            ReceiptMovement(replacement, Other, 40m, October3, 1),
+        };
+        var entries = EffectiveHistory.ForAccount(
+            Other,
+            movements,
+            [],
+            [],
+            [
+                new LedgerReceipt(original, Account, 40m, October2),
+                new LedgerReceipt(replacement, Other, 40m, October3),
+            ],
+            [new LedgerReceiptCorrection(correction, original, CorrectionRules.Replace, replacement)]);
+
+        Assert.Equal(1, entries.Single().EconomicSequence);
+        Assert.Equal(October3, entries.Single().BusinessOn);
+        Assert.Null(entries.Single().CounterpartyAccountId);
+        Assert.Empty(EffectiveHistory.ForAccount(
+            Account,
+            movements,
+            [],
+            [],
+            [
+                new LedgerReceipt(original, Account, 40m, October2),
+                new LedgerReceipt(replacement, Other, 40m, October3),
+            ],
+            [new LedgerReceiptCorrection(correction, original, CorrectionRules.Replace, replacement)]));
+    }
+
+    [Fact]
+    public void ReceiptUpperBound_IsCheckedAtTheIntermediateEffectivePoint()
+    {
+        var receipt = Guid.CreateVersion7();
+        var later = Guid.CreateVersion7();
+        var opening = AccountRules.MaximumBalance - 100m;
+        var entries = EffectiveHistory.ForAccount(
+            Account,
+            [
+                ReceiptMovement(receipt, Account, 200m, October2, 1),
+                Leg(later, Account, "out", 50m, October10, 2),
+            ],
+            Transfers(later),
+            [],
+            [new LedgerReceipt(receipt, Account, 200m, October2)],
+            []);
+
+        Assert.True(EffectiveHistory.FirstBreach(opening, entries) > AccountRules.MaximumBalance);
+    }
+
+    [Fact]
+    public void AllocatedReceipt_IsRejectedByTheUnallocatedCorrectionBoundary()
+    {
+        ReceiptCorrectionRules.RejectAllocated(ReceiptCorrectionRules.M4aNetAllocation);
+        var error = Assert.Throws<InvalidOperationException>(() => ReceiptCorrectionRules.RejectAllocated(1));
+        Assert.Equal(ReceiptCorrectionRules.AllocatedMessage, error.Message);
+    }
+
+    private static LedgerMovement ReceiptMovement(Guid receiptId, Guid accountId, decimal amount, DateOnly date, int sequence) =>
+        new(Guid.CreateVersion7(), accountId, null, null, "in", ReceiptRules.Purpose, null, amount, date, sequence, receiptId, null);
+
+    private static LedgerMovement ReceiptOffset(Guid correctionId, Guid accountId, decimal amount, DateOnly date, int sequence) =>
+        new(Guid.CreateVersion7(), accountId, null, null, "out", ReceiptCorrectionRules.Purpose, ReceiptCorrectionRules.Offset, amount, date, sequence, null, correctionId);
+
     private static LedgerMovement Leg(Guid transferId, Guid accountId, string direction, decimal amount, DateOnly date, int sequence) =>
         new(Guid.CreateVersion7(), accountId, transferId, null, direction, TransferRules.Purpose, null, amount, date, sequence);
 
