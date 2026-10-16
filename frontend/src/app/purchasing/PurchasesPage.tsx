@@ -47,6 +47,7 @@ type PurchasesPageProps = {
   user: CurrentUser;
   client?: PurchaseClient;
   priceClient?: PurchasePriceClient;
+  focusId?: string | null;
   onDirtyChange?: (dirty: boolean) => void;
 };
 
@@ -83,7 +84,7 @@ const fieldSx = {
   color: 'text.primary',
 } as const;
 
-export function PurchasesPage({ user, client = purchaseClient, priceClient = purchasePriceClient, onDirtyChange }: PurchasesPageProps) {
+export function PurchasesPage({ user, client = purchaseClient, priceClient = purchasePriceClient, focusId = null, onDirtyChange }: PurchasesPageProps) {
   const canRead = user.permissions.includes(viewActualCostPermission) || user.permissions.includes(recordPurchasesPermission);
   const canSavePrice = canRead && user.permissions.includes(manageSupplierPricesPermission);
   const canRecord = user.permissions.includes(recordPurchasesPermission);
@@ -103,6 +104,30 @@ export function PurchasesPage({ user, client = purchaseClient, priceClient = pur
   useEffect(() => {
     onDirtyChange?.(draftDirty);
   }, [draftDirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!canRead || !focusId) {
+      return undefined;
+    }
+    let cancelled = false;
+    void client.get(focusId).then(
+      (detail) => {
+        if (!cancelled) {
+          setOpened(detail);
+          setCreating(false);
+          setLoadError(null);
+        }
+      },
+      (error: unknown) => {
+        if (!cancelled) {
+          setLoadError(failureMessage(error));
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [canRead, client, focusId]);
 
   useEffect(() => {
     if (!canRead) {

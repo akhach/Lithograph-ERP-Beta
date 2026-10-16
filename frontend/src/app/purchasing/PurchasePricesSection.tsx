@@ -13,10 +13,14 @@ import { presentPrice, priceSummary, rangeLabel, taxLabel, type PurchasingClient
 export function PurchasePricesSection({
   client,
   canManage,
+  canOpenPurchase,
+  onOpenPurchase,
   onDirtyChange,
 }: {
   client: PurchasingClient;
   canManage: boolean;
+  canOpenPurchase: boolean;
+  onOpenPurchase?: (purchaseId: string) => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const [search, setSearch] = useState('');
@@ -97,16 +101,25 @@ export function PurchasePricesSection({
                 {
                   id: 'source',
                   header: 'Purchase price',
-                  render: (row) => (
+                  render: (row) => {
+                    const known = purchaseKnown(canOpenPurchase, row.purchaseId);
+                    const supplier = row.supplierActive ? row.supplierName : `${row.supplierName} (inactive)`;
+                    return (
                     <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5 }}>
                       <Button variant="text" onClick={() => { setSelectedId(row.id); setRevising(false); }} sx={{ p: 0, minWidth: 0, textTransform: 'none', fontWeight: 600 }}>
-                        {`${row.supplierActive ? row.supplierName : `${row.supplierName} (inactive)`}, line ${row.sourceLineSortOrder}`}
+                        {known && row.sourceLineSortOrder != null ? `${supplier}, line ${row.sourceLineSortOrder}` : supplier}
                       </Button>
                       <Typography sx={{ fontSize: tokens.size.body }}>
-                        {`Source: Purchase. Purchased ${row.purchasedOn}. ${row.sourceSpecifications ?? 'Specification not recorded'}. ${rangeLabel(row.quantityFrom, row.quantityTo)}.`}
+                        {known
+                          ? `Source: Purchase. Purchased ${row.purchasedOn}. ${row.sourceSpecifications ?? 'Specification not recorded'}. ${rangeLabel(row.quantityFrom, row.quantityTo)}.`
+                          : `Source: Purchase. ${rangeLabel(row.quantityFrom, row.quantityTo)}.`}
                       </Typography>
+                      {known && row.purchaseId && onOpenPurchase ? (
+                        <Button size="small" onClick={() => onOpenPurchase(row.purchaseId!)}>Open purchase</Button>
+                      ) : null}
                     </Box>
-                  ),
+                    );
+                  },
                 },
                 {
                   id: 'amount',
@@ -135,12 +148,17 @@ export function PurchasePricesSection({
           {detail && versions ? (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
               <Typography component="h2" sx={{ fontSize: 16, fontWeight: 700 }}>Purchase price</Typography>
-              <Typography sx={{ fontSize: tokens.size.body }}>{`Source: Purchase. ${detail.supplierActive ? detail.supplierName : `${detail.supplierName} (inactive)`}. Purchased ${detail.current.purchasedOn}. Line ${detail.current.sourceLineSortOrder}.`}</Typography>
+              <Typography sx={{ fontSize: tokens.size.body }}>{sourceHeading(detail, canOpenPurchase)}</Typography>
               <Typography sx={{ fontSize: tokens.size.body }}>{priceSummary(presentPrice(detail.current.amount, detail.current.currency, detail.current.priceBasis, detail.current.quotedBatchQuantity))}</Typography>
               <Typography sx={{ fontSize: tokens.size.body }}>{`Quantity unit: ${detail.current.quantityUnit}. Tax: ${taxLabel(detail.current.taxTreatment)}.`}</Typography>
-              <Typography sx={{ fontSize: tokens.size.body }}>{`Original line quantity ${detail.current.sourceQuantity}${detail.current.sourceQuantityUnit ? ` ${detail.current.sourceQuantityUnit}` : ''}. Original unit price ${detail.current.sourceUnitPrice} ${detail.current.currency}. Original line total ${detail.current.sourceLineTotal} ${detail.current.currency}.`}</Typography>
-              {detail.current.purchaseHadCorrection ? (
+              {purchaseKnown(canOpenPurchase, detail.purchaseId) && detail.current.sourceQuantity != null && detail.current.sourceUnitPrice != null && detail.current.sourceLineTotal != null ? (
+                <Typography sx={{ fontSize: tokens.size.body }}>{`Original line quantity ${detail.current.sourceQuantity}${detail.current.sourceQuantityUnit ? ` ${detail.current.sourceQuantityUnit}` : ''}. Original unit price ${detail.current.sourceUnitPrice} ${detail.current.currency}. Original line total ${detail.current.sourceLineTotal} ${detail.current.currency}.`}</Typography>
+              ) : null}
+              {purchaseKnown(canOpenPurchase, detail.purchaseId) && detail.current.purchaseHadCorrection ? (
                 <Typography sx={{ fontSize: tokens.size.body }}>This version was submitted while the purchase already had a correction. The amount is the submitted amount, not a corrected line price.</Typography>
+              ) : null}
+              {purchaseKnown(canOpenPurchase, detail.purchaseId) && detail.purchaseId && onOpenPurchase ? (
+                <Button size="small" onClick={() => onOpenPurchase(detail.purchaseId!)}>Open purchase</Button>
               ) : null}
               <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>History</Typography>
               {versions.map((version) => (
@@ -148,17 +166,17 @@ export function PurchasePricesSection({
                   {`${version.isCurrent ? 'Current version' : 'Earlier version'} ${version.sequence}. ${priceSummary(presentPrice(version.amount, version.currency, version.priceBasis, version.quotedBatchQuantity))} Tax: ${taxLabel(version.taxTreatment)}. Quantity unit: ${version.quantityUnit}. Source: Purchase.`}
                 </Typography>
               ))}
-              {canManage && !revising ? (
+              {canManage && sourceReady(detail, canOpenPurchase) && !revising ? (
                 <Button size="small" variant="contained" onClick={() => setRevising(true)}>Revise supplier price</Button>
               ) : null}
-              {canManage && revising ? (
+              {canManage && sourceReady(detail, canOpenPurchase) && revising ? (
                 <PurchasePriceEditor
                   source={{
                     supplierName: detail.supplierName,
-                    purchasedOn: detail.current.purchasedOn,
+                    purchasedOn: detail.current.purchasedOn ?? '',
                     currency: detail.current.currency,
-                    purchaseId: detail.purchaseId,
-                    corrected: detail.current.purchaseHadCorrection,
+                    purchaseId: detail.purchaseId ?? '',
+                    corrected: detail.current.purchaseHadCorrection ?? false,
                     line: lineFrom(detail),
                   }}
                   existing={detail}
@@ -185,17 +203,40 @@ export function PurchasePricesSection({
   );
 }
 
+function purchaseKnown(canOpenPurchase: boolean, purchaseId: string | undefined): boolean {
+  return canOpenPurchase && purchaseId != null;
+}
+
+function sourceHeading(detail: PurchasePriceDetail, canOpenPurchase: boolean): string {
+  const supplier = detail.supplierActive ? detail.supplierName : `${detail.supplierName} (inactive)`;
+  if (!purchaseKnown(canOpenPurchase, detail.purchaseId) || detail.current.purchasedOn == null || detail.current.sourceLineSortOrder == null) {
+    return `Source: Purchase. ${supplier}.`;
+  }
+  return `Source: Purchase. ${supplier}. Purchased ${detail.current.purchasedOn}. Line ${detail.current.sourceLineSortOrder}.`;
+}
+
+function sourceReady(detail: PurchasePriceDetail, canOpenPurchase: boolean): boolean {
+  return purchaseKnown(canOpenPurchase, detail.purchaseId)
+    && detail.purchaseLineId != null
+    && detail.current.purchasedOn != null
+    && detail.current.purchaseHadCorrection != null
+    && detail.current.sourceLineSortOrder != null
+    && detail.current.sourceQuantity != null
+    && detail.current.sourceUnitPrice != null
+    && detail.current.sourceLineTotal != null;
+}
+
 function lineFrom(detail: PurchasePriceDetail): PurchaseLine {
   return {
-    id: detail.purchaseLineId,
-    sortOrder: detail.current.sourceLineSortOrder,
-    specifications: detail.current.sourceSpecifications,
-    quantityUnit: detail.current.sourceQuantityUnit,
-    priceBasis: detail.current.sourcePriceBasis,
-    quantity: detail.current.sourceQuantity,
-    unitPrice: detail.current.sourceUnitPrice,
-    referenceAmount: detail.current.sourceLineTotal,
-    lineTotal: detail.current.sourceLineTotal,
+    id: detail.purchaseLineId ?? '',
+    sortOrder: detail.current.sourceLineSortOrder ?? 0,
+    specifications: detail.current.sourceSpecifications ?? null,
+    quantityUnit: detail.current.sourceQuantityUnit ?? null,
+    priceBasis: detail.current.sourcePriceBasis ?? null,
+    quantity: detail.current.sourceQuantity ?? '',
+    unitPrice: detail.current.sourceUnitPrice ?? '',
+    referenceAmount: detail.current.sourceLineTotal ?? '',
+    lineTotal: detail.current.sourceLineTotal ?? '',
     discrepancyReason: null,
   };
 }

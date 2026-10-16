@@ -309,5 +309,96 @@ describe('Purchase prices in supplier prices', () => {
     expect(await screen.findByText(/Earlier version 1/)).toHaveTextContent('Source: Purchase');
     expect(screen.getByText(/Current version 2/)).toHaveTextContent('Source: Purchase');
     expect(screen.getByText(/Earlier version 1/)).toHaveTextContent('100,000.5 AMD · Batch total');
+    expect(screen.queryByRole('button', { name: 'Open purchase' })).not.toBeInTheDocument();
+  });
+
+  it('hides purchase facts and the purchase link without purchase access', async () => {
+    const user = userEvent.setup();
+    const prices = priceClient();
+    render(
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
+        <MemoryRouter>
+          <SupplierPricesPage
+            user={{ ...buyer, permissions: [viewSupplierPricesPermission] }}
+            client={prices}
+            onOpenPurchase={vi.fn()}
+          />
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Purchase prices' }));
+    expect(await screen.findByRole('button', { name: 'Board mill' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Board mill, line 1' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Purchased 2026-10-15/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/paper/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Original line/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open purchase' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Source: Purchase/)).toBeInTheDocument();
+  });
+
+  it('opens a purchase only when the caller may read it', async () => {
+    const user = userEvent.setup();
+    const open = vi.fn();
+    render(
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
+        <MemoryRouter>
+          <SupplierPricesPage user={buyer} client={priceClient()} onOpenPurchase={open} />
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Purchase prices' }));
+    await user.click(await screen.findByRole('button', { name: 'Open purchase' }));
+    expect(open).toHaveBeenCalledWith('purchase-1');
   });
 });
+
+function priceClient(): PurchasingClient {
+  const summary: PurchasePriceSummary = {
+    id: 'price-1',
+    version: 2,
+    sequence: 2,
+    purchaseId: 'purchase-1',
+    purchaseLineId: 'line-1',
+    supplierId: 'supplier-1',
+    supplierName: 'Board mill',
+    supplierActive: true,
+    purchasedOn: '2026-10-15',
+    sourceLineSortOrder: 1,
+    sourceSpecifications: 'paper',
+    amount: '8.25',
+    currency: 'AMD',
+    priceBasis: 'per sheet',
+    quantityUnit: 'sheet',
+    quotedBatchQuantity: null,
+    quantityFrom: null,
+    quantityTo: null,
+    taxTreatment: 'excluded',
+    purchaseHadCorrection: true,
+    sourceKind: 'purchase',
+  };
+  const earlier: PurchasePriceVersion = { ...savedPrice.current, id: 'version-1', sequence: 1, isCurrent: false, amount: '100000.5', purchaseHadCorrection: false };
+  const current: PurchasePriceVersion = { ...savedPrice.current, id: 'version-2', sequence: 2, isCurrent: true, amount: '8.25', quotedBatchQuantity: null, taxTreatment: 'excluded', purchaseHadCorrection: true };
+  const detail: PurchasePriceDetail = { ...savedPrice, version: 2, current };
+  return {
+    listPurchasePrices: vi.fn(async () => ({ items: [summary], page: 1, pageSize: 50, total: 1 })),
+    getPurchasePrice: vi.fn(async () => detail),
+    listPurchasePriceVersions: vi.fn(async () => ({ items: [current, earlier], page: 1, pageSize: 50, total: 2 })),
+    savePurchasePrice: vi.fn(),
+    resolvePurchasePrice: vi.fn(),
+    getPurchasePriceByLine: vi.fn(),
+    listQuotations: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
+    getQuotation: vi.fn(),
+    listQuotationVersions: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
+    createQuotation: vi.fn(),
+    reviseQuotation: vi.fn(),
+    listInternalRates: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
+    getInternalRate: vi.fn(),
+    listInternalRateVersions: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
+    createInternalRate: vi.fn(),
+    reviseInternalRate: vi.fn(),
+    listSupplierOptions: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
+    listItemOptions: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
+  } as PurchasingClient;
+}

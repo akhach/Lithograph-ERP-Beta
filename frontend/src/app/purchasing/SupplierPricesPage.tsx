@@ -14,6 +14,7 @@ import { ErrorState, LoadingState } from '../../shared/states/AsyncStates';
 import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
 import { tokens } from '../../theme/tokens';
 import { PurchasePricesSection } from './PurchasePricesSection';
+import { recordPurchasesPermission, viewActualCostPermission } from './purchaseClient';
 import { manageParametersPermission, viewParametersPermission } from '../catalog/catalogClient';
 import { viewPartnersPermission } from '../partners/partnersClient';
 import {
@@ -47,6 +48,7 @@ type SupplierPricesPageProps = {
   user: CurrentUser;
   client?: PurchasingClient;
   onDirtyChange?: (dirty: boolean) => void;
+  onOpenPurchase?: (purchaseId: string) => void;
 };
 
 type PriceView = 'quotations' | 'rates' | 'purchases';
@@ -58,7 +60,7 @@ type Panel =
   | { kind: 'add-rate' }
   | { kind: 'rate'; id: string };
 
-type Pending = { kind: 'panel'; panel: Panel } | { kind: 'view'; view: PriceView } | { kind: 'close' };
+type Pending = { kind: 'panel'; panel: Panel } | { kind: 'view'; view: PriceView } | { kind: 'close' } | { kind: 'purchase'; id: string };
 
 const emptyQuotationQuery: QuotationQuery = { search: '', supplierId: null, itemId: null, page: 1, pageSize: 50 };
 const emptyRateQuery: RateQuery = { search: '', kind: 'all', page: 1, pageSize: 50 };
@@ -104,9 +106,10 @@ const editorScrollSx = {
   pb: 1,
 };
 
-export function SupplierPricesPage({ user, client = purchasingClient, onDirtyChange }: SupplierPricesPageProps) {
+export function SupplierPricesPage({ user, client = purchasingClient, onDirtyChange, onOpenPurchase }: SupplierPricesPageProps) {
   const canRead = user.permissions.includes(viewSupplierPricesPermission) || user.permissions.includes(manageSupplierPricesPermission);
   const canManage = user.permissions.includes(manageSupplierPricesPermission);
+  const canOpenPurchase = user.permissions.includes(viewActualCostPermission) || user.permissions.includes(recordPurchasesPermission);
   const canChooseSuppliers = user.permissions.includes(viewPartnersPermission);
   const canChooseItems = user.permissions.includes(viewParametersPermission) || user.permissions.includes(manageParametersPermission);
   const [view, setView] = useState<PriceView>('quotations');
@@ -244,6 +247,10 @@ export function SupplierPricesPage({ user, client = purchasingClient, onDirtyCha
       setView(next.view);
       return;
     }
+    if (next.kind === 'purchase') {
+      onOpenPurchase?.(next.id);
+      return;
+    }
     setPanel(next.panel);
   }
 
@@ -306,7 +313,13 @@ export function SupplierPricesPage({ user, client = purchasingClient, onDirtyCha
         </Typography>
       ) : null}
       {view === 'purchases' ? (
-        <PurchasePricesSection client={client} canManage={canManage} onDirtyChange={setDraftDirty} />
+        <PurchasePricesSection
+          client={client}
+          canManage={canManage}
+          canOpenPurchase={canOpenPurchase}
+          onOpenPurchase={onOpenPurchase ? (id) => request({ kind: 'purchase', id }) : undefined}
+          onDirtyChange={setDraftDirty}
+        />
       ) : null}
       {view === 'quotations' ? (
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>

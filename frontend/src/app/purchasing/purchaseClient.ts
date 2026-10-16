@@ -169,15 +169,15 @@ export type PurchasePriceVersion = {
   quantityFrom: string | null;
   quantityTo: string | null;
   taxTreatment: string;
-  sourceLineSortOrder: number;
-  sourceQuantity: string;
-  sourceQuantityUnit: string | null;
-  sourcePriceBasis: string | null;
-  sourceUnitPrice: string;
-  sourceLineTotal: string;
-  sourceSpecifications: string | null;
-  purchasedOn: string;
-  purchaseHadCorrection: boolean;
+  sourceLineSortOrder?: number;
+  sourceQuantity?: string;
+  sourceQuantityUnit?: string | null;
+  sourcePriceBasis?: string | null;
+  sourceUnitPrice?: string;
+  sourceLineTotal?: string;
+  sourceSpecifications?: string | null;
+  purchasedOn?: string;
+  purchaseHadCorrection?: boolean;
   recordedAt: string;
 };
 
@@ -185,14 +185,14 @@ export type PurchasePriceSummary = {
   id: string;
   version: number;
   sequence: number;
-  purchaseId: string;
-  purchaseLineId: string;
+  purchaseId?: string;
+  purchaseLineId?: string;
   supplierId: string;
   supplierName: string;
   supplierActive: boolean;
-  purchasedOn: string;
-  sourceLineSortOrder: number;
-  sourceSpecifications: string | null;
+  purchasedOn?: string;
+  sourceLineSortOrder?: number;
+  sourceSpecifications?: string | null;
   amount: string;
   currency: string;
   priceBasis: string;
@@ -201,15 +201,15 @@ export type PurchasePriceSummary = {
   quantityFrom: string | null;
   quantityTo: string | null;
   taxTreatment: string;
-  purchaseHadCorrection: boolean;
+  purchaseHadCorrection?: boolean;
   sourceKind: string;
 };
 
 export type PurchasePriceDetail = {
   id: string;
   version: number;
-  purchaseId: string;
-  purchaseLineId: string;
+  purchaseId?: string;
+  purchaseLineId?: string;
   supplierId: string;
   supplierName: string;
   supplierActive: boolean;

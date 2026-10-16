@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Platform;
 
@@ -55,29 +56,29 @@ public sealed record PurchasePriceVersionResponse(
     string? QuantityFrom,
     string? QuantityTo,
     string TaxTreatment,
-    int SourceLineSortOrder,
-    string SourceQuantity,
-    string? SourceQuantityUnit,
-    string? SourcePriceBasis,
-    string SourceUnitPrice,
-    string SourceLineTotal,
-    string? SourceSpecifications,
-    DateOnly PurchasedOn,
-    bool PurchaseHadCorrection,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SourceLineSortOrder,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceQuantity,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceQuantityUnit,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourcePriceBasis,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceUnitPrice,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceLineTotal,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceSpecifications,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? PurchasedOn,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? PurchaseHadCorrection,
     DateTimeOffset RecordedAt);
 
 public sealed record PurchasePriceSummaryResponse(
     Guid Id,
     int Version,
     int Sequence,
-    Guid PurchaseId,
-    Guid PurchaseLineId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PurchaseId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PurchaseLineId,
     Guid SupplierId,
     string SupplierName,
     bool SupplierActive,
-    DateOnly PurchasedOn,
-    int SourceLineSortOrder,
-    string? SourceSpecifications,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? PurchasedOn,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SourceLineSortOrder,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceSpecifications,
     string Amount,
     string Currency,
     string PriceBasis,
@@ -86,14 +87,14 @@ public sealed record PurchasePriceSummaryResponse(
     string? QuantityFrom,
     string? QuantityTo,
     string TaxTreatment,
-    bool PurchaseHadCorrection,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? PurchaseHadCorrection,
     string SourceKind);
 
 public sealed record PurchasePriceDetailResponse(
     Guid Id,
     int Version,
-    Guid PurchaseId,
-    Guid PurchaseLineId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PurchaseId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PurchaseLineId,
     Guid SupplierId,
     string SupplierName,
     bool SupplierActive,

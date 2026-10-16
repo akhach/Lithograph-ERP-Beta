@@ -81,7 +81,7 @@ public sealed class PurchasePriceAdministration(LithographDbContext db) : IPurch
     public Task<PurchasePriceDetailResponse> ReadAsync(Caller actor, Guid priceId, CancellationToken cancellationToken = default)
     {
         PurchasePriceValidation.RequireRead(actor);
-        return ReadDetailAsync(priceId, cancellationToken);
+        return ReadDetailAsync(actor, priceId, cancellationToken);
     }
 
     public async Task<PurchasePriceDetailResponse?> FindByLineAsync(Caller actor, Guid purchaseLineId, CancellationToken cancellationToken = default)
@@ -96,7 +96,7 @@ public sealed class PurchasePriceAdministration(LithographDbContext db) : IPurch
             return null;
         }
 
-        return await ReadDetailAsync(id, cancellationToken);
+        return await ReadDetailAsync(actor, id, cancellationToken);
     }
 
     public async Task<PurchasingPage<PurchasePriceSummaryResponse>> ListAsync(
@@ -107,6 +107,7 @@ public sealed class PurchasePriceAdministration(LithographDbContext db) : IPurch
         CancellationToken cancellationToken = default)
     {
         PurchasePriceValidation.RequireRead(actor);
+        var includeSource = PurchaseValidation.CanRead(actor);
         var list = PurchasingValidation.CleanPage(search, page, pageSize);
         var versions = db.PurchaseSupplierPriceVersions.AsNoTracking();
         var current = versions.Where(version => version.Sequence == versions.Where(other => other.PriceId == version.PriceId).Max(other => other.Sequence));
@@ -118,11 +119,16 @@ public sealed class PurchasePriceAdministration(LithographDbContext db) : IPurch
         if (list.Pattern is not null)
         {
             var pattern = list.Pattern;
-            filtered = filtered.Where(row =>
-                EF.Functions.ILike(row.supplier.Name, pattern, "\\")
-                || EF.Functions.ILike(row.version.PriceBasis, pattern, "\\")
-                || EF.Functions.ILike(row.version.QuantityUnit, pattern, "\\")
-                || (row.version.SourceSpecifications != null && EF.Functions.ILike(row.version.SourceSpecifications, pattern, "\\")));
+            filtered = includeSource
+                ? filtered.Where(row =>
+                    EF.Functions.ILike(row.supplier.Name, pattern, "\\")
+                    || EF.Functions.ILike(row.version.PriceBasis, pattern, "\\")
+                    || EF.Functions.ILike(row.version.QuantityUnit, pattern, "\\")
+                    || (row.version.SourceSpecifications != null && EF.Functions.ILike(row.version.SourceSpecifications, pattern, "\\")))
+                : filtered.Where(row =>
+                    EF.Functions.ILike(row.supplier.Name, pattern, "\\")
+                    || EF.Functions.ILike(row.version.PriceBasis, pattern, "\\")
+                    || EF.Functions.ILike(row.version.QuantityUnit, pattern, "\\"));
         }
 
         var total = await filtered.CountAsync(cancellationToken);
@@ -138,7 +144,7 @@ public sealed class PurchasePriceAdministration(LithographDbContext db) : IPurch
             .Take(list.PageSize)
             .ToListAsync(cancellationToken);
         return new PurchasingPage<PurchasePriceSummaryResponse>(
-            rows.Select(row => ToSummary(row.price, row.version, row.supplier.Name, row.supplier.IsActive)).ToArray(),
+            rows.Select(row => ToSummary(row.price, row.version, row.supplier.Name, row.supplier.IsActive, includeSource)).ToArray(),
             list.Page,
             list.PageSize,
             total);
@@ -152,6 +158,7 @@ public sealed class PurchasePriceAdministration(LithographDbContext db) : IPurch
         CancellationToken cancellationToken = default)
     {
         PurchasePriceValidation.RequireRead(actor);
+        var includeSource = PurchaseValidation.CanRead(actor);
         var list = PurchasingValidation.CleanPage(null, page, pageSize);
         var versions = db.PurchaseSupplierPriceVersions.AsNoTracking().Where(version => version.PriceId == priceId);
         var total = await versions.CountAsync(cancellationToken);
@@ -167,14 +174,15 @@ public sealed class PurchasePriceAdministration(LithographDbContext db) : IPurch
             .Take(list.PageSize)
             .ToListAsync(cancellationToken);
         return new PurchasingPage<PurchasePriceVersionResponse>(
-            rows.Select(version => ToVersion(version, max)).ToArray(),
+            rows.Select(version => ToVersion(version, max, includeSource)).ToArray(),
             list.Page,
             list.PageSize,
             total);
     }
 
-    private async Task<PurchasePriceDetailResponse> ReadDetailAsync(Guid priceId, CancellationToken cancellationToken)
+    private async Task<PurchasePriceDetailResponse> ReadDetailAsync(Caller actor, Guid priceId, CancellationToken cancellationToken)
     {
+        var includeSource = PurchaseValidation.CanRead(actor);
         var row = await (
             from price in db.PurchaseSupplierPrices.AsNoTracking()
             join supplier in db.PartnerCompanies.AsNoTracking() on price.SupplierId equals supplier.Id
@@ -186,12 +194,12 @@ public sealed class PurchasePriceAdministration(LithographDbContext db) : IPurch
         return new PurchasePriceDetailResponse(
             row.price.Id,
             row.price.Version,
-            row.price.PurchaseId,
-            row.price.PurchaseLineId,
+            includeSource ? row.price.PurchaseId : null,
+            includeSource ? row.price.PurchaseLineId : null,
             row.price.SupplierId,
             row.Name,
             row.IsActive,
-            ToVersion(current, max));
+            ToVersion(current, max, includeSource));
     }
 
     private static PurchaseSupplierPriceVersion NewVersion(
@@ -231,18 +239,23 @@ public sealed class PurchasePriceAdministration(LithographDbContext db) : IPurch
         RecordedAt = now,
     };
 
-    private static PurchasePriceSummaryResponse ToSummary(PurchaseSupplierPrice price, PurchaseSupplierPriceVersion version, string supplierName, bool supplierActive) => new(
+    private static PurchasePriceSummaryResponse ToSummary(
+        PurchaseSupplierPrice price,
+        PurchaseSupplierPriceVersion version,
+        string supplierName,
+        bool supplierActive,
+        bool includeSource) => new(
         price.Id,
         price.Version,
         version.Sequence,
-        price.PurchaseId,
-        price.PurchaseLineId,
+        includeSource ? price.PurchaseId : null,
+        includeSource ? price.PurchaseLineId : null,
         price.SupplierId,
         supplierName,
         supplierActive,
-        version.PurchasedOn,
-        version.SourceLineSortOrder,
-        version.SourceSpecifications,
+        includeSource ? version.PurchasedOn : null,
+        includeSource ? version.SourceLineSortOrder : null,
+        includeSource ? version.SourceSpecifications : null,
         PurchasingValidation.FormatAmount(version.Amount),
         version.Currency,
         version.PriceBasis,
@@ -251,10 +264,10 @@ public sealed class PurchasePriceAdministration(LithographDbContext db) : IPurch
         PurchasingValidation.FormatQuantity(version.QuantityFrom),
         PurchasingValidation.FormatQuantity(version.QuantityTo),
         version.TaxTreatment,
-        version.PurchaseHadCorrection,
+        includeSource ? version.PurchaseHadCorrection : null,
         version.SourceKind);
 
-    private static PurchasePriceVersionResponse ToVersion(PurchaseSupplierPriceVersion version, int maxSequence) => new(
+    private static PurchasePriceVersionResponse ToVersion(PurchaseSupplierPriceVersion version, int maxSequence, bool includeSource) => new(
         version.Id,
         version.Sequence,
         version.Sequence == maxSequence,
@@ -267,15 +280,15 @@ public sealed class PurchasePriceAdministration(LithographDbContext db) : IPurch
         PurchasingValidation.FormatQuantity(version.QuantityFrom),
         PurchasingValidation.FormatQuantity(version.QuantityTo),
         version.TaxTreatment,
-        version.SourceLineSortOrder,
-        PurchasingValidation.FormatAmount(version.SourceQuantity),
-        version.SourceQuantityUnit,
-        version.SourcePriceBasis,
-        PurchasingValidation.FormatAmount(version.SourceUnitPrice),
-        PurchaseValidation.FormatWhole(version.SourceLineTotal),
-        version.SourceSpecifications,
-        version.PurchasedOn,
-        version.PurchaseHadCorrection,
+        includeSource ? version.SourceLineSortOrder : null,
+        includeSource ? PurchasingValidation.FormatAmount(version.SourceQuantity) : null,
+        includeSource ? version.SourceQuantityUnit : null,
+        includeSource ? version.SourcePriceBasis : null,
+        includeSource ? PurchasingValidation.FormatAmount(version.SourceUnitPrice) : null,
+        includeSource ? PurchaseValidation.FormatWhole(version.SourceLineTotal) : null,
+        includeSource ? version.SourceSpecifications : null,
+        includeSource ? version.PurchasedOn : null,
+        includeSource ? version.PurchaseHadCorrection : null,
         version.RecordedAt);
 
     private static RequestException NotFound() =>

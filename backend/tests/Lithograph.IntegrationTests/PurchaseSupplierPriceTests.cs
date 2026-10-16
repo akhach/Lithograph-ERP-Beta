@@ -248,11 +248,150 @@ public sealed class PurchaseSupplierPriceTests(AccessDatabaseFixture fixture)
         Assert.Equal(PurchasePriceRules.Source, saved.Current.SourceKind);
         var visible = (await priceViewer.GetFromJsonAsync<PriceDetail>($"/api/purchasing/purchase-prices/{saved.Id}", TestContext.Current.CancellationToken))!;
         Assert.Equal("12.5", visible.Current.Amount);
-        Assert.Equal(purchase.Id, visible.PurchaseId);
+        Assert.Equal(PurchasePriceRules.Source, visible.Current.SourceKind);
+        Assert.NotEqual(purchase.Id, visible.PurchaseId);
         await AuthClient.AssertErrorAsync(await priceViewer.GetAsync($"/api/purchasing/purchases/{purchase.Id}", TestContext.Current.CancellationToken), HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
         await AuthClient.AssertErrorAsync(await buyer.GetAsync($"/api/purchasing/purchase-prices/by-line/{Guid.NewGuid()}", TestContext.Current.CancellationToken), HttpStatusCode.NotFound, ErrorCodes.NotFound);
         Assert.Equal(0, await CountAsync("purchasing.supplier_quotation_versions"));
         Assert.Equal("100", (await buyer.GetFromJsonAsync<PurchaseDetail>($"/api/purchasing/purchases/{purchase.Id}", TestContext.Current.CancellationToken))!.Payable.Amount);
+    }
+
+    [Fact]
+    public async Task PurchasePrice_OmitsPurchaseFactsUnlessTheCallerCanReadThePurchase()
+    {
+        await fixture.ResetAsync();
+        using var director = await DirectorClientAsync();
+        var company = await CreateCompanyAsync(director, "Hidden mill");
+        var purchase = await CreatePurchaseAsync(director, company.Id, "2", "77.654321", "155", true, "The supplier line total is not the unit price.", "mill-secret-paper");
+        var lineId = purchase.Lines.Single().Id;
+        var permissions = (await director.GetFromJsonAsync<PermissionRow[]>("/api/access/permissions", TestContext.Current.CancellationToken))!;
+        Guid IdOf(string code) => permissions.Single(permission => permission.Code == code).Id;
+        var viewPrices = IdOf(PermissionCatalog.ViewSupplierPricesCode);
+        var viewCost = IdOf(PermissionCatalog.ViewActualCostCode);
+        var record = IdOf(PermissionCatalog.RecordPurchasesCode);
+        var manage = IdOf(PermissionCatalog.ManageSupplierPricesCode);
+
+        await CreateUserAsync(director, "viewer", await CreateRoleAsync(director, "Prices only", [viewPrices]));
+        await CreateUserAsync(director, "costonly", await CreateRoleAsync(director, "Costs only", [viewCost]));
+        await CreateUserAsync(director, "combined", await CreateRoleAsync(director, "Prices and costs", [viewPrices, viewCost]));
+        await CreateUserAsync(director, "saver", await CreateRoleAsync(director, "Prices and recording", [manage, record]));
+
+        var key = Guid.NewGuid();
+        var saved = await SavePriceAsync(director, purchase.Id, lineId, 0, "12.5", PurchasingRules.Excluded, "4", "1", "2");
+        using var viewer = await SignedInAsync("viewer");
+        using var costOnly = await SignedInAsync("costonly");
+        using var combined = await SignedInAsync("combined");
+        using var saver = await SignedInAsync("saver");
+        using var anonymous = fixture.Factory.CreateClient();
+
+        await AuthClient.AssertErrorAsync(await anonymous.GetAsync("/api/purchasing/purchase-prices?pageSize=50", TestContext.Current.CancellationToken), HttpStatusCode.Unauthorized, ErrorCodes.Unauthenticated);
+        await AuthClient.AssertErrorAsync(await costOnly.GetAsync("/api/purchasing/purchase-prices?pageSize=50", TestContext.Current.CancellationToken), HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
+        await AuthClient.AssertErrorAsync(await viewer.GetAsync($"/api/purchasing/purchase-prices/recoveries/{key}", TestContext.Current.CancellationToken), HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
+
+        var hiddenList = await viewer.GetStringAsync($"/api/purchasing/purchase-prices?search={Uri.EscapeDataString("Hidden mill")}&pageSize=50", TestContext.Current.CancellationToken);
+        var hiddenDetail = await viewer.GetStringAsync($"/api/purchasing/purchase-prices/{saved.Id}", TestContext.Current.CancellationToken);
+        var hiddenHistory = await viewer.GetStringAsync($"/api/purchasing/purchase-prices/{saved.Id}/versions?pageSize=50", TestContext.Current.CancellationToken);
+        foreach (var body in new[] { hiddenList, hiddenDetail })
+        {
+            AssertVisiblePrice(body);
+            Assert.Contains("\"supplierName\":\"Hidden mill\"", body, StringComparison.Ordinal);
+        }
+
+        foreach (var body in new[] { hiddenList, hiddenDetail, hiddenHistory })
+        {
+            AssertVisiblePrice(body);
+            AssertRestrictedFactsAbsent(body);
+            Assert.DoesNotContain("mill-secret-paper", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("77.654321", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("2026-10-15", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("155", body, StringComparison.Ordinal);
+        }
+
+        var missed = await viewer.GetFromJsonAsync<PricePage>($"/api/purchasing/purchase-prices?search={Uri.EscapeDataString("mill-secret-paper")}&pageSize=50", TestContext.Current.CancellationToken);
+        Assert.Empty(missed!.Items);
+        var foundBySupplier = await viewer.GetFromJsonAsync<PricePage>($"/api/purchasing/purchase-prices?search={Uri.EscapeDataString("Hidden mill")}&pageSize=50", TestContext.Current.CancellationToken);
+        Assert.Equal(saved.Id, foundBySupplier!.Items.Single().Id);
+
+        var openDetail = await combined.GetStringAsync($"/api/purchasing/purchase-prices/{saved.Id}", TestContext.Current.CancellationToken);
+        var openHistory = await combined.GetStringAsync($"/api/purchasing/purchase-prices/{saved.Id}/versions?pageSize=50", TestContext.Current.CancellationToken);
+        var openList = await combined.GetStringAsync($"/api/purchasing/purchase-prices?search={Uri.EscapeDataString("mill-secret-paper")}&pageSize=50", TestContext.Current.CancellationToken);
+        AssertVisiblePrice(openDetail);
+        AssertPurchaseFacts(openDetail, purchase.Id, lineId);
+        AssertVisiblePrice(openHistory);
+        Assert.Contains("\"purchasedOn\":\"2026-10-15\"", openHistory, StringComparison.Ordinal);
+        Assert.Contains("\"sourceSpecifications\":\"mill-secret-paper\"", openHistory, StringComparison.Ordinal);
+        Assert.Contains("\"sourceUnitPrice\":\"77.654321\"", openHistory, StringComparison.Ordinal);
+        Assert.Contains("\"sourceLineTotal\":\"155\"", openHistory, StringComparison.Ordinal);
+        Assert.Contains("\"sourceQuantity\":\"2\"", openHistory, StringComparison.Ordinal);
+        Assert.Contains("\"purchaseHadCorrection\"", openHistory, StringComparison.Ordinal);
+
+        AssertVisiblePrice(openList);
+        Assert.Contains($"\"purchaseId\":\"{purchase.Id}\"", openList, StringComparison.Ordinal);
+        Assert.Contains($"\"purchaseLineId\":\"{lineId}\"", openList, StringComparison.Ordinal);
+        Assert.Contains("\"purchasedOn\":\"2026-10-15\"", openList, StringComparison.Ordinal);
+        Assert.Contains("\"sourceSpecifications\":\"mill-secret-paper\"", openList, StringComparison.Ordinal);
+        Assert.Contains("\"purchaseHadCorrection\"", openList, StringComparison.Ordinal);
+
+        var deniedSave = await PostPriceAsync(combined, purchase.Id, lineId, 1, Guid.NewGuid(), "9", "AMD", PurchasingRules.Included, null);
+        Assert.Contains("supplier-price management", (await AuthClient.AssertErrorAsync(deniedSave, HttpStatusCode.Forbidden, ErrorCodes.Forbidden)).Message, StringComparison.Ordinal);
+
+        var revisedKey = Guid.NewGuid();
+        var revised = await SavePriceAsync(saver, purchase.Id, lineId, 1, "9.5", PurchasingRules.Included, null, null, null, revisedKey);
+        Assert.Equal(saved.Id, revised.Id);
+        Assert.Equal(purchase.Id, revised.PurchaseId);
+        Assert.Equal("9.5", revised.Current.Amount);
+        var recovered = await saver.GetStringAsync($"/api/purchasing/purchase-prices/recoveries/{revisedKey}", TestContext.Current.CancellationToken);
+        AssertVisiblePrice(recovered);
+        AssertPurchaseFacts(recovered, purchase.Id, lineId);
+        Assert.Contains("\"amount\":\"9.5\"", recovered, StringComparison.Ordinal);
+
+        var replay = await SavePriceAsync(saver, purchase.Id, lineId, 1, "9.5", PurchasingRules.Included, null, null, null, revisedKey);
+        Assert.Equal(2, replay.Version);
+        Assert.Equal("9.5", replay.Current.Amount);
+        var stored = await director.GetStringAsync($"/api/purchasing/purchase-prices/{saved.Id}", TestContext.Current.CancellationToken);
+        AssertPurchaseFacts(stored, purchase.Id, lineId);
+        Assert.Equal("155", (await director.GetFromJsonAsync<PurchaseDetail>($"/api/purchasing/purchases/{purchase.Id}", TestContext.Current.CancellationToken))!.Payable.Amount);
+    }
+
+    private static void AssertVisiblePrice(string body)
+    {
+        Assert.Contains("\"sourceKind\":\"purchase\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"currency\":\"AMD\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"priceBasis\":\"per sheet\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"quantityUnit\":\"sheet\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"amount\":", body, StringComparison.Ordinal);
+    }
+
+    private static void AssertPurchaseFacts(string body, Guid purchaseId, Guid lineId)
+    {
+        Assert.Contains($"\"purchaseId\":\"{purchaseId}\"", body, StringComparison.Ordinal);
+        Assert.Contains($"\"purchaseLineId\":\"{lineId}\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"purchasedOn\":\"2026-10-15\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"sourceSpecifications\":\"mill-secret-paper\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"sourceUnitPrice\":\"77.654321\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"sourceLineTotal\":\"155\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"purchaseHadCorrection\"", body, StringComparison.Ordinal);
+    }
+
+    private static void AssertRestrictedFactsAbsent(string body)
+    {
+        foreach (var name in new[]
+        {
+            "purchaseId",
+            "purchaseLineId",
+            "purchasedOn",
+            "sourceLineSortOrder",
+            "sourceQuantity",
+            "sourceQuantityUnit",
+            "sourcePriceBasis",
+            "sourceUnitPrice",
+            "sourceLineTotal",
+            "sourceSpecifications",
+            "purchaseHadCorrection",
+        })
+        {
+            Assert.DoesNotContain($"\"{name}\"", body, StringComparison.Ordinal);
+        }
     }
 
     private async Task<HttpClient> DirectorClientAsync()
@@ -316,7 +455,8 @@ public sealed class PurchaseSupplierPriceTests(AccessDatabaseFixture fixture)
         string unitPrice = "1.234567",
         string lineTotal = "3",
         bool confirm = true,
-        string? reason = "The supplier line total is not the unit price.")
+        string? reason = "The supplier line total is not the unit price.",
+        string specifications = "paper")
     {
         var response = await AuthClient.PostAsync(client, "/api/purchasing/purchases", new
         {
@@ -329,7 +469,7 @@ public sealed class PurchaseSupplierPriceTests(AccessDatabaseFixture fixture)
             {
                 new
                 {
-                    specifications = "paper",
+                    specifications,
                     quantityUnit = "sheet",
                     priceBasis = "per sheet",
                     quantity,

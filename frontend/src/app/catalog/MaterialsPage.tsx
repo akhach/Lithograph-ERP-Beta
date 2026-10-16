@@ -60,6 +60,7 @@ export function PurchasingPage({ user, client, pricesClient = purchasingClient, 
   const [tab, setTab] = useState<'materials' | 'prices' | 'purchases'>('materials');
   const [draftDirty, setDraftDirty] = useState(false);
   const [pendingTab, setPendingTab] = useState<'materials' | 'prices' | 'purchases' | null>(null);
+  const [purchaseFocus, setPurchaseFocus] = useState<string | null>(null);
 
   function chooseTab(next: 'materials' | 'prices' | 'purchases') {
     if (next === tab) {
@@ -88,8 +89,19 @@ export function PurchasingPage({ user, client, pricesClient = purchasingClient, 
         <Tab value="purchases" label="Purchases" />
       </Tabs>
       {tab === 'materials' ? <MaterialsPage user={user} client={client} onDirtyChange={setDraftDirty} /> : null}
-      {tab === 'prices' ? <SupplierPricesPage user={user} client={pricesClient} onDirtyChange={setDraftDirty} /> : null}
-      {tab === 'purchases' ? <PurchasesPage user={user} client={purchasesClient} onDirtyChange={setDraftDirty} /> : null}
+      {tab === 'prices' ? (
+        <SupplierPricesPage
+          user={user}
+          client={pricesClient}
+          onDirtyChange={setDraftDirty}
+          onOpenPurchase={(id) => {
+            setDraftDirty(false);
+            setPurchaseFocus(id);
+            setTab('purchases');
+          }}
+        />
+      ) : null}
+      {tab === 'purchases' ? <PurchasesPage user={user} client={purchasesClient} focusId={purchaseFocus} onDirtyChange={setDraftDirty} /> : null}
       <Dialog open={pendingTab !== null} onClose={() => setPendingTab(null)}>
         <DialogTitle>You have unsaved changes</DialogTitle>
         <DialogContent>
