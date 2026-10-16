@@ -1,6 +1,8 @@
 # 04 — Implementation plan
 
-Status: **Proposed**, revision 2.33 — 16 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected. C7a, C7b, and C7c are implemented. B1a, B1b, B1c, and B1d are implemented. A purchase price is a third manual calculator source (A-PUR-30). B2 is implemented, including the optional estimated-cost designation (A-CAL-24). M1a accounts and opening amounts are implemented. The immediate-transfer checkpoint is implemented: one internal movement writer and fee-free same-day transfers. Fees, in-transit transfers, and generic movement posting are not implemented. Payments are not started. Layout was checked against measured 1366×768 and 1920×1080 screenshots (`IMPLEMENTATION_STATUS.md`). It is not production-ready. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). Q-05 is resolved (A-PRC-08, A-PUR-10, A-PUR-11, A-CAL-23, A-PUR-20…25). Q-45…Q-48 are resolved (A-PUR-26…29). Q-49 and Q-50 are resolved. Quantity-break matching, basis conversion, and Q-06 stay open (current state: `IMPLEMENTATION_STATUS.md`).
+Status: **Proposed**, revision 2.34 — 16 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected. C7a, C7b, and C7c are implemented. B1a, B1b, B1c, and B1d are implemented. A purchase price is a third manual calculator source (A-PUR-30). B2 is implemented, including the optional estimated-cost designation (A-CAL-24). M1a accounts and opening amounts are implemented. The immediate-transfer checkpoint is implemented: one internal movement writer and fee-free same-day transfers. M3a is proposed and is not authorized. Fees, in-transit transfers, and generic movement posting are not implemented. Payments are not started. Layout was checked against measured 1366×768 and 1920×1080 screenshots (`IMPLEMENTATION_STATUS.md`). It is not production-ready. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). Q-05 is resolved (A-PRC-08, A-PUR-10, A-PUR-11, A-CAL-23, A-PUR-20…25). Q-45…Q-48 are resolved (A-PUR-26…29). Q-49 and Q-50 are resolved. Quantity-break matching, basis conversion, and Q-06 stay open (current state: `IMPLEMENTATION_STATUS.md`).
+
+Revision 2.34: M3a is proposed in `modules/finance.md` §16. It would correct one already recorded immediate transfer. P-55…P-58 are not approved. Fees, in-transit transfers, payments, and the rest of M3 stay deferred. No migration is authorized.
 
 Revision 2.33: immediate fee-free transfers are implemented. P-50…P-54 are confirmed. P-55 is not approved. Fees, in-transit transfers, generic posting, and M3 stay deferred.
 
@@ -92,9 +94,9 @@ F0 ─ F1 ─ F2 ─ F3 ─ F4 ─ F5 ─┬─ P1 ─ P2 ─┐
 W4 ─ S1 ─ S2 (needs W9)
 W1 ─ C1 ─ C2 ─ C3 ─ C4 ─ C5 ─ C6 ─ C7a ─ C7b ─ C7c (needs S1)
 S1, C3 ─ B1 ─ B2
-B1 ─ M1a (accounts only) ─ immediate transfers
-M1a alone does not authorize M2. Immediate transfers add the movement foundation and fee-free same-day transfers. Fees and in-transit handling remain deferred, so M2 is not complete.
-After that remaining M2 scope, and not before it is approved: M3 ─ M4 ─ M5 ─ M6 ─ M7 ─ M8 ─ M9 ─ M10
+B1 ─ M1a (accounts only) ─ immediate transfers ─ M3a (proposed, not authorized)
+M1a alone does not authorize M2. Immediate transfers add the movement foundation and fee-free same-day transfers. Fees and in-transit handling remain deferred, so M2 is not complete. Those remaining M2 items are not a prerequisite for M3a.
+M3a does not authorize M4. After M3a is approved and implemented, and not before: M4 ─ M5 ─ M6 ─ M7 ─ M8 ─ M9 ─ M10
 M4, C7, B1 ─ R1 ─ R2 ─ R3
 all ─ Z1
 ```
@@ -430,7 +432,7 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 - **Prerequisites:** B1 and F4 are done. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. Q-49 and Q-50 are resolved. P-48 is not approved. Q-20's overdraft part is closed for M1 by P-45. Its transfer and reconciliation parts stay with M2 and M9. Q-25 and Q-32 are not answered beyond the approved portions. Q-04 is resolved (A-PRC-07). The AMD agreed-price part of Q-32 is A-PRC-15 and does not set an account's lifetime balance. P-27's financial idempotency path already exists.
 - **M1a scope:** `modules/finance.md`. A cash or bank account with an explicit AMD currency, opening date, and opening amount. Accounts is usable.
 - **Immediate-transfer scope:** the same module. One transfer and two legs, historical balance checks, transaction history, and account history. Transactions is usable for that workflow. Employees stays unavailable.
-- **Still closed:** generic movement posting, fees and in-transit transfers, corrections (M3), customer and supplier settlement (M4, M5), employee money (M7, M8), balance checks (M9), and named funding, loan, and equipment purposes (M10). M1a alone does not satisfy M2, and the immediate-transfer checkpoint does not finish M2. No change to obligations, agreed prices, purchases, allocations, or order completion. Name changes, responsible-employee changes, retirement, and opening corrections are not approved.
+- **Still closed:** generic movement posting, fees and in-transit transfers, corrections until M3a is approved, customer and supplier settlement (M4, M5), employee money (M7, M8), balance checks (M9), and named funding, loan, and equipment purposes (M10). M1a alone does not satisfy M2, and the immediate-transfer checkpoint does not finish M2. No change to obligations, agreed prices, purchases, allocations, or order completion. Name changes, responsible-employee changes, retirement, and opening corrections are not approved.
 - **Acceptance:** the M1a checks in `modules/finance.md` §12. A repeated key yields one account and one opening fact. The AMD total does not mix currencies. A cash account shows a cash icon.
 - **Evidence:** tests; screenshots against references `05` and `06`, ignoring illustrative payments, transfers, and example amounts.
 
@@ -441,13 +443,15 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 - **Evidence:** tests.
 
 ### M3 — Corrections and reversals
-- **Prerequisites:** the movement foundation. M1a does not satisfy it by itself. The immediate-transfer checkpoint does. P-55 is not approved, so M3 is not authorized.
-- **Scope:** reverse/replace posted movements with reason; links visible in history; permission distinct from posting.
-- **Acceptance:** original remains readable and linked; balance reflects reversal; correction never creates an outgoing refund movement by itself.
-- **Evidence:** tests.
+- **Prerequisites:** the movement foundation. M1a does not satisfy it by itself. The immediate-transfer checkpoint does. P-55 is not approved, so M3 is not authorized. M3a is the only part proposed now.
+- **M3a scope:** `modules/finance.md` §16. Void or replace one already recorded immediate fee-free AMD transfer. The original stays. A real return stays on Record transfer. P-55…P-58 must be approved before implementation. No migration is authorized by this proposal.
+- **M3a exclusions:** opening-balance corrections, account metadata, fees, in-transit transfers, customer and supplier payments, refunds, employee settlements, and reconciliation.
+- **M3a acceptance:** the eleven checks in §16. A duplicate key does not reverse twice. A fault between the offset and the replacement leaves neither. A net-valid replacement is not rejected by checking the offset alone. An invalid corrected history rejects the whole command.
+- **Later M3:** corrections of other posted movements, once those movements exist. Not part of M3a.
+- **Evidence:** tests, after authorization. None for this proposal.
 
 ### M4 — Customer obligations and payments
-- **Prerequisites:** the movement foundation and M3. The immediate-transfer checkpoint supplies the foundation. M3 is not authorized. Also S1, S2; **Q-33 answered**; Q-06 if more than one currency is used for customer payments; Q-10 (project completion with cancelled children); P-31.
+- **Prerequisites:** the movement foundation and an approved, implemented M3a. The immediate-transfer checkpoint supplies the foundation. M3a is only proposed. Also S1, S2; **Q-33 answered**; Q-06 if more than one currency is used for customer payments; Q-10 (project completion with cancelled children); P-31.
 - **Scope:** Record payment against the existing receivables of standalone orders and projects, from order/project details and from Transactions (same records); allocation across same-client obligations; unapplied client advances; Finance implementation of `ISettlementStateReader` (`not_priced`, `outstanding`, `settled`) replacing the `unavailable` default (P-12); price reduction below the allocated amount with the treatment chosen in Q-33, recorded in the same transaction as the price change (`02` §8.4); customer payments card in column 3; receivables view in Cash & Bank including "cancellation treatment pending" items.
 - **Exclusions:** refunds as money movements (M6); custody (Q-17).
 - **Acceptance:** scenario A (agreed 150,000; 30,000 cash + 50,000 bank ⇒ 70,000 due; finish ⇒ Awaiting payment; 70,000 ⇒ Completed); scenario B payment part (project receipt never shown on child orders); agreed 150,000, paid 120,000, reduced to 100,000 ⇒ receivable 100,000 and an explicit 20,000 treatment per Q-33, no allocation silently deleted; a payment before any agreed price becomes an unapplied advance and the order shows `not_priced`; repeated Save creates one payment; concurrent payments cannot over-allocate; project child order exposes no payment endpoint.
@@ -479,7 +483,7 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 - **Evidence:** tests.
 
 ### M9 — Balance checks
-- **Prerequisites:** the movement foundation through M3. The immediate-transfer checkpoint supplies the foundation. M3 is not authorized. Q-20 (reconciliation granularity).
+- **Prerequisites:** the movement foundation through an approved M3a. The immediate-transfer checkpoint supplies the foundation. M3a is not authorized. Q-20 (reconciliation granularity).
 - **Scope:** record counted/statement balance at a cutoff, compare, save; explicit authorized adjustment with reason as a separate action.
 - **Acceptance:** saving a discrepancy posts nothing; adjustment requires its own permission and reason.
 - **Evidence:** tests.
