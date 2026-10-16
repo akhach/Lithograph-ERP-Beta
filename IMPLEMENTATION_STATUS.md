@@ -1,6 +1,10 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 16 October 2026 (B2 estimated-cost designation, A-CAL-24).
+Last updated: 16 October 2026 (M1 Cash & Bank preparation, documents only). The implemented slice remains B2.
+
+## M1 preparation
+
+Cash & Bank M1 is specified as proposals in `docs/spec/modules/finance.md` and as P-44…P-49. It is not implemented. No migration was added. Permissions and business data were not changed. Q-20, Q-25, Q-32, Q-49, and Q-50 stay open. B2, including A-CAL-24, is unchanged.
 
 ## Current slice
 
