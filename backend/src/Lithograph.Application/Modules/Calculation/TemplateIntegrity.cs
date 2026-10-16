@@ -29,7 +29,8 @@ public sealed record TemplateCheckField(
     Guid? CatalogVersionId,
     bool BindingReviewed,
     string? RateSourceKind,
-    string? RateBasis);
+    string? RateBasis,
+    bool ForEstimatedTotal = false);
 
 /// <summary>The catalog version a template field is pinned to, plus the field's current version.</summary>
 public sealed record CatalogPinView(
@@ -111,6 +112,22 @@ public static class TemplateIntegrity
             .Select(id => fields.TryGetValue(id, out var field) ? Line(field, pins) : id);
         var text = "c5-3\n" + engineMajor.ToString(CultureInfo.InvariantCulture) + "\n" + string.Join('\n', lines);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
+    }
+
+    public const string EstimatedTotalMessage = "Total estimated cost must be a calculated number.";
+
+    public const string MultipleEstimatedTotalMessage = "Choose at most one total estimated cost.";
+
+    public static string? EstimatedTotalIssue(TemplateCheckField field)
+    {
+        if (!field.ForEstimatedTotal)
+        {
+            return null;
+        }
+
+        return field.Role == CalculationRules.Calculated && field.Kind == CalculationRules.Number
+            ? null
+            : EstimatedTotalMessage;
     }
 
     public static string? CustomerPriceIssue(TemplateCheckField field)
@@ -269,7 +286,7 @@ public static class TemplateIntegrity
             pins.TryGetValue(versionId, out pin);
         }
 
-        return string.Join(
+        var line = string.Join(
             '\u001f',
             field.FieldId,
             field.Role,
@@ -293,6 +310,7 @@ public static class TemplateIntegrity
             field.BindingReviewed ? "1" : "0",
             field.RateSourceKind ?? string.Empty,
             field.RateBasis ?? string.Empty);
+        return field.ForEstimatedTotal ? line + "\u001festimated_total" : line;
     }
 
     private static string Decimal(decimal? value) =>

@@ -25,6 +25,7 @@ import {
   viewEstimatedCostPermission,
   type JobCostClient,
   type JobCostLine,
+  type OrderEstimate,
   type OrderActualCost,
   type ProjectActualCost,
 } from './jobCostClient';
@@ -257,12 +258,19 @@ function CostSections({
   }
 }
 
-function orderEstimateText(estimate: { status: string; resultSequence: number | null; orderTypeName: string | null }): string {
+function orderEstimateText(estimate: OrderEstimate): string {
   if (estimate.status === 'missing') {
     return 'No saved calculation. An estimate is not zero.';
   }
   if (estimate.status === 'previous_order_type') {
-    return `Saved calculation ${estimate.resultSequence} belongs to the previous order type ${estimate.orderTypeName}. No estimated-cost output is designated, so there is no amount to show.`;
+    return `Saved calculation ${estimate.resultSequence} belongs to the previous order type ${estimate.orderTypeName}. The current estimate is not taken from that calculation.`;
+  }
+  if (estimate.status === 'unavailable') {
+    return `Saved calculation ${estimate.resultSequence} has a designated estimated cost, but that output is missing or has an error. This is not zero.`;
+  }
+  if (estimate.status === 'saved' && estimate.amount) {
+    const unit = estimate.unit ? ` ${estimate.unit}` : '';
+    return `Saved calculation ${estimate.resultSequence}. Estimated cost: ${formatStoredDecimal(estimate.amount)}${unit}.`;
   }
   return `Saved calculation ${estimate.resultSequence} has no designated estimated-cost output. This is not zero.`;
 }

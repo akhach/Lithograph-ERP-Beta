@@ -71,6 +71,7 @@ public sealed partial class CalculationAdministration
             || Differs(request.RoundingMode, stored.RoundingMode)
             || request.RoundingDigits != stored.RoundingDigits
             || request.ForCustomerPrice != stored.ForCustomerPrice
+            || request.ForEstimatedTotal != stored.ForEstimatedTotal
             || request.CatalogFieldId != stored.CatalogFieldId
             || request.CatalogVersionId != stored.CatalogVersionId
             || request.BindingReviewed != stored.BindingReviewed
@@ -268,6 +269,21 @@ public sealed partial class CalculationAdministration
                     RejectUnless(problems, key, element.Formula is null && element.CatalogFieldId is null && element.ConstantNumber is null, "A rate slot does not have a formula.");
                     break;
             }
+
+            var total = TemplateIntegrity.EstimatedTotalIssue(element.ToCheck());
+            if (total is not null)
+            {
+                problems.Add(key, total);
+            }
+        }
+
+        var designated = elements.Where(item => item.ForEstimatedTotal).ToArray();
+        if (designated.Length > 1)
+        {
+            foreach (var element in designated)
+            {
+                problems.Add(element.Key ?? "template", TemplateIntegrity.MultipleEstimatedTotalMessage);
+            }
         }
 
         problems.ThrowIfAny();
@@ -343,7 +359,7 @@ public sealed partial class CalculationAdministration
     {
         if (element.Kind is not null || element.Unit is not null || element.Formula is not null || element.SensitivityClass is not null
             || element.ConstantNumber is not null || element.DefaultNumber is not null || element.PinnedNumber is not null
-            || element.ForCustomerPrice || element.CatalogFieldId is not null || element.RateSourceKind is not null)
+            || element.ForCustomerPrice || element.ForEstimatedTotal || element.CatalogFieldId is not null || element.RateSourceKind is not null)
         {
             problems.Add(key, "A layout element is not a calculated value.");
         }
@@ -412,6 +428,7 @@ public sealed partial class CalculationAdministration
             RoundingMode = Blank(request.RoundingMode),
             RoundingDigits = request.RoundingDigits,
             ForCustomerPrice = request.ForCustomerPrice,
+            ForEstimatedTotal = request.ForEstimatedTotal,
             CatalogFieldId = request.CatalogFieldId,
             CatalogVersionId = request.CatalogVersionId,
             BindingReviewed = request.BindingReviewed,
@@ -623,6 +640,7 @@ public sealed partial class CalculationAdministration
             RoundingMode = element.RoundingMode,
             RoundingDigits = element.RoundingDigits,
             ForCustomerPrice = element.ForCustomerPrice,
+            ForEstimatedTotal = element.ForEstimatedTotal,
             CatalogFieldId = element.CatalogFieldId,
             CatalogVersionId = element.CatalogVersionId,
             BindingReviewed = element.BindingReviewed,
@@ -668,6 +686,8 @@ public sealed partial class CalculationAdministration
 
         public bool ForCustomerPrice { get; set; }
 
+        public bool ForEstimatedTotal { get; set; }
+
         public Guid? CatalogFieldId { get; set; }
 
         public Guid? CatalogVersionId { get; set; }
@@ -708,7 +728,8 @@ public sealed partial class CalculationAdministration
                 CatalogVersionId,
                 BindingReviewed,
                 RateSourceKind,
-                RateBasis);
+                RateBasis,
+                ForEstimatedTotal);
     }
 
     private sealed class Problems
@@ -765,5 +786,6 @@ internal static class CalculationElementMapping
             element.CatalogVersionId,
             element.BindingReviewed,
             element.RateSourceKind,
-            element.RateBasis);
+            element.RateBasis,
+            element.ForEstimatedTotal);
 }

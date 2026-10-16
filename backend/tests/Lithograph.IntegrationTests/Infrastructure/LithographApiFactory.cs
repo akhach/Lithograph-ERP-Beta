@@ -49,6 +49,8 @@ public sealed class LithographApiFactory(
 
     public CalculationSaveFaultGate CalculationFault { get; } = new();
 
+    public OrderEstimateReadFaultGate EstimateReadFault { get; } = new();
+
     public QuickClientFaultGate QuickClientFault { get; } = new();
 
     public MutableClock Clock { get; } = new();
@@ -116,6 +118,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<ISavePurchasePriceFault>(PurchasePriceFault));
             services.AddSingleton(CalculationFault);
             services.Replace(ServiceDescriptor.Singleton<ICalculationSaveFault>(CalculationFault));
+            services.AddSingleton(EstimateReadFault);
+            services.Replace(ServiceDescriptor.Singleton<IOrderEstimateReadFault>(EstimateReadFault));
             services.AddSingleton(QuickClientFault);
             services.Replace(ServiceDescriptor.Singleton<IQuickClientFault>(QuickClientFault));
             services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
@@ -309,6 +313,37 @@ public sealed class RecordPurchaseFaultGate : IRecordPurchaseFault
     }
 
     public async Task AfterPurchaseHeldAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref pendingEntry, null);
+        if (entered is null || release is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await release.WaitAsync(cancellationToken);
+    }
+}
+
+public sealed class OrderEstimateReadFaultGate : IOrderEstimateReadFault
+{
+    private TaskCompletionSource? pendingEntry;
+
+    private Task? release;
+
+    public void ArmLock(TaskCompletionSource entered, Task releaseLock)
+    {
+        release = releaseLock;
+        pendingEntry = entered;
+    }
+
+    public void Clear()
+    {
+        release = null;
+        Interlocked.Exchange(ref pendingEntry, null);
+    }
+
+    public async Task AfterOrderLoadedAsync(CancellationToken cancellationToken)
     {
         var entered = Interlocked.Exchange(ref pendingEntry, null);
         if (entered is null || release is null)

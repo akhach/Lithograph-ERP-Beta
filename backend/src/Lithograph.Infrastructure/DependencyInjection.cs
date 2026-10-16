@@ -92,6 +92,7 @@ public static class DependencyInjection
         services.AddSingleton<ICorrectPurchaseFault, NoCorrectPurchaseFault>();
         services.AddSingleton<ISavePurchasePriceFault, NoSavePurchasePriceFault>();
         services.AddSingleton<ICalculationSaveFault, NoCalculationSaveFault>();
+        services.AddSingleton<IOrderEstimateReadFault, NoOrderEstimateReadFault>();
         services.AddScoped<ICatalogAdministration, CatalogAdministration>();
         services.AddScoped<IPurchasingAdministration, PurchasingAdministration>();
         services.AddScoped<IPurchaseRecords, PurchaseAdministration>();

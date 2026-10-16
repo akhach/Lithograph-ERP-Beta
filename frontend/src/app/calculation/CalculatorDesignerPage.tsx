@@ -51,6 +51,7 @@ type DraftField = {
   roundingMode: string;
   roundingDigits: string;
   forCustomerPrice: boolean;
+  forEstimatedTotal: boolean;
   catalogFieldId: string;
   catalogVersionId: string;
   bindingReviewed: boolean;
@@ -119,6 +120,7 @@ function blankField(role: string, clientKey: string): DraftField {
     roundingMode: '',
     roundingDigits: '',
     forCustomerPrice: false,
+    forEstimatedTotal: false,
     catalogFieldId: '',
     catalogVersionId: '',
     bindingReviewed: false,
@@ -150,6 +152,7 @@ function fromElement(element: TemplateElement): DraftField {
     roundingMode: element.roundingMode ?? '',
     roundingDigits: element.roundingDigits === null || element.roundingDigits === undefined ? '' : String(element.roundingDigits),
     forCustomerPrice: element.forCustomerPrice,
+    forEstimatedTotal: element.forEstimatedTotal,
     catalogFieldId: element.catalogFieldId ?? '',
     catalogVersionId: element.catalogVersionId ?? '',
     bindingReviewed: element.bindingReviewed,
@@ -181,6 +184,7 @@ function toWrite(fields: DraftField[]): TemplateElementWrite[] {
       roundingMode: field.roundingMode || null,
       roundingDigits: field.roundingDigits.trim() ? integerSetting(field.roundingDigits) : null,
       forCustomerPrice: field.forCustomerPrice,
+      forEstimatedTotal: field.role === 'calculated' && field.kind === 'number' && field.forEstimatedTotal,
       catalogFieldId: field.catalogFieldId || null,
       catalogVersionId: field.catalogVersionId || null,
       bindingReviewed: field.bindingReviewed,
@@ -444,6 +448,17 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
     testOpenRef.current = false;
     setTestOpen(false);
     setTestBlocked(false);
+  }
+
+  function designateEstimatedTotal() {
+    if (!selected || selected.role !== 'calculated' || selected.kind !== 'number' || readOnly || busy) return;
+    const enable = !selected.forEstimatedTotal;
+    const currentField = selected;
+    setFields((current) => current.map((field) => {
+      if (field.clientKey === currentField.clientKey) return { ...field, forEstimatedTotal: enable };
+      return enable && field.forEstimatedTotal ? { ...field, forEstimatedTotal: false } : field;
+    }));
+    clearTest();
   }
 
   function editSelected(control: string, patch: Partial<DraftField>) {
@@ -1113,6 +1128,16 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                       <Button variant={selected.forCustomerPrice ? 'contained' : 'outlined'} disabled={readOnly || !canDesign || locked} onClick={() => editSelected('general', { forCustomerPrice: !selected.forCustomerPrice, roundingDigits: selected.forCustomerPrice ? selected.roundingDigits : '0', roundingMode: selected.roundingMode || 'midpoint_away_from_zero', unit: selected.unit || 'AMD' })}>
                         Customer-price output
                       </Button>
+                      {selected.kind === 'number' ? (
+                        <>
+                          <Button variant={selected.forEstimatedTotal ? 'contained' : 'outlined'} disabled={readOnly || !canDesign || locked} onClick={designateEstimatedTotal}>
+                            Total estimated cost
+                          </Button>
+                          <Typography sx={{ fontSize: tokens.size.body }}>
+                            At most one calculated number is the total estimated cost. This is separate from the estimated-cost visibility class and the customer-price output.
+                          </Typography>
+                        </>
+                      ) : null}
                       {selected.releaseRequired ? (
                         <Typography sx={{ fontSize: tokens.size.body }}>
                           {selected.releaseCurrent

@@ -26,7 +26,8 @@ public sealed record TemplateElementWrite(
     string? ParentFieldId,
     string? ParentKey,
     int SortOrder,
-    string? LocalId = null);
+    string? LocalId = null,
+    bool ForEstimatedTotal = false);
 
 public sealed record TemplateDraftWrite(string? Name, int? Token, TemplateElementWrite[]? Elements);
 
@@ -54,6 +55,7 @@ public sealed record TemplateElementResponse(
     string? RoundingMode,
     int? RoundingDigits,
     bool ForCustomerPrice,
+    bool ForEstimatedTotal,
     Guid? CatalogFieldId,
     Guid? CatalogVersionId,
     bool BindingReviewed,

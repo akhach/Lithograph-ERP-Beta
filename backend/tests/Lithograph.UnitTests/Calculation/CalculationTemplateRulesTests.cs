@@ -49,6 +49,40 @@ public sealed class CalculationTemplateRulesTests
             Check("note", CalculationRules.Constant, CalculationRules.Number, "AMD", CalculationRules.EstimatedCost, constant: 9m),
             Check("price", CalculationRules.Calculated, CalculationRules.Number, "AMD", null, "{rate}", roundingMode: CalculationRules.MidpointAwayFromZero, roundingDigits: 0, forCustomerPrice: true));
         Assert.Equal(original, TemplateIntegrity.Fingerprint("price", withBystander));
+
+        var designatedPrice = Map(
+            Check("rate", CalculationRules.RateValue, CalculationRules.Number, "AMD", CalculationRules.SupplierPrice),
+            Check("price", CalculationRules.Calculated, CalculationRules.Number, "AMD", null, "{rate}", roundingMode: CalculationRules.MidpointAwayFromZero, roundingDigits: 0, forCustomerPrice: true, forEstimatedTotal: true));
+        Assert.NotEqual(original, TemplateIntegrity.Fingerprint("price", designatedPrice));
+
+        var designatedRate = Map(
+            Check("rate", CalculationRules.RateValue, CalculationRules.Number, "AMD", CalculationRules.SupplierPrice, forEstimatedTotal: true),
+            Check("price", CalculationRules.Calculated, CalculationRules.Number, "AMD", null, "{rate}", roundingMode: CalculationRules.MidpointAwayFromZero, roundingDigits: 0, forCustomerPrice: true));
+        Assert.NotEqual(original, TemplateIntegrity.Fingerprint("price", designatedRate));
+
+        var designatedBystander = Map(
+            Check("rate", CalculationRules.RateValue, CalculationRules.Number, "AMD", CalculationRules.SupplierPrice),
+            Check("note", CalculationRules.Constant, CalculationRules.Number, "AMD", CalculationRules.EstimatedCost, constant: 9m, forEstimatedTotal: true),
+            Check("price", CalculationRules.Calculated, CalculationRules.Number, "AMD", null, "{rate}", roundingMode: CalculationRules.MidpointAwayFromZero, roundingDigits: 0, forCustomerPrice: true));
+        Assert.Equal(original, TemplateIntegrity.Fingerprint("price", designatedBystander));
+    }
+
+    [Fact]
+    public void EstimatedTotal_AcceptsOnlyOneCalculatedNumber()
+    {
+        Assert.Null(TemplateIntegrity.EstimatedTotalIssue(
+            Check("price", CalculationRules.Calculated, CalculationRules.Number, "USD", CalculationRules.EstimatedCost, "{width}", forEstimatedTotal: true)));
+        Assert.Null(TemplateIntegrity.EstimatedTotalIssue(
+            Check("width", CalculationRules.Input, CalculationRules.Number, null, null)));
+        Assert.Equal(
+            TemplateIntegrity.EstimatedTotalMessage,
+            TemplateIntegrity.EstimatedTotalIssue(Check("width", CalculationRules.Input, CalculationRules.Number, null, null, forEstimatedTotal: true)));
+        Assert.Equal(
+            TemplateIntegrity.EstimatedTotalMessage,
+            TemplateIntegrity.EstimatedTotalIssue(Check("flag", CalculationRules.Calculated, CalculationRules.Boolean, null, null, "{width}", forEstimatedTotal: true)));
+        Assert.False(TemplateIntegrity.NeedsRelease(
+            Check("price", CalculationRules.Calculated, CalculationRules.Number, "USD", CalculationRules.EstimatedCost, "{width}", forEstimatedTotal: true),
+            new HashSet<string>([CalculationRules.EstimatedCost], StringComparer.Ordinal)));
     }
 
     [Fact]
@@ -233,7 +267,8 @@ public sealed class CalculationTemplateRulesTests
         Guid? catalogField = null,
         Guid? catalogVersion = null,
         bool bindingReviewed = false,
-        string? rateSource = null) =>
+        string? rateSource = null,
+        bool forEstimatedTotal = false) =>
         new(
             id,
             key ?? id,
@@ -255,7 +290,8 @@ public sealed class CalculationTemplateRulesTests
             catalogVersion,
             bindingReviewed,
             role == CalculationRules.RateValue ? rateSource ?? CalculationRules.SupplierQuotation : rateSource,
-            role == CalculationRules.RateValue ? CalculationRules.UnitBasis : null);
+            role == CalculationRules.RateValue ? CalculationRules.UnitBasis : null,
+            forEstimatedTotal);
 
     private static CalculationField Number(string id, string key, string unit) =>
         new()

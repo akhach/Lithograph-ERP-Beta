@@ -1,6 +1,8 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.18 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.19 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+
+Revision 2.19: an order estimated-cost card may read one designated saved output (A-CAL-24). It does not evaluate again or convert currency. A project estimate stays not derived. Payments are not implemented.
 
 Revision 2.18: B2 reads the project actual-cost query in §8.7. It does not store a second total, include overhead or an unallocated remainder, or derive an estimated-cost amount. No saved output is designated as that amount. Payments are not implemented.
 
@@ -433,7 +435,7 @@ Approved rules: A-PUR-20…30. The mechanism is `modules/purchasing.md`. B1a rec
 4. "Direct project cost" is only for costs belonging to no single child; rollup is never done by allocating again (A-PUR-06).
 5. Reports use the allocation as the fact grain and join outward (allocation → order → project → customer), never project → children + allocations (A-RPT-05).
 6. Customer receipts are allocated to the project receivable only (A-PRJ-02).
-7. B2 reads this query inside one repeatable-read snapshot. The latest allocation version is chosen in PostgreSQL. Overhead and a purchase with no allocation are not in the total. Paying the purchase is not a cost event (A-FIN-03). The same read does not invent an estimated cost: no output is designated as the estimated-cost total, so that card has a status and no amount.
+7. B2 reads this query inside one repeatable-read snapshot. The latest allocation version is chosen in PostgreSQL. Overhead and a purchase with no allocation are not in the total. Paying the purchase is not a cost event (A-FIN-03). The order estimated-cost card reads one designated saved output when the pinned template version names it (A-CAL-24). It does not evaluate again, convert currency, or add fields together. A project estimate stays not derived (A-PRC-19).
 
 Acceptance scenario B (a project with child orders, used in B1, S2 and M4): 240,000 child allocations + 20,000 direct ⇒ 260,000. "Scenario B" is a test scenario name. It is unrelated to option B of Q-07 and does not choose a project-price authority.
 
@@ -528,7 +530,7 @@ Agreed price versus receivable (P-36): the agreed price is a `selling_price` fie
 | `account_money` | Account balances, movements | `finance.view_accounts` |
 | `employee_money` | Salaries, advances, reimbursements | `finance.view_employee_money` |
 
-B2 does not treat the `estimated_cost` row as a stored total. No calculator output is designated as that total, so the order and project cards return a status and no amount. An order or project `actual_cost` is the allocation total in §8.7, not the purchase total and not the payable. `calculation.use`, `sales.view_selling_price`, and `purchasing.view_supplier_prices` do not grant either cost class.
+The `estimated_cost` row remains a visibility class (A-CAL-20). A separate template designation names at most one calculated number as the total estimated cost (A-CAL-24). The order card returns that saved value only to `costs.view_estimated`. A project card stays not derived. An order or project `actual_cost` is the allocation total in §8.7, not the purchase total and not the payable. `calculation.use`, `sales.view_selling_price`, `purchasing.view_supplier_prices`, and `costs.view_actual` do not grant estimated-cost visibility.
 
 "Calculate" (A-ACC-06) is the action permission `calculation.use`. Creating or revising a supplier quotation or internal rate is the action permission `purchasing.manage_supplier_prices`. It does not replace the `supplier_price` view class, and catalog synchronization adds it only to the Director role. Approving or changing a price is Director-only (A-PRC-09). It is checked as membership of the protected Director role, not as a reusable-role permission; `sales.agree_price` is a Director-only catalog code that role administration refuses to add to other roles (P-35).
 

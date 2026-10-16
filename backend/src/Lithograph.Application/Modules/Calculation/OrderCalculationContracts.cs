@@ -194,7 +194,7 @@ public interface IOrderCalculation
 
 /// <summary>
 /// The saved-calculation state used by an order or project cost card.
-/// No amount is included: the template has no designated estimated-cost output.
+/// An amount is present only when the pinned template version designates one calculated number and that saved output has a numeric value.
 /// </summary>
 public static class JobEstimateStates
 {
@@ -204,10 +204,30 @@ public static class JobEstimateStates
 
     public const string Undesignated = "undesignated";
 
+    public const string Unavailable = "unavailable";
+
+    public const string Saved = "saved";
+
     public const string NotDerived = "not_derived";
 }
 
-public sealed record OrderEstimateResponse(string Status, int? ResultSequence, string? OrderTypeName);
+public sealed record OrderEstimateResponse(
+    string Status,
+    int? ResultSequence,
+    string? OrderTypeName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Amount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Unit = null);
+
+/// <summary>A test seam. Production does nothing. It pauses an order estimate read after the order type is loaded.</summary>
+public interface IOrderEstimateReadFault
+{
+    Task AfterOrderLoadedAsync(CancellationToken cancellationToken);
+}
+
+public sealed class NoOrderEstimateReadFault : IOrderEstimateReadFault
+{
+    public Task AfterOrderLoadedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
 
 public sealed record ProjectEstimateResponse(string Status);
 

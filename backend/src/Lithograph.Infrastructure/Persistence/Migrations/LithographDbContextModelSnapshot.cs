@@ -942,6 +942,12 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("for_customer_price");
 
+                    b.Property<bool>("ForEstimatedTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("for_estimated_total");
+
                     b.Property<string>("Formula")
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)")
@@ -1025,6 +1031,11 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CatalogVersionId");
 
+                    b.HasIndex("VersionId")
+                        .IsUnique()
+                        .HasDatabaseName("calculation_elements_estimated_total_uq")
+                        .HasFilter("for_estimated_total");
+
                     b.HasIndex("VersionId", "FieldId")
                         .IsUnique()
                         .HasDatabaseName("calculation_elements_field_uq");
@@ -1041,6 +1052,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("calculation_elements_catalog_ck", "(catalog_field_id IS NULL AND catalog_version_id IS NULL) OR (catalog_field_id IS NOT NULL AND catalog_version_id IS NOT NULL)");
 
                             t.HasCheckConstraint("calculation_elements_class_ck", "sensitivity_class IS NULL OR sensitivity_class IN ('selling_price', 'estimated_cost', 'supplier_price')");
+
+                            t.HasCheckConstraint("calculation_elements_estimated_total_ck", "for_estimated_total = false OR (role = 'calculated' AND kind = 'number')");
 
                             t.HasCheckConstraint("calculation_elements_field_ck", "char_length(field_id) BETWEEN 1 AND 64");
 

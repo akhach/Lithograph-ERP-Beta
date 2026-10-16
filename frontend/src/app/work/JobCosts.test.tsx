@@ -146,6 +146,45 @@ describe('Job cost sections', () => {
     expect(client.orderActual).not.toHaveBeenCalled();
   });
 
+  it('shows a saved estimated total with its sequence and unit, including zero', async () => {
+    const saved = costs();
+    saved.orderEstimate = vi.fn(async () => ({
+      status: 'saved' as const,
+      resultSequence: 2,
+      orderTypeName: 'Poster',
+      amount: '12.125',
+      unit: 'USD',
+    }));
+    const first = renderOrder(costReader, saved);
+    expect(await screen.findByText('Saved calculation 2. Estimated cost: 12.125 USD.')).toBeInTheDocument();
+    expect(screen.getByText('Allocated cost: 140,000 AMD.')).toBeInTheDocument();
+    first.unmount();
+
+    const zero = costs();
+    zero.orderEstimate = vi.fn(async () => ({
+      status: 'saved' as const,
+      resultSequence: 3,
+      orderTypeName: 'Poster',
+      amount: '0',
+      unit: null,
+    }));
+    const second = renderOrder(costReader, zero);
+    expect(await screen.findByText('Saved calculation 3. Estimated cost: 0.')).toBeInTheDocument();
+    second.unmount();
+
+    const unavailable = costs();
+    unavailable.orderEstimate = vi.fn(async () => ({
+      status: 'unavailable' as const,
+      resultSequence: 4,
+      orderTypeName: 'Poster',
+      amount: null,
+      unit: null,
+    }));
+    renderOrder(costReader, unavailable);
+    expect(await screen.findByText(/missing or has an error. This is not zero/)).toBeInTheDocument();
+    expect(screen.queryByText(/Estimated cost: 0/)).not.toBeInTheDocument();
+  });
+
   it('shows a project breakdown without copying a purchase total onto the job', async () => {
     const client = costs();
     render(

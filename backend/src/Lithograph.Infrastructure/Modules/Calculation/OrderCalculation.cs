@@ -24,7 +24,8 @@ public sealed partial class OrderCalculation(
     LithographDbContext db,
     IDirectorMembership directors,
     ICommandRunner runner,
-    ICalculationSaveFault faults) : IOrderCalculation
+    ICalculationSaveFault faults,
+    IOrderEstimateReadFault estimateReads) : IOrderCalculation
 {
     public Task<RuntimeCalculatorResponse> LoadForOrderAsync(Caller actor, Guid orderId, CancellationToken cancellationToken = default) =>
         LoadAsync(actor, orderId, null, cancellationToken);

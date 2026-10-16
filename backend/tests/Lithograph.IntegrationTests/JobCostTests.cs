@@ -275,6 +275,218 @@ public sealed class JobCostTests(AccessDatabaseFixture fixture)
         Assert.DoesNotContain("USD", actualCost, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task EstimatedCost_ReadsTheDesignatedSavedOutput()
+    {
+        await fixture.ResetAsync();
+        using var director = await DirectorClientAsync();
+        var agreed = await CountAsync("work.agreed_price_versions");
+        var obligations = await CountAsync("finance.obligations");
+        var purchases = await CountAsync("purchasing.purchases");
+        var allocations = await CountAsync("purchasing.cost_allocations");
+
+        var inputBody = await AuthClient.PostAsync(director, "/api/calculation/templates", new
+        {
+            name = "Input total",
+            elements = new object[]
+            {
+                new { key = "width", label = "Width", role = "input", kind = "number", inputDecimalPlaces = 0, sortOrder = 0, forEstimatedTotal = true },
+            },
+        });
+        var inputJson = await inputBody.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, inputBody.StatusCode);
+        Assert.Contains(TemplateIntegrity.EstimatedTotalMessage, inputJson, StringComparison.Ordinal);
+
+        var multipleBody = await AuthClient.PostAsync(director, "/api/calculation/templates", new
+        {
+            name = "Two totals",
+            elements = new object[]
+            {
+                new { key = "one", label = "One", role = "calculated", kind = "number", formula = "1", sortOrder = 0, forEstimatedTotal = true },
+                new { key = "two", label = "Two", role = "calculated", kind = "number", formula = "2", sortOrder = 1, forEstimatedTotal = true },
+            },
+        });
+        var multipleJson = await multipleBody.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, multipleBody.StatusCode);
+        Assert.Contains(TemplateIntegrity.MultipleEstimatedTotalMessage, multipleJson, StringComparison.Ordinal);
+
+        var poster = await CreateOrderTypeAsync(director, "Poster");
+        var card = await CreateOrderTypeAsync(director, "Card");
+        var created = await CreateDesignAsync(director, "Designated sheet", false);
+        var first = await PublishDesignAsync(director, created.Id, created.Token!.Value);
+        Assert.Equal("3.0", first.EngineVersion);
+        Assert.All(first.Elements, element => Assert.False(element.ForEstimatedTotal));
+        await LinkAsync(director, poster, first.Id);
+        var company = await CreateCompanyAsync(director, "Designated client");
+        var project = await CreateProjectAsync(director, company.Id, "Designated parent");
+        var order = await CreateChildAsync(director, project.Id, poster.Id, "Designated poster");
+        var widthId = first.Elements.Single(element => element.Key == "width").FieldId!;
+        var foreignId = first.Elements.Single(element => element.Key == "foreign").FieldId!;
+        await SaveCalculationAsync(director, order.Id, order.Version, first.VersionId, widthId);
+        var before = await OutputTextsAsync(order.Id, 1);
+        var undesignatedJson = await director.GetStringAsync(OrderEstimatePath(order.Id), TestContext.Current.CancellationToken);
+        Assert.Equal(JobEstimateStates.Undesignated, Read<EstimateResponse>(undesignatedJson).Status);
+        AssertNoEstimateAmount(undesignatedJson);
+        Assert.DoesNotContain("12.125", undesignatedJson, StringComparison.Ordinal);
+
+        var designated = await DesignateAsync(director, first.Id, foreignId, "quote");
+        Assert.Equal("3.0", designated.EngineVersion);
+        Assert.Equal(foreignId, designated.Elements.Single(element => element.ForEstimatedTotal).FieldId);
+        Assert.Equal("quote", designated.Elements.Single(element => element.FieldId == foreignId).Key);
+        var historical = await GetDesignAsync(director, first.Id, first.VersionId);
+        Assert.Equal("retired", historical.Status);
+        Assert.All(historical.Elements, element => Assert.False(element.ForEstimatedTotal));
+        Assert.Equal("foreign", historical.Elements.Single(element => element.FieldId == foreignId).Key);
+        Assert.Equal(before, await OutputTextsAsync(order.Id, 1));
+        var stillUndesignated = await director.GetStringAsync(OrderEstimatePath(order.Id), TestContext.Current.CancellationToken);
+        Assert.Equal(JobEstimateStates.Undesignated, Read<EstimateResponse>(stillUndesignated).Status);
+        AssertNoEstimateAmount(stillUndesignated);
+
+        await SaveCalculationAsync(director, order.Id, order.Version, designated.VersionId, widthId, 1);
+        var savedJson = await director.GetStringAsync(OrderEstimatePath(order.Id), TestContext.Current.CancellationToken);
+        var saved = Read<EstimateResponse>(savedJson);
+        Assert.Equal(JobEstimateStates.Saved, saved.Status);
+        Assert.Equal(2, saved.ResultSequence);
+        Assert.Equal("Poster", saved.OrderTypeName);
+        Assert.Equal("12.125", saved.Amount);
+        Assert.Equal("USD", saved.Unit);
+        AssertEstimateProperties(savedJson, amount: true);
+        Assert.DoesNotContain(foreignId, savedJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(widthId, savedJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("width * 2", savedJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("14", savedJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("formula", savedJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("supplier", savedJson, StringComparison.OrdinalIgnoreCase);
+
+        using var calculator = await UserClientAsync(
+            director,
+            "designated-calculator",
+            PermissionCatalog.UseCalculator.Code,
+            PermissionCatalog.ViewWorkCode,
+            PermissionCatalog.ViewSellingPrice.Code,
+            PermissionCatalog.ViewSupplierPricesCode);
+        using var estimated = await UserClientAsync(director, "designated-estimated", PermissionCatalog.ViewWorkCode, PermissionCatalog.ViewEstimatedCostCode);
+        using var actual = await UserClientAsync(director, "designated-actual", PermissionCatalog.ViewWorkCode, PermissionCatalog.ViewActualCostCode);
+        var denied = await ReadDeniedAsync(calculator, OrderEstimatePath(order.Id), HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
+        Assert.DoesNotContain("12.125", denied, StringComparison.Ordinal);
+        var visible = await estimated.GetStringAsync(OrderEstimatePath(order.Id), TestContext.Current.CancellationToken);
+        Assert.Equal("12.125", Read<EstimateResponse>(visible).Amount);
+        Assert.DoesNotContain(foreignId, visible, StringComparison.Ordinal);
+        Assert.DoesNotContain("width * 2", visible, StringComparison.Ordinal);
+        var actualDenied = await ReadDeniedAsync(actual, OrderEstimatePath(order.Id), HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
+        Assert.DoesNotContain("12.125", actualDenied, StringComparison.Ordinal);
+
+        var zeroId = designated.Elements.Single(element => element.Key == "nothing").FieldId!;
+        var zeroVersion = await DesignateAsync(director, first.Id, zeroId, null);
+        await SaveCalculationAsync(director, order.Id, order.Version, zeroVersion.VersionId, widthId, 2);
+        var zeroJson = await director.GetStringAsync(OrderEstimatePath(order.Id), TestContext.Current.CancellationToken);
+        var zero = Read<EstimateResponse>(zeroJson);
+        Assert.Equal(JobEstimateStates.Saved, zero.Status);
+        Assert.Equal("0", zero.Amount);
+        Assert.Equal(3, zero.ResultSequence);
+        Assert.Null(zero.Unit);
+
+        var brokenId = zeroVersion.Elements.Single(element => element.Key == "broken").FieldId!;
+        var brokenVersion = await DesignateAsync(director, first.Id, brokenId, null);
+        await SaveCalculationAsync(director, order.Id, order.Version, brokenVersion.VersionId, widthId, 3);
+        var errorJson = await director.GetStringAsync(OrderEstimatePath(order.Id), TestContext.Current.CancellationToken);
+        var error = Read<EstimateResponse>(errorJson);
+        Assert.Equal(JobEstimateStates.Unavailable, error.Status);
+        Assert.Equal(4, error.ResultSequence);
+        Assert.Null(error.Amount);
+        Assert.DoesNotContain("\"amount\"", errorJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Division", errorJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("1 / 0", errorJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"0\"", errorJson, StringComparison.Ordinal);
+
+        var localId = brokenVersion.Elements.Single(element => element.Key == "local").FieldId!;
+        var missingVersion = await DesignateAsync(director, first.Id, localId, null);
+        await SaveCalculationAsync(director, order.Id, order.Version, missingVersion.VersionId, widthId, 4, includeWidth: false);
+        var missingOutputJson = await director.GetStringAsync(OrderEstimatePath(order.Id), TestContext.Current.CancellationToken);
+        Assert.Equal(JobEstimateStates.Unavailable, Read<EstimateResponse>(missingOutputJson).Status);
+        Assert.DoesNotContain("\"amount\"", missingOutputJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(localId, missingOutputJson, StringComparison.Ordinal);
+
+        var stored = await GetOrderAsync(director, order.Id);
+        await UpdateTypeAsync(director, stored, card.Id);
+        var previousJson = await director.GetStringAsync(OrderEstimatePath(order.Id), TestContext.Current.CancellationToken);
+        var previous = Read<EstimateResponse>(previousJson);
+        Assert.Equal(JobEstimateStates.PreviousOrderType, previous.Status);
+        Assert.Equal(5, previous.ResultSequence);
+        Assert.Equal("Poster", previous.OrderTypeName);
+        Assert.Null(previous.Amount);
+        Assert.DoesNotContain("12.125", previousJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"amount\"", previousJson, StringComparison.OrdinalIgnoreCase);
+
+        var projectJson = await director.GetStringAsync(ProjectEstimatePath(project.Id), TestContext.Current.CancellationToken);
+        Assert.Equal(JobEstimateStates.NotDerived, Read<ProjectEstimate>(projectJson).Status);
+        Assert.DoesNotContain("12.125", projectJson, StringComparison.Ordinal);
+        var projectCost = Read<ProjectCost>(await director.GetStringAsync(ProjectPath(project.Id), TestContext.Current.CancellationToken));
+        Assert.Equal("0", projectCost.Total);
+        var orderCost = Read<OrderCost>(await director.GetStringAsync(OrderPath(order.Id), TestContext.Current.CancellationToken));
+        Assert.Equal("0", orderCost.Total);
+        Assert.Equal(agreed, await CountAsync("work.agreed_price_versions"));
+        Assert.Equal(obligations, await CountAsync("finance.obligations"));
+        Assert.Equal(purchases, await CountAsync("purchasing.purchases"));
+        Assert.Equal(allocations, await CountAsync("purchasing.cost_allocations"));
+    }
+
+    [Fact]
+    public async Task EstimatedCost_ReadDoesNotMixANewerCalculation()
+    {
+        await fixture.ResetAsync();
+        using var director = await DirectorClientAsync();
+        using var second = await DirectorSessionAsync();
+        var poster = await CreateOrderTypeAsync(director, "Poster");
+        var card = await CreateOrderTypeAsync(director, "Card");
+        var created = await CreateDesignAsync(director, "Concurrent sheet", true);
+        var published = await PublishDesignAsync(director, created.Id, created.Token!.Value);
+        await LinkAsync(director, poster, published.Id);
+        await LinkAsync(director, card, published.Id);
+        var company = await CreateCompanyAsync(director, "Concurrent client");
+        var order = await CreateOrderAsync(director, company.Id, poster.Id, "Concurrent poster");
+        var widthId = published.Elements.Single(element => element.Key == "width").FieldId!;
+        var totalId = published.Elements.Single(element => element.ForEstimatedTotal).FieldId!;
+        await SaveCalculationAsync(director, order.Id, order.Version, published.VersionId, widthId, width: "7");
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Factory.EstimateReadFault.ArmLock(entered, release.Task);
+        try
+        {
+            var reading = director.GetAsync(OrderEstimatePath(order.Id), TestContext.Current.CancellationToken);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(4), TestContext.Current.CancellationToken);
+            var stored = await GetOrderAsync(second, order.Id);
+            var changed = await UpdateTypeAsync(second, stored, card.Id);
+            await SaveCalculationAsync(second, order.Id, changed.Version, published.VersionId, widthId, 1, "3");
+            release.TrySetResult();
+            var pausedResponse = await reading;
+            var pausedJson = await pausedResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            Assert.True(pausedResponse.StatusCode == HttpStatusCode.OK, pausedJson);
+            var paused = Read<EstimateResponse>(pausedJson);
+            Assert.Equal(JobEstimateStates.Saved, paused.Status);
+            Assert.Equal(1, paused.ResultSequence);
+            Assert.Equal("Poster", paused.OrderTypeName);
+            Assert.Equal("14", paused.Amount);
+            Assert.Null(paused.Unit);
+            Assert.DoesNotContain(totalId, pausedJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"6\"", pausedJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("Card", pausedJson, StringComparison.Ordinal);
+
+            var laterJson = await director.GetStringAsync(OrderEstimatePath(order.Id), TestContext.Current.CancellationToken);
+            var later = Read<EstimateResponse>(laterJson);
+            Assert.Equal(JobEstimateStates.Saved, later.Status);
+            Assert.Equal(2, later.ResultSequence);
+            Assert.Equal("Card", later.OrderTypeName);
+            Assert.Equal("6", later.Amount);
+        }
+        finally
+        {
+            release.TrySetResult();
+            fixture.Factory.EstimateReadFault.Clear();
+        }
+    }
+
     private static async Task<string> ReadDeniedAsync(HttpClient client, string path, HttpStatusCode status, string code)
     {
         var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
@@ -344,6 +556,13 @@ public sealed class JobCostTests(AccessDatabaseFixture fixture)
     {
         var client = fixture.Factory.CreateClient();
         Assert.Equal(HttpStatusCode.NoContent, (await AuthClient.PostAsync(client, "/api/auth/setup", new { password = Password })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await AuthClient.PostAsync(client, "/api/auth/login", new { username = "director", password = Password })).StatusCode);
+        return client;
+    }
+
+    private async Task<HttpClient> DirectorSessionAsync()
+    {
+        var client = fixture.Factory.CreateClient();
         Assert.Equal(HttpStatusCode.OK, (await AuthClient.PostAsync(client, "/api/auth/login", new { username = "director", password = Password })).StatusCode);
         return client;
     }
@@ -471,23 +690,109 @@ public sealed class JobCostTests(AccessDatabaseFixture fixture)
         return Read<TemplateDraft>(json);
     }
 
-    private static async Task<string> SaveCalculationAsync(HttpClient client, Guid orderId, int version, Guid templateVersionId, string widthId)
+    private static async Task<string> SaveCalculationAsync(
+        HttpClient client,
+        Guid orderId,
+        int version,
+        Guid templateVersionId,
+        string widthId,
+        int expectedSequence = 0,
+        string width = "7",
+        bool includeWidth = true)
     {
+        object inputs = includeWidth
+            ? new[] { new { fieldId = widthId, value = width } }
+            : Array.Empty<object>();
         var response = await AuthClient.PostAsync(
             client,
             $"/api/calculation/orders/{orderId}/results",
             new
             {
-                expectedSequence = 0,
+                expectedSequence,
                 expectedOrderVersion = version,
                 templateVersionId,
-                inputs = new[] { new { fieldId = widthId, value = "7" } },
+                inputs,
                 selections = Array.Empty<object>(),
             },
             headers: new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() });
         var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.True(response.StatusCode == HttpStatusCode.OK, json);
         return json;
+    }
+
+    private static async Task<DesignDocument> CreateDesignAsync(HttpClient client, string name, bool designateLocal)
+    {
+        var response = await AuthClient.PostAsync(client, "/api/calculation/templates", new
+        {
+            name,
+            elements = new object[]
+            {
+                new { key = "width", label = "Width", role = "input", kind = "number", inputDecimalPlaces = 0, sortOrder = 0 },
+                new { key = "local", label = "Estimated cost", role = "calculated", kind = "number", formula = "width * 2", sensitivityClass = "estimated_cost", sortOrder = 1, forEstimatedTotal = designateLocal },
+                new { key = "usd", label = "USD constant", role = "constant", kind = "number", unit = "USD", constantValue = "12.125", sortOrder = 2 },
+                new { key = "foreign", label = "Foreign estimate", role = "calculated", kind = "number", unit = "USD", formula = "usd", sortOrder = 3 },
+                new { key = "nothing", label = "Zero", role = "calculated", kind = "number", formula = "0", sortOrder = 4 },
+                new { key = "broken", label = "Broken", role = "calculated", kind = "number", formula = "1 / 0", sortOrder = 5 },
+            },
+        });
+        return await ReadDesignAsync(response);
+    }
+
+    private static async Task<DesignDocument> DesignateAsync(HttpClient client, Guid templateId, string fieldId, string? key)
+    {
+        var revised = await ReadDesignAsync(await AuthClient.PostAsync(client, $"/api/calculation/templates/{templateId}/revisions", new { }));
+        foreach (var element in revised.Elements)
+        {
+            element.ForEstimatedTotal = element.FieldId == fieldId;
+            if (key is not null && element.FieldId == fieldId)
+            {
+                element.Key = key;
+            }
+        }
+
+        var saved = await PutDesignAsync(client, templateId, revised.Name, revised.Token, revised.Elements);
+        return await PublishDesignAsync(client, templateId, saved.Token!.Value);
+    }
+
+    private static async Task<DesignDocument> PublishDesignAsync(HttpClient client, Guid templateId, int token) =>
+        await ReadDesignAsync(await AuthClient.PostAsync(client, $"/api/calculation/templates/{templateId}/publish", new { token }));
+
+    private static async Task<DesignDocument> GetDesignAsync(HttpClient client, Guid templateId, Guid versionId) =>
+        (await client.GetFromJsonAsync<DesignDocument>($"/api/calculation/templates/{templateId}/versions/{versionId}", TestContext.Current.CancellationToken))!;
+
+    private static async Task<DesignDocument> PutDesignAsync(HttpClient client, Guid templateId, string? name, int? token, DesignElement[] elements) =>
+        await ReadDesignAsync(await AuthClient.SendAsync(client, HttpMethod.Put, $"/api/calculation/templates/{templateId}/draft", new { name, token, elements }));
+
+    private static async Task<DesignDocument> ReadDesignAsync(HttpResponseMessage response)
+    {
+        var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, json);
+        return Read<DesignDocument>(json);
+    }
+
+    private async Task<string[]> OutputTextsAsync(Guid orderId, int sequence)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+        var resultId = await db.CalculationResults.AsNoTracking()
+            .Where(row => row.OrderId == orderId && row.Sequence == sequence)
+            .Select(row => row.Id)
+            .SingleAsync(TestContext.Current.CancellationToken);
+        return await db.CalculationResultOutputs.AsNoTracking()
+            .Where(row => row.ResultId == resultId)
+            .OrderBy(row => row.FieldId)
+            .Select(row => row.FieldId + "=" + row.State + ":" + row.ValueText)
+            .ToArrayAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static void AssertEstimateProperties(string json, bool amount)
+    {
+        using var document = JsonDocument.Parse(json);
+        var names = document.RootElement.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal).ToArray();
+        var expected = amount
+            ? new[] { "amount", "orderTypeName", "resultSequence", "status", "unit" }
+            : new[] { "orderTypeName", "resultSequence", "status" };
+        Assert.Equal(expected, names);
     }
 
     private static async Task LinkAsync(HttpClient client, OrderTypeRow orderType, Guid templateId)
@@ -596,7 +901,73 @@ public sealed class JobCostTests(AccessDatabaseFixture fixture)
 
     private sealed record TemplateDraft(Guid Id, Guid VersionId, int? Token, TemplateElement[] Elements);
 
-    private sealed record EstimateResponse(string Status, int? ResultSequence, string? OrderTypeName);
+    private sealed record EstimateResponse(string Status, int? ResultSequence, string? OrderTypeName, string? Amount = null, string? Unit = null);
+
+    private sealed class DesignDocument
+    {
+        public Guid Id { get; set; }
+
+        public string? Name { get; set; }
+
+        public Guid VersionId { get; set; }
+
+        public int? Token { get; set; }
+
+        public string? EngineVersion { get; set; }
+
+        public string? Status { get; set; }
+
+        public DesignElement[] Elements { get; set; } = [];
+    }
+
+    private sealed class DesignElement
+    {
+        public string? FieldId { get; set; }
+
+        public string? Key { get; set; }
+
+        public string? Label { get; set; }
+
+        public string? Role { get; set; }
+
+        public string? Kind { get; set; }
+
+        public string? Unit { get; set; }
+
+        public string? Formula { get; set; }
+
+        public int? InputDecimalPlaces { get; set; }
+
+        public string? ConstantValue { get; set; }
+
+        public string? DefaultValue { get; set; }
+
+        public string? PinnedValue { get; set; }
+
+        public string? SensitivityClass { get; set; }
+
+        public string? RoundingMode { get; set; }
+
+        public int? RoundingDigits { get; set; }
+
+        public bool ForCustomerPrice { get; set; }
+
+        public bool ForEstimatedTotal { get; set; }
+
+        public Guid? CatalogFieldId { get; set; }
+
+        public Guid? CatalogVersionId { get; set; }
+
+        public bool BindingReviewed { get; set; }
+
+        public string? RateSourceKind { get; set; }
+
+        public string? RateBasis { get; set; }
+
+        public string? ParentFieldId { get; set; }
+
+        public int SortOrder { get; set; }
+    }
 
     private sealed record ProjectEstimate(string Status);
 

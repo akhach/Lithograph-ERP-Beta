@@ -131,6 +131,8 @@ public sealed class CalculationController(ICalculationAdministration calculation
 
         public bool ForCustomerPrice { get; set; }
 
+        public bool ForEstimatedTotal { get; set; }
+
         public Guid? CatalogFieldId { get; set; }
 
         public Guid? CatalogVersionId { get; set; }
@@ -173,7 +175,8 @@ public sealed class CalculationController(ICalculationAdministration calculation
             ParentFieldId,
             ParentKey,
             SortOrder,
-            LocalId);
+            LocalId,
+            ForEstimatedTotal);
     }
 
     public sealed class TestBody

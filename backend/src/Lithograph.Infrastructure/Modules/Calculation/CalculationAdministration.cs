@@ -463,6 +463,12 @@ public sealed partial class CalculationAdministration(
                 problems.Add(ErrorKey(actor, element), price);
             }
 
+            var total = TemplateIntegrity.EstimatedTotalIssue(element.ToCheck());
+            if (total is not null)
+            {
+                problems.Add(ErrorKey(actor, element), total);
+            }
+
             if (element.Role != CalculationRules.CatalogValue)
             {
                 continue;
@@ -479,6 +485,15 @@ public sealed partial class CalculationAdministration(
             if (issue is not null)
             {
                 problems.Add(ErrorKey(actor, element), issue);
+            }
+        }
+
+        var designated = elements.Where(item => item.ForEstimatedTotal).ToArray();
+        if (designated.Length > 1)
+        {
+            foreach (var element in designated)
+            {
+                problems.Add(ErrorKey(actor, element), TemplateIntegrity.MultipleEstimatedTotalMessage);
             }
         }
 
@@ -582,6 +597,7 @@ public sealed partial class CalculationAdministration(
                 element.RoundingMode,
                 element.RoundingDigits,
                 element.ForCustomerPrice,
+                element.ForEstimatedTotal,
                 element.CatalogFieldId,
                 element.CatalogVersionId,
                 element.BindingReviewed,
@@ -720,6 +736,7 @@ public sealed partial class CalculationAdministration(
                 RoundingMode = element.RoundingMode,
                 RoundingDigits = element.RoundingDigits,
                 ForCustomerPrice = element.ForCustomerPrice,
+                ForEstimatedTotal = element.ForEstimatedTotal,
                 CatalogFieldId = element.CatalogFieldId,
                 CatalogVersionId = element.CatalogVersionId,
                 BindingReviewed = element.BindingReviewed,

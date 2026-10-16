@@ -30,6 +30,7 @@ export type TemplateElement = {
   roundingMode: string | null;
   roundingDigits: number | null;
   forCustomerPrice: boolean;
+  forEstimatedTotal: boolean;
   catalogFieldId: string | null;
   catalogVersionId: string | null;
   bindingReviewed: boolean;
@@ -76,6 +77,7 @@ export type TemplateElementWrite = {
   roundingMode?: string | null;
   roundingDigits?: number | null;
   forCustomerPrice?: boolean;
+  forEstimatedTotal?: boolean;
   catalogFieldId?: string | null;
   catalogVersionId?: string | null;
   bindingReviewed?: boolean;

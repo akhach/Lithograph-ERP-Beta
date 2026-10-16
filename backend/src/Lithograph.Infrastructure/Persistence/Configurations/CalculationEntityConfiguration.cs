@@ -113,6 +113,9 @@ public sealed class TemplateElementConfiguration : IEntityTypeConfiguration<Temp
                 "calculation_elements_rate_ck",
                 "(rate_source_kind IS NULL AND rate_basis IS NULL) OR (rate_source_kind IN ('supplier_quotation', 'internal_rate', 'purchase') AND rate_basis IN ('unit', 'batch'))");
             table.HasCheckConstraint("calculation_elements_sort_ck", "sort_order >= 0");
+            table.HasCheckConstraint(
+                "calculation_elements_estimated_total_ck",
+                "for_estimated_total = false OR (role = 'calculated' AND kind = 'number')");
             table.HasTrigger("calculation_template_elements_seal");
         });
         entity.HasKey(element => element.Id);
@@ -135,6 +138,7 @@ public sealed class TemplateElementConfiguration : IEntityTypeConfiguration<Temp
         entity.Property(element => element.RoundingMode).HasColumnName("rounding_mode").HasMaxLength(32);
         entity.Property(element => element.RoundingDigits).HasColumnName("rounding_digits");
         entity.Property(element => element.ForCustomerPrice).HasColumnName("for_customer_price");
+        entity.Property(element => element.ForEstimatedTotal).HasColumnName("for_estimated_total").HasDefaultValue(false);
         entity.Property(element => element.CatalogFieldId).HasColumnName("catalog_field_id");
         entity.Property(element => element.CatalogVersionId).HasColumnName("catalog_version_id");
         entity.Property(element => element.BindingReviewed).HasColumnName("binding_reviewed");
@@ -143,6 +147,10 @@ public sealed class TemplateElementConfiguration : IEntityTypeConfiguration<Temp
         entity.Property(element => element.ParentFieldId).HasColumnName("parent_field_id").HasMaxLength(64);
         entity.Property(element => element.SortOrder).HasColumnName("sort_order");
         entity.HasIndex(element => new { element.VersionId, element.FieldId }).IsUnique().HasDatabaseName("calculation_elements_field_uq");
+        entity.HasIndex(element => element.VersionId)
+            .IsUnique()
+            .HasFilter("for_estimated_total")
+            .HasDatabaseName("calculation_elements_estimated_total_uq");
         entity.HasIndex(element => new { element.VersionId, element.Key })
             .IsUnique()
             .HasFilter("key IS NOT NULL")

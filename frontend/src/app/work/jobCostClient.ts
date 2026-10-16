@@ -3,9 +3,11 @@ import { apiRequest } from '../api/client';
 export const viewEstimatedCostPermission = 'costs.view_estimated';
 
 export type OrderEstimate = {
-  status: 'missing' | 'previous_order_type' | 'undesignated';
+  status: 'missing' | 'previous_order_type' | 'undesignated' | 'unavailable' | 'saved';
   resultSequence: number | null;
   orderTypeName: string | null;
+  amount?: string | null;
+  unit?: string | null;
 };
 
 export type ProjectEstimate = {

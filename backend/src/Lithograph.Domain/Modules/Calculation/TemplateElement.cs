@@ -44,6 +44,9 @@ public sealed class TemplateElement
 
     public bool ForCustomerPrice { get; set; }
 
+    /// <summary>At most one calculated number per template version is the total estimated cost (A-CAL-24).</summary>
+    public bool ForEstimatedTotal { get; set; }
+
     public Guid? CatalogFieldId { get; set; }
 
     public Guid? CatalogVersionId { get; set; }

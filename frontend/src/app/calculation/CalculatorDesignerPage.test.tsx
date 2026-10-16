@@ -30,6 +30,7 @@ function element(patch: Partial<TemplateElement> & Pick<TemplateElement, 'fieldI
     roundingMode: null,
     roundingDigits: null,
     forCustomerPrice: false,
+    forEstimatedTotal: false,
     catalogFieldId: null,
     catalogVersionId: null,
     bindingReviewed: false,
@@ -176,6 +177,38 @@ describe('Calculator designer', () => {
 
     await user.click(screen.getByRole('button', { name: 'Test calculation' }));
     expect(screen.getByText('Save or discard unsaved changes before testing.')).toBeInTheDocument();
+  });
+
+  it('designates one calculated number and clears the flag on the other', async () => {
+    const user = userEvent.setup();
+    let saved: TemplateElementWrite[] = [];
+    const marked = {
+      ...draft,
+      elements: [
+        ...draft.elements,
+        element({ fieldId: 'f-other', key: 'other', label: 'Other', role: 'calculated', formula: '1', sortOrder: 3, forEstimatedTotal: true }),
+      ],
+    };
+    const client = stubClient({
+      getTemplate: async () => marked,
+      saveDraft: async (_id, _name, _token, elements) => {
+        saved = elements;
+        return marked;
+      },
+    });
+    renderDesigner(client);
+    await user.click(await screen.findByRole('button', { name: /Notebooks/ }));
+    const layout = screen.getByRole('region', { name: 'Template layout' });
+    await user.click(within(layout).getByRole('button', { name: 'Select Width' }));
+    expect(screen.queryByRole('button', { name: 'Total estimated cost' })).not.toBeInTheDocument();
+    await user.click(within(layout).getByRole('button', { name: 'Select Area' }));
+    expect(screen.getByText(/separate from the estimated-cost visibility class/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Total estimated cost' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(saved.find((item) => item.key === 'area')?.forEstimatedTotal).toBe(true);
+    expect(saved.find((item) => item.key === 'other')?.forEstimatedTotal).toBe(false);
+    expect(saved.find((item) => item.key === 'width')?.forEstimatedTotal).toBe(false);
+    expect(saved.find((item) => item.key === 'rate')?.forEstimatedTotal).toBe(false);
   });
 
   it('keeps another field’s references when a key is cleared and retyped', async () => {
