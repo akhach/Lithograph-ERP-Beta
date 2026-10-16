@@ -1,8 +1,10 @@
 # 04 — Implementation plan
 
-Status: **Proposed**, revision 2.31 — 16 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected. C7a, C7b, and C7c are implemented. B1a, B1b, B1c, and B1d are implemented. A purchase price is a third manual calculator source (A-PUR-30). B2 is implemented, including the optional estimated-cost designation (A-CAL-24). M1a accounts and opening amounts are implemented. Movements and payments are not started. Layout was checked against measured 1366×768 and 1920×1080 screenshots (`IMPLEMENTATION_STATUS.md`). It is not production-ready. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). Q-05 is resolved (A-PRC-08, A-PUR-10, A-PUR-11, A-CAL-23, A-PUR-20…25). Q-45…Q-48 are resolved (A-PUR-26…29). Q-49 and Q-50 are resolved. Quantity-break matching, basis conversion, and Q-06 stay open (current state: `IMPLEMENTATION_STATUS.md`).
+Status: **Proposed**, revision 2.32 — 16 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected. C7a, C7b, and C7c are implemented. B1a, B1b, B1c, and B1d are implemented. A purchase price is a third manual calculator source (A-PUR-30). B2 is implemented, including the optional estimated-cost designation (A-CAL-24). M1a accounts and opening amounts are implemented. Movement posting is not implemented. Payments are not started. The proposed movement checkpoint in `docs/reviews/finance-movement-foundation.md` is not authorized. Layout was checked against measured 1366×768 and 1920×1080 screenshots (`IMPLEMENTATION_STATUS.md`). It is not production-ready. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). Q-05 is resolved (A-PRC-08, A-PUR-10, A-PUR-11, A-CAL-23, A-PUR-20…25). Q-45…Q-48 are resolved (A-PUR-26…29). Q-49 and Q-50 are resolved. Quantity-break matching, basis conversion, and Q-06 stay open (current state: `IMPLEMENTATION_STATUS.md`).
 
-Revision 2.31: M1a is implemented. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. Q-49 and Q-50 are resolved. P-48 is not approved. Movements and payments are not started.
+Revision 2.32: present-tense status for B1c, B2, and M1a matches what is implemented. M1a does not satisfy the movement prerequisite of later finance slices. P-50, P-51, and P-52 are unapproved recommendations. No movement migration is authorized.
+
+Revision 2.31: M1a is implemented. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. Q-49 and Q-50 are resolved. P-48 is not approved. Movements and payments were not started at that revision.
 
 Revision 2.30: M1 was specified as a proposal in `modules/finance.md`. P-44…P-49 and Q-49…Q-50 were not approved at that revision. Payments were not started.
 
@@ -12,7 +14,7 @@ Revision 2.28: B2 shows actual cost from effective allocations and reports that 
 
 Revision 2.27: A-PUR-30 is implemented. A calculator can select a purchase-price version manually. B2 and payments were not started at that revision.
 
-Revision 2.26: B1d is implemented. B2 and payments are not started. Calculator rate selection is unchanged.
+Revision 2.26: B1d is implemented. B2 and payments were not started at that revision. Calculator rate selection is unchanged.
 
 Revision 2.25: B1c is implemented. B1d, B2, and payments were not started at that revision.
 
@@ -88,7 +90,9 @@ F0 ─ F1 ─ F2 ─ F3 ─ F4 ─ F5 ─┬─ P1 ─ P2 ─┐
 W4 ─ S1 ─ S2 (needs W9)
 W1 ─ C1 ─ C2 ─ C3 ─ C4 ─ C5 ─ C6 ─ C7a ─ C7b ─ C7c (needs S1)
 S1, C3 ─ B1 ─ B2
-B1 ─ M1 ─ M2 ─ M3 ─ M4 ─ M5 ─ M6 ─ M7 ─ M8 ─ M9 ─ M10
+B1 ─ M1a (accounts only)
+M1a does not authorize M2. Movement posting is a separate proposed checkpoint.
+After that checkpoint is approved: M3 ─ M4 ─ M5 ─ M6 ─ M7 ─ M8 ─ M9 ─ M10
 M4, C7, B1 ─ R1 ─ R2 ─ R3
 all ─ Z1
 ```
@@ -379,18 +383,18 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 ## Stage B — Purchasing and actual costs
 
 ### B1 — Purchases and cost allocations
-- **Status:** B1a, B1b, B1c, and B1d are implemented. B2 and payments are not started.
+- **Status:** B1a, B1b, B1c, and B1d are implemented. B2 is implemented. Payments are not started.
 - **Prerequisites:** C2, C3, W1, P1, S1. Q-05 is answered (A-PUR-20…25). Q-04 is resolved (A-PRC-07). Q-45…Q-48 are answered (A-PUR-26…29).
 - **Design:** `modules/purchasing.md`. Quotation semantics, saved calculation snapshots, and customer agreed prices stay unchanged.
 - **Exclusions:** payments and Paid now (M5, A-PUR-07); stock (A-PUR-24); OCR/import; proportional redistribution (A-PUR-26, A-PUR-27); currency conversion (Q-06); tax-eligibility calculation (A-PUR-21); silent purchase rounding (A-PUR-29); order and project cost cards (B2).
 
 #### B1a — Atomic purchase and supplier payable
-- **Status:** implemented. Not production-ready. A-PUR-26 and A-PUR-27 are not implemented; they govern B1c.
+- **Status:** implemented. Not production-ready. A-PUR-26 and A-PUR-27 are implemented by B1c. B1a does not allocate or correct.
 - **Scope:** one financial command creates the purchase, its lines, the tax-confirmation state, the actual cost, and exactly one supplier payable (A-PUR-09, A-PUR-20…24, A-PUR-28, A-PUR-29). Each new line stores the entered quantity unit and price basis, and the exact reference product (A-PUR-14, A-PUR-29). Compact Purchases list and the shared create/details panel. No Paid now control. Reference `08` is the visual reference; its Paid now control is not built.
 - **Acceptance:** every saved purchase has exactly one payable equal to its supplier total, with no payment; a fault after the purchase insert leaves neither purchase nor payable; the same idempotency key creates one purchase and one payable; a different payload for that key writes nothing; an unconfirmed recoverable amount is not stored or shown as zero tax; a confirmed zero stays distinct from unconfirmed.
 
 #### B1b — Cost allocations
-- **Status:** implemented. Not production-ready. Order and project cost cards (B2) are not built.
+- **Status:** implemented. Not production-ready. B2 later added the order and project cost cards.
 - **Prerequisites:** B1a. The actor is A-PUR-28.
 - **Scope:** allocations to an order, a project, or overhead, with the remainder unallocated (A-PUR-06, A-PUR-23).
 - **Acceptance:** concurrent requests cannot allocate more than the actual cost; one row cannot target both a project and its child; scenario B counts 240,000 on child orders plus 20,000 on the project as 260,000 once. Those figures are allocation amounts, not a tax calculation.
@@ -410,8 +414,8 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 - **Status:** implemented. Not production-ready. One migration adds the optional estimated-cost designation (A-CAL-24). Actual cost is unchanged.
 - **Prerequisites:** B1b, C7, W9.
 - **Scope:** column 3 cards for estimated cost and actual cost. Actual cost is the effective allocation total, with the counted-once project breakdown in `02` §8.7. Estimated cost reads the designated saved output in `modules/calculation.md` §12. Add purchase opens the shared purchase panel and does not allocate.
-- **Estimated cost (A-CAL-24):** at most one calculated number per template version. The order card returns the exact saved value and its stored unit, or a distinct status when there is no calculation, the latest calculation belongs to a previous order type, the pinned version has no designation, or the designated output is missing or in error. Zero stays a saved value. A project estimate stays `not_derived` (A-PRC-19).
-- **Exclusions:** supplier settlement figures, Paid now, payments, and warehouse controls (M5). Profit and margin are not calculated. Cash & Bank is not started.
+- **Estimated cost (A-CAL-24):** at most one calculated number per template version. The order card returns the exact saved value and its stored unit, or a distinct status when there is no calculation, the latest calculation belongs to a previous order type, the pinned version has no designation, or the designated output is missing or in error. Zero stays a saved value. A project estimated-cost card stays `not_derived`. That card is separate from the project selling price, which a Director approves independently (A-PRC-19). Child calculations do not derive the project selling price.
+- **Exclusions:** supplier settlement figures, Paid now, payments, and warehouse controls (M5). Profit and margin are not calculated. M1a accounts exist. Movement posting is not started.
 - **Acceptance:** actual cost follows the latest allocation revision and does not change because a purchase is paid or because a tax-only correction changes the purchase actual cost (verified again for payment in M5). Overhead and an unallocated purchase amount are excluded. Users without the cost class see neither the actual amounts nor an estimated amount in the API or the UI. `calculation.use`, `sales.view_selling_price`, `purchasing.view_supplier_prices`, and `costs.view_actual` do not grant estimated-cost visibility. Designation does not change agreed prices, receivables, purchases, allocations, or project totals.
 - **Evidence:** tests; DOM measurements of both workspaces (`IMPLEMENTATION_STATUS.md`).
 
@@ -423,24 +427,24 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 - **Status:** M1a is implemented. Movement posting is not authorized.
 - **Prerequisites:** B1 and F4 are done. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. Q-49 and Q-50 are resolved. P-48 is not approved. Q-20's overdraft part is closed for M1 by P-45. Its transfer and reconciliation parts stay with M2 and M9. Q-25 and Q-32 are not answered beyond the approved portions. Q-04 is resolved (A-PRC-07). The AMD agreed-price part of Q-32 is A-PRC-15 and does not set an account's lifetime balance. P-27's financial idempotency path already exists.
 - **M1a scope:** `modules/finance.md`. A cash or bank account with an explicit AMD currency, opening date, and opening amount. The balance equals that opening amount. Accounts is usable. Transactions and Employees stay unavailable.
-- **Still closed:** movements (M1b), transfers (M2), corrections (M3), customer and supplier settlement (M4, M5), employee money (M7, M8), balance checks (M9), and named funding, loan, and equipment purposes (M10). No change to obligations, agreed prices, purchases, allocations, or order completion. Name changes, responsible-employee changes, retirement, and opening corrections are not approved.
+- **Still closed:** generic movement posting, the original M2 fee and in-transit scope, corrections (M3), customer and supplier settlement (M4, M5), employee money (M7, M8), balance checks (M9), and named funding, loan, and equipment purposes (M10). The proposed combined checkpoint is `docs/reviews/finance-movement-foundation.md`. It is not authorized. M1a does not satisfy M2. No change to obligations, agreed prices, purchases, allocations, or order completion. Name changes, responsible-employee changes, retirement, and opening corrections are not approved.
 - **Acceptance:** the M1a checks in `modules/finance.md` §12. A repeated key yields one account and one opening fact. The AMD total does not mix currencies. A cash account shows a cash icon.
 - **Evidence:** tests; screenshots against references `05` and `06`, ignoring illustrative payments, transfers, and example amounts.
 
 ### M2 — Internal transfers
-- **Prerequisites:** M1.
-- **Scope:** linked out/in legs, separate fee, explicit in-transit per Q-20; transfer preview.
+- **Prerequisites:** a movement foundation. M1a does not satisfy this. The proposed checkpoint covers only immediate fee-free transfers and is not authorized (P-50, P-51, P-52). Fees and in-transit handling stay outside it.
+- **Scope:** linked out/in legs, separate fee, explicit in-transit per Q-20; transfer preview. The fee and in-transit parts are not the proposed checkpoint.
 - **Acceptance:** scenario "transfer leaves same-currency aggregate unchanged excluding fees"; failure of either leg leaves neither.
 - **Evidence:** tests.
 
 ### M3 — Corrections and reversals
-- **Prerequisites:** M1.
+- **Prerequisites:** the movement foundation, which M1a does not satisfy.
 - **Scope:** reverse/replace posted movements with reason; links visible in history; permission distinct from posting.
 - **Acceptance:** original remains readable and linked; balance reflects reversal; correction never creates an outgoing refund movement by itself.
 - **Evidence:** tests.
 
 ### M4 — Customer obligations and payments
-- **Prerequisites:** M1, M3, S1, S2; **Q-33 answered**; Q-06 if more than one currency is used for customer payments; Q-10 (project completion with cancelled children); P-31.
+- **Prerequisites:** the movement foundation and M3. M1a does not satisfy the movement foundation. Also S1, S2; **Q-33 answered**; Q-06 if more than one currency is used for customer payments; Q-10 (project completion with cancelled children); P-31.
 - **Scope:** Record payment against the existing receivables of standalone orders and projects, from order/project details and from Transactions (same records); allocation across same-client obligations; unapplied client advances; Finance implementation of `ISettlementStateReader` (`not_priced`, `outstanding`, `settled`) replacing the `unavailable` default (P-12); price reduction below the allocated amount with the treatment chosen in Q-33, recorded in the same transaction as the price change (`02` §8.4); customer payments card in column 3; receivables view in Cash & Bank including "cancellation treatment pending" items.
 - **Exclusions:** refunds as money movements (M6); custody (Q-17).
 - **Acceptance:** scenario A (agreed 150,000; 30,000 cash + 50,000 bank ⇒ 70,000 due; finish ⇒ Awaiting payment; 70,000 ⇒ Completed); scenario B payment part (project receipt never shown on child orders); agreed 150,000, paid 120,000, reduced to 100,000 ⇒ receivable 100,000 and an explicit 20,000 treatment per Q-33, no allocation silently deleted; a payment before any agreed price becomes an unapplied advance and the order shows `not_priced`; repeated Save creates one payment; concurrent payments cannot over-allocate; project child order exposes no payment endpoint.
@@ -472,13 +476,13 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 - **Evidence:** tests.
 
 ### M9 — Balance checks
-- **Prerequisites:** M1–M3; Q-20 (reconciliation granularity).
+- **Prerequisites:** the movement foundation through M3. M1a does not satisfy that foundation. Q-20 (reconciliation granularity).
 - **Scope:** record counted/statement balance at a cutoff, compare, save; explicit authorized adjustment with reason as a separate action.
 - **Acceptance:** saving a discrepancy posts nothing; adjustment requires its own permission and reason.
 - **Evidence:** tests.
 
 ### M10 — Other money purposes
-- **Prerequisites:** M1; **Q-21 answered**.
+- **Prerequisites:** the movement foundation. M1a does not satisfy it. **Q-21 answered**.
 - **Scope:** funding/capital, loan principal in/out, interest, equipment purchases as distinguishable purposes.
 - **Exclusions:** loan schedules, general ledger.
 - **Acceptance:** these movements are excluded from sales and ordinary-expense totals.

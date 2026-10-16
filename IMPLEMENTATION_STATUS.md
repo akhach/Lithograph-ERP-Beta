@@ -1,6 +1,6 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 16 October 2026 (M1a account-panel correction). Not production-ready.
+Last updated: 16 October 2026 (movement-foundation proposal). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`.
 
 ## Current slice
 
@@ -32,7 +32,7 @@ Migration `20261016101543_AddCashAndBankAccounts` creates `finance.accounts` wit
 - Migration `20261016101543_AddCashAndBankAccounts` was reviewed and applied with `LITHOGRAPH_MIGRATION_TARGET=Development` after the connection-string variables were unset. EF reported `Applying migration '20261016101543_AddCashAndBankAccounts'. Done.` The target is `lithograph_beta_dev`. The test database is migrated by the integration fixture.
 - `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0, 203 ms before the browser session and 208 ms after it. `lithograph_beta_test` is setup-required with zero users. The development database was not reset.
 
-The next slice is not started. Movements, transfers, corrections, payments, employee settlements, and reconciliation stay closed. Name changes, responsible-employee changes, retirement, and opening corrections are not approved. Q-20's transfer and reconciliation parts, Q-25, and Q-32 stay open. A project selling price is still not derived (A-PRC-19).
+The next slice is not started. The proposed checkpoint is the movement foundation and immediate AMD transfers (`docs/reviews/finance-movement-foundation.md`). It is not authorized. Generic movement posting stays unauthorized, and M1a does not satisfy the original M2 prerequisite. Movements, corrections, payments, employee settlements, and reconciliation stay closed. Name changes, responsible-employee changes, retirement, and opening corrections are not approved. Q-20's transfer and reconciliation parts, Q-25, and Q-32 stay open. A project selling price is approved independently by a Director (A-PRC-19). It is not derived from child calculations. A project estimated-cost card stays not derived.
 
 ### Isolated browser session
 
@@ -1981,6 +1981,8 @@ F0 (specification baseline) remains a draft under review. The F1 task corrected 
 F1 totals on 10 October 2026, before F3a: UnitTests 25 passed, 0 skipped; IntegrationTests 24 passed, 0 skipped. Named guard and readiness rerun: 17 passed, 0 skipped. The latest backend run is the W2 table above.
 
 ## What exists
+
+This inventory is the 11 October 2026 record. Current status is the top of this file.
 
 | Item | State |
 |---|---|

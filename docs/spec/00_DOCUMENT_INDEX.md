@@ -61,7 +61,7 @@ V1 rules that the beta **re-adopts** are listed with reasons in `01_V1_TO_BETA_R
 | `04_IMPLEMENTATION_PLAN.md` | Dependency-ordered vertical slices with prerequisites, scope, exclusions, acceptance, evidence | Proposal (binding once approved) |
 | `modules/calculation.md` | Calculator engine, template, and order-calculation mechanisms for C4–C7 | C4 engine mechanisms are approved (P-39…P-43). A purchase price is a third manual source (A-PUR-30). The engine stays 3.0. C5–C7 mechanisms stay proposals where they depend on open questions. Business rules stay in `03` |
 | `modules/purchasing.md` | B1 purchase, payable, allocation, correction, and purchase-sourced price mechanisms | A-PUR-20…30 are approved. B1a, B1b, B1c, and B1d are implemented. A purchase-sourced price read returns original purchase facts only with purchase access. A calculator may select that price manually. Payments are not implemented |
-| `modules/finance.md` | M1a accounts and opening amounts | Implemented. P-44, P-45, P-46, and view/management in P-47 are confirmed. Q-49 and Q-50 are resolved. P-48 is not approved. Movements are not implemented. Q-20, Q-25, and Q-32 stay open except for the approved portions |
+| `modules/finance.md` | M1a accounts and opening amounts; the posting-sequence reading for a later slice | M1a is implemented. P-44, P-45, P-46, and view/management in P-47 are confirmed. Q-49 and Q-50 are resolved. P-48 is not approved. Movements are not implemented. The proposed checkpoint is not authorized. Q-20, Q-25, and Q-32 stay open except for the approved portions |
 
 ### 2.3 Blueprint (`docs/beta-blueprint/`) — overview and reference material
 
@@ -80,6 +80,13 @@ The supplied blueprint (v0.1, 9 October 2026) is a **consolidated overview of th
 | `CURSOR_START_PROMPT.md` | Original first-task prompt (superseded by the user's Task 1 prompt) |
 
 Do not edit the blueprint files. If a blueprint statement needs correction, record the correction in `03_DECISION_REGISTER.md`.
+
+### 2.4 Review packets (`docs/reviews/`)
+
+| File | Use |
+|---|---|
+| `project-handoff.md` | Completed stages, the next proposed checkpoint, and the reviews still required. Linked from `IMPLEMENTATION_STATUS.md`. |
+| `finance-movement-foundation.md` | Proposed movement foundation and immediate transfers. Not approved and not implemented. |
 
 ---
 

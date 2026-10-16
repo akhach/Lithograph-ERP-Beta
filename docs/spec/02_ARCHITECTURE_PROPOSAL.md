@@ -1,6 +1,8 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.21 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.22 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+
+Revision 2.22: B1b, B1c, B1d, and B2 are implemented. A project estimated-cost card stays not derived. The project selling price is the separately approved total (A-PRC-19). The proposed movement checkpoint is not authorized. Movement posting is not implemented.
 
 Revision 2.21: M1a accounts and opening amounts are implemented (`modules/finance.md`, §8.9). P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. Movement posting is not implemented. P-48 is not approved. Payments are not implemented.
 
@@ -12,7 +14,7 @@ Revision 2.18: B2 reads the project actual-cost query in §8.7. It does not stor
 
 Revision 2.17: a purchase-sourced supplier price may be selected manually in a calculator (A-PUR-30). The selection does not change the purchase, the payable, a quotation, or a saved result. B2 was not implemented at that revision.
 
-Revision 2.16: B1d records an explicit purchase-sourced supplier price. It does not change the purchase, the payable, a quotation, a saved calculation, or calculator rate selection. B2 is not implemented.
+Revision 2.16: B1d records an explicit purchase-sourced supplier price. It does not change the purchase, the payable, a quotation, a saved calculation, or calculator rate selection. B2 was not implemented at that revision.
 
 Revision 2.15: B1c is implemented. It appends an immutable purchase correction and adjusts the existing supplier payable only when the supplier total changes. B1d and B2 were not implemented at that revision.
 
@@ -22,7 +24,7 @@ Revision 2.13: B1a is implemented. It records a purchase and one supplier payabl
 
 Revision 2.12: Q-45…Q-48 are resolved (A-PUR-26…29). B1a was the authorized purchase-and-payable slice at that revision. B1b, B1c, and B1d were not implemented. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged.
 
-Revision 2.11: B1 is designed in `modules/purchasing.md` and is not implemented. The purchase part of Q-05 is A-PUR-20…25. B1a is blocked by Q-47 and Q-48. B1c is also blocked by Q-45 and Q-46. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged.
+Revision 2.11: B1 was designed in `modules/purchasing.md` and was not implemented at that revision. The purchase part of Q-05 is A-PUR-20…25. B1a was blocked by Q-47 and Q-48 at that revision. B1c was also blocked by Q-45 and Q-46 at that revision. Quotation semantics, saved calculation snapshots, and customer agreed prices are unchanged.
 
 Revision 2.10: C7c recovery keeps one financial idempotency key for an unresolved acceptance. Whether an earlier or previous-type result may be accepted remains unresolved; the temporary rejection is not an approved rule.
 
@@ -215,10 +217,10 @@ The order below is the business write sequence. It usually follows ascending mod
 | Workflow | Calls in order | Notes |
 |---|---|---|
 | **Record purchase** | Purchasing.CreatePurchase → Finance.EstablishSupplierPayable. M5 may later add Finance.RecordSupplierPayment / ApplySupplierAdvance / SettleFromExpenseAdvance in that same command | B1 creates the purchase and the payable together and records no payment (A-PUR-09, A-PUR-24). Paid now stays M5 (A-PUR-07). Design: `modules/purchasing.md` |
-| **Correct purchase amount** | Purchasing.CorrectPurchase → Finance.AdjustSupplierPayable | The original purchase stays (A-PUR-25). The payable adjustment is the change in supplier total. A correction that would reduce actual cost below existing allocations is Q-46 and is not implemented. Settled amount above the payable remains an explicit supplier-credit choice for M5 |
+| **Correct purchase amount** | Purchasing.CorrectPurchase → Finance.AdjustSupplierPayable | The original purchase stays (A-PUR-25). The payable adjustment is the change in supplier total. B1c rejects a correction that would reduce actual cost below existing allocations (A-PUR-27). Settled amount above the payable remains an explicit supplier-credit choice for M5 |
 | **Agree order price** (manual) | Work.RecordAgreedPrice → Finance.EstablishOrAdjustReceivable → *(from M4, if reduced below allocated)* Finance excess treatment (§8.4) | Standalone orders only. Director only (A-PRC-09). Lock plan and checks: §8.8 |
 | **Accept calculation as agreed price** | Calculation query (read result, no write) → Work.RecordAgreedPrice (source = result id) → Finance.EstablishOrAdjustReceivable | The calculation result is not modified |
-| **Agree project price** | Work.RecordProjectAgreedPrice → Finance.EstablishOrAdjustReceivable (project) | Exact rule depends on Q-07 (§8.5) |
+| **Agree project price** | Work.RecordProjectAgreedPrice → Finance.EstablishOrAdjustReceivable (project) | The Director approves a separate project total (A-PRC-19). Child calculations do not derive it. Child orders have no agreed customer selling price and no customer receivable. |
 | **Cancel order or project** | Work.Cancel → Finance.MarkCancellationPending *(S1)*; from M6 Finance.ApplyCancellationToReceivable → *(optional)* Finance.CreateRefundDue | Until Q-10 is answered the receivable amount is unchanged and only marked pending (A-PRC-14); no adjustment, write-down or refund-due is created. Never records a refund movement (A-CMP-05). An order without a receivable makes no Finance write |
 
 Everything else is a **single-module command** and stays simple: one module service, one `runner.RunAsync` call. Examples: create/edit order, finish work, checklist edits, save a calculation result (Calculation only — it no longer writes the order's price), record customer payment (Finance, reading Work for validation), transfers, corrections, salary steps, balance checks, report template edits.
@@ -350,7 +352,7 @@ Names are conceptual.
 
 **Calculation** — CalculatorTemplate; TemplateVersion (Draft/Published/Retired, immutable once published, stable field ids, formulas stored with `{fieldId}` references, field classes and releases, pinned field-definition versions, the engine major it was validated with); **CalculationResult** (order, sequence, template version, engine version, inputs with provenance, output states, selected quotation-version or internal-rate-version snapshots, calculated at/by — immutable; an order may have many, and the current one is the highest sequence). Details: `modules/calculation.md`.
 
-**Purchasing** — SupplierPrice, InternalRate, Purchase (supplier, date, currency, supplier total, tax-confirmation state, actual cost; the original is immutable), PurchaseLine, PurchaseCorrection, CostAllocation (exactly one target: order | project | overhead). The B1 design is `modules/purchasing.md`. B1a implements Purchase and PurchaseLine. PurchaseCorrection and CostAllocation are not implemented.
+**Purchasing** — SupplierPrice, InternalRate, Purchase (supplier, date, currency, supplier total, tax-confirmation state, actual cost; the original is immutable), PurchaseLine, PurchaseCorrection, CostAllocation (exactly one target: order | project | overhead). The B1 design is `modules/purchasing.md`. B1a implements Purchase and PurchaseLine. B1b implements CostAllocation. B1c implements PurchaseCorrection. B1d implements the purchase-sourced supplier price.
 
 **Finance** (operational sub-ledger, A-PRC-07) — **Obligation** (kind: customer receivable for a standalone order or a project, supplier payable for a purchase, refund due, salary due, reimbursement due, expense advance outstanding, salary advance unapplied; currency; owner reference, unique per kind and owner; cancellation treatment — `none` or `pending` with the time it was marked (A-PRC-14), resolved from M6 by adjustments); **ObligationAdjustment** (immutable; obligation, signed delta, reason, source reference — e.g. agreed-price version, purchase correction, cancellation — actor, time, idempotency key unique per actor; the obligation amount is the sum of its adjustments, and the first adjustment of a receivable is its opening amount). Customer receivables and supplier payables are implemented. MoneyAccount and its opening amount are implemented for M1a. Movement is documented for a later slice and is not implemented. TransferLink, Allocation, Advance, CorrectionLink, BalanceCheck, and SalaryPeriod remain conceptual. Corrections are new entries, never edits or deletions of posted ones. Supplier payables (B1), refunds due (M6), and employee balances (M7, M8) reuse Obligation and ObligationAdjustment with their own kinds.
 
@@ -439,7 +441,7 @@ Approved rules: A-PUR-20…30. The mechanism is `modules/purchasing.md`. B1a rec
 4. "Direct project cost" is only for costs belonging to no single child; rollup is never done by allocating again (A-PUR-06).
 5. Reports use the allocation as the fact grain and join outward (allocation → order → project → customer), never project → children + allocations (A-RPT-05).
 6. Customer receipts are allocated to the project receivable only (A-PRJ-02).
-7. B2 reads this query inside one repeatable-read snapshot. The latest allocation version is chosen in PostgreSQL. Overhead and a purchase with no allocation are not in the total. Paying the purchase is not a cost event (A-FIN-03). The order estimated-cost card reads one designated saved output when the pinned template version names it (A-CAL-24). It does not evaluate again, convert currency, or add fields together. A project estimate stays not derived (A-PRC-19).
+7. B2 reads this query inside one repeatable-read snapshot. The latest allocation version is chosen in PostgreSQL. Overhead and a purchase with no allocation are not in the total. Paying the purchase is not a cost event (A-FIN-03). The order estimated-cost card reads one designated saved output when the pinned template version names it (A-CAL-24). It does not evaluate again, convert currency, or add fields together. A project estimated-cost card stays not derived. The project selling price is a separate Director-approved total (A-PRC-19) and is not derived from child calculations.
 
 Acceptance scenario B (a project with child orders, used in B1, S2 and M4): 240,000 child allocations + 20,000 direct ⇒ 260,000. "Scenario B" is a test scenario name. It is unrelated to option B of Q-07 and does not choose a project-price authority.
 
@@ -468,13 +470,13 @@ A failure at any step rolls back the version, the receivable and the adjustment 
 
 **Database guarantees.** Agreed-price versions: unique (order, sequence); unique (approving actor, idempotency key); reason required when sequence > 1; tax treatment and currency limited by check constraints; amount limits per A-PRC-15. Obligations: unique (kind, owner). The owner id is opaque because a later receivable can belong to a project (S2) as well as an order (§3.2). Adjustments: unique (actor, idempotency key); at most one adjustment per agreed-price version; non-zero delta. Versions and adjustments have no update or delete path; tracked-write validation rejects Modified or Deleted entries for those two entity types. The adjustment's price-version id is a cross-schema foreign key from Finance to Work (§3.2).
 
-**Unchanged in S1.** `ISettlementStateReader` keeps returning `unavailable` (P-12). Nothing reads the receivable to derive a status. No payment, allocation, refund, or Cash & Bank screen exists.
+**S1 boundary.** S1 did not record a payment, a payment allocation, a refund, or a Cash & Bank screen. `ISettlementStateReader` keeps returning `unavailable` (P-12). Nothing reads the receivable to derive a status. B1b later added purchase cost allocations. M1a later added the Accounts view. Payments, payment allocations, and refunds are still not recorded.
 
 **Later slices reuse this.** C7 calls the same workflow with source `calculation`. S2 uses a project owner and the project lock. M4 adds allocations against the same obligation; remaining = Σ adjustments − Σ allocations; a reduction below the allocated amount is rejected until Q-33. B1 creates supplier payables as another obligation kind. M6 resolves pending cancellation treatment with adjustments and refund-due obligations per Q-10. Employee balances (M7, M8) are further obligation kinds and never net against each other (A-FIN-14). Lifting the AMD-only check is a reviewed migration plus Q-06 for any cross-currency total.
 
 ### 8.9 M1 accounts and opening amounts
 
-M1a is `modules/finance.md`. It uses the same runner, financial idempotency, and advisory-lock helper. An account opening amount is not an obligation adjustment, not a movement, and not revenue (A-FIN-03). The M1a balance is that opening amount. Reads of accounts and the AMD total use one repeatable-read snapshot. The amount limits, the non-negative floor, the date order, and the view and management permissions are P-44, P-45, P-46, and P-47. Movement posting, the backdated balance walk, and P-48 are not implemented. Q-20, Q-25, and Q-32 stay open except for the portions those approvals name.
+M1a is `modules/finance.md`. It uses the same runner, financial idempotency, and advisory-lock helper. An account opening amount is not an obligation adjustment, not a movement, and not revenue (A-FIN-03). The M1a balance is that opening amount. Reads of accounts and the AMD total use one repeatable-read snapshot. The amount limits, the non-negative floor, the date order, and the view and management permissions are P-44, P-45, P-46, and P-47. Movement posting, the backdated balance walk, and P-48 are not implemented. The proposed checkpoint is `docs/reviews/finance-movement-foundation.md` and is not authorized. Q-20, Q-25, and Q-32 stay open except for the portions those approvals name.
 
 ---
 
@@ -538,7 +540,7 @@ Agreed price versus receivable (P-36): the agreed price is a `selling_price` fie
 | `account_money` | Account balances, movements | `finance.view_accounts` |
 | `employee_money` | Salaries, advances, reimbursements | `finance.view_employee_money` |
 
-The `estimated_cost` row remains a visibility class (A-CAL-20). A separate template designation names at most one calculated number as the total estimated cost (A-CAL-24). The order card returns that saved value only to `costs.view_estimated`. A project card stays not derived. An order or project `actual_cost` is the allocation total in §8.7, not the purchase total and not the payable. `calculation.use`, `sales.view_selling_price`, `purchasing.view_supplier_prices`, and `costs.view_actual` do not grant estimated-cost visibility.
+The `estimated_cost` row remains a visibility class (A-CAL-20). A separate template designation names at most one calculated number as the total estimated cost (A-CAL-24). The order card returns that saved value only to `costs.view_estimated`. A project estimated-cost card stays not derived. The project selling price is the separately approved total (A-PRC-19). An order or project `actual_cost` is the allocation total in §8.7, not the purchase total and not the payable. `calculation.use`, `sales.view_selling_price`, `purchasing.view_supplier_prices`, and `costs.view_actual` do not grant estimated-cost visibility.
 
 "Calculate" (A-ACC-06) is the action permission `calculation.use`. Creating or revising a supplier quotation or internal rate is the action permission `purchasing.manage_supplier_prices`. It does not replace the `supplier_price` view class, and catalog synchronization adds it only to the Director role. Approving or changing a price is Director-only (A-PRC-09). It is checked as membership of the protected Director role, not as a reusable-role permission; `sales.agree_price` is a Director-only catalog code that role administration refuses to add to other roles (P-35). M1a enforces `finance.view_accounts` for the `account_money` class and `finance.manage_accounts` for account creation (P-47). `finance.post_account_movements` is documented for a later posting slice and is not in the catalog.
 

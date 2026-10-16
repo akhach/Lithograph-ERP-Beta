@@ -1,6 +1,6 @@
 # Cash & Bank — accounts and opening amounts (M1a)
 
-Status: **M1a implemented**, revision 1.1 — 16 October 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. Q-49 and Q-50 are resolved. P-48 is not approved. Movements, transfers, corrections, payments, employee settlements, and reconciliation are not implemented. Q-20, Q-25, and Q-32 stay open except for the portions named in those approvals. B2, including A-CAL-24, is unchanged.
+Status: **M1a implemented**, revision 1.2 — 16 October 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. Q-49 and Q-50 are resolved. P-48 is not approved. Movements, transfers, corrections, payments, employee settlements, and reconciliation are not implemented. The movement-foundation checkpoint in `docs/reviews/finance-movement-foundation.md` is a proposal (P-50, P-51, P-52), not an approval. Q-20, Q-25, and Q-32 stay open except for the portions named in those approvals. B2, including A-CAL-24, is unchanged.
 
 Approved rules cited here keep their homes in the register: A-GEN-07, A-FIN-01…08, A-ACC-08, A-ACC-09, A-PRC-07, A-PRC-12, P-44, P-45, P-46, and P-47. This file is the mechanism.
 
@@ -12,15 +12,15 @@ An opening amount is a fact on the account. It is not a movement and it is not r
 
 A future movement would record money that has already moved. It would not start a bank transfer (A-GEN-07). It would not allocate to a receivable or a payable, and it would not change an agreed price, a purchase, an allocation, or order completion. M1a does not post that movement.
 
-Transfers stay M2. Corrections stay M3. Customer payments stay M4. Supplier payments and Paid now stay M5. Employee settlements stay M7 and M8. Counted balances stay M9. Named funding, loan, and equipment purposes stay M10.
+The proposed next checkpoint is an internal movement operation plus immediate AMD transfers (`docs/reviews/finance-movement-foundation.md`). It is not authorized. M1a does not satisfy that checkpoint. Corrections stay M3. Customer payments stay M4. Supplier payments and Paid now stay M5. Employee settlements stay M7 and M8. Counted balances stay M9. Named funding, loan, and equipment purposes stay M10.
 
 ## 2. Sequence
 
 | Checkpoint | What it does | Still closed |
 |---|---|---|
-| **M1a** | Creates a cash or bank account and stores one opening amount and opening date. The balance equals that opening amount. | Movements, transfers, settlements, opening corrections, retirement. |
-| **M1b** | Would post one immutable incoming or outgoing movement, with the balance check in §6. | Not started. Every purpose still needs its own approval. P-48 is not approved. |
-| **M1c** | Would fill the Transactions tab. | Not started. The Employees tab, Check balance, and transfer entry stay unavailable. |
+| **M1a** | Implemented. Creates a cash or bank account and stores one opening amount and opening date. The balance equals that opening amount. | Movements, transfers, settlements, opening corrections, retirement. |
+| **Proposed checkpoint** | Internal movement writes plus an immediate transfer between two AMD accounts, with transaction history and account history. Packet: `docs/reviews/finance-movement-foundation.md`. | Not authorized. P-50, P-51, and P-52 are not approved. No public generic incoming or outgoing endpoint. |
+| **M1b** | A public single-movement post. | Not authorized. P-48 is not approved. M1a does not implement it. |
 
 ## 3. Amounts and currency
 
@@ -57,15 +57,17 @@ The business date is on or after the opening date and on or before today in the 
 
 Order is the business date, then a server-assigned posting sequence for that account (Q-49). The recorded timestamp is audit information. It is not the ordering key.
 
+Under the account lock, the next sequence is one greater than the highest sequence already stored for that account, or 1 when the account has no movements. The number is stored on the movement. Existing rows are not renumbered, and a new number is not placed between numbers already stored. A backdated movement can have a higher sequence than a movement on a later date and still sort first, because the business date is the first key. Another movement on a date that already has movements sorts after those existing rows. This is how P-46 is applied. It does not change the approved order.
+
 ## 6. Balance check
 
 M1a derives the balance as the opening amount. It does not walk movements because there are none.
 
 A later posting command takes the account advisory lock in §8 before it writes, then reads the opening amount and the movements again. The walk follows §5. It checks every balance from the affected posting through the latest posting, not only the balance on the recording day. A point below 0 or above 9,999,999,999,999,999 is rejected and the command rolls back (P-44, P-45). M1 stores no overdraft allowance and does not add a setting for one.
 
-Example, for that later slice. Opening 10,000 on 1 October. Incoming 50,000 on 10 October. The balance on 16 October is 60,000. An outgoing 20,000 dated 2 October is rejected: from 2 October through 9 October the balance would be −10,000. Today's remaining 40,000 does not make that posting valid.
+Example, for that later slice. Opening 10,000 on 1 October. Incoming 50,000 is stored on 10 October at sequence 1. The balance on 16 October is 60,000. An outgoing 20,000 dated 2 October is assigned sequence 2 and sorts on 2 October, before the receipt. From 2 October through 9 October the balance would be −10,000, so the command is rejected. Today's remaining 40,000 does not make that posting valid.
 
-Same-day example. Opening 10,000. On 5 October the account already has outgoing 8,000 at posting sequence 1 and incoming 5,000 at posting sequence 3. An outgoing 3,000 assigned sequence 2 is rejected: the balance after sequence 2 would be −1,000, even though the day would end non-negative if the sequence were ignored.
+Same-day example. Opening 10,000. On 5 October the account already has outgoing 8,000 at sequence 1 (balance 2,000) and incoming 5,000 at sequence 2 (balance 7,000). Each new outgoing below is a separate attempt against those two stored rows. It is assigned sequence 3 and sorts after both. Outgoing 3,000 leaves 4,000 and is accepted. Outgoing 8,000 leaves −1,000 and is rejected. The server does not insert a sequence between 1 and 2.
 
 ## 7. Reads, retry, and recovery
 
@@ -79,7 +81,7 @@ A lost response keeps the original request and the original key. The client does
 
 The lock helper and the existing order apply (`02` §5.4). Finance entity order is accounts, then obligations. An account lock uses module rank Finance, entity order Account, namespace `2_000_001`, and a hash of the account id. That namespace is distinct from the obligation namespace `2_000_002`.
 
-M1a locks the new account and no obligation. M2 would lock both accounts in id order, then write both legs. M4 and M5 would lock the account and then the obligation, which already follows the entity order.
+M1a locks the new account and no obligation. The proposed checkpoint locks both transfer accounts in ascending id order before any balance read or write, then writes both legs. It does not add a balance or sequence column to the sealed account and it does not weaken `finance_accounts_seal`. M4 and M5 would lock the account and then the obligation, which already follows the entity order.
 
 ## 9. Permissions
 
@@ -97,8 +99,8 @@ M3 correction needs its own later permission. Management does not include it (A-
 
 ## 10. Later slices on this foundation
 
-- **M1b** would post one movement under §5 and §6. It is not started.
-- **M2** adds a transfer as two linked movements and a separate fee movement, committed together. In-transit representation stays the open part of Q-20. The pair does not increase both balances.
+- The proposed checkpoint uses the internal post in §5 and §6 for an immediate fee-free transfer. It is not authorized. A public generic incoming or outgoing endpoint stays unauthorized.
+- **M2** remains the later scope for a fee movement and explicit in-transit handling (A-FIN-05, Q-20). The proposed checkpoint does not implement that scope. A completed fee-free pair does not increase both balances.
 - **M3** appends a reversal or replacement movement with a reason and a link to the original. It does not edit the original and it does not by itself create a customer refund (A-FIN-08). A mistaken opening is corrected in a separately authorized slice, not by editing the account.
 - **M4** allocates an incoming movement to existing receivables of the same client. The movement remains the money record. The allocation is a different record (A-FIN-03, A-FIN-09). Unapplied amounts stay explicit. Q-33 stays open.
 - **M5** uses the same movement plus an allocation to the supplier payable created in B1. Paid now joins the purchase command. A failure leaves neither the purchase nor the movement (A-PUR-07).
