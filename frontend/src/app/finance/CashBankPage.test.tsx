@@ -75,6 +75,22 @@ describe('cash and bank accounts', () => {
     expect(screen.getByRole('button', { name: 'Close' })).toHaveClass('MuiButton-outlined');
   });
 
+  it('keeps the create panel inside a scrolling workspace', async () => {
+    const user = userEvent.setup();
+    renderPage(keeper, clientOf([]));
+
+    await user.click(await screen.findByRole('button', { name: 'Add account' }));
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(screen.getByText('Choose cash or bank.')).toBeInTheDocument();
+
+    const workspace = screen.getByTestId('account-workspace');
+    const panel = screen.getByTestId('account-panel');
+    expect(workspace).toHaveStyle({ overflow: 'hidden', height: `${window.innerHeight - 52}px` });
+    expect(panel).toHaveStyle({ overflow: 'auto', minHeight: '0px' });
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('MuiButton-outlined');
+  });
+
   it('validates a draft, keeps the original key, and protects unsaved edits', async () => {
     const user = userEvent.setup();
     const create = vi.fn();

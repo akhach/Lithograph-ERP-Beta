@@ -1,6 +1,6 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 16 October 2026 (M1a cash and bank accounts and opening amounts). Not production-ready.
+Last updated: 16 October 2026 (M1a account-panel correction). Not production-ready.
 
 ## Current slice
 
@@ -47,6 +47,22 @@ The created account is Desk cash, kind Cash, balance 0 AMD, opening 2026-10-16 �
 At 1920×1080 the document client size was 1920 by 1080 and the scroll width was 1920, with no horizontal overflow. The list ran from x 16 to x 1488, y 221, height 183. The details panel ran from x 1504 to x 1904, y 221, height 273, bottom 494. Close was outlined. The cash icon was 20 by 20. An empty create panel at the same width ran from x 1504 to x 1904, height 556, bottom 777, inside the viewport. The 1920 screenshot shows the list through the Responsible column and does not show the Open button or the details panel. The DOM measurements place both inside the 1920 viewport. That capture was not repeated.
 
 Typing a name and choosing Cancel asked “Leave this draft? Unsaved edits will be discarded.” Leave discarded the draft and left Desk cash in the list. The device-metrics override was cleared afterward. The Testing API and Vite on port 5174 were stopped. Port 5173 was not listening at that point, and it was not restarted. The test database was then returned to setup-required. The Development API was restarted with `dotnet run --launch-profile http -c Release --no-build`. Hosting environment Development, listening on `http://localhost:5180`. `/health/live` 200, `/health/ready` 200, and anonymous `GET /api/purchasing/purchases` 401.
+
+### Account panel correction
+
+The first 1366 measurement was right about the geometry: with validation messages, the create panel was 625 px tall and its bottom was at 846. The page could still scroll. At the maximum page scroll of 94 px, Create account and outlined Cancel were both fully inside the 768 px viewport, and Tab moved focus to Create account. The actions were reachable, but only by scrolling the whole page, and the first screenshot did not show Create account.
+
+The accounts workspace now uses the same height as the order workspace, `calc(100vh - 52px)`, and does not scroll the page. The list and the account panel scroll inside that height. Account creation, permissions, idempotency, opening amounts, and the sealed account are unchanged.
+
+At a real Chrome window of 1366×768 (`window.innerWidth` 1366, `window.innerHeight` 768, device pixel ratio 1), the workspace ran from y 52 to 768. The panel ran from y 221 to 752, height 531, with `overflow-y: auto`. Its content height was 625, so it scrolled 94 px. There was no horizontal overflow. At the panel's scroll start, outlined Cancel and every validation message were inside the viewport and Create account was not. At scroll 94, Cancel, the validation messages, and Create account were all inside the viewport. Tab from Account name reached Kind, Opening amount, Opening date, Responsible employee, and Create account. The date control took several tabs. Create account had a solid 2 px outline and was fully visible after the panel scrolled. Typing a name and choosing Cancel asked whether to leave the draft. Stay kept the name. Leave closed the draft. Creating Panel cash, cash, opening 0 AMD on 2026-10-16, showed that account and outlined Close. The opening text says it is not a payment or revenue.
+
+The 1366 screenshots are `frontend/evidence/m1a/create-1366-top.png`, `frontend/evidence/m1a/create-1366.png`, and `frontend/evidence/m1a/details-1366.png`. Each PNG is 1366×768. Chrome was Google Chrome 155 in a temporary profile, in its own window. The debugger was bound to 127.0.0.1.
+
+The display is 1920×1080. A normal window reached an inner size of 1920×1005; Windows clamped the outer height at 1100. The 1920×1080 checks use that same Chrome window's layout viewport at scale 1. `window.innerWidth` was 1920 and `window.innerHeight` was 1080. The PNGs `frontend/evidence/m1a/create-1920.png` and `frontend/evidence/m1a/details-1920.png` are 1920×1080. The validated create panel was 843 px tall and ended at y 1064. Create account and outlined Cancel were both fully visible without scrolling the panel. Close on the details panel was fully visible. There was no horizontal overflow. On the real 1924×1005 window, Tab again reached Create account with a solid outline.
+
+- `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` — exit 0. 36 files, 228 tests passed. The build chunk is `dist/assets/index-DQHenxgM.js`, 1,007.20 kB, gzip 286.34 kB. The chunk-size warning remains.
+- `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` — exit 0, 228 ms after this browser session. `lithograph_beta_test` is setup-required. The development database was not reset.
+- The development frontend was not listening on port 5173. It was started with `npm run dev -- --port 5173 --strictPort --host 127.0.0.1`, using the default proxy to `http://localhost:5180`. The Development API on port 5180 was left running. The temporary Chrome window and the test servers were closed. The existing Chrome process was left running.
 
 ## Previous slice
 

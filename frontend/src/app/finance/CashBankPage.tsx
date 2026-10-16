@@ -106,20 +106,32 @@ export function CashBankPage({ user, client = accountsClient, loadEmployees = lo
   }, [canView, client]);
 
   return (
-    <Box sx={{ p: 2, display: 'grid', gap: 2 }}>
-      <Typography component="h1" sx={{ fontSize: 24, fontWeight: 700 }}>Cash & Bank</Typography>
-      <Tabs value="accounts" aria-label="Cash and bank">
+    <Box
+      data-testid="account-workspace"
+      sx={{
+        height: 'calc(100vh - 52px)',
+        minWidth: 0,
+        minHeight: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        p: 2,
+        gap: 2,
+      }}
+    >
+      <Typography component="h1" sx={{ fontSize: 24, fontWeight: 700, flexShrink: 0 }}>Cash & Bank</Typography>
+      <Tabs value="accounts" aria-label="Cash and bank" sx={{ flexShrink: 0 }}>
         <Tab value="accounts" label="Accounts" />
         <Tab value="transactions" label="Transactions" disabled />
         <Tab value="employees" label="Employees" disabled />
       </Tabs>
-      <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
+      <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary', flexShrink: 0 }}>
         Transactions and employee settlements are not available.
       </Typography>
       {!canView ? <EmptyState title="You do not have permission to view accounts." /> : null}
       {canView ? (
-        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { md: 'minmax(0, 1fr) 400px' }, alignItems: 'start' }}>
-          <Box data-testid="account-list" sx={{ display: 'grid', gap: 1.5, minWidth: 0 }}>
+        <Box sx={{ flex: '1 1 auto', minHeight: 0, display: 'grid', gap: 2, gridTemplateColumns: { md: 'minmax(0, 1fr) 400px' }, gridTemplateRows: 'minmax(0, 1fr)', alignItems: 'stretch' }}>
+          <Box data-testid="account-list" sx={{ display: 'grid', gap: 1.5, minWidth: 0, minHeight: 0, overflow: 'auto', alignContent: 'start' }}>
             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
               <TextField
                 label="Search accounts"
@@ -151,7 +163,7 @@ export function CashBankPage({ user, client = accountsClient, loadEmployees = lo
               />
             ) : null}
           </Box>
-          <Box data-testid="account-panel" sx={{ minWidth: 0 }}>
+          <Box data-testid="account-panel" sx={{ minWidth: 0, minHeight: 0, overflow: 'auto' }}>
             {creating && canManage ? (
               <AccountDraftPanel
                 canNameEmployee={canNameEmployee}
