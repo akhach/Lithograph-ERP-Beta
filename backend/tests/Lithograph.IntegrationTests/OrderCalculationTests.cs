@@ -186,6 +186,7 @@ public sealed class OrderCalculationTests(AccessDatabaseFixture fixture)
 
         await AuthClient.AssertErrorAsync(await clerk.GetAsync("/api/calculation/rate-options/quotations?pageSize=50", TestContext.Current.CancellationToken), HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
         await AuthClient.AssertErrorAsync(await clerk.GetAsync("/api/calculation/rate-options/internal-rates?pageSize=50", TestContext.Current.CancellationToken), HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
+        await AuthClient.AssertErrorAsync(await clerk.GetAsync("/api/calculation/rate-options/purchase-prices?pageSize=50", TestContext.Current.CancellationToken), HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
         await AuthClient.AssertErrorAsync(await pricesOnly.GetAsync("/api/calculation/rate-options/quotations?pageSize=50", TestContext.Current.CancellationToken), HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
 
         Assert.Equal(ordersBefore, await CountAsync(db => db.WorkOrders.CountAsync(TestContext.Current.CancellationToken)));
@@ -569,6 +570,7 @@ public sealed class OrderCalculationTests(AccessDatabaseFixture fixture)
         yield return $"/api/calculation/order-types/{orderTypeId}/calculator";
         yield return "/api/calculation/rate-options/quotations?pageSize=50";
         yield return "/api/calculation/rate-options/internal-rates?pageSize=50";
+        yield return "/api/calculation/rate-options/purchase-prices?pageSize=50";
     }
 
     private async Task<int> CountAsync(Func<LithographDbContext, Task<int>> count)
@@ -600,6 +602,253 @@ public sealed class OrderCalculationTests(AccessDatabaseFixture fixture)
             enable.CommandText = "ALTER TABLE calculation.template_versions ENABLE TRIGGER calculation_template_versions_seal";
             await enable.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
+    }
+
+    [Fact]
+    public async Task PurchasePrice_CanBeSelectedManually_AndStaysInTheSavedResult()
+    {
+        await fixture.ResetAsync();
+        using var director = await DirectorClientAsync();
+        var draft = await ReadDraftAsync(await AuthClient.PostAsync(director, "/api/calculation/templates", new
+        {
+            name = "Purchase sheet",
+            elements = new object[]
+            {
+                new { key = "width", label = "Width", role = "input", kind = "number", inputDecimalPlaces = 8, sortOrder = 0 },
+                new { key = "bought", label = "Bought rate", role = "rate_value", kind = "number", unit = "AMD", rateSourceKind = "purchase", rateBasis = "unit", sortOrder = 1 },
+                new { key = "quoted", label = "Quoted rate", role = "rate_value", kind = "number", unit = "AMD", rateSourceKind = "supplier_quotation", rateBasis = "unit", sortOrder = 2 },
+                new { key = "foreign", label = "Foreign rate", role = "rate_value", kind = "number", unit = "USD", rateSourceKind = "purchase", rateBasis = "unit", sortOrder = 3 },
+                new { key = "bundle", label = "Bundle rate", role = "rate_value", kind = "number", unit = "AMD", rateSourceKind = "purchase", rateBasis = "batch", sortOrder = 4 },
+                new { key = "price", label = "Selling price", role = "calculated", kind = "number", unit = "AMD", formula = "width * bought", sensitivityClass = "selling_price", sortOrder = 5 },
+                new { key = "either", label = "Either price", role = "calculated", kind = "number", unit = "AMD", formula = "IF(width > 1, width * bought, quoted)", sensitivityClass = "selling_price", sortOrder = 6 },
+            },
+        }));
+        var blocked = await AuthClient.PostAsync(director, $"/api/calculation/templates/{draft.Id}/publish", new { token = draft.Token });
+        Assert.Contains("Director authorization", await blocked.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        var released = await ReleaseAsync(director, draft, "price");
+        var published = await PublishAsync(director, await ReleaseAsync(director, released, "either"));
+        Assert.Equal("3.0", (await director.GetFromJsonAsync<CalculatorBody>($"/api/calculation/templates/{draft.Id}", TestContext.Current.CancellationToken))!.EngineVersion);
+
+        var orderType = await CreateOrderTypeAsync(director, "Purchase poster");
+        await LinkAsync(director, orderType, draft.Id);
+        var supplier = await CreateCompanyAsync(director, "Price mill", supplier: true);
+        var purchase = await PostPurchaseAsync(director, supplier.Id);
+        var unitLine = purchase.Lines[0];
+        var batchLine = purchase.Lines[1];
+        var unitPrice = await PostSupplierPriceAsync(director, purchase.Id, unitLine.Id, 0, "12.125", null);
+        var batchPrice = await PostSupplierPriceAsync(director, purchase.Id, batchLine.Id, 0, "80", "4");
+        var quotation = await CreateQuotationAsync(director, supplier.Id, null, "9", "AMD", "excluded", null, "per sheet", null, null, null, null, "Quoted paper");
+        var customer = await CreateCompanyAsync(director, "Purchase client", supplier: false);
+        var order = await CreateOrderAsync(director, customer.Id, orderType.Id, "Purchase order");
+        var other = await CreateOrderAsync(director, customer.Id, orderType.Id, "Other order");
+        using var chooser = await UserClientAsync(director, "chooser", "Test-Chooser-1", PermissionCatalog.UseCalculator.Code, PermissionCatalog.ViewWorkCode, PermissionCatalog.ViewSupplierPricesCode, PermissionCatalog.ViewSellingPrice.Code);
+        using var reader = await UserClientAsync(director, "reader", "Test-Reader-1", PermissionCatalog.UseCalculator.Code, PermissionCatalog.ViewWorkCode, PermissionCatalog.ViewSupplierPricesCode, PermissionCatalog.ViewActualCostCode);
+        using var seller = await UserClientAsync(director, "seller", "Test-Seller-1", PermissionCatalog.UseCalculator.Code, PermissionCatalog.ViewWorkCode, PermissionCatalog.ViewSellingPrice.Code);
+        using var anonymous = fixture.Factory.CreateClient();
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/calculation/rate-options/purchase-prices?pageSize=50", TestContext.Current.CancellationToken)).StatusCode);
+        var hidden = await chooser.GetStringAsync("/api/calculation/rate-options/purchase-prices?pageSize=50", TestContext.Current.CancellationToken);
+        Assert.Contains("\"amount\":\"12.125\"", hidden, StringComparison.Ordinal);
+        Assert.Contains("\"quantityUnit\":\"sheet\"", hidden, StringComparison.Ordinal);
+        Assert.Contains("\"supplierName\":\"Price mill\"", hidden, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"purchaseId\"", hidden, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"purchasedOn\"", hidden, StringComparison.Ordinal);
+        Assert.DoesNotContain("mill-secret-paper", hidden, StringComparison.Ordinal);
+        Assert.DoesNotContain("2026-10-15", hidden, StringComparison.Ordinal);
+        var missed = await chooser.GetFromJsonAsync<PurchaseOptionPage>($"/api/calculation/rate-options/purchase-prices?search={Uri.EscapeDataString("mill-secret-paper")}&pageSize=50", TestContext.Current.CancellationToken);
+        Assert.Empty(missed!.Items);
+        var visible = await reader.GetStringAsync($"/api/calculation/rate-options/purchase-prices?search={Uri.EscapeDataString("mill-secret-paper")}&pageSize=50", TestContext.Current.CancellationToken);
+        Assert.Contains($"\"purchaseId\":\"{purchase.Id}\"", visible, StringComparison.Ordinal);
+        Assert.Contains("\"purchasedOn\":\"2026-10-15\"", visible, StringComparison.Ordinal);
+        Assert.Contains("mill-secret-paper", visible, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"validFrom\"", visible, StringComparison.Ordinal);
+        var quotations = await chooser.GetStringAsync("/api/calculation/rate-options/quotations?pageSize=50", TestContext.Current.CancellationToken);
+        Assert.Contains("\"amount\":\"9\"", quotations, StringComparison.Ordinal);
+        Assert.DoesNotContain("12.125", quotations, StringComparison.Ordinal);
+        Assert.Equal("9", quotation.Current.Amount);
+
+        var boughtId = FieldId(published, "bought");
+        var quotedId = FieldId(published, "quoted");
+        var foreignId = FieldId(published, "foreign");
+        var bundleId = FieldId(published, "bundle");
+        var widthId = FieldId(published, "width");
+        await AssertSelectionError(chooser, order.Id, published.VersionId, boughtId, "purchase", Guid.NewGuid(), true, true, "Choose a rate version that matches this field.", "12.125");
+        await AssertSelectionError(chooser, order.Id, published.VersionId, boughtId, "purchase", unitPrice.Current.Id, false, true, RateSelectionRules.ConfirmQuantity, "12.125");
+        await AssertSelectionError(chooser, order.Id, published.VersionId, boughtId, "purchase", unitPrice.Current.Id, true, false, RateSelectionRules.ConfirmCostBasis, "12.125");
+        await AssertSelectionError(chooser, order.Id, published.VersionId, boughtId, "supplier_quotation", unitPrice.Current.Id, true, true, "Choose a rate from the source named on this field.", "12.125");
+        await AssertSelectionError(chooser, order.Id, published.VersionId, boughtId, "purchase", batchPrice.Current.Id, true, true, RateSelectionRules.BatchAsUnit, "80");
+        await AssertSelectionError(chooser, order.Id, published.VersionId, bundleId, "purchase", unitPrice.Current.Id, true, true, RateSelectionRules.NotABatch, "12.125");
+        await AssertSelectionError(chooser, order.Id, published.VersionId, foreignId, "purchase", unitPrice.Current.Id, true, true, RateSelectionRules.CurrencyMismatch, "12.125");
+        await AssertSelectionError(chooser, order.Id, published.VersionId, quotedId, "supplier_quotation", unitPrice.Current.Id, true, true, "Choose a rate version that matches this field.", "12.125");
+        var forged = await ReadEvaluationAsync(chooser, $"/api/calculation/orders/{order.Id}/evaluations", new
+        {
+            templateVersionId = published.VersionId,
+            inputs = new[] { new { fieldId = widthId, value = "2" } },
+            selections = new[] { new { fieldId = boughtId, sourceKind = "purchase", versionId = unitPrice.Current.Id, quantityUnitConfirmed = true, costBasisConfirmed = true, amount = "1" } },
+        });
+        Assert.Equal("24.250", forged.Fields.Single(field => field.Key == "price").Value);
+        Assert.Equal("12.125", forged.Fields.Single(field => field.Key == "bought").Rate!.Amount);
+        Assert.NotEqual("1", forged.Fields.Single(field => field.Key == "bought").Rate!.Amount);
+
+        var obligations = await CountAsync(db => db.Obligations.CountAsync(TestContext.Current.CancellationToken));
+        var agreed = await CountAsync(db => db.AgreedPriceVersions.CountAsync(version => version.OrderId == order.Id, TestContext.Current.CancellationToken));
+        var saved = await AuthClient.PostAsync(
+            chooser,
+            $"/api/calculation/orders/{order.Id}/results",
+            new
+            {
+                expectedSequence = 0,
+                expectedOrderVersion = order.Version,
+                templateVersionId = published.VersionId,
+                inputs = new[] { new { fieldId = widthId, value = "2" } },
+                selections = new[] { new { fieldId = boughtId, sourceKind = "purchase", versionId = unitPrice.Current.Id, quantityUnitConfirmed = true, costBasisConfirmed = true, amount = "1" } },
+            },
+            headers: new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString() });
+        var savedJson = await saved.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(saved.StatusCode == HttpStatusCode.OK, savedJson);
+        Assert.Contains("\"value\":\"24.250\"", savedJson, StringComparison.Ordinal);
+        Assert.Equal(obligations, await CountAsync(db => db.Obligations.CountAsync(TestContext.Current.CancellationToken)));
+        Assert.Equal(agreed, await CountAsync(db => db.AgreedPriceVersions.CountAsync(version => version.OrderId == order.Id, TestContext.Current.CancellationToken)));
+        Assert.Equal("32", (await director.GetFromJsonAsync<PostedPurchase>($"/api/purchasing/purchases/{purchase.Id}", TestContext.Current.CancellationToken))!.Payable.Amount);
+
+        var reused = await PostStringAsync(seller, $"/api/calculation/orders/{order.Id}/evaluations", new
+        {
+            templateVersionId = published.VersionId,
+            inputs = new[] { new { fieldId = widthId, value = "2" } },
+        });
+        var reusedJson = await reused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(reused.StatusCode == HttpStatusCode.OK, reusedJson);
+        Assert.Contains("\"value\":\"24.250\"", reusedJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("12.125", reusedJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(unitPrice.Current.Id.ToString(), reusedJson, StringComparison.Ordinal);
+        Assert.DoesNotContain(purchase.Id.ToString(), reusedJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("Price mill", reusedJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("mill-secret-paper", reusedJson, StringComparison.Ordinal);
+        var copied = await PostStringAsync(seller, $"/api/calculation/orders/{other.Id}/evaluations", new
+        {
+            templateVersionId = published.VersionId,
+            inputs = new[] { new { fieldId = widthId, value = "2" } },
+            selections = new[] { new { fieldId = boughtId, sourceKind = "purchase", versionId = unitPrice.Current.Id, quantityUnitConfirmed = true, costBasisConfirmed = true } },
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, copied.StatusCode);
+        var otherResponse = await PostStringAsync(seller, $"/api/calculation/orders/{other.Id}/evaluations", new
+        {
+            templateVersionId = published.VersionId,
+            inputs = new[] { new { fieldId = widthId, value = "2" } },
+        });
+        var otherJson = await otherResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(otherResponse.StatusCode == HttpStatusCode.OK, otherJson);
+        Assert.Contains("\"state\":\"awaiting_price\"", otherJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("12.125", otherJson, StringComparison.Ordinal);
+
+        var revisedPrice = await PostSupplierPriceAsync(director, purchase.Id, unitLine.Id, 1, "9.5", null);
+        Assert.Equal(2, revisedPrice.Version);
+        var versions = await chooser.GetStringAsync("/api/calculation/rate-options/purchase-prices?pageSize=50", TestContext.Current.CancellationToken);
+        Assert.Contains("\"sequence\":1", versions, StringComparison.Ordinal);
+        Assert.Contains("\"amount\":\"12.125\"", versions, StringComparison.Ordinal);
+        Assert.Contains("\"sequence\":2", versions, StringComparison.Ordinal);
+        Assert.Contains("\"amount\":\"9.5\"", versions, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"purchasedOn\"", versions, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"validFrom\"", versions, StringComparison.Ordinal);
+        var historical = await ReadEvaluationAsync(chooser, $"/api/calculation/orders/{order.Id}/evaluations", new
+        {
+            templateVersionId = published.VersionId,
+            inputs = new[] { new { fieldId = widthId, value = "2" } },
+            selections = new[] { new { fieldId = boughtId, sourceKind = "purchase", versionId = unitPrice.Current.Id, quantityUnitConfirmed = true, costBasisConfirmed = true } },
+        });
+        Assert.Equal("12.125", historical.Fields.Single(field => field.Key == "bought").Rate!.Amount);
+        Assert.Equal("24.250", historical.Fields.Single(field => field.Key == "price").Value);
+        var current = await ReadEvaluationAsync(chooser, $"/api/calculation/orders/{order.Id}/evaluations", new
+        {
+            templateVersionId = published.VersionId,
+            inputs = new[] { new { fieldId = widthId, value = "2" } },
+            selections = new[] { new { fieldId = boughtId, sourceKind = "purchase", versionId = revisedPrice.Current.Id, quantityUnitConfirmed = true, costBasisConfirmed = true } },
+        });
+        Assert.Equal("9.5", current.Fields.Single(field => field.Key == "bought").Rate!.Amount);
+        await CorrectPurchaseAsync(director, purchase.Id);
+        var stored = await chooser.GetStringAsync($"/api/calculation/orders/{order.Id}/results/1", TestContext.Current.CancellationToken);
+        Assert.Contains("\"value\":\"24.250\"", stored, StringComparison.Ordinal);
+        Assert.Contains("\"amount\":\"12.125\"", stored, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"amount\":\"9.5\"", stored, StringComparison.Ordinal);
+        Assert.Equal("40", (await director.GetFromJsonAsync<PostedPurchase>($"/api/purchasing/purchases/{purchase.Id}", TestContext.Current.CancellationToken))!.Payable.Amount);
+        var sellerStored = await seller.GetStringAsync($"/api/calculation/orders/{order.Id}/results/1", TestContext.Current.CancellationToken);
+        Assert.Contains("\"value\":\"24.250\"", sellerStored, StringComparison.Ordinal);
+        Assert.DoesNotContain("12.125", sellerStored, StringComparison.Ordinal);
+        Assert.DoesNotContain("9.5", sellerStored, StringComparison.Ordinal);
+        Assert.DoesNotContain(unitPrice.Current.Id.ToString(), sellerStored, StringComparison.Ordinal);
+
+        var revision = await ReviseAsync(director, draft.Id);
+        var document = await director.GetFromJsonAsync<TemplateDocument>($"/api/calculation/templates/{draft.Id}", TestContext.Current.CancellationToken);
+        var quoted = document!.Elements.Single(element => element.Key == "quoted");
+        quoted.RateSourceKind = "internal_rate";
+        var changed = await ReadDraftAsync(await AuthClient.SendAsync(director, HttpMethod.Put, $"/api/calculation/templates/{draft.Id}/draft", new { name = document.Name, token = revision.Token, elements = document.Elements }));
+        var republish = await AuthClient.PostAsync(director, $"/api/calculation/templates/{draft.Id}/publish", new { token = changed.Token });
+        Assert.Contains("Director authorization", await republish.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        var live = await ReadCalculatorAsync(chooser, $"/api/calculation/order-types/{orderType.Id}/calculator");
+        Assert.Equal("3.0", live.EngineVersion);
+        Assert.Equal("purchase", live.Fields.Single(field => field.Key == "bought").RateSourceKind);
+        Assert.Equal("supplier_quotation", live.Fields.Single(field => field.Key == "quoted").RateSourceKind);
+        Assert.Equal(3, live.EngineMajor);
+        Assert.Equal(0, live.EngineMinor);
+    }
+
+    private static string FieldId(Draft template, string key) => template.Elements.Single(element => element.Key == key).FieldId!;
+
+    private static async Task<PostedPurchase> PostPurchaseAsync(HttpClient client, Guid supplierId)
+    {
+        var response = await AuthClient.PostAsync(client, "/api/purchasing/purchases", new
+        {
+            supplierId,
+            purchasedOn = "2026-10-15",
+            taxState = "unconfirmed",
+            recoverableAmount = (string?)null,
+            idempotencyKey = Guid.NewGuid(),
+            lines = new object[]
+            {
+                new { specifications = "mill-secret-paper", quantityUnit = "sheet", priceBasis = "per sheet", quantity = "1", unitPrice = "12.125", lineTotal = "12", confirmDiscrepancy = true, discrepancyReason = "The supplier line total is not the unit price." },
+                new { specifications = "board", quantityUnit = "sheet", priceBasis = "per sheet", quantity = "1", unitPrice = "20", lineTotal = "20", confirmDiscrepancy = false, discrepancyReason = (string?)null },
+            },
+        });
+        var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, json);
+        return (await response.Content.ReadFromJsonAsync<PostedPurchase>(TestContext.Current.CancellationToken))!;
+    }
+
+    private static async Task<PostedPrice> PostSupplierPriceAsync(HttpClient client, Guid purchaseId, Guid lineId, int expectedVersion, string amount, string? batch)
+    {
+        var response = await AuthClient.PostAsync(client, "/api/purchasing/purchase-prices", new
+        {
+            purchaseId,
+            purchaseLineId = lineId,
+            expectedVersion,
+            amount,
+            currency = "AMD",
+            priceBasis = "per sheet",
+            quantityUnit = "sheet",
+            quotedBatchQuantity = batch,
+            quantityFrom = (string?)null,
+            quantityTo = (string?)null,
+            taxTreatment = "excluded",
+            idempotencyKey = Guid.NewGuid(),
+        });
+        var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, json);
+        return (await response.Content.ReadFromJsonAsync<PostedPrice>(TestContext.Current.CancellationToken))!;
+    }
+
+    private static async Task CorrectPurchaseAsync(HttpClient client, Guid purchaseId)
+    {
+        var response = await AuthClient.PostAsync(client, $"/api/purchasing/purchases/{purchaseId}/corrections", new
+        {
+            supplierTotal = "40",
+            taxState = "unconfirmed",
+            recoverableAmount = (string?)null,
+            reason = "The supplier sent a later total.",
+            expectedSequence = 0,
+            idempotencyKey = Guid.NewGuid(),
+        });
+        var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, json);
     }
 
     private async Task<HttpClient> DirectorClientAsync()
@@ -910,7 +1159,102 @@ public sealed class OrderCalculationTests(AccessDatabaseFixture fixture)
 
     private sealed record RateRow(Guid Id, int Version, RateCurrent Current);
 
-    private sealed record CalculatorBody(Guid? OrderId, Guid OrderTypeId, Guid TemplateVersionId, string EngineVersion, RuntimeField[] Fields);
+    private sealed record CalculatorBody(Guid? OrderId, Guid OrderTypeId, Guid TemplateVersionId, string EngineVersion, RuntimeField[] Fields, int EngineMajor = 0, int EngineMinor = 0);
+
+    private sealed class PurchaseOptionPage
+    {
+        public PurchaseOptionItem[] Items { get; set; } = [];
+    }
+
+    private sealed class PurchaseOptionItem
+    {
+        public Guid VersionId { get; set; }
+    }
+
+    private sealed class PostedPurchase
+    {
+        public Guid Id { get; set; }
+
+        public PostedLine[] Lines { get; set; } = [];
+
+        public PostedPayable Payable { get; set; } = new();
+    }
+
+    private sealed class PostedLine
+    {
+        public Guid Id { get; set; }
+    }
+
+    private sealed class PostedPayable
+    {
+        public string Amount { get; set; } = "";
+    }
+
+    private sealed class PostedPrice
+    {
+        public int Version { get; set; }
+
+        public PostedPriceVersion Current { get; set; } = new();
+    }
+
+    private sealed class PostedPriceVersion
+    {
+        public Guid Id { get; set; }
+    }
+
+    private sealed class TemplateDocument
+    {
+        public string Name { get; set; } = "";
+
+        public TemplateElementBody[] Elements { get; set; } = [];
+    }
+
+    private sealed class TemplateElementBody
+    {
+        public string? FieldId { get; set; }
+
+        public string? Key { get; set; }
+
+        public string? Label { get; set; }
+
+        public string? Role { get; set; }
+
+        public string? Kind { get; set; }
+
+        public string? Unit { get; set; }
+
+        public string? Formula { get; set; }
+
+        public int? InputDecimalPlaces { get; set; }
+
+        public string? ConstantValue { get; set; }
+
+        public string? DefaultValue { get; set; }
+
+        public string? PinnedValue { get; set; }
+
+        public string? SensitivityClass { get; set; }
+
+        public string? RoundingMode { get; set; }
+
+        public int? RoundingDigits { get; set; }
+
+        public bool ForCustomerPrice { get; set; }
+
+        public Guid? CatalogFieldId { get; set; }
+
+        public Guid? CatalogVersionId { get; set; }
+
+        public bool BindingReviewed { get; set; }
+
+        public string? RateSourceKind { get; set; }
+
+        public string? RateBasis { get; set; }
+
+        public string? ParentFieldId { get; set; }
+
+        public int SortOrder { get; set; }
+    }
 
     private sealed record RuntimeField(string? Key, string Role, string? RateSourceKind, string? RateBasis);
 
@@ -970,10 +1314,13 @@ public sealed class OrderCalculationTests(AccessDatabaseFixture fixture)
         var pricesOnly = new Caller(Guid.NewGuid(), "prices", new HashSet<string> { PermissionCatalog.ViewSupplierPricesCode });
         var deniedQuotations = await Assert.ThrowsAsync<RequestException>(() => calculation.ListQuotationVersionsAsync(calculatorOnly, "marker", 1, 50, TestContext.Current.CancellationToken));
         var deniedRates = await Assert.ThrowsAsync<RequestException>(() => calculation.ListInternalRateVersionsAsync(pricesOnly, "Press", 1, 50, TestContext.Current.CancellationToken));
+        var deniedPurchases = await Assert.ThrowsAsync<RequestException>(() => calculation.ListPurchasePriceVersionsAsync(calculatorOnly, "mill", 1, 50, TestContext.Current.CancellationToken));
         Assert.Equal(403, deniedQuotations.StatusCode);
         Assert.Equal(ErrorCodes.Forbidden, deniedQuotations.Code);
         Assert.Equal(403, deniedRates.StatusCode);
         Assert.Equal(ErrorCodes.Forbidden, deniedRates.Code);
+        Assert.Equal(403, deniedPurchases.StatusCode);
+        Assert.Equal(ErrorCodes.Forbidden, deniedPurchases.Code);
     }
 
     private static async Task<IdentifiedQuotationPage> ReadQuotationsAsync(HttpClient client, string? search, int page = 1)

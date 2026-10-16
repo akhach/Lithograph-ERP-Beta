@@ -86,6 +86,16 @@ public sealed class OrderCalculationController(IOrderCalculation calculation, IC
         CancellationToken cancellationToken = default) =>
         await calculation.ListInternalRateVersionsAsync(await RequireCallerAsync(cancellationToken), search, page, pageSize, cancellationToken);
 
+    [HttpGet("rate-options/purchase-prices")]
+    [Authorize(Policy = PermissionCatalog.UseCalculatorCode)]
+    [Authorize(Policy = PermissionCatalog.ViewSupplierPricesCode)]
+    public async Task<RateOptionPage<PurchaseRateOptionResponse>> PurchasePrices(
+        [FromQuery] string? search = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken cancellationToken = default) =>
+        await calculation.ListPurchasePriceVersionsAsync(await RequireCallerAsync(cancellationToken), search, page, pageSize, cancellationToken);
+
     private async Task<Caller> RequireCallerAsync(CancellationToken cancellationToken) =>
         await callers.GetAsync(cancellationToken)
         ?? throw new RequestException(ErrorCodes.Unauthenticated, "Authentication is required.", StatusCodes.Status401Unauthorized);

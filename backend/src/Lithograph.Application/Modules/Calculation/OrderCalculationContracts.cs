@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Lithograph.Application.Modules.Access;
 
 namespace Lithograph.Application.Modules.Calculation;
@@ -94,7 +95,8 @@ public sealed record RuntimeRateFactResponse(
     string? ItemName = null,
     string? RateName = null,
     DateTimeOffset? AuthorizedAt = null,
-    bool Reused = false);
+    bool Reused = false,
+    string? QuantityUnit = null);
 
 public sealed record RateOptionPage<T>(IReadOnlyList<T> Items, int Page, int PageSize, int Total);
 
@@ -122,6 +124,27 @@ public sealed record QuotationRateOptionResponse(
     string? ValidTo,
     string Amount);
 
+public sealed record PurchaseRateOptionResponse(
+    Guid PriceId,
+    Guid VersionId,
+    int Sequence,
+    bool IsCurrent,
+    Guid SupplierId,
+    string SupplierName,
+    bool SupplierActive,
+    string Amount,
+    string Currency,
+    string PriceBasis,
+    string QuantityUnit,
+    string? QuotedBatchQuantity,
+    string? QuantityFrom,
+    string? QuantityTo,
+    string TaxTreatment,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PurchaseId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PurchaseLineId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? PurchasedOn,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourceSpecifications);
+
 public sealed record InternalRateOptionResponse(
     Guid RateId,
     Guid VersionId,
@@ -148,6 +171,8 @@ public interface IOrderCalculation
     Task<RateOptionPage<QuotationRateOptionResponse>> ListQuotationVersionsAsync(Caller actor, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 
     Task<RateOptionPage<InternalRateOptionResponse>> ListInternalRateVersionsAsync(Caller actor, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
+
+    Task<RateOptionPage<PurchaseRateOptionResponse>> ListPurchasePriceVersionsAsync(Caller actor, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 
     Task<SavedCalculationResponse> SaveAsync(Caller actor, Guid orderId, SaveCalculationCommand command, Guid idempotencyKey, CancellationToken cancellationToken = default);
 

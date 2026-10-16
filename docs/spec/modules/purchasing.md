@@ -1,6 +1,6 @@
 # Purchasing — purchases and actual cost (B1)
 
-Status: Revision 1.7 — 16 October 2026. Business rules are A-PUR-20…29 in `03_DECISION_REGISTER.md`. B1a, B1b, B1c, and B1d are implemented. A purchase-sourced price read returns the original purchase facts only to a caller who may also read the purchase. Payments are not this slice. Quotation rules A-PUR-10…19 and calculation rules A-CAL-04 and A-CAL-23 stay as they are. Customer agreed prices stay A-PRC-08 and A-PRC-15…19.
+Status: Revision 1.8 — 16 October 2026. Business rules are A-PUR-20…30 in `03_DECISION_REGISTER.md`. B1a, B1b, B1c, and B1d are implemented. A purchase-sourced price read returns the original purchase facts only to a caller who may also read the purchase. A calculator may select that price manually (A-PUR-30). Payments are not this slice. Quotation rules A-PUR-10…19 and calculation rules A-CAL-04 and A-CAL-23 stay as they are. Customer agreed prices stay A-PRC-08 and A-PRC-15…19.
 
 Q-45 and Q-46 are A-PUR-26 and A-PUR-27. B1c implements them. Proportional redistribution, currency conversion, tax-eligibility calculation, and silent rounding are not approved.
 
@@ -84,7 +84,7 @@ The version does not change the purchase, the payable, or the actual cost. It do
 
 Saved calculation snapshots keep the rate version they already selected (A-CAL-04, A-PUR-13). This action does not rewrite them and does not select itself into an existing calculation.
 
-B1d is implemented. The save is its own financial command and uses the idempotency class in §7. It does not add `purchase` to calculator rate selection. That selection still lists supplier quotations and internal rates only (A-PUR-19). The specifications do not say whether a purchase-sourced price may later be offered there.
+B1d is implemented. The save is its own financial command and uses the idempotency class in §7. Calculator selection of this price is A-PUR-30. It is a third manual source, separate from a supplier quotation and an internal rate. Nothing ranks or converts it, and selecting it does not change the purchase, the payable, or a saved result. The calculator mechanism is `modules/calculation.md`.
 
 ## 7. Duplicates, recovery, permissions, and locks
 

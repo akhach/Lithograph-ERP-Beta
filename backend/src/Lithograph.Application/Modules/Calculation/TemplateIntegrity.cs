@@ -82,7 +82,7 @@ public static class TemplateIntegrity
         }
 
         if (role == CalculationRules.RateValue
-            || rateSourceKind is CalculationRules.SupplierQuotation or CalculationRules.InternalRate)
+            || rateSourceKind is CalculationRules.SupplierQuotation or CalculationRules.InternalRate or CalculationRules.PurchasePrice)
         {
             set.Add(CalculationRules.SupplierPrice);
         }

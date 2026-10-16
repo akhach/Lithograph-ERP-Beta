@@ -633,6 +633,7 @@ function calculatorApi(
     evaluateOrderType,
     quotations: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
     internalRates: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
+    purchasePrices: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
     save,
     history: vi.fn(),
     read: vi.fn(),

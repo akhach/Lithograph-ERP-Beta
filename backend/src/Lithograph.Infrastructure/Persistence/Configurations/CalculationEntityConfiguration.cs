@@ -111,7 +111,7 @@ public sealed class TemplateElementConfiguration : IEntityTypeConfiguration<Temp
                 "(catalog_field_id IS NULL AND catalog_version_id IS NULL) OR (catalog_field_id IS NOT NULL AND catalog_version_id IS NOT NULL)");
             table.HasCheckConstraint(
                 "calculation_elements_rate_ck",
-                "(rate_source_kind IS NULL AND rate_basis IS NULL) OR (rate_source_kind IN ('supplier_quotation', 'internal_rate') AND rate_basis IN ('unit', 'batch'))");
+                "(rate_source_kind IS NULL AND rate_basis IS NULL) OR (rate_source_kind IN ('supplier_quotation', 'internal_rate', 'purchase') AND rate_basis IN ('unit', 'batch'))");
             table.HasCheckConstraint("calculation_elements_sort_ck", "sort_order >= 0");
             table.HasTrigger("calculation_template_elements_seal");
         });

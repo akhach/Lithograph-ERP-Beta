@@ -1191,6 +1191,7 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                         helperText={issueText(issues, selected.clientKey, 'rate') ?? undefined}
                       >
                         <MenuItem value="supplier_quotation">Supplier quotation</MenuItem>
+                        <MenuItem value="purchase">Purchase price</MenuItem>
                         <MenuItem value="internal_rate">Internal rate</MenuItem>
                       </TextField>
                       <TextField select size="small" label="Basis" value={selected.rateBasis} disabled={readOnly || !canDesign || selected.valueRestricted || locked} onChange={(event) => editSelected('rate', { rateBasis: event.target.value })}>
@@ -1206,7 +1207,7 @@ export function CalculatorDesignerPage({ user, client = calculationClient, catal
                         placeholder={selected.valueRestricted ? 'Restricted' : ''}
                         onChange={(event) => editSelected('rate', { pinnedValue: event.target.value })}
                         error={Boolean(issueText(issues, selected.clientKey, 'rate'))}
-                        helperText={selected.valueRestricted ? 'Restricted. Supplier and internal rates stay hidden without supplier-price visibility.' : (issueText(issues, selected.clientKey, 'rate') ?? 'For example, 12.50. Price selection is not part of this designer.')}
+                        helperText={selected.valueRestricted ? 'Restricted. Supplier quotations, purchase prices, and internal rates stay hidden without supplier-price visibility.' : (issueText(issues, selected.clientKey, 'rate') ?? 'For example, 12.50. Price selection is not part of this designer.')}
                       />
                     </>
                   ) : null}

@@ -1,6 +1,8 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.16 — 15 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.17 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+
+Revision 2.17: a purchase-sourced supplier price may be selected manually in a calculator (A-PUR-30). The selection does not change the purchase, the payable, a quotation, or a saved result. B2 is not implemented.
 
 Revision 2.16: B1d records an explicit purchase-sourced supplier price. It does not change the purchase, the payable, a quotation, a saved calculation, or calculator rate selection. B2 is not implemented.
 
@@ -414,7 +416,7 @@ Consequences to weigh: per-order revenue reporting (A, C1, C2 have it; B does no
 
 ### 8.6 Purchases and supplier payables
 
-Approved rules: A-PUR-20…29. The mechanism is `modules/purchasing.md`. B1a records the purchase and one supplier payable. B1b allocates that purchase's actual cost. B1c appends a correction. B1d records a purchase-sourced supplier price and does not change calculator rate selection.
+Approved rules: A-PUR-20…30. The mechanism is `modules/purchasing.md`. B1a records the purchase and one supplier payable. B1b allocates that purchase's actual cost. B1c appends a correction. B1d records a purchase-sourced supplier price. A calculator may select that price manually (A-PUR-30). The selection does not change the purchase or the payable.
 
 - *Record purchase* creates the purchase and its payable in one transaction (§4.4). If the payable cannot be created, the purchase is not saved (A-PUR-09).
 - B1 records no payment and no warehouse movement (A-PUR-24). Paid now is M5. When M5 adds it, the movement and its allocation to the payable join that same transaction; a failure leaves nothing (A-PUR-07).
@@ -518,7 +520,7 @@ Agreed price versus receivable (P-36): the agreed price is a `selling_price` fie
 | `selling_price` | Agreed prices, calculator-released selling price, client price history | `sales.view_selling_price` — all four employees (A-ACC-06) |
 | `estimated_cost` | Calculator cost fields and totals | `costs.view_estimated` (A-CAL-20) |
 | `actual_cost` | Allocations, actual cost totals, purchase amounts | `costs.view_actual` |
-| `supplier_price` | Supplier quotations, internal rates, selected-price snapshots | `purchasing.view_supplier_prices` |
+| `supplier_price` | Supplier quotations, purchase prices, internal rates, selected-price snapshots | `purchasing.view_supplier_prices` |
 | `customer_money` | Receivables, receipts, balances, refunds | `finance.view_customer_money` |
 | `account_money` | Account balances, movements | `finance.view_accounts` |
 | `employee_money` | Salaries, advances, reimbursements | `finance.view_employee_money` |

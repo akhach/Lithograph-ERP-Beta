@@ -255,9 +255,9 @@ public sealed partial class CalculationAdministration
                         problems.Add(key, "A rate is a number.");
                     }
 
-                    if (element.RateSourceKind is not CalculationRules.SupplierQuotation and not CalculationRules.InternalRate)
+                    if (element.RateSourceKind is not CalculationRules.SupplierQuotation and not CalculationRules.InternalRate and not CalculationRules.PurchasePrice)
                     {
-                        problems.Add(key, "Choose a supplier quotation or an internal rate.");
+                        problems.Add(key, "Choose a supplier quotation, a purchase price, or an internal rate.");
                     }
 
                     if (element.RateBasis is not CalculationRules.UnitBasis and not CalculationRules.BatchBasis)

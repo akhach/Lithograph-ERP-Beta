@@ -89,8 +89,9 @@ public sealed class CalculationResultRateConfiguration : IEntityTypeConfiguratio
             table.HasCheckConstraint(
                 "calculation_result_rates_source_ck",
                 """
-                (source_kind = 'supplier_quotation' AND quotation_version_id IS NOT NULL AND internal_rate_version_id IS NULL AND supplier_id IS NOT NULL AND supplier_name IS NOT NULL AND char_length(supplier_name) BETWEEN 1 AND 200 AND supplier_active IS NOT NULL AND rate_name IS NULL)
-                OR (source_kind = 'internal_rate' AND internal_rate_version_id IS NOT NULL AND quotation_version_id IS NULL AND supplier_id IS NULL AND supplier_name IS NULL AND supplier_active IS NULL AND item_id IS NULL AND item_name IS NULL AND rate_name IS NOT NULL AND char_length(rate_name) BETWEEN 1 AND 200)
+                (source_kind = 'supplier_quotation' AND quotation_version_id IS NOT NULL AND internal_rate_version_id IS NULL AND purchase_price_version_id IS NULL AND supplier_id IS NOT NULL AND supplier_name IS NOT NULL AND char_length(supplier_name) BETWEEN 1 AND 200 AND supplier_active IS NOT NULL AND rate_name IS NULL)
+                OR (source_kind = 'internal_rate' AND internal_rate_version_id IS NOT NULL AND quotation_version_id IS NULL AND purchase_price_version_id IS NULL AND supplier_id IS NULL AND supplier_name IS NULL AND supplier_active IS NULL AND item_id IS NULL AND item_name IS NULL AND rate_name IS NOT NULL AND char_length(rate_name) BETWEEN 1 AND 200)
+                OR (source_kind = 'purchase' AND purchase_price_version_id IS NOT NULL AND quotation_version_id IS NULL AND internal_rate_version_id IS NULL AND supplier_id IS NOT NULL AND supplier_name IS NOT NULL AND char_length(supplier_name) BETWEEN 1 AND 200 AND supplier_active IS NOT NULL AND rate_name IS NULL AND item_id IS NULL AND item_name IS NULL)
                 """);
             table.HasCheckConstraint(
                 "calculation_result_rates_amount_ck",
@@ -128,6 +129,7 @@ public sealed class CalculationResultRateConfiguration : IEntityTypeConfiguratio
         entity.Property(rate => rate.SourceKind).HasColumnName("source_kind").HasMaxLength(40).IsRequired();
         entity.Property(rate => rate.QuotationVersionId).HasColumnName("quotation_version_id");
         entity.Property(rate => rate.InternalRateVersionId).HasColumnName("internal_rate_version_id");
+        entity.Property(rate => rate.PurchasePriceVersionId).HasColumnName("purchase_price_version_id");
         entity.Property(rate => rate.VersionSequence).HasColumnName("version_sequence");
         entity.Property(rate => rate.Amount).HasColumnName("amount").HasColumnType("numeric");
         entity.Property(rate => rate.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();

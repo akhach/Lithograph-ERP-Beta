@@ -26,6 +26,7 @@ import {
   type EvaluationResult,
   type InternalRateOption,
   type OrderCalculatorClient,
+  type PurchasePriceOption,
   type QuotationOption,
   type RateFact,
   type SaveCalculationRequest,
@@ -423,7 +424,7 @@ export function OrderCalculator({
             <Box key={field.fieldId} sx={{ mt: 1, minWidth: 0 }}>
               <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>{field.label}</Typography>
               <Button size="small" disabled={uncertain} onClick={() => setChooser(field)}>
-                {field.rateSourceKind === 'internal_rate' ? 'Choose internal rate' : 'Choose supplier quotation'}
+                {rateButton(field.rateSourceKind)}
               </Button>
               {fact ? <Typography sx={{ mt: 0.5, fontSize: tokens.size.body, overflowWrap: 'anywhere' }}>{describeRate(fact)}</Typography> : null}
               {selection ? (
@@ -534,6 +535,16 @@ function describeState(field: CalculationState) {
   return `${field.label}: ${field.message ?? 'This result could not be calculated.'}`;
 }
 
+function rateButton(source: string | null) {
+  if (source === 'internal_rate') {
+    return 'Choose internal rate';
+  }
+  if (source === 'purchase') {
+    return 'Choose purchase price';
+  }
+  return 'Choose supplier quotation';
+}
+
 function describeRate(rate: RateFact) {
   const name = rate.supplierName ?? rate.rateName ?? 'Selected rate';
   const item = rate.itemName ? `, ${rate.itemName}` : '';
@@ -543,9 +554,13 @@ function describeRate(rate: RateFact) {
     ? `, range ${rate.quantityFrom ?? 'not recorded'} to ${rate.quantityTo ?? 'not recorded'}`
     : '';
   const tax = rate.taxTreatment ? `, tax ${rate.taxTreatment}` : '';
+  const reused = rate.reused ? ', previously authorized' : '';
+  if (rate.sourceKind === 'purchase') {
+    const unit = rate.quantityUnit ? `, quantity unit ${rate.quantityUnit}` : '';
+    return `${name}${inactive}, version ${rate.sequence}, ${rate.amount} ${rate.currency}, ${rate.priceBasis}${unit}${batch}${range}${tax}. A purchase date is not a validity period.${reused}`;
+  }
   const from = rate.validFrom ? `recorded from ${rate.validFrom}` : 'no recorded start';
   const to = rate.validTo ? `recorded to ${rate.validTo}` : 'no recorded end';
-  const reused = rate.reused ? ', previously authorized' : '';
   return `${name}${item}${inactive}, ${rate.amount} ${rate.currency}, ${rate.priceBasis}${batch}${range}${tax}, ${from}, ${to}${reused}`;
 }
 
@@ -564,14 +579,20 @@ function RateChoiceDialog({
   const [page, setPage] = useState(1);
   const [quotations, setQuotations] = useState<QuotationOption[]>([]);
   const [rates, setRates] = useState<InternalRateOption[]>([]);
+  const [purchases, setPurchases] = useState<PurchasePriceOption[]>([]);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const internal = field.rateSourceKind === 'internal_rate';
+  const purchase = field.rateSourceKind === 'purchase';
 
   useEffect(() => {
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      const request = internal ? client.internalRates(search, page) : client.quotations(search, page);
+      const request = purchase
+        ? client.purchasePrices(search, page)
+        : internal
+          ? client.internalRates(search, page)
+          : client.quotations(search, page);
       void request.then(
         (result) => {
           if (cancelled) {
@@ -579,7 +600,9 @@ function RateChoiceDialog({
           }
           setTotal(result.total);
           setError(null);
-          if (internal) {
+          if (purchase) {
+            setPurchases(result.items as PurchasePriceOption[]);
+          } else if (internal) {
             setRates(result.items as InternalRateOption[]);
           } else {
             setQuotations(result.items as QuotationOption[]);
@@ -596,11 +619,11 @@ function RateChoiceDialog({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [client, internal, page, search]);
+  }, [client, internal, page, purchase, search]);
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{internal ? 'Internal rates' : 'Supplier quotations'}</DialogTitle>
+      <DialogTitle>{purchase ? 'Purchase prices' : internal ? 'Internal rates' : 'Supplier quotations'}</DialogTitle>
       <DialogContent sx={{ minWidth: 0 }}>
         <TextField
           label="Search"
@@ -614,8 +637,19 @@ function RateChoiceDialog({
           }}
         />
         {error ? <Typography role="alert" sx={{ mt: 1, fontSize: tokens.size.body }}>{error}</Typography> : null}
+        {purchase ? (
+          <Typography sx={{ mt: 1, fontSize: tokens.size.body }}>
+            A recorded purchase date is not a validity period. The calculation uses the version you select.
+          </Typography>
+        ) : null}
         <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
-          {internal ? rates.map((rate) => (
+          {purchase ? purchases.map((price) => (
+            <Box component="li" key={price.versionId} sx={{ mt: 1 }}>
+              <Button fullWidth sx={{ justifyContent: 'flex-start', textAlign: 'left', overflowWrap: 'anywhere' }} onClick={() => onChoose(price.versionId)}>
+                {describePurchase(price)}
+              </Button>
+            </Box>
+          )) : internal ? rates.map((rate) => (
             <Box component="li" key={rate.versionId} sx={{ mt: 1 }}>
               <Button fullWidth sx={{ justifyContent: 'flex-start', textAlign: 'left', overflowWrap: 'anywhere' }} onClick={() => onChoose(rate.versionId)}>
                 {describeInternal(rate)}
@@ -651,6 +685,18 @@ function describeQuotation(quotation: QuotationOption) {
   const from = quotation.validFrom ? `recorded from ${quotation.validFrom}` : 'no recorded start';
   const to = quotation.validTo ? `recorded to ${quotation.validTo}` : 'no recorded end';
   return `${quotation.supplierName}, ${item}${active}${current}, ${quotation.amount} ${quotation.currency}, ${quotation.priceBasis}${batch}${range}, tax ${quotation.taxTreatment}, ${from}, ${to}`;
+}
+
+function describePurchase(price: PurchasePriceOption) {
+  const active = price.supplierActive ? '' : ', inactive supplier';
+  const current = price.isCurrent ? '' : ', earlier version';
+  const batch = price.quotedBatchQuantity ? `, batch ${price.quotedBatchQuantity}` : '';
+  const range = price.quantityFrom || price.quantityTo
+    ? `, range ${price.quantityFrom ?? 'not recorded'} to ${price.quantityTo ?? 'not recorded'}`
+    : '';
+  const source = price.purchasedOn ? ` Purchased ${price.purchasedOn}. That date is not a validity period.` : '';
+  const specification = price.sourceSpecifications ? ` ${price.sourceSpecifications}.` : '';
+  return `${price.supplierName}${active}${current}, version ${price.sequence}, ${price.amount} ${price.currency}, ${price.priceBasis}, quantity unit ${price.quantityUnit}${batch}${range}, tax ${price.taxTreatment}.${specification}${source}`;
 }
 
 function describeInternal(rate: InternalRateOption) {

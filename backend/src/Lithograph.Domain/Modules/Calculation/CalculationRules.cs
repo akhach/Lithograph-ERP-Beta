@@ -49,6 +49,8 @@ public static class CalculationRules
 
     public const string InternalRate = "internal_rate";
 
+    public const string PurchasePrice = "purchase";
+
     public const string UnitBasis = "unit";
 
     public const string BatchBasis = "batch";

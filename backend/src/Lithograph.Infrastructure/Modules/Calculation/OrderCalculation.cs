@@ -182,6 +182,94 @@ public sealed partial class OrderCalculation(
             total);
     }
 
+    public async Task<RateOptionPage<PurchaseRateOptionResponse>> ListPurchasePriceVersionsAsync(
+        Caller actor,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        RequireCalculator(actor);
+        RequireSupplierPrices(actor);
+        var includeSource = PurchaseValidation.CanRead(actor);
+        var list = PurchasingValidation.CleanPage(search, page, pageSize);
+        var versions = db.PurchaseSupplierPriceVersions.AsNoTracking();
+        var filtered =
+            from version in versions
+            join price in db.PurchaseSupplierPrices.AsNoTracking() on version.PriceId equals price.Id
+            join supplier in db.PartnerCompanies.AsNoTracking() on price.SupplierId equals supplier.Id
+            select new { version, price, supplier };
+        if (list.Pattern is not null)
+        {
+            var pattern = list.Pattern;
+            filtered = includeSource
+                ? filtered.Where(row =>
+                    EF.Functions.ILike(row.supplier.Name, pattern, "\\")
+                    || EF.Functions.ILike(row.version.PriceBasis, pattern, "\\")
+                    || EF.Functions.ILike(row.version.QuantityUnit, pattern, "\\")
+                    || (row.version.SourceSpecifications != null && EF.Functions.ILike(row.version.SourceSpecifications, pattern, "\\")))
+                : filtered.Where(row =>
+                    EF.Functions.ILike(row.supplier.Name, pattern, "\\")
+                    || EF.Functions.ILike(row.version.PriceBasis, pattern, "\\")
+                    || EF.Functions.ILike(row.version.QuantityUnit, pattern, "\\"));
+        }
+
+        var total = await filtered.CountAsync(cancellationToken);
+        var rows = await filtered
+            .OrderBy(row => row.price.Id)
+            .ThenBy(row => row.version.Sequence)
+            .ThenBy(row => row.version.Id)
+            .Skip((list.Page - 1) * list.PageSize)
+            .Take(list.PageSize)
+            .Select(row => new PurchaseOptionSource
+            {
+                PriceId = row.price.Id,
+                VersionId = row.version.Id,
+                Sequence = row.version.Sequence,
+                IsCurrent = row.version.Sequence == versions.Where(other => other.PriceId == row.version.PriceId).Max(other => other.Sequence),
+                SupplierId = row.supplier.Id,
+                SupplierName = row.supplier.Name,
+                SupplierActive = row.supplier.IsActive,
+                Amount = row.version.Amount,
+                Currency = row.version.Currency,
+                PriceBasis = row.version.PriceBasis,
+                QuantityUnit = row.version.QuantityUnit,
+                QuotedBatchQuantity = row.version.QuotedBatchQuantity,
+                QuantityFrom = row.version.QuantityFrom,
+                QuantityTo = row.version.QuantityTo,
+                TaxTreatment = row.version.TaxTreatment,
+                PurchaseId = includeSource ? row.price.PurchaseId : null,
+                PurchaseLineId = includeSource ? row.price.PurchaseLineId : null,
+                PurchasedOn = includeSource ? row.version.PurchasedOn : null,
+                SourceSpecifications = includeSource ? row.version.SourceSpecifications : null,
+            })
+            .ToListAsync(cancellationToken);
+        return new RateOptionPage<PurchaseRateOptionResponse>(
+            rows.Select(row => new PurchaseRateOptionResponse(
+                row.PriceId,
+                row.VersionId,
+                row.Sequence,
+                row.IsCurrent,
+                row.SupplierId,
+                row.SupplierName,
+                row.SupplierActive,
+                PurchasingValidation.FormatAmount(row.Amount),
+                row.Currency,
+                row.PriceBasis,
+                row.QuantityUnit,
+                PurchasingValidation.FormatQuantity(row.QuotedBatchQuantity),
+                PurchasingValidation.FormatQuantity(row.QuantityFrom),
+                PurchasingValidation.FormatQuantity(row.QuantityTo),
+                row.TaxTreatment,
+                row.PurchaseId,
+                row.PurchaseLineId,
+                row.PurchasedOn,
+                row.SourceSpecifications)).ToArray(),
+            list.Page,
+            list.PageSize,
+            total);
+    }
+
     private async Task<RuntimeCalculatorResponse> LoadAsync(Caller actor, Guid? orderId, Guid? orderTypeId, CancellationToken cancellationToken)
     {
         var context = await OpenAsync(actor, orderId, orderTypeId, cancellationToken);
@@ -422,9 +510,7 @@ public sealed partial class OrderCalculation(
                 throw RequestException.Validation(ErrorKey(element, visible), "Choose a rate from the source named on this field.");
             }
 
-            var rate = source == CalculationRules.SupplierQuotation
-                ? await LoadQuotationAsync(selection.VersionId, element, visible, selection, cancellationToken)
-                : await LoadInternalRateAsync(selection.VersionId, element, visible, selection, cancellationToken);
+            var rate = await LoadSelectedRateAsync(source, selection, element, visible, cancellationToken);
             var confirmation = RateSelectionRules.ConfirmationIssue(selection.QuantityUnitConfirmed, selection.CostBasisConfirmed);
             if (confirmation is not null)
             {
@@ -435,6 +521,74 @@ public sealed partial class OrderCalculation(
         }
 
         return resolved;
+    }
+
+    private async Task<ResolvedRate> LoadSelectedRateAsync(
+        string? source,
+        RuntimeRateSelectionWrite selection,
+        TemplateElement element,
+        HashSet<string> visible,
+        CancellationToken cancellationToken)
+    {
+        if (source == CalculationRules.SupplierQuotation)
+        {
+            return await LoadQuotationAsync(selection.VersionId, element, visible, selection, cancellationToken);
+        }
+
+        if (source == CalculationRules.InternalRate)
+        {
+            return await LoadInternalRateAsync(selection.VersionId, element, visible, selection, cancellationToken);
+        }
+
+        if (source == CalculationRules.PurchasePrice)
+        {
+            return await LoadPurchasePriceAsync(selection.VersionId, element, visible, selection, cancellationToken);
+        }
+
+        throw RequestException.Validation(ErrorKey(element, visible), "Choose a rate from the source named on this field.");
+    }
+
+    private async Task<ResolvedRate> LoadPurchasePriceAsync(
+        Guid versionId,
+        TemplateElement element,
+        HashSet<string> visible,
+        RuntimeRateSelectionWrite selection,
+        CancellationToken cancellationToken)
+    {
+        var version = await (
+            from candidate in db.PurchaseSupplierPriceVersions.AsNoTracking()
+            join price in db.PurchaseSupplierPrices.AsNoTracking() on candidate.PriceId equals price.Id
+            join supplier in db.PartnerCompanies.AsNoTracking() on price.SupplierId equals supplier.Id
+            where candidate.Id == versionId
+            select new { candidate, supplier }).SingleOrDefaultAsync(cancellationToken)
+            ?? throw RequestException.Validation(ErrorKey(element, visible), "Choose a rate version that matches this field.");
+        RejectRate(element, visible, version.candidate.Currency, version.candidate.QuotedBatchQuantity is not null);
+        return new ResolvedRate(
+            element.FieldId,
+            CalculationRules.PurchasePrice,
+            version.candidate.Id,
+            version.candidate.Sequence,
+            version.candidate.Amount,
+            version.candidate.Currency,
+            version.candidate.PriceBasis,
+            version.candidate.QuotedBatchQuantity,
+            version.candidate.QuantityFrom,
+            version.candidate.QuantityTo,
+            version.candidate.TaxTreatment,
+            null,
+            null,
+            selection.QuantityUnitConfirmed,
+            selection.CostBasisConfirmed,
+            version.supplier.Id,
+            version.supplier.Name,
+            version.supplier.IsActive,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            version.candidate.QuantityUnit);
     }
 
     private async Task<ResolvedRate> LoadQuotationAsync(
@@ -668,7 +822,8 @@ public sealed partial class OrderCalculation(
             rate.ItemName,
             rate.RateName,
             rate.AuthorizedAt,
-            rate.ReusedFromResultId is not null);
+            rate.ReusedFromResultId is not null,
+            rate.QuantityUnit);
 
     private async Task<Dictionary<Guid, CatalogPinView>> LoadPinsAsync(IEnumerable<Guid> versionIds, CancellationToken cancellationToken)
     {
@@ -876,6 +1031,47 @@ public sealed partial class OrderCalculation(
         public decimal Amount { get; set; }
     }
 
+    private sealed class PurchaseOptionSource
+    {
+        public Guid PriceId { get; set; }
+
+        public Guid VersionId { get; set; }
+
+        public int Sequence { get; set; }
+
+        public bool IsCurrent { get; set; }
+
+        public Guid SupplierId { get; set; }
+
+        public string SupplierName { get; set; } = "";
+
+        public bool SupplierActive { get; set; }
+
+        public decimal Amount { get; set; }
+
+        public string Currency { get; set; } = "";
+
+        public string PriceBasis { get; set; } = "";
+
+        public string QuantityUnit { get; set; } = "";
+
+        public decimal? QuotedBatchQuantity { get; set; }
+
+        public decimal? QuantityFrom { get; set; }
+
+        public decimal? QuantityTo { get; set; }
+
+        public string TaxTreatment { get; set; } = "";
+
+        public Guid? PurchaseId { get; set; }
+
+        public Guid? PurchaseLineId { get; set; }
+
+        public DateOnly? PurchasedOn { get; set; }
+
+        public string? SourceSpecifications { get; set; }
+    }
+
     private sealed class InternalOptionSource
     {
         public Guid RateId { get; set; }
@@ -965,7 +1161,8 @@ public sealed partial class OrderCalculation(
         string? RateName,
         Guid? AuthorizedByUserId,
         DateTimeOffset? AuthorizedAt,
-        Guid? ReusedFromResultId);
+        Guid? ReusedFromResultId,
+        string? QuantityUnit = null);
 
     private sealed record BuiltEvaluation(
         RuntimeEvaluationResponse Response,

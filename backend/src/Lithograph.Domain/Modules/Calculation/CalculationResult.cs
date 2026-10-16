@@ -95,6 +95,8 @@ public sealed class CalculationResultRate : IImmutablePosting
 
     public Guid? InternalRateVersionId { get; set; }
 
+    public Guid? PurchasePriceVersionId { get; set; }
+
     public int VersionSequence { get; set; }
 
     public decimal Amount { get; set; }

@@ -184,6 +184,7 @@ function acceptanceCalculator(): OrderCalculatorClient {
     evaluateOrderType: vi.fn(),
     quotations: vi.fn(),
     internalRates: vi.fn(),
+    purchasePrices: vi.fn(),
     save: vi.fn(),
     history: vi.fn(async () => ({
       items: [{

@@ -134,6 +134,7 @@ public sealed class AccessModelTests
                 $"calculation.result_rates.{nameof(CalculationResultRate.AuthorizedByUserId)}->access.users",
                 $"calculation.result_rates.{nameof(CalculationResultRate.InternalRateVersionId)}->purchasing.internal_rate_versions",
                 $"calculation.result_rates.{nameof(CalculationResultRate.ItemId)}->catalog.catalog_items",
+                $"calculation.result_rates.{nameof(CalculationResultRate.PurchasePriceVersionId)}->purchasing.purchase_supplier_price_versions",
                 $"calculation.result_rates.{nameof(CalculationResultRate.QuotationVersionId)}->purchasing.supplier_quotation_versions",
                 $"calculation.result_rates.{nameof(CalculationResultRate.SupplierId)}->partners.companies",
                 $"calculation.results.{nameof(CalculationResult.ActorUserId)}->access.users",

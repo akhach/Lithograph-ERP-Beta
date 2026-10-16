@@ -237,6 +237,12 @@ public static class CrossModuleForeignKeys
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("calculation_result_rates_internal_rate_version_id_fkey");
         modelBuilder.Entity<CalculationResultRate>()
+            .HasOne<PurchaseSupplierPriceVersion>()
+            .WithMany()
+            .HasForeignKey(rate => rate.PurchasePriceVersionId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("calculation_result_rates_purchase_price_version_id_fkey");
+        modelBuilder.Entity<CalculationResultRate>()
             .HasOne<PartnerCompany>()
             .WithMany()
             .HasForeignKey(rate => rate.SupplierId)

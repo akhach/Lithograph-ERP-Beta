@@ -193,7 +193,7 @@ public sealed partial class OrderCalculation
         foreach (var row in stored)
         {
             var element = elements.SingleOrDefault(item => item.FieldId == row.FieldId);
-            var versionId = row.QuotationVersionId ?? row.InternalRateVersionId;
+            var versionId = row.QuotationVersionId ?? row.InternalRateVersionId ?? row.PurchasePriceVersionId;
             if (element is null
                 || element.Role != CalculationRules.RateValue
                 || !string.Equals(element.RateSourceKind, row.SourceKind, StringComparison.Ordinal)
@@ -212,9 +212,7 @@ public sealed partial class OrderCalculation
             ResolvedRate rate;
             try
             {
-                rate = row.SourceKind == CalculationRules.SupplierQuotation
-                    ? await LoadQuotationAsync(selected, element, visible, selection, cancellationToken)
-                    : await LoadInternalRateAsync(selected, element, visible, selection, cancellationToken);
+                rate = await LoadSelectedRateAsync(row.SourceKind, selection, element, visible, cancellationToken);
             }
             catch (RequestException)
             {
@@ -273,6 +271,7 @@ public sealed partial class OrderCalculation
                 SourceKind = rate.SourceKind,
                 QuotationVersionId = rate.SourceKind == CalculationRules.SupplierQuotation ? rate.VersionId : null,
                 InternalRateVersionId = rate.SourceKind == CalculationRules.InternalRate ? rate.VersionId : null,
+                PurchasePriceVersionId = rate.SourceKind == CalculationRules.PurchasePrice ? rate.VersionId : null,
                 VersionSequence = rate.Sequence,
                 Amount = rate.Amount,
                 Currency = rate.Currency,
@@ -589,7 +588,7 @@ public sealed partial class OrderCalculation
         new(
             rate.FieldId,
             rate.SourceKind,
-            rate.QuotationVersionId ?? rate.InternalRateVersionId ?? Guid.Empty,
+            rate.QuotationVersionId ?? rate.InternalRateVersionId ?? rate.PurchasePriceVersionId ?? Guid.Empty,
             rate.VersionSequence,
             rate.Amount,
             rate.Currency,

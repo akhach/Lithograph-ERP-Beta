@@ -85,6 +85,7 @@ function client(overrides: Partial<OrderCalculatorClient> = {}): OrderCalculator
     evaluateOrderType: vi.fn(async () => evaluation('20.25')),
     quotations: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
     internalRates: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
+    purchasePrices: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
     save: vi.fn(),
     history: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0, latestSequence: 0 })),
     read: vi.fn(),
@@ -217,6 +218,55 @@ describe('Order calculator', () => {
     );
     expect(await screen.findByRole('button', { name: 'Choose supplier quotation' })).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Sheet rate' })).not.toBeInTheDocument();
+  });
+
+  it('lists purchase-price versions without treating a purchase date as a validity period', async () => {
+    const user = userEvent.setup({ delay: null });
+    const loaded = definition();
+    loaded.fields.push({
+      fieldId: 'bought-1',
+      key: 'bought',
+      label: 'Bought rate',
+      role: 'rate_value',
+      kind: 'number',
+      unit: 'AMD',
+      inputDecimalPlaces: null,
+      rateSourceKind: 'purchase',
+      rateBasis: 'unit',
+    });
+    const purchasePrices = vi.fn(async () => ({
+      items: [{
+        priceId: 'price-1',
+        versionId: 'version-1',
+        sequence: 1,
+        isCurrent: false,
+        supplierId: 'supplier-1',
+        supplierName: 'Price mill',
+        supplierActive: true,
+        amount: '12.125',
+        currency: 'AMD',
+        priceBasis: 'per sheet',
+        quantityUnit: 'sheet',
+        quotedBatchQuantity: null,
+        quantityFrom: null,
+        quantityTo: null,
+        taxTreatment: 'excluded',
+      }],
+      page: 1,
+      pageSize: 50,
+      total: 1,
+    }));
+    render(
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
+        <OrderCalculator mode="order" orderId="order-1" orderTypeId={orderTypeId} orderVersion={4} canChooseRates client={client({ loadOrder: async () => loaded, purchasePrices })} />
+      </ThemeProvider>,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Choose purchase price' }));
+    expect(await screen.findByRole('heading', { name: 'Purchase prices' })).toBeInTheDocument();
+    expect(screen.getByText('A recorded purchase date is not a validity period. The calculation uses the version you select.')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Price mill, earlier version, version 1, 12.125 AMD/ })).toBeInTheDocument();
+    expect(screen.queryByText(/recorded from/)).not.toBeInTheDocument();
   });
 
   it('accepts only the selected saved output and keeps that result selected', async () => {
