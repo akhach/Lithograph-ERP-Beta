@@ -131,7 +131,11 @@ describe('Project details', () => {
     expect(screen.getByText('PRJ-2026-000004')).toBeInTheDocument();
     expect(screen.getByText('Project pricing not available yet')).toBeInTheDocument();
     expect(screen.getByText('Shared customer payments not available yet')).toBeInTheDocument();
-    expect(screen.getAllByText('Project costs not available yet')).toHaveLength(2);
+    expect(screen.getByRole('heading', { name: 'Estimated cost' })).toBeInTheDocument();
+    expect(screen.getByText('You do not have permission to view estimated costs.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Actual costs' })).toBeInTheDocument();
+    expect(screen.getByText('You do not have permission to view actual costs.')).toBeInTheDocument();
+    expect(screen.getAllByText('Project costs not available yet')).toHaveLength(1);
     expect(screen.queryByRole('checkbox', { name: /paid/i })).not.toBeInTheDocument();
     expect(screen.getByText('1 unfinished, 1 finished, 1 cancelled')).toBeInTheDocument();
     expect(screen.getByText('1 of 2 non-cancelled orders finished (50%). Cancelled orders are not in this percentage.')).toBeInTheDocument();

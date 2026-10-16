@@ -1,6 +1,8 @@
 # 03 — Decision register
 
-Status: Draft for user review, revision 3.14 — 16 October 2026
+Status: Draft for user review, revision 3.15 — 16 October 2026
+
+Revision 3.15: B2 shows job cost from existing allocation records. It adds no business rule. No saved calculator output is designated as an estimated-cost total, so B2 does not invent one. `ForCustomerPrice` remains the selling-price designation (A-CAL-15). `estimated_cost` remains a visibility class (A-CAL-20). A project selling price is still not derived from child estimates (A-PRC-19). Payments are not implemented. Quantity-break matching, basis conversion, and Q-06 stay open.
 
 Revision 3.14: the purchase-price calculator task approved A-PUR-30. A purchase-sourced supplier price may be selected manually as a third calculator source. It is not ranked against a quotation or an internal rate. Quantity-break matching, basis conversion, and Q-06 stay open. Purchase totals, allocations, payables, customer agreed prices, receivables, and payments are unchanged.
 

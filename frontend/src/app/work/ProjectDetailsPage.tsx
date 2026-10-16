@@ -21,6 +21,7 @@ import { safeHistoryReturn } from '../partners/historyReturn';
 import { avatarColor } from '../people/avatarColors';
 import { ContactPerson } from './ContactPerson';
 import { AgreedPriceCard } from './AgreedPriceCard';
+import { ProjectCostSections } from './JobCosts';
 import { DeadlineField, ProjectColumns } from './ProjectColumns';
 import { projectFieldSx } from './projectFieldSx';
 import { takeProjectNotice } from './projectCreateRecovery';
@@ -530,6 +531,7 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
             ) : null}
           </Box>
         )}
+        costs={<ProjectCostSections user={user} projectId={project.id} />}
       />
       <Dialog open={reasonAction !== null} onClose={() => setReasonAction(null)} fullWidth maxWidth="xs">
         <DialogTitle>{reasonAction === 'reopen' ? 'Reopen work' : 'Cancel project'}</DialogTitle>

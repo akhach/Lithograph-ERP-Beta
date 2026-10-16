@@ -96,6 +96,18 @@ public sealed class OrderCalculationController(IOrderCalculation calculation, IC
         CancellationToken cancellationToken = default) =>
         await calculation.ListPurchasePriceVersionsAsync(await RequireCallerAsync(cancellationToken), search, page, pageSize, cancellationToken);
 
+    [HttpGet("orders/{orderId:guid}/estimated-cost")]
+    [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
+    [Authorize(Policy = PermissionCatalog.ViewEstimatedCostCode)]
+    public async Task<OrderEstimateResponse> OrderEstimate(Guid orderId, CancellationToken cancellationToken) =>
+        await calculation.ReadOrderEstimateAsync(await RequireCallerAsync(cancellationToken), orderId, cancellationToken);
+
+    [HttpGet("projects/{projectId:guid}/estimated-cost")]
+    [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
+    [Authorize(Policy = PermissionCatalog.ViewEstimatedCostCode)]
+    public async Task<ProjectEstimateResponse> ProjectEstimate(Guid projectId, CancellationToken cancellationToken) =>
+        await calculation.ReadProjectEstimateAsync(await RequireCallerAsync(cancellationToken), projectId, cancellationToken);
+
     private async Task<Caller> RequireCallerAsync(CancellationToken cancellationToken) =>
         await callers.GetAsync(cancellationToken)
         ?? throw new RequestException(ErrorCodes.Unauthenticated, "Authentication is required.", StatusCodes.Status401Unauthorized);

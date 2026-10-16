@@ -301,18 +301,20 @@ export function PurchasesPage({ user, client = purchaseClient, priceClient = pur
   }
 }
 
-function PurchaseDraftPanel({
+export function PurchaseDraftPanel({
   client,
   canConfirm,
   onDirtyChange,
   onClose,
   onPosted,
+  contextNote = null,
 }: {
   client: PurchaseClient;
   canConfirm: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onClose: () => void;
   onPosted: (detail: PurchaseDetail) => void;
+  contextNote?: string | null;
 }) {
   const [draft, setDraft] = useState<Draft>(() => emptyDraft());
   const [baseline] = useState(() => JSON.stringify(emptyDraft()));
@@ -482,6 +484,7 @@ function PurchaseDraftPanel({
       <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
         Saving records the purchase and the supplier payable. It does not record a payment.
       </Typography>
+      {contextNote ? <Typography sx={{ fontSize: tokens.size.body }}>{contextNote}</Typography> : null}
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
         <Button variant="contained" disabled={checking || reused || (submitting && !uncertain)} onClick={() => void save()}>
           {submitting ? savingPurchaseLabel : uncertain ? 'Retry the original save' : 'Save'}
@@ -633,7 +636,7 @@ function PurchaseDraftPanel({
   }
 }
 
-function PurchaseDetails({
+export function PurchaseDetails({
   client,
   priceClient,
   detail,

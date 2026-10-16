@@ -98,6 +98,7 @@ public static class DependencyInjection
         services.AddScoped<IPurchaseCorrections, PurchaseCorrectionAdministration>();
         services.AddScoped<IPurchasePrices, PurchasePriceAdministration>();
         services.AddScoped<ICostAllocations, CostAllocationAdministration>();
+        services.AddScoped<IJobCosts, JobCostAdministration>();
         services.AddScoped<ICalculationAdministration, CalculationAdministration>();
         services.AddScoped<IOrderCalculation, OrderCalculation>();
         services.AddScoped<IWorkAdministration, WorkAdministration>();

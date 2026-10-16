@@ -22,6 +22,7 @@ export function OrderColumns({
   projectOrder,
   pricing = null,
   calculator,
+  costs,
 }: {
   draft: OrderDraft;
   people: readonly TeamPerson[];
@@ -34,6 +35,7 @@ export function OrderColumns({
   projectOrder: boolean;
   pricing?: ReactNode;
   calculator?: ReactNode;
+  costs?: ReactNode;
 }) {
   return (
     <Box
@@ -84,7 +86,7 @@ export function OrderColumns({
         ) : (
           <Reserved title="Customer payments" message="Financial information not available yet" minHeight={140} />
         )}
-        <Reserved title="Actual costs" message="Financial information not available yet" minHeight={140} />
+        {costs ?? <Reserved title="Actual costs" message="Financial information not available yet" minHeight={140} />}
         <Reserved title="Supplier payments" message="Financial information not available yet" minHeight={140} />
       </Column>
     </Box>

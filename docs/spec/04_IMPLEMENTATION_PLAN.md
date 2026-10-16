@@ -1,8 +1,10 @@
 # 04 — Implementation plan
 
-Status: **Proposed**, revision 2.27 — 16 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected. C7a, C7b, and C7c are implemented. B1a, B1b, B1c, and B1d are implemented. A purchase price is a third manual calculator source (A-PUR-30). B2 and payments are not started. Layout was checked against measured 1366×768 and 1920×1080 screenshots (`IMPLEMENTATION_STATUS.md`). It is not production-ready. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). Q-05 is resolved (A-PRC-08, A-PUR-10, A-PUR-11, A-CAL-23, A-PUR-20…25). Q-45…Q-48 are resolved (A-PUR-26…29). Quantity-break matching, basis conversion, and Q-06 stay open (current state: `IMPLEMENTATION_STATUS.md`).
+Status: **Proposed**, revision 2.28 — 16 October 2026. Slices F1–F7, P1, P2, W1–W9, P3, S1, S2, C1, C2, C3, C3a, C4, and C5 are complete. C6 is implemented and corrected. C7a, C7b, and C7c are implemented. B1a, B1b, B1c, and B1d are implemented. A purchase price is a third manual calculator source (A-PUR-30). B2 is implemented. Payments are not started. Layout was checked against measured 1366×768 and 1920×1080 screenshots (`IMPLEMENTATION_STATUS.md`). It is not production-ready. W8's normal-mouse drag check is still pending; W10 waits on Q-23. Q-07 is resolved (A-PRC-19). Q-05 is resolved (A-PRC-08, A-PUR-10, A-PUR-11, A-CAL-23, A-PUR-20…25). Q-45…Q-48 are resolved (A-PUR-26…29). Quantity-break matching, basis conversion, and Q-06 stay open (current state: `IMPLEMENTATION_STATUS.md`).
 
-Revision 2.27: A-PUR-30 is implemented. A calculator can select a purchase-price version manually. B2 and payments are not started.
+Revision 2.28: B2 shows actual cost from effective allocations and reports that no saved output is designated as an estimated-cost total. Payments are not started.
+
+Revision 2.27: A-PUR-30 is implemented. A calculator can select a purchase-price version manually. B2 and payments were not started at that revision.
 
 Revision 2.26: B1d is implemented. B2 and payments are not started. Calculator rate selection is unchanged.
 
@@ -399,11 +401,13 @@ Shared UI foundations (F2) and the full Orders experience (W1–W9) come immedia
 - **Acceptance:** the stored amount and price basis are the values submitted; a saved calculation snapshot is unchanged; the purchase and the payable are unchanged.
 
 ### B2 — Cost information in order and project details
+- **Status:** implemented. Not production-ready. No migration. It adds no business rule and does not designate an estimated-cost output.
 - **Prerequisites:** B1b, C7, W9.
-- **Scope:** column 3 cards for estimated cost (from the calculation result) and actual cost (from allocations) with "counted once" project breakdown; Add purchase contextual action opening the shared purchase panel.
-- **Exclusions:** supplier settlement figures (M5).
-- **Acceptance:** actual cost does not change when a purchase is paid (verified again in M5); users without the cost class see neither number in API nor UI.
-- **Evidence:** tests; screenshots vs reference `02`.
+- **Scope:** column 3 cards for estimated cost and actual cost. Actual cost is the effective allocation total, with the counted-once project breakdown in `02` §8.7. Estimated cost uses a saved calculation result. Add purchase opens the shared purchase panel and does not allocate.
+- **Estimated-cost gap:** no template flag, role, or rule names one saved output as the estimated-cost total. `ForCustomerPrice` designates the selling-price output (A-CAL-15). `estimated_cost` is a visibility class (A-CAL-20). B2 does not infer a total from a label, sum calculated fields, or treat every cost-sensitive field as additive. The card returns a status and no amount. An order is `missing`, `previous_order_type`, or `undesignated`. A project is `not_derived` and is not a sum of child estimates or a project selling price (A-PRC-19). Those states are distinct from zero.
+- **Exclusions:** supplier settlement figures, Paid now, payments, and warehouse controls (M5). Profit and margin are not calculated.
+- **Acceptance:** actual cost follows the latest allocation revision and does not change because a purchase is paid or because a tax-only correction changes the purchase actual cost (verified again for payment in M5). Overhead and an unallocated purchase amount are excluded. Users without the cost class see neither the actual amounts nor an estimated amount in the API or the UI. `calculation.use`, `sales.view_selling_price`, and `purchasing.view_supplier_prices` do not grant either cost class.
+- **Evidence:** tests; DOM measurements of both workspaces (`IMPLEMENTATION_STATUS.md`).
 
 ---
 

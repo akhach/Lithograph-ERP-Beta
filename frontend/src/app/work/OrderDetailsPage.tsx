@@ -20,6 +20,7 @@ import { tokens } from '../../theme/tokens';
 import { AgreedPriceCard } from './AgreedPriceCard';
 import { ContactPerson } from './ContactPerson';
 import { OrderColumns } from './OrderColumns';
+import { OrderCostSections } from './JobCosts';
 import { takeCreateNotice } from './orderCreateRecovery';
 import { clearHeldDraft, draftFromOrder, heldDraftFor, readHeldDraft, sameDraft, writeHeldDraft, type OrderDraft } from './orderDraft';
 import { representativeBlocksSave, representativeNote } from './representativeChoice';
@@ -526,6 +527,7 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
             onStale={() => setReloadToken((value) => value + 1)}
           />
         ) : undefined}
+        costs={<OrderCostSections user={user} orderId={order.id} />}
         activity={(
           <Box component="section" aria-label="Activity">
             <Typography component="h2" sx={{ fontSize: tokens.size.body, fontWeight: 700, m: 0, mb: 1 }}>Activity</Typography>

@@ -1,0 +1,61 @@
+import { apiRequest } from '../api/client';
+
+export const viewEstimatedCostPermission = 'costs.view_estimated';
+
+export type OrderEstimate = {
+  status: 'missing' | 'previous_order_type' | 'undesignated';
+  resultSequence: number | null;
+  orderTypeName: string | null;
+};
+
+export type ProjectEstimate = {
+  status: 'not_derived';
+};
+
+export type JobCostLine = {
+  allocationId: string;
+  purchaseId: string;
+  supplierName: string;
+  purchasedOn: string;
+  amount: string;
+  scope: string;
+  orderId: string | null;
+  orderReference: string | null;
+  orderTitle: string | null;
+};
+
+export type OrderActualCost = {
+  currency: string;
+  total: string;
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  lines: JobCostLine[];
+};
+
+export type ProjectActualCost = {
+  currency: string;
+  directTotal: string;
+  childTotal: string;
+  total: string;
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  lines: JobCostLine[];
+};
+
+export type JobCostClient = {
+  orderEstimate: (orderId: string) => Promise<OrderEstimate>;
+  projectEstimate: (projectId: string) => Promise<ProjectEstimate>;
+  orderActual: (orderId: string, page: number) => Promise<OrderActualCost>;
+  projectActual: (projectId: string, page: number) => Promise<ProjectActualCost>;
+};
+
+const pageSize = 50;
+
+export const jobCostClient: JobCostClient = {
+  orderEstimate: (orderId) => apiRequest(`/api/calculation/orders/${orderId}/estimated-cost`, 'GET'),
+  projectEstimate: (projectId) => apiRequest(`/api/calculation/projects/${projectId}/estimated-cost`, 'GET'),
+  orderActual: (orderId, page) => apiRequest(`/api/purchasing/orders/${orderId}/actual-cost?page=${page}&pageSize=${pageSize}`, 'GET'),
+  projectActual: (projectId, page) => apiRequest(`/api/purchasing/projects/${projectId}/actual-cost?page=${page}&pageSize=${pageSize}`, 'GET'),
+};

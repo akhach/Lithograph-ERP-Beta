@@ -1,6 +1,6 @@
 # Purchasing — purchases and actual cost (B1)
 
-Status: Revision 1.8 — 16 October 2026. Business rules are A-PUR-20…30 in `03_DECISION_REGISTER.md`. B1a, B1b, B1c, and B1d are implemented. A purchase-sourced price read returns the original purchase facts only to a caller who may also read the purchase. A calculator may select that price manually (A-PUR-30). Payments are not this slice. Quotation rules A-PUR-10…19 and calculation rules A-CAL-04 and A-CAL-23 stay as they are. Customer agreed prices stay A-PRC-08 and A-PRC-15…19.
+Status: Revision 1.9 — 16 October 2026. Business rules are A-PUR-20…30 in `03_DECISION_REGISTER.md`. B1a, B1b, B1c, B1d, and the B2 actual-cost read are implemented. A purchase-sourced price read returns the original purchase facts only to a caller who may also read the purchase. A calculator may select that price manually (A-PUR-30). Payments are not this slice. Quotation rules A-PUR-10…19 and calculation rules A-CAL-04 and A-CAL-23 stay as they are. Customer agreed prices stay A-PRC-08 and A-PRC-15…19.
 
 Q-45 and Q-46 are A-PUR-26 and A-PUR-27. B1c implements them. Proportional redistribution, currency conversion, tax-eligibility calculation, and silent rounding are not approved.
 
@@ -15,7 +15,7 @@ The atomic purchase and supplier-payable posting is one checkpoint. It is not sp
 | **B1c** | An immutable purchase correction and the linked payable adjustment. A later recoverable-tax confirmation uses this same history (A-PUR-26, A-PUR-27). | B1a. Implemented. |
 | **B1d** | An optional supplier-price version sourced from the purchase, with its amount and price basis stored explicitly. | B1a, A-PUR-29. Implemented. |
 
-B2 waits for B1b. M5 adds Paid now (A-PUR-07). B1 does not.
+B2 reads the effective allocations described in §4. It posts nothing and does not read a payable or a payment. M5 adds Paid now (A-PUR-07). B1 does not.
 
 ## 2. Records
 
@@ -59,6 +59,8 @@ The request carries no account and no payment amount. The panel has no Paid now 
 Allocations are a separate financial command, `purchasing.allocate_purchase_cost`, after the purchase exists. B1b implements it. They do not create a second payable and they do not change the supplier total. A save sends the desired active set and the sequence the caller read. A stale sequence returns 409 and writes nothing. Reducing an amount or omitting a row appends a version; the earlier amount stays readable. A request accepts at most 50 rows. That cap is technical and is not a business rule.
 
 The server rejects a set whose amounts sum to more than the current actual cost, including two concurrent requests. Each row has one target. A project total reads project-target rows plus order-target rows whose order belongs to that project, once each (`02` §8.7, A-RPT-05). The acceptance figure 240,000 on child orders plus 20,000 on the project is 260,000 counted once. Those figures are allocation amounts. They are not a tax calculation.
+
+B2 exposes that total on the order and the project. `GET /api/purchasing/orders/{orderId}/actual-cost` and `GET /api/purchasing/projects/{projectId}/actual-cost` require `work.view_work` and `costs.view_actual`, and the service checks both again. The latest version of each allocation is the highest revision sequence, excluding a removed version, and that choice, the sums, and the page are done in PostgreSQL inside one repeatable-read snapshot. An order total is its order-target rows. A project total is its direct rows plus rows on its current child orders. Overhead and a purchase that has no allocation are excluded. The full purchase total is not copied onto every linked job. A removed or reduced allocation changes the total through its latest version. A tax-only correction can change the purchase actual cost and the payable without changing these totals (A-PUR-26, A-PUR-27, A-FIN-03). An empty set is a real allocated total of 0 AMD. A non-AMD purchase currency refuses the total instead of being added. The purchase table also constrains currency to AMD. The page is 50 or 100 rows. The totals are the full sums, not the page sums. The response includes the purchase id so a caller who may already read purchases can open one. A caller without `costs.view_actual` receives neither the amounts nor those links. Recording a purchase from the order or project still creates no allocation. Allocation stays `purchasing.allocate_purchase_costs`.
 
 An allocation cannot name both a project and one of its child orders as the meaning of one row. Splitting a purchase is two rows whose amounts are separate parts of the actual cost.
 
@@ -111,4 +113,4 @@ The tax state uses two labels: "Recoverable tax not confirmed" and "Recoverable 
 
 ## 10. Approved follow-on rules
 
-A-PUR-26…29 are the decisions. B1a implements recording under A-PUR-28 and A-PUR-29. B1b implements allocations under A-PUR-06, A-PUR-23, A-PUR-28, and A-PUR-29. B1c implements corrections under A-PUR-25, A-PUR-26, A-PUR-27, A-PUR-28, and A-PUR-29. B1d implements the purchase-sourced supplier price under A-PUR-02, A-PUR-10, A-PUR-14, A-PUR-28, and A-PUR-29. Payments are not implemented.
+A-PUR-26…29 are the decisions. B1a implements recording under A-PUR-28 and A-PUR-29. B1b implements allocations under A-PUR-06, A-PUR-23, A-PUR-28, and A-PUR-29. B1c implements corrections under A-PUR-25, A-PUR-26, A-PUR-27, A-PUR-28, and A-PUR-29. B1d implements the purchase-sourced supplier price under A-PUR-02, A-PUR-10, A-PUR-14, A-PUR-28, and A-PUR-29. B2 reads those allocations for an order and a project. Payments are not implemented.

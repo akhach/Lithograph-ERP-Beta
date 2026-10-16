@@ -1,0 +1,216 @@
+import { useState } from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { ThemeProvider } from '@mui/material/styles';
+import { describe, expect, it, vi } from 'vitest';
+import type { CurrentUser } from '../api/client';
+import type { PurchaseClient, PurchasePriceClient } from '../purchasing/purchaseClient';
+import { recordPurchasesPermission, viewActualCostPermission } from '../purchasing/purchaseClient';
+import { theme } from '../../theme/theme';
+import { OrderCostSections, ProjectCostSections } from './JobCosts';
+import { viewEstimatedCostPermission, type JobCostClient, type OrderActualCost, type ProjectActualCost } from './jobCostClient';
+import { viewWorkPermission } from './workClient';
+
+const orderId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const projectId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+const restricted: CurrentUser = {
+  id: 'user-1',
+  username: 'seller',
+  roles: ['Seller'],
+  permissions: [viewWorkPermission, 'calculation.use', 'sales.view_selling_price', 'purchasing.view_supplier_prices'],
+};
+
+const recorder: CurrentUser = {
+  id: 'user-2',
+  username: 'recorder',
+  roles: [],
+  permissions: [viewWorkPermission, recordPurchasesPermission],
+};
+
+const costReader: CurrentUser = {
+  id: 'user-3',
+  username: 'costs',
+  roles: ['Director'],
+  permissions: [viewWorkPermission, viewEstimatedCostPermission, viewActualCostPermission, recordPurchasesPermission],
+};
+
+const projectCost: ProjectActualCost = {
+  currency: 'AMD',
+  directTotal: '20000',
+  childTotal: '240000',
+  total: '260000',
+  page: 1,
+  pageSize: 50,
+  totalCount: 3,
+  lines: [
+    {
+      allocationId: 'direct-1',
+      purchaseId: 'purchase-1',
+      supplierName: 'Board mill',
+      purchasedOn: '2026-10-15',
+      amount: '20000',
+      scope: 'direct',
+      orderId: null,
+      orderReference: null,
+      orderTitle: null,
+    },
+    {
+      allocationId: 'child-1',
+      purchaseId: 'purchase-1',
+      supplierName: 'Board mill',
+      purchasedOn: '2026-10-15',
+      amount: '140000',
+      scope: 'child',
+      orderId: 'child-1',
+      orderReference: 'ORD-1',
+      orderTitle: 'Banner one',
+    },
+    {
+      allocationId: 'child-2',
+      purchaseId: 'purchase-1',
+      supplierName: 'Board mill',
+      purchasedOn: '2026-10-15',
+      amount: '100000',
+      scope: 'child',
+      orderId: 'child-2',
+      orderReference: 'ORD-2',
+      orderTitle: 'Banner two',
+    },
+  ],
+};
+
+const orderCost: OrderActualCost = {
+  currency: 'AMD',
+  total: '140000',
+  page: 1,
+  pageSize: 50,
+  totalCount: 1,
+  lines: [projectCost.lines[1]],
+};
+
+function costs(): JobCostClient {
+  return {
+    orderEstimate: vi.fn(async () => ({ status: 'undesignated' as const, resultSequence: 1, orderTypeName: 'Poster' })),
+    projectEstimate: vi.fn(async () => ({ status: 'not_derived' as const })),
+    orderActual: vi.fn(async () => orderCost),
+    projectActual: vi.fn(async () => projectCost),
+  };
+}
+
+function purchases(create: PurchaseClient['create'] = vi.fn(async () => ({ id: 'purchase-new' }) as never)): PurchaseClient {
+  return {
+    list: vi.fn(),
+    get: vi.fn(),
+    create,
+    resolve: vi.fn(),
+    listSuppliers: vi.fn(async () => ({
+      items: [{ id: 'supplier-1', name: 'Board mill', active: true }],
+      page: 1,
+      pageSize: 50,
+      total: 1,
+    })),
+    allocate: vi.fn(),
+    resolveAllocation: vi.fn(),
+    correct: vi.fn(),
+    resolveCorrection: vi.fn(),
+    searchTargets: vi.fn(),
+  };
+}
+
+const prices: PurchasePriceClient = {
+  getByLine: vi.fn(),
+  save: vi.fn(),
+  resolve: vi.fn(),
+};
+
+function renderOrder(user: CurrentUser, client: JobCostClient, purchaseClient = purchases()) {
+  return render(
+    <ThemeProvider theme={theme}>
+      <OrderCostSections user={user} orderId={orderId} costs={client} purchases={purchaseClient} prices={prices} />
+    </ThemeProvider>,
+  );
+}
+
+describe('Job cost sections', () => {
+  it('keeps estimated and actual costs hidden from calculator, selling-price, and supplier-price access', () => {
+    const client = costs();
+    renderOrder(restricted, client);
+
+    expect(screen.getByText('You do not have permission to view estimated costs.')).toBeInTheDocument();
+    expect(screen.getByText('You do not have permission to view actual costs.')).toBeInTheDocument();
+    expect(screen.queryByText(/140,000|AMD|Poster|undesignated/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add purchase' })).not.toBeInTheDocument();
+    expect(client.orderEstimate).not.toHaveBeenCalled();
+    expect(client.orderActual).not.toHaveBeenCalled();
+  });
+
+  it('shows a project breakdown without copying a purchase total onto the job', async () => {
+    const client = costs();
+    render(
+      <ThemeProvider theme={theme}>
+        <ProjectCostSections user={costReader} projectId={projectId} costs={client} purchases={purchases()} prices={prices} />
+      </ThemeProvider>,
+    );
+
+    expect(await screen.findByText('Direct costs: 20,000 AMD.')).toBeInTheDocument();
+    expect(screen.getByText('Child-order costs: 240,000 AMD.')).toBeInTheDocument();
+    expect(screen.getByText('Actual cost: 260,000 AMD.')).toBeInTheDocument();
+    expect(screen.getByText(/Direct\. Board mill/)).toBeInTheDocument();
+    expect(screen.getByText(/Child order ORD-1 Banner one/)).toBeInTheDocument();
+    expect(screen.queryByText(/290,000|30,000|50,000/)).not.toBeInTheDocument();
+    expect(screen.getByText(/No project estimated-cost output is designated/)).toBeInTheDocument();
+    expect(screen.queryByText(/margin|profit/i)).not.toBeInTheDocument();
+  });
+
+  it('records a purchase from the order without allocating it or dropping the unsaved draft', async () => {
+    const user = userEvent.setup();
+    const client = costs();
+    const create = vi.fn<PurchaseClient['create']>(async () => ({ id: 'purchase-new' }) as never);
+    const purchaseClient = purchases(create);
+
+    function Harness() {
+      const [title, setTitle] = useState('Reception cover');
+      return (
+        <ThemeProvider theme={theme}>
+          <input aria-label="Order title" value={title} onChange={(event) => setTitle(event.target.value)} />
+          <OrderCostSections user={recorder} orderId={orderId} costs={client} purchases={purchaseClient} prices={prices} />
+        </ThemeProvider>
+      );
+    }
+
+    render(
+      <MemoryRouter>
+        <Harness />
+      </MemoryRouter>,
+    );
+    const title = screen.getByRole('textbox', { name: 'Order title' });
+    await user.clear(title);
+    await user.type(title, 'Unsaved banner');
+    expect(screen.getByText('You do not have permission to view actual costs.')).toBeInTheDocument();
+    expect(client.orderActual).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Add purchase' }));
+    expect(screen.getByText('Recording this purchase does not allocate its cost to this order. Allocation stays a separate step.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Order title', hidden: true })).toHaveValue('Unsaved banner');
+    expect(screen.queryByText(/Paid now|warehouse/i)).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Supplier' }), 'supplier-1');
+    await user.type(screen.getByRole('textbox', { name: 'What the quantity measures for line 1' }), 'sheet');
+    await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), '1');
+    await user.type(screen.getByRole('textbox', { name: 'What one unit price applies to for line 1' }), 'sheet');
+    await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '50000');
+    await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '50000');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    const body = create.mock.calls[0][0];
+    expect(JSON.stringify(body)).not.toContain('allocation');
+    expect(body.lines).toEqual([expect.objectContaining({ lineTotal: '50000' })]);
+    expect(await screen.findByText('The purchase was recorded. Its cost is not allocated to this job.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Order title', hidden: true })).toHaveValue('Unsaved banner');
+    expect(client.orderActual).not.toHaveBeenCalled();
+    expect(purchaseClient.allocate).not.toHaveBeenCalled();
+  });
+});

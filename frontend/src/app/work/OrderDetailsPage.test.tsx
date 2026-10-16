@@ -240,7 +240,11 @@ describe('Order details workspace', () => {
     expect(screen.getByText('You do not have permission to use the calculator.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Customer payments' })).toBeInTheDocument();
     expect(screen.getByText('Payments are managed on the project.')).toBeInTheDocument();
-    expect(screen.getAllByText('Financial information not available yet')).toHaveLength(2);
+    expect(screen.getByRole('heading', { name: 'Estimated cost' })).toBeInTheDocument();
+    expect(screen.getByText('You do not have permission to view estimated costs.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Actual costs' })).toBeInTheDocument();
+    expect(screen.getByText('You do not have permission to view actual costs.')).toBeInTheDocument();
+    expect(screen.getAllByText('Financial information not available yet')).toHaveLength(1);
     expect(screen.getByText('No checklist items.')).toBeInTheDocument();
     expect(screen.getByLabelText('Checklist progress')).toHaveTextContent('0 of 0');
     expect(screen.getByText('No images yet. Paste an image here.')).toBeInTheDocument();
@@ -315,7 +319,9 @@ describe('Order details workspace', () => {
     renderDetails(editor, detailsClient({ getOrder: vi.fn(async () => standalone) }));
     expect(await screen.findByText('Standalone')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Customer payments' })).toBeInTheDocument();
-    expect(screen.getAllByText('Financial information not available yet')).toHaveLength(3);
+    expect(screen.getByText('You do not have permission to view estimated costs.')).toBeInTheDocument();
+    expect(screen.getByText('You do not have permission to view actual costs.')).toBeInTheDocument();
+    expect(screen.getAllByText('Financial information not available yet')).toHaveLength(2);
     expect(screen.queryByText('Payments are managed on the project.')).not.toBeInTheDocument();
     expect(screen.queryByText(/Record payment|0\.00|Paid/)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Agreed price' })).not.toBeInTheDocument();
@@ -415,7 +421,9 @@ describe('Order details workspace', () => {
       taxTreatment: 'includes_tax',
       reason: 'Cover reprint',
     }), expect.any(String));
-    expect(screen.getAllByText('Financial information not available yet')).toHaveLength(3);
+    expect(screen.getByText('You do not have permission to view estimated costs.')).toBeInTheDocument();
+    expect(screen.getByText('You do not have permission to view actual costs.')).toBeInTheDocument();
+    expect(screen.getAllByText('Financial information not available yet')).toHaveLength(2);
   });
 
   it('does not approve after a failed or conflicting save until the order is loaded again', async () => {

@@ -14,13 +14,15 @@ public static class PermissionCatalog
         false,
         "Shows agreed customer prices. It does not approve a price.");
 
+    public const string ViewEstimatedCostCode = "costs.view_estimated";
+
     public static readonly PermissionDefinition ViewEstimatedCost = new(
-        "costs.view_estimated",
+        ViewEstimatedCostCode,
         "View estimated costs",
         "costs",
         "estimated_cost",
-        false,
-        "Not used by a screen yet.");
+        true,
+        "See whether a saved calculation has a designated estimated cost. No estimated-cost total is designated, so this does not reveal calculator output values. It does not show actual costs or supplier prices.");
 
     public const string ViewActualCostCode = "costs.view_actual";
 

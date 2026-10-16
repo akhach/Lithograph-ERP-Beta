@@ -186,7 +186,30 @@ public interface IOrderCalculation
         Guid resultId,
         string outputFieldId,
         CancellationToken cancellationToken = default);
+
+    Task<OrderEstimateResponse> ReadOrderEstimateAsync(Caller actor, Guid orderId, CancellationToken cancellationToken = default);
+
+    Task<ProjectEstimateResponse> ReadProjectEstimateAsync(Caller actor, Guid projectId, CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// The saved-calculation state used by an order or project cost card.
+/// No amount is included: the template has no designated estimated-cost output.
+/// </summary>
+public static class JobEstimateStates
+{
+    public const string Missing = "missing";
+
+    public const string PreviousOrderType = "previous_order_type";
+
+    public const string Undesignated = "undesignated";
+
+    public const string NotDerived = "not_derived";
+}
+
+public sealed record OrderEstimateResponse(string Status, int? ResultSequence, string? OrderTypeName);
+
+public sealed record ProjectEstimateResponse(string Status);
 
 /// <summary>The exact amount read from one immutable saved output. The client does not supply it.</summary>
 public sealed record ReleasedSellingPrice(Guid ResultId, string FieldId, decimal Amount);

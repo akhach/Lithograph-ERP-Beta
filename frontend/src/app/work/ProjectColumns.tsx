@@ -19,6 +19,7 @@ export function ProjectColumns({
   onChange,
   orders,
   pricing,
+  costs,
 }: {
   draft: OrderDraft;
   people: readonly TeamPerson[];
@@ -28,6 +29,7 @@ export function ProjectColumns({
   onChange: (draft: OrderDraft) => void;
   orders: ReactNode;
   pricing?: ReactNode;
+  costs?: ReactNode;
 }) {
   return (
     <Box
@@ -63,7 +65,7 @@ export function ProjectColumns({
       <Column label="Project pricing, payments, and costs">
         {pricing ?? <Reserved title="Project pricing" message="Project pricing not available yet" />}
         <Reserved title="Customer payments" message="Shared customer payments not available yet" />
-        <Reserved title="Actual costs" message="Project costs not available yet" />
+        {costs ?? <Reserved title="Actual costs" message="Project costs not available yet" />}
         <Reserved title="Supplier payments" message="Project costs not available yet" />
       </Column>
     </Box>
