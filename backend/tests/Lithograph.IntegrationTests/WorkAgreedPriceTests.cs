@@ -29,7 +29,7 @@ public sealed partial class WorkTests
         var priced = await AgreeAsync(director, order.Id, 0, order.Version, 150_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, null);
         Assert.Equal(order.Version, priced.Version);
         Assert.True(priced.CanApprovePrice);
-        Assert.Equal(SettlementStates.Unavailable, priced.SettlementState);
+        Assert.Equal(SettlementStates.Outstanding, priced.SettlementState);
         Assert.NotEqual(DerivedWorkStatus.Completed, priced.DerivedStatus);
         var current = priced.AgreedPrice!;
         Assert.Equal(1, current.Sequence);
@@ -50,7 +50,7 @@ public sealed partial class WorkTests
         Assert.DoesNotContain(priced.Activity, entry => entry.Summary.Contains("150", StringComparison.Ordinal));
         var after = await ListOrdersAsync(director, "?inProgress=true&page=1&pageSize=50&groupBy=status");
         Assert.Equal(groupBefore, GroupOf(after, order.Id));
-        Assert.Equal(SettlementStates.Unavailable, after.Groups!.SelectMany(group => group.Items).Single(item => item.Id == order.Id).SettlementState);
+        Assert.Equal(SettlementStates.Outstanding, after.Groups!.SelectMany(group => group.Items).Single(item => item.Id == order.Id).SettlementState);
 
         var noReason = await PostPriceAsync(director, order.Id, 1, priced.Version, 140_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, " ");
         await AuthClient.AssertErrorAsync(noReason, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
@@ -80,7 +80,7 @@ public sealed partial class WorkTests
 
         var finished = await FinishOrderAsync(director, order.Id, kept.Version, "");
         Assert.Equal(DerivedWorkStatus.AwaitingPayment, finished.DerivedStatus);
-        Assert.Equal(SettlementStates.Unavailable, finished.SettlementState);
+        Assert.Equal(SettlementStates.Outstanding, finished.SettlementState);
         var finishedPrice = await ReadPriceAsync(director, order.Id);
         Assert.True(finishedPrice.CanApprovePrice);
         Assert.Equal(100_000m, finishedPrice.AgreedPrice!.Amount);

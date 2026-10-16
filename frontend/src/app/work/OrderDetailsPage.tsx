@@ -29,6 +29,7 @@ import { representativeBlocksSave, representativeNote } from './representativeCh
 import { orderContent } from './orderPayload';
 import { checklistPeople, teamPeople } from './orderPeople';
 import { formatWall } from './orderDeadline';
+import { SettlementLine } from './orderCards';
 import { orderStatusId } from './orderStatus';
 import { safeHistoryReturn } from '../partners/historyReturn';
 import { safeProjectReturn } from './projectReturn';
@@ -454,6 +455,7 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
               {activeStates.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </LabeledSelect>
           ) : statusId ? <StatusChip status={statusId} /> : <Typography sx={{ fontSize: tokens.size.body }}>{order.derivedStatus}</Typography>}
+          <SettlementLine state={order.settlementState} />
           {editable ? (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
               <Box component="label" htmlFor="order-quantity" sx={{ fontSize: 12 }}>Quantity</Box>
@@ -505,6 +507,7 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
         upload={client.uploadImage}
         onChange={setDraft}
         projectOrder={order.kind === 'project'}
+        settlementState={order.settlementState}
         pricing={order.kind === 'standalone' && (order.agreedPrice || order.canApprovePrice || canRecordWorkReceipt(user, order.customer, order.receivable)) ? (
           <>
             {order.agreedPrice || order.canApprovePrice ? (
@@ -516,6 +519,12 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
               receivable={order.receivable}
               suspended={busy || receiptActivity.locked}
               onActivity={setReceiptActivity}
+              onRecorded={() => {
+                const current = orderRef.current;
+                if (current) {
+                  void client.getOrder(current.id).then(applyAcceptedOrder, () => undefined);
+                }
+              }}
             />
           </>
         ) : null}

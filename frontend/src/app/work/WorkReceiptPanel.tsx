@@ -41,12 +41,14 @@ export function WorkReceiptPanel({
   receivable,
   suspended = false,
   onActivity,
+  onRecorded,
 }: {
   user: CurrentUser;
   customer: { kind: string; id: string; name: string };
   receivable?: WorkReceivable | null;
   suspended?: boolean;
   onActivity?: (activity: { dirty: boolean; locked: boolean }) => void;
+  onRecorded?: () => void;
 }) {
   const customerKind = customer.kind === 'company' || customer.kind === 'contact' ? customer.kind : null;
   if (!canRecordWorkReceipt(user, customer, receivable) || !customerKind || !receivable?.obligationId) {
@@ -60,6 +62,7 @@ export function WorkReceiptPanel({
       obligationId={receivable.obligationId}
       suspended={suspended}
       onActivity={onActivity}
+      onRecorded={onRecorded}
     />
   );
 }
@@ -71,6 +74,7 @@ function WorkReceiptForm({
   obligationId,
   suspended,
   onActivity,
+  onRecorded,
 }: {
   customerKind: 'company' | 'contact';
   customerId: string;
@@ -78,6 +82,7 @@ function WorkReceiptForm({
   obligationId: string;
   suspended: boolean;
   onActivity?: (activity: { dirty: boolean; locked: boolean }) => void;
+  onRecorded?: () => void;
 }) {
   const keyRef = useRef(crypto.randomUUID());
   const pending = useRef<ReceiptDraft | null>(null);
@@ -191,6 +196,7 @@ function WorkReceiptForm({
       discard();
       keyRef.current = crypto.randomUUID();
       setUncertain(false);
+      onRecorded?.();
     } catch (caught) {
       const failure = classifyReceiptFailure(caught);
       if (failure === 'uncertain') {
@@ -223,6 +229,7 @@ function WorkReceiptForm({
       keyRef.current = crypto.randomUUID();
       setUncertain(false);
       setReused(false);
+      onRecorded?.();
     } catch (caught) {
       const failure = classifyReceiptFailure(caught);
       if (failure === 'reused' || (caught instanceof ApiRequestError && caught.status === 404)) {

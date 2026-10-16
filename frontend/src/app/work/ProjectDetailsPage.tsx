@@ -468,6 +468,7 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
         canUpload={user.permissions.includes(uploadFilesPermission)}
         upload={client.uploadImage}
         onChange={setDraft}
+        settlementState={project.settlementState}
         pricing={project.agreedPrice || project.canApprovePrice || canRecordWorkReceipt(user, project.customer, project.receivable) ? (
           <>
             {project.agreedPrice || project.canApprovePrice ? (
@@ -485,6 +486,13 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
               receivable={project.receivable}
               suspended={busy}
               onActivity={setReceiptActivity}
+              onRecorded={() => {
+                if (project) {
+                  void client.getProject(project.id).then((loaded) => {
+                    setProject(loaded);
+                  }, () => undefined);
+                }
+              }}
             />
           </>
         ) : undefined}

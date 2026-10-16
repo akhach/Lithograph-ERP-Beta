@@ -1,6 +1,7 @@
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Finance;
 using Lithograph.Application.Modules.Work;
+using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Work;
@@ -8,9 +9,12 @@ using Lithograph.Domain.Modules.Work;
 namespace Lithograph.Application.Coordination;
 
 /// <summary>Builds an order response with Work's price and, separately, Finance's receivable.</summary>
-public sealed class OrderView(IWorkAdministration work, IFinanceAdministration finance, IDirectorMembership directors)
+public sealed class OrderView(IWorkAdministration work, IFinanceAdministration finance, IDirectorMembership directors, ICommandRunner runner)
 {
-    public async Task<OrderResponse> ReadAsync(Caller caller, Guid orderId, CancellationToken cancellationToken = default)
+    public Task<OrderResponse> ReadAsync(Caller caller, Guid orderId, CancellationToken cancellationToken = default) =>
+        runner.ReadSnapshotAsync(token => ReadInsideAsync(caller, orderId, token), cancellationToken);
+
+    private async Task<OrderResponse> ReadInsideAsync(Caller caller, Guid orderId, CancellationToken cancellationToken)
     {
         var order = await work.GetOrderAsync(caller, orderId, cancellationToken);
         var canApprove = order.Kind == WorkKinds.Standalone

@@ -1,6 +1,6 @@
 # Cash & Bank — accounts and opening amounts (M1a)
 
-Status: **M1a, immediate transfers, M3a transfer-record correction, M4a unallocated customer receipts, and M4b receipt allocations implemented**, revision 1.9 — 17 October 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. P-50, P-51, P-52, P-53, and P-54 are confirmed. P-55, P-56, P-57, and P-58 are approved for immediate-transfer corrections only. Q-49 and Q-50 are resolved. P-48 is not approved. `finance.post_account_movements` is not in the catalog. `finance.record_customer_receipts` and `finance.allocate_customer_receipts` are in the catalog. Catalog sync grants each to Director only, and both stay delegable. Fees, in-transit transfers, supplier payments, refunds, employee settlements, opening corrections, and reconciliation are not implemented. M3a does not complete M3. M4a and M4b (§17) record a customer receipt, allocate it, and correct an allocated receipt. Settlement activation, customer-credit price reductions, and the rest of M4 are not implemented. A-PRC-20, A-FIN-19…A-FIN-23, A-CMP-08, and P-31 are approved for the scopes named there. Q-20, Q-25, and Q-32 stay open except for the portions named in the approvals. The rest of Q-10 stays open. B2, including A-CAL-24, is unchanged.
+Status: **M1a, immediate transfers, M3a transfer-record correction, M4a unallocated customer receipts, M4b receipt allocations, and M4c per-record settlement implemented**, revision 1.11 — 17 October 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. P-50, P-51, P-52, P-53, and P-54 are confirmed. P-55, P-56, P-57, and P-58 are approved for immediate-transfer corrections only. Q-49 and Q-50 are resolved. P-48 is not approved. `finance.post_account_movements` is not in the catalog. `finance.record_customer_receipts` and `finance.allocate_customer_receipts` are in the catalog. Catalog sync grants each to Director only, and both stay delegable. Fees, in-transit transfers, supplier payments, refunds, employee settlements, opening corrections, and reconciliation are not implemented. M3a does not complete M3. M4a, M4b, and M4c (§17) record a customer receipt, allocate it, correct an allocated receipt, and derive per-record settlement. Customer-credit price reductions and the rest of M4 are not implemented. A-PRC-20, A-FIN-19…A-FIN-23, A-CMP-08, and P-31 are approved for the scopes named there. Q-20, Q-25, and Q-32 stay open except for the portions named in the approvals. The rest of Q-10 stays open. B2, including A-CAL-24, is unchanged.
 
 Approved rules cited here keep their homes in the register: A-GEN-07, A-FIN-01…08, A-ACC-08, A-ACC-09, A-PRC-07, A-PRC-12, P-44, P-45, P-46, and P-47. This file is the mechanism.
 
@@ -12,7 +12,7 @@ An opening amount is a fact on the account. It is not a movement and it is not r
 
 An immediate transfer records money that has already moved. It does not start a bank transfer (A-GEN-07). It does not allocate to a receivable or a payable, and it does not change an agreed price, a purchase, an allocation, or order completion.
 
-The immediate-transfer checkpoint is implemented (§15). It is the movement foundation plus one fee-free transfer that leaves and arrives on the same business date. It is not all of M2: fees and in-transit handling stay deferred. M1a by itself did not satisfy that foundation. M3a (§16) corrects an already recorded immediate transfer. It does not complete M3. M4a (§17) records an unallocated customer receipt and corrects that receipt. Allocations and settlement stay later M4 checkpoints. Supplier payments and Paid now stay M5. Employee settlements stay M7 and M8. Counted balances stay M9. Named funding, loan, and equipment purposes stay M10.
+The immediate-transfer checkpoint is implemented (§15). It is the movement foundation plus one fee-free transfer that leaves and arrives on the same business date. It is not all of M2: fees and in-transit handling stay deferred. M1a by itself did not satisfy that foundation. M3a (§16) corrects an already recorded immediate transfer. It does not complete M3. M4a (§17) records an unallocated customer receipt and corrects that receipt. M4b allocates that receipt. M4c derives per-record settlement. Customer credit stays M4d. Supplier payments and Paid now stay M5. Employee settlements stay M7 and M8. Counted balances stay M9. Named funding, loan, and equipment purposes stay M10.
 
 ## 2. Sequence
 
@@ -21,7 +21,7 @@ The immediate-transfer checkpoint is implemented (§15). It is the movement foun
 | **M1a** | Implemented. Creates a cash or bank account and stores one opening amount and opening date. | Settlements, opening corrections, retirement. |
 | **Immediate transfers** | Implemented. One internal writer, one immediate fee-free transfer, transaction history, and account history (§15). | Fees, in-transit transfers, and a public generic incoming or outgoing endpoint. |
 | **M3a** | Implemented in §16. Void or replace one already recorded immediate fee-free AMD transfer. This is not all of M3. | Opening corrections, fees, in-transit transfers, payments, employee settlements, reconciliation, and corrections of other movement kinds. |
-| **M4a** | Implemented in §17. Receipt-aware balances and history, one unallocated customer receipt, and correction of that receipt from Cash & Bank. | Allocations, order-payment controls, settlement activation, supplier payments, refunds, fees, and employee settlements. |
+| **M4a** | Implemented in §17. Receipt-aware balances and history, one unallocated customer receipt, and correction of that receipt from Cash & Bank. | Allocations, order-payment controls, settlement activation, supplier payments, refunds, fees, and employee settlements were later checkpoints. M4b and M4c are now implemented. |
 | **M1b** | A public single-movement post. | Not authorized. P-48 is not approved. M1a does not implement it. |
 
 ## 3. Amounts and currency
@@ -357,6 +357,8 @@ A superseded receipt's net is zero. A cross-customer pair is rejected. A supplie
 
 A command does not lock an account or a receipt after an obligation. After the locks it re-reads the unapplied remainder, the obligation remainder, and the finished mark when the completion warning applies.
 
+Two transactions that insert allocations and commit without locking the receipt and obligation first can deadlock. PostgreSQL aborts one of them, so both rows do not commit. The measured conflict is the insert's foreign-key key share on the receipt against the deferred trigger's `FOR UPDATE` of that same row. A transaction that locks the receipt and then the obligation before inserting is serialized: the second commit raises the receipt or obligation overflow, and the net stays within the cap. The application commands still take their advisory locks before inserting.
+
 ### 17.5 Commands and recovery
 
 `finance.record_customer_receipt` may include the first allocations. The fingerprint covers the account, the canonical amount, the business date, the customer pair, the note, the declaration, and the allocation pairs in a stable order. One lost response recovers that receipt and those allocations. It does not post a second receipt.
@@ -377,22 +379,28 @@ M4d replaces that rejection with A-PRC-20. Example: agreed 150,000, allocated 12
 
 ### 17.7 Settlement
 
-The reader is parameterless and several queries hard-code `unavailable` (`SettlementReader.cs`, `WorkOrderList.cs`, `WorkAdministration.cs`, `WorkProjectList.cs`, `WorkPartnerHistory.cs`). M4c does not replace that with another single value.
-
-It adds a SQL expression, joined by owner id, and uses it in:
+M4c derives settlement per owner in PostgreSQL. `CustomerSettlement.ForReceivables` sums that owner's receivable adjustments and allocation deltas. There is no new migration. The expression is used, joined by owner id, in:
 
 - `WorkOrderList` grouped page, flat page, In progress filter, and the payment-pending flag inside `ClassifyOrders`
 - order and project details in `WorkAdministration`
 - `WorkProjectList` for the project row; a child stays `not_applicable`
 - `WorkPartnerHistory` for each standalone order and project
 
-`DashboardMove` classifies a drag from the work state. It does not decide dashboard membership. M4c leaves that constant alone and does not start hiding cards by settlement.
+Classification runs on the authorized filtered set before the page slice, so counts and pages follow A-ORD-19. The page is not loaded and then classified in memory. One global settlement value is not used.
 
-Classification stays in PostgreSQL, before the page slice, so counts and pages follow A-ORD-19. No price is `not_priced` even when an unapplied advance exists. Remaining above zero is `outstanding`. Remaining zero is `settled`. A project child is `not_applicable`. `unavailable` remains only when Finance cannot answer, and it never means settled. Finished work and the settlement state stay separate facts (A-CMP-01, A-CMP-07).
+No receivable is `not_priced`, including when an unapplied receipt exists. Remaining above zero is `outstanding`, including when cancellation treatment is pending. Remaining zero with cancellation treatment `none` is `settled`. A project child is `not_applicable` and has no payment route. `ISettlementStateReader` remains the cannot-answer constant `unavailable`. It is not the list or detail answer, and it is never treated as settled. `DashboardMove` still passes that constant. It does not decide dashboard membership and does not hide cards by settlement.
 
-A settled project leaves Awaiting payment even when a child is unfinished (A-ORD-16). It stays on the project list and on its details. It is not Completed until an explicit finish. The status dashboard has no production column for projects; that is the existing rule, not a new disappearance.
+A cancellation-pending receivable whose remaining is zero is not defined as settled. Settled requires remaining zero and no open refund-due, and refund-due is not implemented. M4c returns `unavailable` for that case. It does not zero the receivable and it does not call the work settled. A new allocation is still rejected. A cancelled record's derived status stays Cancelled. This does not answer the rest of Q-10.
 
-M4c also allows explicit project finish when every non-cancelled child is finished (A-CMP-08). `FinishProjectAsync` rejects that case today. Cancelling a child still does not change the project receivable.
+Finished work and settlement stay separate facts (A-CMP-01, A-CMP-07). Unfinished work keeps its work state when the receivable is settled. Finished standalone work that is not settled is Awaiting payment. Finished and settled standalone work is Completed. A settled project leaves Awaiting payment even when a child is unfinished (A-ORD-16). It stays on the project list and on its details with its work state. It is not Completed until an explicit finish. The status dashboard has no production column for projects. That is the existing rule, not a new disappearance.
+
+`FinishProjectAsync` finishes a project when every non-cancelled child is finished (A-CMP-08). A cancelled child does not block that finish and does not change the project agreed price or receivable. An unfinished non-cancelled child still blocks it.
+
+A receipt correction that would make finished work outstanding still requires the M4b confirmation. The finished mark stays, and the derived status becomes Awaiting payment. An allocation release does not use that confirmation. It also leaves the finished mark. When a remainder remains, finished work returns to Awaiting payment.
+
+An order or project detail read uses one repeatable-read snapshot for the work row, the agreed price, the receivable, and the settlement state. A list read uses one snapshot for the classified page.
+
+The order and project Customer payments section shows that settlement label and no amount. `unavailable` keeps the reserved sentence: “Financial information not available yet” on a standalone order and “Shared customer payments not available yet” on a project. A project child keeps “Payments are managed on the project.” and has no receipt control. Supplier payments stay reserved. The receipt form already added in M4b is the only receipt workflow on those screens.
 
 ### 17.8 Ceiling fixture
 
@@ -405,8 +413,8 @@ The domain walks in `EffectiveHistoryTests` stay. One later opt-in integration t
 Each checkpoint can stop. No route appears before the invariants it depends on.
 
 1. **M4a.** Implemented. Receipt-aware history, including the fail-closed unknown purpose, and unallocated receipt recording and correction from Cash & Bank. A customer correction with nothing allocated is the void-and-replace. Settlement stays `unavailable`. There is no allocation and no order-payment route.
-2. **M4b.** Implemented. Allocation tables, the obligation customer backfill, the row-locking triggers, and the price-reduction rejection, in migration `20261016205818_AddCustomerReceiptAllocations`. The receipt-plus-first-allocation command is used from Cash & Bank and from the standalone order and project screens. Correction of an allocated receipt requires confirmation when finished work would stay outstanding. The finished mark stays. New allocations to a cancellation-pending receivable are rejected. The reader still returns `unavailable`, so derived status does not become Awaiting payment or Completed from a payment.
-3. **M4c.** Per-record settlement at every site in §17.7, and the cancelled-child finish rule. Not a swap of the parameterless reader.
-4. **M4d.** The customer-credit price command replaces the M4b rejection. Refund due is not part of it.
+2. **M4b.** Implemented. Allocation tables, the obligation customer backfill, the row-locking triggers, and the price-reduction rejection, in migration `20261016205818_AddCustomerReceiptAllocations`. The receipt-plus-first-allocation command is used from Cash & Bank and from the standalone order and project screens. Correction of an allocated receipt requires confirmation when finished work would stay outstanding. The finished mark stays. New allocations to a cancellation-pending receivable are rejected. At the end of M4b the parameterless reader still returned `unavailable`, so derived status did not become Awaiting payment or Completed from a payment. M4c changes that derivation.
+3. **M4c.** Implemented. Per-record settlement at every site in §17.7, and the cancelled-child finish rule. Not a swap of the parameterless reader. No migration was added.
+4. **M4d.** Not started. The customer-credit price command replaces the M4b rejection. Refund due is not part of it.
 
 Supplier payments, real refunds, fees, in-transit transfers, salaries, employee settlements, and foreign currency stay deferred.

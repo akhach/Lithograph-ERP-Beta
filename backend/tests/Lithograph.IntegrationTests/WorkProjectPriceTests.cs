@@ -28,7 +28,7 @@ public sealed partial class WorkTests
         var priced = await AgreeProjectAsync(director, project.Id, 0, opened, 100_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, null);
         Assert.Equal(opened, priced.Version);
         Assert.True(priced.CanApprovePrice);
-        Assert.Equal(SettlementStates.Unavailable, priced.SettlementState);
+        Assert.Equal(SettlementStates.Outstanding, priced.SettlementState);
         Assert.NotEqual(DerivedWorkStatus.Completed, priced.DerivedStatus);
         Assert.Equal(1, priced.AgreedPrice!.Sequence);
         Assert.Equal(100_000m, priced.AgreedPrice.Amount);
@@ -103,15 +103,20 @@ public sealed partial class WorkTests
         var listedProject = dashboard!.Groups!.SelectMany(group => group.Items).Single(item => item.Id == project.Id);
         Assert.Equal(120_000m, listedProject.AgreedTotal);
         Assert.Equal(AgreedPriceRules.Amd, listedProject.AgreedCurrency);
-        Assert.Equal(SettlementStates.Unavailable, listedProject.SettlementState);
+        Assert.Equal(SettlementStates.Outstanding, listedProject.SettlementState);
         var listedChild = dashboard.Groups!.SelectMany(group => group.Items).Single(item => item.Id == child.Id);
         Assert.Null(listedChild.AgreedTotal);
         var finishedChild = await FinishOrderAsync(director, revisedChild.Id, revisedChild.Version, "");
         Assert.NotNull(finishedChild.WorkFinishedAt);
         Assert.Equal(120_000m, (await ReadProjectAsync(director, project.Id)).AgreedPrice!.Amount);
-        var blockedFinish = await PostReasonAsync(director, $"/api/work/projects/{project.Id}/finish", "", afterChildren.Version);
-        await AuthClient.AssertErrorAsync(blockedFinish, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
-        Assert.Equal(120_000m, (await ReadProjectAsync(director, project.Id)).AgreedPrice!.Amount);
+        var current = await GetProjectAsync(director, project.Id);
+        var finishedProject = await FinishProjectAsync(director, project.Id, current.Version, "");
+        Assert.NotNull(finishedProject.WorkFinishedAt);
+        var afterFinish = await ReadProjectAsync(director, project.Id);
+        Assert.Equal(120_000m, afterFinish.AgreedPrice!.Amount);
+        Assert.Equal(120_000m, afterFinish.Receivable!.Amount);
+        Assert.Equal(SettlementStates.Outstanding, afterFinish.SettlementState);
+        Assert.Equal(DerivedWorkStatus.AwaitingPayment, afterFinish.DerivedStatus);
         var history = await director.GetStringAsync(HistoryPath("company", company.Id, "company"), TestContext.Current.CancellationToken);
         Assert.Contains("\"agreedTotal\":120000", history, StringComparison.Ordinal);
         var childHistory = await director.GetStringAsync(
@@ -130,7 +135,7 @@ public sealed partial class WorkTests
         var finishedPrice = await AgreeProjectAsync(director, empty.Id, 0, finished.Version, 50_000m, AgreedPriceRules.Amd, AgreedPriceRules.NotRecorded, null);
         Assert.Equal(finished.Version, finishedPrice.Version);
         Assert.True(finishedPrice.CanApprovePrice);
-        Assert.Equal(SettlementStates.Unavailable, finishedPrice.SettlementState);
+        Assert.Equal(SettlementStates.Outstanding, finishedPrice.SettlementState);
         Assert.DoesNotContain("completed", finishedPrice.DerivedStatus, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("paid", finishedPrice.DerivedStatus, StringComparison.OrdinalIgnoreCase);
     }

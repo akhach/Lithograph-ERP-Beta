@@ -1,0 +1,57 @@
+using Lithograph.Domain.Modules.Finance;
+using Lithograph.Domain.Modules.Work;
+using Lithograph.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace Lithograph.Infrastructure.Modules.Work;
+
+/// <summary>
+/// Per-owner settlement from the customer receivable. A project child is not a row here.
+/// No receivable is not priced, even when an unapplied receipt exists.
+/// Remaining above zero is outstanding. Remaining zero is settled.
+/// A cancellation-pending receivable whose remaining is zero is unavailable:
+/// the design does not define settled for that case, and this does not zero the receivable.
+/// </summary>
+internal static class CustomerSettlement
+{
+    public static IQueryable<OwnerSettlement> ForReceivables(LithographDbContext db) =>
+        from obligation in db.Obligations.AsNoTracking()
+        where obligation.Kind == FinanceRules.CustomerReceivable
+        let total = db.ObligationAdjustments.Where(row => row.ObligationId == obligation.Id).Sum(row => (decimal?)row.Delta) ?? 0m
+        let allocated = db.ReceiptAllocations.Where(row => row.ObligationId == obligation.Id).Sum(row => (decimal?)row.Delta) ?? 0m
+        let remaining = total - allocated
+        select new OwnerSettlement
+        {
+            OwnerId = obligation.OwnerId,
+            State = obligation.CancellationTreatment == FinanceRules.CancellationPending && remaining <= 0m
+                ? SettlementStates.Unavailable
+                : remaining > 0m
+                    ? SettlementStates.Outstanding
+                    : SettlementStates.Settled,
+        };
+
+    public static async Task<string> ForOwnerAsync(
+        LithographDbContext db,
+        Guid ownerId,
+        bool projectChild,
+        CancellationToken cancellationToken)
+    {
+        if (projectChild)
+        {
+            return SettlementStates.NotApplicable;
+        }
+
+        var state = await ForReceivables(db)
+            .Where(row => row.OwnerId == ownerId)
+            .Select(row => row.State)
+            .FirstOrDefaultAsync(cancellationToken);
+        return state ?? SettlementStates.NotPriced;
+    }
+}
+
+internal sealed class OwnerSettlement
+{
+    public Guid OwnerId { get; set; }
+
+    public string State { get; set; } = string.Empty;
+}

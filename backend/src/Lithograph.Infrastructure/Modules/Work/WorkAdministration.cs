@@ -20,7 +20,6 @@ namespace Lithograph.Infrastructure.Modules.Work;
 public sealed partial class WorkAdministration(
     LithographDbContext db,
     ICommandRunner runner,
-    ISettlementStateReader settlement,
     TimeProvider clock,
     IOptions<WorkLimitOptions> limits,
     IAgreedPriceFault priceFaults) : IWorkAdministration
@@ -166,7 +165,7 @@ public sealed partial class WorkAdministration(
     }
 
     public Task<ProjectResponse> GetProjectAsync(Guid projectId, CancellationToken cancellationToken = default) =>
-        ReadProjectAsync(projectId, cancellationToken);
+        ReadCoherently(token => ReadProjectAsync(projectId, token), cancellationToken);
 
     public async Task<ImageCommit> ApplyProjectUpdateAsync(
         ICommandContext context,
@@ -284,11 +283,6 @@ public sealed partial class WorkAdministration(
             if (children.Any(order => order.CancelledAt is null && order.WorkFinishedAt is null))
             {
                 throw RequestException.Validation("projectId", WorkText.FinishOpenChildren);
-            }
-
-            if (children.Any(order => order.CancelledAt is not null))
-            {
-                throw RequestException.Validation("projectId", WorkText.FinishCancelledChildren);
             }
 
             project.WorkFinishedAt = context.UtcNow;
@@ -424,7 +418,10 @@ public sealed partial class WorkAdministration(
         return new StagedOrderCreate(order.Id, images);
     }
 
-    public async Task<OrderResponse> GetOrderAsync(Caller actor, Guid orderId, CancellationToken cancellationToken = default)
+    public Task<OrderResponse> GetOrderAsync(Caller actor, Guid orderId, CancellationToken cancellationToken = default) =>
+        ReadCoherently(token => ReadOrderForActorAsync(actor, orderId, token), cancellationToken);
+
+    private async Task<OrderResponse> ReadOrderForActorAsync(Caller actor, Guid orderId, CancellationToken cancellationToken)
     {
         var order = await ReadOrderAsync(orderId, cancellationToken);
         if (!FieldProjection.CanSee(actor.Permissions, PermissionCatalog.ViewSellingPrice.SensitivityClass!))
@@ -924,6 +921,11 @@ public sealed partial class WorkAdministration(
         return (project.CustomerCompanyId ?? project.CustomerContactId)!.Value;
     }
 
+    private Task<T> ReadCoherently<T>(Func<CancellationToken, Task<T>> read, CancellationToken cancellationToken) =>
+        db.Database.CurrentTransaction is null
+            ? runner.ReadSnapshotAsync(read, cancellationToken)
+            : read(cancellationToken);
+
     private async Task SaveAsync(Func<ICommandContext, CancellationToken, Task> command, CancellationToken cancellationToken)
     {
         try
@@ -947,7 +949,7 @@ public sealed partial class WorkAdministration(
         var representative = await ReadContactAsync(project.RepresentativeContactId, cancellationToken);
         var team = await ReadTeamAsync(project.Id, null, cancellationToken);
         var activity = await ReadActivityAsync(project.Id, null, cancellationToken);
-        var state = settlement.ForProject();
+        var state = await CustomerSettlement.ForOwnerAsync(db, project.Id, false, cancellationToken);
         var clock = await ReadCompanyClockAsync(cancellationToken);
         var counts = await CountChildrenAsync(project.Id, cancellationToken);
         return new ProjectResponse(
@@ -996,7 +998,7 @@ public sealed partial class WorkAdministration(
         var folders = await ReadFoldersAsync(order.Id, null, cancellationToken);
         var (timeZone, defaultDeadlineTime) = await ReadCompanyClockAsync(cancellationToken);
         var child = order.Kind == WorkKinds.Project;
-        var state = child ? settlement.ForProjectChild() : settlement.ForStandaloneOrder();
+        var state = await CustomerSettlement.ForOwnerAsync(db, order.Id, child, cancellationToken);
         return new OrderResponse(
             order.Id,
             order.ReferenceNumber,

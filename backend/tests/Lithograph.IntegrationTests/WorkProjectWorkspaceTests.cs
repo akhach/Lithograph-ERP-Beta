@@ -34,7 +34,7 @@ public sealed partial class WorkTests
         Assert.DoesNotContain(second.Items.Select(item => item.Id), id => first.Items.Any(item => item.Id == id));
         Assert.Equal("Alpha", second.Items[0].Title);
         Assert.Equal("BA", second.Items[0].AssigneeInitials);
-        Assert.All(first.Items, item => Assert.Equal(SettlementStates.Unavailable, item.SettlementState));
+        Assert.All(first.Items, item => Assert.Equal(SettlementStates.NotPriced, item.SettlementState));
 
         var found = await director.GetFromJsonAsync<ProjectPage>(
             "/api/work/projects?search=" + Uri.EscapeDataString("South"),
@@ -79,7 +79,7 @@ public sealed partial class WorkTests
         Assert.Equal(image.Id, project.Images.Single().FileId);
         Assert.Equal(FileLifecycle.Attached, await ImageLifecycleAsync(image.Id));
         Assert.Equal(owner.Id, project.Team.Single().EmployeeId);
-        Assert.Equal(SettlementStates.Unavailable, project.SettlementState);
+        Assert.Equal(SettlementStates.NotPriced, project.SettlementState);
 
         var replay = await PostProjectAsync(director, body, key);
         Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
@@ -195,12 +195,12 @@ public sealed partial class WorkTests
         await FinishOrderAsync(director, pictured.Id, pictured.Version, "Cover is printed.");
         await FinishOrderAsync(director, card.Id, card.Version, "Card is printed.");
         var current = await GetProjectAsync(director, project.Id);
-        var deferred = await PostReasonAsync(director, $"/api/work/projects/{project.Id}/finish", "Done", current.Version);
-        var deferredBody = await AuthClient.AssertErrorAsync(deferred, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
-        Assert.Contains(WorkText.FinishCancelledChildren, deferredBody.Errors!["projectId"]);
+        var finishedProject = await FinishProjectAsync(director, project.Id, current.Version, "Done");
+        Assert.NotNull(finishedProject.WorkFinishedAt);
         Assert.Null((await GetOrderAsync(director, pictured.Id)).CancelledAt);
+        Assert.Equal(SettlementStates.NotPriced, finishedProject.SettlementState);
 
-        var cancelledProject = await CancelProjectAsync(director, project.Id, current.Version, "The project stopped.");
+        var cancelledProject = await CancelProjectAsync(director, project.Id, finishedProject.Version, "The project stopped.");
         Assert.NotNull(cancelledProject.CancelledAt);
         Assert.Null((await GetOrderAsync(director, pictured.Id)).CancelledAt);
         Assert.NotNull((await GetOrderAsync(director, dropped.Id)).CancelledAt);

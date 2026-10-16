@@ -1,6 +1,8 @@
 # 03 — Decision register
 
-Status: Draft for user review, revision 3.26 — 17 October 2026
+Status: Draft for user review, revision 3.27 — 17 October 2026
+
+Revision 3.27: M4c is implemented. Settlement is derived per owner. A cancellation-pending receivable with remaining zero is not defined as settled; the implementation returns `unavailable` and does not zero the receivable. That does not answer the rest of Q-10. `FinishProjectAsync` now follows A-CMP-08. Customer credit is not implemented. M4d was not started.
 
 Revision 3.26: M4b is implemented. `finance.allocate_customer_receipts` is in the catalog and catalog sync grants it to Director only. It stays delegable and does not grant account visibility. A company-linked contact who is a client can be a personal customer. A representative who is not a client cannot. Allocation does not move account money and does not settle work. A price below the allocated sum is rejected. Customer credit and settlement activation are not implemented.
 
@@ -188,7 +190,7 @@ When a module specification is written for a slice, the detailed rule moves ther
 | A-CMP-05 | Cancellation removes the order from active production, retains history and the cancellation reason, and may create a separately tracked refund obligation. It never claims a refund was paid. | BP01, BP03 |
 | A-CMP-06 | Payment status is derived from valid allocations and adjustments; there is no editable Paid checkbox. | BP01 |
 | A-CMP-07 | Work is marked Finished by an explicit action on its details. A standalone order is Completed only when its work is finished and its payment is settled. A project child finishes independently of payment. Authorized reopening requires a reason and preserves payment history. Reopening an order sets its stored work state to In production and records that activity; that target state is the approved choice for Q-09. A project does not store the four production states: reopening it clears the finished timestamp, and the activity records the return to In production. (Resolves Q-09.) | W1 task |
-| A-CMP-08 | **Project finish with a cancelled child** (resolves the finish part of Q-10). A cancelled child does not block an explicit project finish when every non-cancelled child is finished. Finishing stays an explicit action. Cancelling a child does not change the project agreed price or its receivable (A-PRC-19). Charges, refunds, and any other cancellation treatment are not decided here. `FinishProjectAsync` still rejects a cancelled child until M4c. | M4 preparation |
+| A-CMP-08 | **Project finish with a cancelled child** (resolves the finish part of Q-10). A cancelled child does not block an explicit project finish when every non-cancelled child is finished. Finishing stays an explicit action. Cancelling a child does not change the project agreed price or its receivable (A-PRC-19). Charges, refunds, and any other cancellation treatment are not decided here. M4c changes `FinishProjectAsync` to this rule. | M4 preparation, M4c |
 
 ### A-SET — Settlement state
 
@@ -487,7 +489,7 @@ Each default is reversible unless stated. "Confirm by" is the slice before which
 | P-62 | **Receipt correction** (confirmed by the M4 preparation revision as A-FIN-23). M3a cannot correct a receipt. A replacement is a new receipt row linked by a correction. An unallocated correction is M4a. An allocated correction, including the confirmation when finished work would stay outstanding, is M4b. The finished mark stays. Derived status does not become Awaiting payment until M4c settlement is active. | M4a, M4b |
 | P-63 | **Receipt customer** (confirmed by the M4 preparation revision). The customer is the company or the personal contact stored on the standalone order or project. A company-linked contact who is a client can be that personal customer. Representing a company does not. A company receipt does not pay the representative's personal obligation. The obligation stores that pair. A project child has no receipt (A-CMP-02). Inactive customers may still pay (A-FIN-22). | M4b |
 | P-64 | **Excess when a price falls below allocations** (confirmed by the M4 preparation revision as A-PRC-20 and A-FIN-19). Customer credit only. Refund due is M6. Until M4d, the reduction is rejected. | M4b rejection; M4d credit |
-| P-65 | **Cancelled child and project finish** (confirmed by the M4 preparation revision as A-CMP-08). The rest of Q-10 stays open. The finish command changes in M4c, not before. | M4c |
+| P-65 | **Cancelled child and project finish** (confirmed by the M4 preparation revision as A-CMP-08). The rest of Q-10 stays open. M4c changes the finish command. | M4c |
 
 ---
 

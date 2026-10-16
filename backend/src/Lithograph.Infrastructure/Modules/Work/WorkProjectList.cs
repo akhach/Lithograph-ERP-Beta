@@ -9,7 +9,7 @@ namespace Lithograph.Infrastructure.Modules.Work;
 
 public sealed partial class WorkAdministration
 {
-    public async Task<ProjectListPageResponse> ListProjectsAsync(
+    public Task<ProjectListPageResponse> ListProjectsAsync(
         Caller actor,
         string? search,
         int page,
@@ -18,6 +18,15 @@ public sealed partial class WorkAdministration
     {
         Require(actor, PermissionCatalog.ViewWork.Code);
         RequirePage(page, pageSize);
+        return ReadCoherently(token => ListProjectsInsideAsync(search, page, pageSize, token), cancellationToken);
+    }
+
+    private async Task<ProjectListPageResponse> ListProjectsInsideAsync(
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
         var pattern = LikePattern(search);
         var rows = ProjectRows();
         if (pattern is not null)
@@ -49,13 +58,13 @@ public sealed partial class WorkAdministration
                 row.FinishedChildCount,
                 row.UnfinishedChildCount,
                 row.CancelledChildCount,
-                DerivedWorkStatus.For(false, row.WorkFinished, row.Cancelled, null, SettlementStates.Unavailable),
-                SettlementStates.Unavailable);
+                DerivedWorkStatus.For(false, row.WorkFinished, row.Cancelled, null, row.Settlement),
+                row.Settlement);
         }).ToArray();
         return new ProjectListPageResponse(items, visible, pageSize, total);
     }
 
-    public async Task<ProjectOrderPageResponse> ListProjectOrdersAsync(
+    public Task<ProjectOrderPageResponse> ListProjectOrdersAsync(
         Caller actor,
         Guid projectId,
         string? search,
@@ -65,6 +74,16 @@ public sealed partial class WorkAdministration
     {
         Require(actor, PermissionCatalog.ViewWork.Code);
         RequirePage(page, pageSize);
+        return ReadCoherently(token => ListProjectOrdersInsideAsync(projectId, search, page, pageSize, token), cancellationToken);
+    }
+
+    private async Task<ProjectOrderPageResponse> ListProjectOrdersInsideAsync(
+        Guid projectId,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
         if (!await db.Projects.AsNoTracking().AnyAsync(project => project.Id == projectId, cancellationToken))
         {
             throw NotFound("project");
@@ -134,7 +153,10 @@ public sealed partial class WorkAdministration
             : new ChildCounts(counts.Finished, counts.Unfinished, counts.Cancelled);
     }
 
-    private IQueryable<ProjectListRow> ProjectRows() =>
+    private IQueryable<ProjectListRow> ProjectRows()
+    {
+        var states = CustomerSettlement.ForReceivables(db);
+        return
         from project in db.Projects.AsNoTracking()
         join company in db.PartnerCompanies.AsNoTracking() on project.CustomerCompanyId equals company.Id into companies
         from company in companies.DefaultIfEmpty()
@@ -154,7 +176,10 @@ public sealed partial class WorkAdministration
             FinishedChildCount = db.WorkOrders.Count(order => order.ProjectId == project.Id && order.CancelledAt == null && order.WorkFinishedAt != null),
             UnfinishedChildCount = db.WorkOrders.Count(order => order.ProjectId == project.Id && order.CancelledAt == null && order.WorkFinishedAt == null),
             CancelledChildCount = db.WorkOrders.Count(order => order.ProjectId == project.Id && order.CancelledAt != null),
+            Settlement = states.Where(state => state.OwnerId == project.Id).Select(state => state.State).FirstOrDefault()
+                ?? SettlementStates.NotPriced,
         };
+    }
 
     private async Task<Dictionary<Guid, AssigneeFace>> ReadAssigneesAsync(Guid[] ownerIds, bool projectAssignments, CancellationToken cancellationToken)
     {
@@ -238,6 +263,8 @@ public sealed partial class WorkAdministration
         public int UnfinishedChildCount { get; set; }
 
         public int CancelledChildCount { get; set; }
+
+        public string Settlement { get; set; } = SettlementStates.NotPriced;
     }
 
     private sealed record AssigneeFace(string Name, string Initials, string Color);

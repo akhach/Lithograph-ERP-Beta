@@ -7,6 +7,7 @@ import { FolderLinks } from './FolderLinks';
 import { GrowingDescription } from './GrowingDescription';
 import { ImagePreview } from './ImagePreview';
 import type { OrderDraft } from './orderDraft';
+import { settlementLabel } from './settlementLabel';
 import { TeamGrid, type TeamPerson } from './TeamGrid';
 import type { UploadedImage } from './workClient';
 
@@ -20,6 +21,7 @@ export function OrderColumns({
   onChange,
   activity,
   projectOrder,
+  settlementState,
   pricing = null,
   calculator,
   costs,
@@ -33,6 +35,7 @@ export function OrderColumns({
   onChange: (draft: OrderDraft) => void;
   activity: ReactNode;
   projectOrder: boolean;
+  settlementState?: string;
   pricing?: ReactNode;
   calculator?: ReactNode;
   costs?: ReactNode;
@@ -84,7 +87,7 @@ export function OrderColumns({
             <Typography sx={{ mt: 0.5, fontSize: tokens.size.body }}>Payments are managed on the project.</Typography>
           </Box>
         ) : (
-          <Reserved title="Customer payments" message="Financial information not available yet" minHeight={140} />
+          <CustomerPayments state={settlementState} unavailable="Financial information not available yet" />
         )}
         {costs ?? <Reserved title="Actual costs" message="Financial information not available yet" minHeight={140} />}
         <Reserved title="Supplier payments" message="Financial information not available yet" minHeight={140} />
@@ -102,6 +105,19 @@ function Column({ label, children }: { label: string; children: ReactNode }) {
       sx={{ overflowY: 'auto', overflowX: 'hidden', minWidth: 0, minHeight: 0, pr: 0.5 }}
     >
       {children}
+    </Box>
+  );
+}
+
+function CustomerPayments({ state, unavailable }: { state?: string; unavailable: string }) {
+  const label = state && state !== 'unavailable' ? settlementLabel(state) : null;
+  if (!label) {
+    return <Reserved title="Customer payments" message={unavailable} minHeight={140} />;
+  }
+  return (
+    <Box component="section" aria-label="Customer payments" sx={{ mb: 1, p: 1, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+      <Typography component="h2" sx={{ fontSize: tokens.size.body, fontWeight: 700, m: 0 }}>Customer payments</Typography>
+      <Typography sx={{ mt: 0.5, fontSize: tokens.size.body }}>{label}</Typography>
     </Box>
   );
 }

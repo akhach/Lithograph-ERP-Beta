@@ -1,10 +1,58 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 17 October 2026 (M4b customer-receipt allocations). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`.
+Last updated: 17 October 2026 (M4c per-record customer settlement). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`. The settlement-review handoff is `docs/reviews/m4c-settlement-review-handoff.md`.
 
 ## Current slice
 
-**M4b — customer-receipt allocations and the safeguards required when money is allocated. Not production-ready.** This does not complete M4. Settlement stays unavailable. Payments do not activate Completed. Dashboard settlement queries were not changed. The cancelled-child finish rule was not changed. Customer-credit price reductions, refunds, supplier payments, fees, and employee settlements are not implemented. The next checkpoint is M4c. It was not started.
+**M4c — per-record customer settlement and payment-aware work presentation. Not production-ready.** This does not complete M4. M4d was not started. Customer credit, refunds, supplier payments, fees, employee settlements, and currency conversion are not implemented. The next step is the Opus review of this settlement chain.
+
+Settlement is derived per order and per project from that record's customer receivable and its allocation deltas. There is no stored settlement column and no new migration. No agreed price is `not_priced`, including when an unapplied receipt exists. A remainder above zero is `outstanding`, including while cancellation treatment is pending. Remaining zero with cancellation treatment `none` is `settled`. A project child is `not_applicable` and has no receipt control. `unavailable` remains the cannot-answer constant, and it is also returned when a cancellation-pending receivable has remaining zero. That case is not defined as settled. The receivable is not zeroed. The rest of Q-10 stays open.
+
+Completed stays derived. Unfinished work keeps its work state when the receivable is settled. Finished standalone work that is not settled is Awaiting payment. Finished and settled standalone work is Completed. A settled project leaves Awaiting payment until an explicit finish, including when a child is unfinished. It stays on the project list and on its details. The status dashboard still has no production column for projects. That is the existing rule.
+
+`FinishProjectAsync` finishes a project when every non-cancelled child is finished. A cancelled child does not change the project agreed price or receivable. An unfinished non-cancelled child still blocks finish. A receipt correction and an allocation release leave the finished mark. The outstanding confirmation stays only on the receipt correction that would make finished work outstanding.
+
+The receipt and allocation commands are the M4b commands. Nothing allocates an unapplied receipt automatically. A price below the allocated sum is still rejected.
+
+Order details, project details, both lists, partner history, and dashboard classification read that per-owner expression in PostgreSQL before pagination. `ISettlementStateReader` is not used as the list or detail answer. `DashboardMove.Listed` still passes `unavailable`. It does not decide which cards are listed. Detail and list reads use one repeatable-read snapshot for the price, the receivable, and the settlement state.
+
+The Customer payments section shows the settlement label and no amount. `unavailable` keeps “Financial information not available yet” on a standalone order and “Shared customer payments not available yet” on a project. A project child keeps “Payments are managed on the project.” Supplier payments stay reserved. The order and project receipt form is the M4b form. A successful record or recovery reloads the order or project.
+
+Work viewers see the settlement label and the derived status. Customer amounts require `finance.view_customer_money`. Account names and balances require `finance.view_accounts`. Recording and allocation keep their own permissions. An account-only receipt reader still sees the account and the amount, with the customer and the allocated amount omitted, and the effect stays Unapplied. That projection is unchanged from M4b.
+
+The M4b deferred trigger still locks the receipt row and then the obligation row. Two inserts that commit without that prior lock can deadlock. PostgreSQL aborts one, so both rows do not commit. A transaction that locks the receipt and then the obligation before inserting is serialized, and the second commit raises the overflow. The application commands still take their advisory locks first. The near-ceiling fixture was not run.
+
+### Checks
+
+- `dotnet test backend\tests\Lithograph.UnitTests\Lithograph.UnitTests.csproj --nologo` — exit 0. 319 passed, 0 failed, about 1 second. This includes architecture and lock order.
+- `dotnet test backend\tests\Lithograph.IntegrationTests\Lithograph.IntegrationTests.csproj --nologo --filter "FullyQualifiedName~WorkTests|FullyQualifiedName~Receipt|FullyQualifiedName~AccountTests|FullyQualifiedName~TransferTests|FullyQualifiedName~TransferCorrectionTests"` — exit 0. 79 passed, 0 failed, 1 minute 7 seconds. This includes the 150,000 AMD completion, unapplied and unfinished work, project receipts kept off children, cancelled-child finish, pending cancellation, later-page classification, permission omission, competing allocation transactions, price-reduction rejection, and the existing receipt, account, and transfer checks.
+- Frontend, after the final payments-label and receipt-refresh change: `npm run lint` (`eslint . --max-warnings 0`) exit 0. `npx tsc -b --pretty false` exit 0. `npx vitest run` at the committed default timeout exit 0: 36 files, 238 tests passed, 32 seconds. `npm run build` exit 0. The chunk is `dist/assets/index-DyykSBlC.js`, 1,059.65 kB, gzip 296.85 kB. The existing chunk-size warning remains. An earlier full run in this slice, before the final change, failed two tests at about 5 seconds: Calculator designer “asks before replacing a dirty draft with the published version” and Cash & Bank “does not carry a correction draft onto the next transfer.” Order details “does not approve after a failed or conflicting save until the order is loaded again” passed in that run. An isolated rerun of those three files at the same 5-second timeout passed. No leaked timer or unfinished request was found. The committed timeout was not raised.
+
+### Isolated browser session
+
+`http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only). External Google Chrome used a new temporary profile. The debugger was bound to 127.0.0.1. This was not the embedded browser. Screenshots are in `frontend/evidence/m4c/`. DOM measurements are in `measurements.json` and `column-measurements.json`.
+
+Emulated PNGs are 1366×768 and 1920×1080, confirmed from each PNG header.
+
+The director priced Catalog poster at 150,000 AMD. Before any receipt the page showed Payment outstanding, one receipt panel, and neither Awaiting payment nor Completed. A dirty allocation of 10, then the Orders link, asked “Leave this order? Unsaved changes stay in this browser until you save or discard them.” Stay kept 10.
+
+The first receipt, 30,000 AMD cash allocated 30,000, had its response dropped after the server could commit. The page said the receipt may still be saving and offered “Check whether the receipt was recorded.” The check restored “Recorded 30,000 AMD. Allocated 30,000 AMD. Unapplied 0 AMD.” The later receipt list contained one 30,000 row, not two. The 50,000 bank receipt and the final 70,000 cash receipt were then recorded from the same panel. After the 50,000 the page was still Payment outstanding and not Completed. Finish work then showed Awaiting payment and Payment outstanding. The final 70,000 showed “Recorded 70,000 AMD. Allocated 70,000 AMD. Unapplied 0 AMD.”, Completed, and Settled. The receipt list was four rows: 30,000, 50,000, 70,000, and the project receipt of 40,000. Each allocated amount matched its receipt amount.
+
+The script's intermediate status probe returned the previous “Recorded …” sentence because that sentence was already on the page. The receipt list and the status after the final receipt are the measurements for those amounts.
+
+Spring catalog was priced at 40,000 AMD and showed Payment outstanding and one receipt panel. Recording 40,000 left Settled, not Completed, because the project was not finished. Its child Cover showed “Payments are managed on the project.”, no receipt panel, no 40,000, and no Settled label.
+
+A work-only user opened the completed order. The page showed Completed and Settled. It did not show 150,000, 70,000, Desk cash, Agreed price, or a receipt panel.
+
+At 1366×768 the financial column overflowed: `scrollHeight` 1728, `clientHeight` 621. Scrolling that column until Record receipt sat at the top of the column placed the button inside the column (`top` 147, column from 139 to 760) and inside the viewport. Scrolling the column to its maximum, measured earlier, moved that button above the viewport because more content sits below it. The 1366 screenshot `order-receipt-reachable-1366.png` shows Record receipt, Customer payments “Settled”, and the Completed chip. At 1920×1080 the same section read “Customer payments / Settled”. The project section read the same, with the receipt panel still present and the project not Completed.
+
+The browser did not open the dashboard, partner history, or a receipt correction. Those paths are in the integration tests. A real Tab key was not sent.
+
+The temporary Chrome window, Vite on port 5174, and the Testing API on port 5181 were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed, 207 ms. `lithograph_beta_test` is setup-required with zero users. The development database was not reset. `D:\Lithograph ERP` was not changed. The development frontend on port 5173 was left running and returned 200. The Development API was restarted on `http://localhost:5180` after a Release build, hosting environment Development. Access catalog synchronized. `/health/live` 200 and `/health/ready` 200.
+
+## M4b — customer-receipt allocations
+
+**M4b — customer-receipt allocations and the safeguards required when money is allocated. Not production-ready.** Superseded as the current slice by M4c above. At the end of M4b the parameterless reader still returned `unavailable`, so derived status did not become Awaiting payment or Completed from a payment. M4c changes that derivation. Customer-credit price reductions, refunds, supplier payments, fees, and employee settlements were not implemented.
 
 A company-linked contact who is a client can be a personal customer. Representing a company does not make that contact a personal customer. A company receipt does not pay the representative’s personal obligation. An inactive eligible customer may still pay. M4a’s report said a company contact cannot be the customer. That restriction was in the code, not only in the wording. M4b removes it. Matching uses the company or contact stored on the receivable. Allocation does not read Work tables to decide the customer.
 
@@ -14,7 +62,7 @@ Allocation applies effective receipt money to an eligible receivable of the same
 
 Until customer credit exists, every agreed-price path rejects a price below the amount already allocated to that work. The rejected command leaves the price version, the receivable, the allocations, and the idempotency row unchanged. The database trigger is the backstop. Customer credit is not implemented.
 
-An allocated receipt is corrected in the same command as its allocations. A void releases them. A same-customer replacement moves them only when the new amount covers them, or when the request names the kept amounts. A customer change releases the original customer’s allocations and does not copy them. If a correction would leave finished work outstanding, the command asks for confirmation before it writes. That confirmation does not mark the work unpaid, does not clear the finished mark, and does not make derived status Awaiting payment or Completed.
+An allocated receipt is corrected in the same command as its allocations. A void releases them. A same-customer replacement moves them only when the new amount covers them, or when the request names the kept amounts. A customer change releases the original customer’s allocations and does not copy them. If a correction would leave finished work outstanding, the command asks for confirmation before it writes. That confirmation does not mark the work unpaid and does not clear the finished mark. At the end of M4b it also did not change derived status, because settlement was still unavailable. M4c derives Awaiting payment when that finished work is outstanding again.
 
 Migration `20261016205818_AddCustomerReceiptAllocations` was reviewed and applied to `lithograph_beta_dev` only. It backfills the customer on existing receivables from the work owner and fails if that data is inconsistent. It seeds nothing. Development users and business records were not reset. `D:\Lithograph ERP` was not changed. The guarded test database receives the migration through the test host and is reset after the browser session.
 

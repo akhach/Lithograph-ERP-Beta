@@ -1,6 +1,6 @@
 # Customer receipts, allocations, and settlement
 
-Status: **design revised after review `9357e2d`**. The approved behavior is `modules/finance.md` §17. M4a and M4b are implemented. Settlement activation and customer credit are not. Sections 3–9 and 12–13 below are the proposal that was reviewed. Where they conflict with §17, §17 wins. Dispositions are §15.
+Status: **design revised after review `9357e2d`**. The approved behavior is `modules/finance.md` §17. M4a, M4b, and M4c are implemented. Customer credit is not. The M4c handoff is `m4c-settlement-review-handoff.md`. Sections 3–9 and 12–13 below are the proposal that was reviewed. Where they conflict with §17, §17 wins. Dispositions are §15.
 
 Review history: this packet was written at `e9bf934` and reviewed at `9357e2d`. Q-33, the finish part of Q-10, and P-31 are now decided. The rest of Q-10 stays open.
 
@@ -178,7 +178,7 @@ The review at `9357e2d` is unchanged. These dispositions point at the revised de
 |---|---|
 | H1 Effective history ignores non-transfer movements | Addressed in design. M4a widens every balance consumer and throws on an unknown purpose (§17.2). |
 | H2 No code rejects a price below allocations | Implemented in M4b. Manual order approval, calculation-sourced approval, project approval, and the adjustment trigger reject a total below the allocated sum. Customer credit is not implemented (§17.6). |
-| H3 Parameterless settlement reader | Addressed in design. M4c joins a per-owner SQL expression at the listed Work queries. It is not a class swap (§17.7). |
+| H3 Parameterless settlement reader | Implemented in M4c. The listed Work queries join a per-owner SQL expression. The parameterless reader remains the cannot-answer constant (§17.7). |
 | H4 Refund due can double the excess | Addressed by decision. M4 creates customer credit only. Refund due is M6 and is not written here (A-PRC-20). |
 | H5 Deferred sums allow write skew | Implemented in M4b. The deferred allocation trigger locks the receipt row and the obligation row before summing (§17.4). |
 | M1 Customer not stored on the obligation | Implemented in M4b. The obligation stores the company or personal-contact pair. Migration `20261016205818_AddCustomerReceiptAllocations` backfills it and fails on inconsistent rows (§17.3). |
@@ -187,7 +187,7 @@ The review at `9357e2d` is unchanged. These dispositions point at the revised de
 | M4 Permission contradiction and history leak | Addressed in design. Recording needs both views. Account history shows "Customer receipt" only (A-FIN-20, A-FIN-21). |
 | M5 Receipt lock after the obligation | Addressed in design. Receipt sits between Account and Obligation. M4d locks receipts before the obligation and retries if the set grew (§17.4). |
 | M6 Allocation to a pending cancellation | Implemented in M4b. A new allocation to a cancellation-pending receivable is rejected. The receipt may stay unapplied (A-FIN-22). |
-| M7 Settled project with a cancelled child | Addressed in design. M4c applies A-CMP-08. Until then the finish command stays as it is. A settled unfinished project leaves Awaiting payment under A-ORD-16 and remains on the project list. |
+| M7 Settled project with a cancelled child | Implemented in M4c. Explicit finish is allowed when every non-cancelled child is finished (A-CMP-08). A settled unfinished project leaves Awaiting payment under A-ORD-16 and remains on the project list. |
 | L1 Ten-movement ceiling arithmetic | Addressed. The gap is 9,999 after 10,000 maximum transfers. The fixture is specified and was not run (§17.8). |
-| L2 Correction can un-complete work | Implemented in M4b. The correction asks for confirmation before finished work would stay outstanding. The finished mark stays. Production is not reopened. Settlement stays unavailable, so derived status does not become Awaiting payment until M4c (A-FIN-23). |
+| L2 Correction can un-complete work | Implemented in M4b and visible in M4c. The correction asks for confirmation before finished work would become outstanding. The finished mark stays. Production is not reopened. Derived status becomes Awaiting payment (A-FIN-23). An allocation release does not use that confirmation. |
 | Dirty-draft navigation | Fixed in `CashBankTransfers.tsx`. Stay keeps the draft. Leave performs the transition. An unresolved save disables the transition. Separate from the financial design. |

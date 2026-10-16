@@ -1,0 +1,161 @@
+{
+  "steps": [
+    {
+      "heading": "Create the director account"
+    }
+  ],
+  "setup": {
+    "orderId": "01a146e3-ac2a-7fd1-b8d8-018ec0670da0",
+    "projectId": "01a146e3-ae0b-787c-8405-b4592fad4581",
+    "childId": "01a146e3-ae76-7e9f-8f84-559ad8b1fca1",
+    "orderSettlement": "outstanding",
+    "orderDerived": "needs_clarification",
+    "projectSettlement": "outstanding"
+  },
+  "beforeReceipt": {
+    "outstanding": true,
+    "paidWord": false,
+    "panels": 1,
+    "awaiting": false,
+    "completed": false
+  },
+  "dirty": {
+    "dialog": true,
+    "amount": "10"
+  },
+  "dirtyAfterStay": {
+    "dialog": false,
+    "amount": "10"
+  },
+  "cash": {
+    "recorded": "",
+    "page": "Skip to content\nLithograph\nOrders\nProjects\nBusiness partners\nPurchasing\nCash & Bank\nReports\nSettings\nComponent gallery\nDI\nOrders\nNorth Press\n\nNo contact person\n\nChoose contact\n\nStandalone\n\nORD-2026-000001\n\nSave\nFinish work\nCancel order\nOrder type\nBrochure\nWork status\nNeeds clarification\nPricing\nIn production\nOn hold\n\nPayment outstanding\n\nQuantity\nDeadline date\nDeadline time\nOwner\n+\nParticipants\n+\nAssignee\n+\nObservers\n+\nImages\n\nNo images yet. Paste an image here.\n\nPrevious\n\n0 images\n\nNext\nAdd\nFolder links\n\nNo folder links.\n\nAdd\nDescription\nChecklist\n\n0 of 0\n\nAdd item\n\nNo checklist items.\n\nActivity\n\n17 Oct 2026, 02:44 · director\n\nCreated ORD-2026-000001.\n\n17 Oct 2026, 02:44 · director\n\nApproved the agreed price.\n\nAgreed price\n\n150,000 AMD\n\nIncludes tax\n\nVersion history\n\nVersion 1: 150,000 AMD · Includes tax\n\nAgreed amount *\nAgreed amount *\n\nAMD\n\nTax treatment *\nChoose tax treatment\nTax treatment *\nReason *\nReason *\n\nRequired for a price change.\n\nApprove price\nRecord receipt for this work\n\nThis records money already received from North Press and allocates it to this obligation. It does not mark the work paid or completed.\n\nAccount\n​\nAccount\nReceipt amount\nReceipt amount\n\nEnter a whole AMD amount from 1 through 999,999,999,999. Fractions are not rounded.\n\nAllocation amount\nAllocation amount\n\nWhole AMD amount of this receipt to apply to this obligation.\n\nBusiness date\nBusiness date\n\nEnter the date the money was received. It is not filled in for you.\n\nNote\nNote\n\nOptional. Up to 500 characters.\n\nThe money was received into this account on this date.\n\nRecorded 30,000 AMD. Allocated 30,000 AMD. Unapplied 0 AMD.\n\nRecord receipt\nCancel\nCalculations\n\nThe published calculator was not found.\n\nDraft\n\nNot saved\n\nSave calculation\nSaved\n\nNo saved calculation yet.\n\nCustomer payments\n\nFinancial information not available yet\n\nEstimated cost\n\nNo saved calculation. An estimate is not zero.\n\nActual costs\n\nThese amounts are allocations. Paying a purchase does not change them, and a purchase total is not copied onto the job.\n\nAllocated cost: 0 AMD.\n\nAdd purchase\nSupplier payments\n\nFinancial information not available yet",
+    "dropped": {
+      "dropped": true,
+      "url": "http://127.0.0.1:5174/api/finance/receipts/with-allocations"
+    }
+  },
+  "recoveryPrompt": {
+    "uncertain": true,
+    "check": true
+  },
+  "cashRecovered": "Recorded 30,000 AMD. Allocated 30,000 AMD. Unapplied 0 AMD.",
+  "bank": {
+    "recorded": "Recorded 30,000 AMD. Allocated 30,000 AMD. Unapplied 0 AMD.",
+    "page": "Skip to content\nLithograph\nOrders\nProjects\nBusiness partners\nPurchasing\nCash & Bank\nReports\nSettings\nComponent gallery\nDI\nOrders\nNorth Press\n\nNo contact person\n\nChoose contact\n\nStandalone\n\nORD-2026-000001\n\nSave\nFinish work\nCancel order\nOrder type\nBrochure\nWork status\nNeeds clarification\nPricing\nIn production\nOn hold\n\nPayment outstanding\n\nQuantity\nDeadline date\nDeadline time\nOwner\n+\nParticipants\n+\nAssignee\n+\nObservers\n+\nImages\n\nNo images yet. Paste an image here.\n\nPrevious\n\n0 images\n\nNext\nAdd\nFolder links\n\nNo folder links.\n\nAdd\nDescription\nChecklist\n\n0 of 0\n\nAdd item\n\nNo checklist items.\n\nActivity\n\n17 Oct 2026, 02:44 · director\n\nCreated ORD-2026-000001.\n\n17 Oct 2026, 02:44 · director\n\nApproved the agreed price.\n\nAgreed price\n\n150,000 AMD\n\nIncludes tax\n\nVersion history\n\nVersion 1: 150,000 AMD · Includes tax\n\nAgreed amount *\nAgreed amount *\n\nAMD\n\nTax treatment *\nChoose tax treatment\nTax treatment *\nReason *\nReason *\n\nRequired for a price change.\n\nApprove price\nRecord receipt for this work\n\nThis records money already received from North Press and allocates it to this obligation. It does not mark the work paid or completed.\n\nAccount\n​\nAccount\nReceipt amount\nReceipt amount\n\nEnter a whole AMD amount from 1 through 999,999,999,999. Fractions are not rounded.\n\nAllocation amount\nAllocation amount\n\nWhole AMD amount of this receipt to apply to this obligation.\n\nBusiness date\nBusiness date\n\nEnter the date the money was received. It is not filled in for you.\n\nNote\nNote\n\nOptional. Up to 500 characters.\n\nThe money was received into this account on this date.\n\nRecorded 50,000 AMD. Allocated 50,000 AMD. Unapplied 0 AMD.\n\nRecord receipt\nCancel\nCalculations\n\nThe published calculator was not found.\n\nDraft\n\nNot saved\n\nSave calculation\nSaved\n\nNo saved calculation yet.\n\nCustomer payments\n\nFinancial information not available yet\n\nEstimated cost\n\nNo saved calculation. An estimate is not zero.\n\nActual costs\n\nThese amounts are allocations. Paying a purchase does not change them, and a purchase total is not copied onto the job.\n\nAllocated cost: 0 AMD.\n\nAdd purchase\nSupplier payments\n\nFinancial information not available yet",
+    "dropped": null
+  },
+  "afterPartial": {
+    "outstanding": true,
+    "awaiting": false,
+    "completed": false,
+    "settled": false
+  },
+  "afterFinish": {
+    "awaiting": true,
+    "outstanding": true,
+    "completed": false,
+    "settled": false
+  },
+  "finalReceipt": {
+    "recorded": "Recorded 50,000 AMD. Allocated 50,000 AMD. Unapplied 0 AMD.",
+    "page": "Skip to content\nLithograph\nOrders\nProjects\nBusiness partners\nPurchasing\nCash & Bank\nReports\nSettings\nComponent gallery\nDI\nOrders\nNorth Press\n\nCatalog poster\n\nStandalone\n\nORD-2026-000001\n\nReopen work\nCancel order\n\nBrochure\n\nCompleted\n\nSettled\n\nQuantity 1\n\nNo deadline\n\nNot urgent\nOwner\nParticipants\nAssignee\nObservers\nImages\n\nNo images yet.\n\nPrevious\n\n0 images\n\nNext\nFolder links\n\nNo folder links.\n\nDescription\nChecklist\n\n0 of 0\n\nNo checklist items.\n\nActivity\n\n17 Oct 2026, 02:44 · director\n\nCreated ORD-2026-000001.\n\n17 Oct 2026, 02:44 · director\n\nApproved the agreed price.\n\n17 Oct 2026, 02:45 · director\n\nFinished the work.\n\nAgreed price\n\n150,000 AMD\n\nIncludes tax\n\nVersion history\n\nVersion 1: 150,000 AMD · Includes tax\n\nAgreed amount *\nAgreed amount *\n\nAMD\n\nTax treatment *\nChoose tax treatment\nTax treatment *\nReason *\nReason *\n\nRequired for a price change.\n\nApprove price\nRecord receipt for this work\n\nThis records money already received from North Press and allocates it to this obligation. It does not mark the work paid or completed.\n\nAccount\n​\nAccount\nReceipt amount\nReceipt amount\n\nEnter a whole AMD amount from 1 through 999,999,999,999. Fractions are not rounded.\n\nAllocation amount\nAllocation amount\n\nWhole AMD amount of this receipt to apply to this obligation.\n\nBusiness date\nBusiness date\n\nEnter the date the money was received. It is not filled in for you.\n\nNote\nNote\n\nOptional. Up to 500 characters.\n\nThe money was received into this account on this date.\n\nRecorded 70,000 AMD. Allocated 70,000 AMD. Unapplied 0 AMD.\n\nRecord receipt\nCancel\nCalculations\n\nThe published calculator was not found.\n\nDraft\n\nNot saved\n\nSave calculation\nSaved\n\nNo saved calculation yet.\n\nCustomer payments\n\nFinancial information not available yet\n\nEstimated cost\n\nNo saved calculation. An estimate is not zero.\n\nActual costs\n\nThese amounts are allocations. Paying a purchase does not change them, and a purchase total is not copied onto the job.\n\nAllocated cost: 0 AMD.\n\nAdd purchase\nSupplier payments\n\nFinancial information not available yet",
+    "dropped": null
+  },
+  "afterFinal": {
+    "completed": true,
+    "settled": true,
+    "outstanding": false,
+    "awaiting": false,
+    "recorded": "Recorded 70,000 AMD. Allocated 70,000 AMD. Unapplied 0 AMD."
+  },
+  "shot1366": {
+    "name": "order-completed-1366",
+    "bytes": 62481,
+    "width": 1366,
+    "height": 768
+  },
+  "column1366": {
+    "scrollHeight": 1833,
+    "clientHeight": 621,
+    "scrollTop": 1212,
+    "overflows": true,
+    "buttonBeforeTop": 1171.4375,
+    "buttonAfterTop": -37.5625,
+    "buttonAfterBottom": -1.0625,
+    "viewport": 768,
+    "reachableAfterScroll": false
+  },
+  "shot1920": {
+    "name": "order-completed-1920",
+    "bytes": 79732,
+    "width": 1920,
+    "height": 1080
+  },
+  "projectBefore": {
+    "panels": 1,
+    "outstanding": true,
+    "settled": false
+  },
+  "projectReceipt": {
+    "recorded": "Recorded 40,000 AMD. Allocated 40,000 AMD. Unapplied 0 AMD.",
+    "page": "Skip to content\nLithograph\nOrders\nProjects\nBusiness partners\nPurchasing\nCash & Bank\nReports\nSettings\nComponent gallery\nDI\nProjects\nNorth Press\n\nPRJ-2026-000001\n\nSave\nFinish work\nCancel project\n\nNo contact person\n\nChoose contact\n\nSettled\n\nDeadline date\nDeadline time\n\nCannot finish: this project has unfinished orders.\n\nDetails\nOwner\n+\nParticipants\n+\nAssignee\n+\nObservers\n+\nImages\n\nNo images yet. Paste an image here.\n\nPrevious\n\n0 images\n\nNext\nAdd\nFolder links\n\nNo folder links.\n\nAdd\nDescription\nWork progress\n\n1 unfinished, 0 finished, 0 cancelled\n\n0 of 1 non-cancelled orders finished (0%). Cancelled orders are not in this percentage.\n\nWork progress is not payment or full completion.\n\nGallery\nList\nNew order\n\nNo image yet\n\nCover\nNeeds clarification\n\nNo assignee\n\nORD-2026-000002\n\nAgreed price\n\n40,000 AMD\n\nIncludes tax\n\nVersion history\n\nVersion 1: 40,000 AMD · Includes tax\n\nAgreed amount *\nAgreed amount *\n\nAMD\n\nTax treatment *\nChoose tax treatment\nTax treatment *\nReason *\nReason *\n\nRequired for a price change.\n\nApprove price\nRecord receipt for this work\n\nThis records money already received from North Press and allocates it to this obligation. It does not mark the work paid or completed.\n\nAccount\n​\nAccount\nReceipt amount\nReceipt amount\n\nEnter a whole AMD amount from 1 through 999,999,999,999. Fractions are not rounded.\n\nAllocation amount\nAllocation amount\n\nWhole AMD amount of this receipt to apply to this obligation.\n\nBusiness date\nBusiness date\n\nEnter the date the money was received. It is not filled in for you.\n\nNote\nNote\n\nOptional. Up to 500 characters.\n\nThe money was received into this account on this date.\n\nRecorded 40,000 AMD. Allocated 40,000 AMD. Unapplied 0 AMD.\n\nRecord receipt\nCancel\nCustomer payments\n\nShared customer payments not available yet\n\nEstimated cost\n\nA project estimate is not taken from its child orders. No project estimated-cost output is designated. This is not zero.\n\nActual costs\n\nThese amounts are allocations. Paying a purchase does not change them, and a purchase total is not copied onto the job.\n\nDirect costs: 0 AMD.\n\nChild-order costs: 0 AMD.\n\nActual cost: 0 AMD.\n\nAdd purchase\nSupplier payments\n\nProject costs not available yet",
+    "dropped": null
+  },
+  "projectAfter": {
+    "settled": true,
+    "completed": false,
+    "open": true
+  },
+  "projectShot": {
+    "name": "project-settled-1920",
+    "bytes": 94279,
+    "width": 1920,
+    "height": 1080
+  },
+  "child": {
+    "managedOnProject": true,
+    "panels": 0,
+    "has40000": false,
+    "settled": false,
+    "paymentOutstanding": false
+  },
+  "childShot": {
+    "name": "child-no-payment-1920",
+    "bytes": 73404,
+    "width": 1920,
+    "height": 1080
+  },
+  "receipts": {
+    "total": 4,
+    "amounts": [
+      "40000",
+      "70000",
+      "50000",
+      "30000"
+    ],
+    "allocated": [
+      "40000",
+      "70000",
+      "50000",
+      "30000"
+    ],
+    "logout": 204
+  },
+  "loggedOut": "Sign in",
+  "viewer": {
+    "completed": true,
+    "settled": true,
+    "amount150": false,
+    "amount70000": false,
+    "hiddenDrawer": false,
+    "receiptPanel": 0,
+    "agreed": false
+  },
+  "viewerShot": {
+    "name": "viewer-no-amounts-1920",
+    "bytes": 59739,
+    "width": 1920,
+    "height": 1080
+  }
+}

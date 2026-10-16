@@ -1,8 +1,10 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.29 — 17 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.30 — 17 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
 
-Revision 2.29: M4b stores the customer on the receivable, appends allocation history, and rejects a price below the allocated sum. Allocation does not move account money. The settlement reader still returns unavailable. Customer credit is not implemented.
+Revision 2.30: M4c derives settlement per owner from the receivable and its allocations. The parameterless reader remains the cannot-answer constant. A cancellation-pending receivable with a zero remainder is not defined as settled and stays `unavailable`. Customer credit is not implemented.
+
+Revision 2.29: M4b stores the customer on the receivable, appends allocation history, and rejects a price below the allocated sum. Allocation does not move account money. At that revision the settlement reader still returned unavailable. Customer credit is not implemented.
 
 Revision 2.28: M4a records an unallocated customer receipt and corrects that receipt. The settlement reader still returns unavailable. Allocations and the price-reduction guard were not implemented at that revision.
 
@@ -495,7 +497,7 @@ M1a and immediate transfers are `modules/finance.md`. They use the same runner, 
 
 | State | Meaning | When |
 |---|---|---|
-| `unavailable` | Payment tracking is not available | Before payment recording is enabled (slice M4) — including after S1 creates receivables (P-12) — or if Finance cannot answer. **Never treated as settled** (A-SET-01) |
+| `unavailable` | Payment tracking is not available | Before payment recording is enabled, or when Finance cannot answer. After M4c the cannot-answer case includes a cancellation-pending receivable whose remaining is zero. **Never treated as settled** (A-SET-01) |
 | `not_applicable` | This record has no customer payments by design | Project child orders (A-CMP-02) |
 | `not_priced` | No agreed price yet, so no receivable | Standalone order or project before its first agreed price |
 | `outstanding` | Receivable remaining > 0, or a refund due / excess treatment is still open | Normal unpaid case |
@@ -516,7 +518,7 @@ M1a and immediate transfers are `modules/finance.md`. They use the same runner, 
 | Record | Completed when |
 |---|---|
 | Standalone order | work finished **and** state = `settled` (A-CMP-01) |
-| Project | all non-cancelled child orders finished (cancelled-child rule Q-10) **and** state = `settled` (A-CMP-03) |
+| Project | explicit finish when every non-cancelled child is finished (A-CMP-08) **and** state = `settled` (A-CMP-03). Charges and refunds stay Q-10 |
 | Project child order | work finished |
 
 A-ORD-17: `unavailable`, `not_priced` and `outstanding` never produce Completed and never show Paid.

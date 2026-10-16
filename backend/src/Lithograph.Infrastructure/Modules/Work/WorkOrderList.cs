@@ -9,9 +9,14 @@ namespace Lithograph.Infrastructure.Modules.Work;
 
 public sealed partial class WorkAdministration
 {
-    public async Task<OrderListPageResponse> ListOrdersAsync(Caller actor, OrderListQuery query, CancellationToken cancellationToken = default)
+    public Task<OrderListPageResponse> ListOrdersAsync(Caller actor, OrderListQuery query, CancellationToken cancellationToken = default)
     {
         Require(actor, PermissionCatalog.ViewWork.Code);
+        return ReadCoherently(token => ListOrdersInsideAsync(actor, query, token), cancellationToken);
+    }
+
+    private async Task<OrderListPageResponse> ListOrdersInsideAsync(Caller actor, OrderListQuery query, CancellationToken cancellationToken)
+    {
         var includePrice = FieldProjection.CanSee(actor.Permissions, PermissionCatalog.ViewSellingPrice.SensitivityClass!);
         if (query.Page < 1)
         {
@@ -77,10 +82,7 @@ public sealed partial class WorkAdministration
         var dashboardClock = await DashboardClockAsync(cancellationToken);
         var now = dashboardClock.Now;
         var window = OrderGrouping.Window(now, dashboardClock.TimeZone);
-        var standalone = settlement.ForStandaloneOrder();
-        var child = settlement.ForProjectChild();
-        var projectSettlement = settlement.ForProject();
-        var orders = ClassifyOrders(FilteredOrders(query, assigneeId), groupBy, window, standalone);
+        var orders = ClassifyOrders(FilteredOrders(query, assigneeId), groupBy, window);
         var orderCounts = await orders
             .GroupBy(row => row.Column)
             .Select(group => new ColumnCount(group.Key, group.Count()))
@@ -88,9 +90,10 @@ public sealed partial class WorkAdministration
 
         IQueryable<DashboardRow>? projects = null;
         var projectTotal = 0;
-        if (groupBy == OrderGrouping.ByStatus && OrderGrouping.IncludeProject(false, projectSettlement))
+        if (groupBy == OrderGrouping.ByStatus)
         {
-            projects = ClassifyProjects(FilteredProjects(query, assigneeId));
+            projects = ClassifyProjects(FilteredProjects(query, assigneeId))
+                .Where(row => row.Settlement != SettlementStates.Settled);
             projectTotal = await projects.CountAsync(cancellationToken);
         }
 
@@ -123,7 +126,7 @@ public sealed partial class WorkAdministration
             }
 
             var rows = await Sorted(source, column).Skip(skip).Take(query.PageSize).ToListAsync(cancellationToken);
-            var items = rows.Select(row => ToItem(row, SettlementFor(row, standalone, child, projectSettlement), now, includePrice)).ToArray();
+            var items = rows.Select(row => ToItem(row, row.Settlement, now, includePrice)).ToArray();
             groups[index] = new OrderListGroupResponse(column, total, items);
         }
 
@@ -132,15 +135,13 @@ public sealed partial class WorkAdministration
 
     private async Task<OrderListPageResponse> ReadFlatPageAsync(OrderListQuery query, Guid? assigneeId, bool includePrice, CancellationToken cancellationToken)
     {
-        var standaloneSettlement = settlement.ForStandaloneOrder();
-        var childSettlement = settlement.ForProjectChild();
         var flatClock = await DashboardClockAsync(cancellationToken);
         var now = flatClock.Now;
         var ordered = FilteredOrders(query, assigneeId).OrderByDescending(row => row.CreatedAt).ThenByDescending(row => row.Id);
         var total = await ordered.CountAsync(cancellationToken);
         var page = VisiblePage(query.Page, total, query.PageSize);
         var pageRows = await ordered.Skip((page - 1) * query.PageSize).Take(query.PageSize).ToListAsync(cancellationToken);
-        var items = pageRows.Select(row => ToItem(row, SettlementOf(row, standaloneSettlement, childSettlement), now, includePrice)).ToArray();
+        var items = pageRows.Select(row => ToItem(row, row.Settlement, now, includePrice)).ToArray();
         return new OrderListPageResponse(items, page, query.PageSize, total, OrderListAssignment.Ready, null, null, flatClock.Now, flatClock.TimeZone, flatClock.DefaultDeadlineTime);
     }
 
@@ -153,14 +154,12 @@ public sealed partial class WorkAdministration
     private static IQueryable<DashboardRow> ClassifyOrders(
         IQueryable<DashboardRow> rows,
         string groupBy,
-        DeadlineWindow window,
-        string standalone)
+        DeadlineWindow window)
     {
         var now = window.Now;
         var tomorrowStart = window.TomorrowStart;
         var laterStart = window.DayAfterNextSevenStart;
         var byStatus = groupBy == OrderGrouping.ByStatus;
-        var paymentPending = standalone != SettlementStates.Settled && standalone != SettlementStates.NotApplicable;
         return rows.Select(row => new DashboardRow
         {
             Id = row.Id,
@@ -183,7 +182,11 @@ public sealed partial class WorkAdministration
             PreviewFileId = row.PreviewFileId,
             Version = row.Version,
             AgreedAmount = row.AgreedAmount,
-            Column = row.WorkFinishedAt != null && !row.ProjectChild && paymentPending
+            Settlement = row.Settlement,
+            Column = row.WorkFinishedAt != null
+                && !row.ProjectChild
+                && row.Settlement != SettlementStates.Settled
+                && row.Settlement != SettlementStates.NotApplicable
                 ? byStatus ? DerivedWorkStatus.AwaitingPayment : OrderGrouping.NoDeadline
                 : byStatus
                     ? row.WorkState ?? string.Empty
@@ -224,6 +227,7 @@ public sealed partial class WorkAdministration
             PreviewFileId = null,
             Version = row.Version,
             AgreedAmount = row.AgreedAmount,
+            Settlement = row.Settlement,
             Column = DerivedWorkStatus.AwaitingPayment,
         });
 
@@ -269,12 +273,16 @@ public sealed partial class WorkAdministration
 
         if (query.InProgress)
         {
-            var finishedStandaloneStays = settlement.ForStandaloneOrder() != SettlementStates.Settled;
-            orders = finishedStandaloneStays
-                ? orders.Where(order => order.CancelledAt == null && (order.WorkFinishedAt == null || order.Kind == WorkKinds.Standalone))
-                : orders.Where(order => order.CancelledAt == null && order.WorkFinishedAt == null);
+            var states = CustomerSettlement.ForReceivables(db);
+            orders = orders.Where(order =>
+                order.CancelledAt == null
+                && (order.WorkFinishedAt == null
+                    || (order.Kind == WorkKinds.Standalone
+                        && (states.Where(state => state.OwnerId == order.Id).Select(state => state.State).FirstOrDefault()
+                            ?? SettlementStates.NotPriced) != SettlementStates.Settled)));
         }
 
+        var statesForRows = CustomerSettlement.ForReceivables(db);
         var rows =
             from order in orders
             join project in db.Projects.AsNoTracking() on order.ProjectId equals project.Id into projects
@@ -314,6 +322,10 @@ public sealed partial class WorkAdministration
                 ProjectTitle = project != null ? project.Title : null,
                 ProjectReferenceNumber = project != null ? project.ReferenceNumber : null,
                 Version = order.Version,
+                Settlement = order.Kind == WorkKinds.Project
+                    ? SettlementStates.NotApplicable
+                    : statesForRows.Where(state => state.OwnerId == order.Id).Select(state => state.State).FirstOrDefault()
+                        ?? SettlementStates.NotPriced,
                 PreviewFileId = db.ImageAttachments
                     .Where(image => image.OrderId == order.Id)
                     .OrderBy(image => image.SortOrder)
@@ -338,6 +350,7 @@ public sealed partial class WorkAdministration
                 slot.ProjectId == project.Id && slot.Role == TeamRoles.Assignee && slot.EmployeeId == employeeId));
         }
 
+        var states = CustomerSettlement.ForReceivables(db);
         var rows =
             from project in projects
             join projectCompany in db.PartnerCompanies.AsNoTracking() on project.CustomerCompanyId equals projectCompany.Id into projectCompanies
@@ -370,6 +383,8 @@ public sealed partial class WorkAdministration
                 ProjectReferenceNumber = null,
                 PreviewFileId = null,
                 Version = project.Version,
+                Settlement = states.Where(state => state.OwnerId == project.Id).Select(state => state.State).FirstOrDefault()
+                    ?? SettlementStates.NotPriced,
                 AgreedAmount = db.AgreedPriceVersions
                     .Where(price => price.ProjectId == project.Id)
                     .OrderByDescending(price => price.Sequence)
@@ -392,12 +407,6 @@ public sealed partial class WorkAdministration
             || EF.Functions.ILike(row.ReferenceNumber, pattern, "\\")
             || EF.Functions.ILike(row.ClientName, pattern, "\\"));
     }
-
-    private static string SettlementOf(DashboardRow row, string standalone, string child) =>
-        row.ProjectChild ? child : standalone;
-
-    private static string SettlementFor(DashboardRow row, string standalone, string child, string project) =>
-        row.RecordType == OrderGrouping.Project ? project : SettlementOf(row, standalone, child);
 
     private static ListedWork ToListed(DashboardRow row, string settlement) => new(
         row.RecordType,
@@ -498,6 +507,8 @@ public sealed partial class WorkAdministration
         public int Version { get; set; }
 
         public decimal? AgreedAmount { get; set; }
+
+        public string Settlement { get; set; } = SettlementStates.NotPriced;
 
         public string Column { get; set; } = string.Empty;
     }

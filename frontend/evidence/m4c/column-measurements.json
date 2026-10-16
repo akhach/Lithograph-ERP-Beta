@@ -1,0 +1,57 @@
+{
+  "column": {
+    "viewport": {
+      "width": 1366,
+      "height": 768
+    },
+    "scrollHeight": 1728,
+    "clientHeight": 621,
+    "overflows": true,
+    "scrollTop": 998,
+    "buttonBeforeTop": 1145.4375,
+    "buttonAfter": {
+      "top": 147.4375,
+      "bottom": 183.9375,
+      "height": 36.5
+    },
+    "columnAfter": {
+      "top": 139.5,
+      "bottom": 760
+    },
+    "insideColumn": true,
+    "insideViewport": true,
+    "reachable": true,
+    "paymentsText": "Customer payments\n\nSettled",
+    "unavailableInPayments": false,
+    "supplierUnavailable": true
+  },
+  "shot1366": {
+    "name": "order-receipt-reachable-1366",
+    "bytes": 64143,
+    "width": 1366,
+    "height": 768
+  },
+  "payments1920": {
+    "paymentsText": "Customer payments\n\nSettled",
+    "headerSettled": true,
+    "completed": true
+  },
+  "shot1920": {
+    "name": "order-payments-1920",
+    "bytes": 80078,
+    "width": 1920,
+    "height": 1080
+  },
+  "project": {
+    "paymentsText": "Customer payments\n\nSettled",
+    "settled": true,
+    "completed": false,
+    "panels": 1
+  },
+  "projectShot": {
+    "name": "project-payments-1920",
+    "bytes": 94259,
+    "width": 1920,
+    "height": 1080
+  }
+}

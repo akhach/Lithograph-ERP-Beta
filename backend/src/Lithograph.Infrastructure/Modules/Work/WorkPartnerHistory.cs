@@ -10,7 +10,7 @@ namespace Lithograph.Infrastructure.Modules.Work;
 
 public sealed partial class WorkAdministration
 {
-    public async Task<PartnerHistoryPageResponse> ListPartnerHistoryAsync(
+    public Task<PartnerHistoryPageResponse> ListPartnerHistoryAsync(
         Caller actor,
         string? subjectKind,
         Guid? subjectId,
@@ -22,9 +22,24 @@ public sealed partial class WorkAdministration
     {
         RequireHistory(actor);
         RequirePage(page, pageSize);
+        var includePrice = FieldProjection.CanSee(actor.Permissions, PermissionCatalog.ViewSellingPrice.SensitivityClass!);
+        return ReadCoherently(
+            token => ReadPartnerHistoryAsync(subjectKind, subjectId, view, search, page, pageSize, includePrice, token),
+            cancellationToken);
+    }
+
+    private async Task<PartnerHistoryPageResponse> ReadPartnerHistoryAsync(
+        string? subjectKind,
+        Guid? subjectId,
+        string? view,
+        string? search,
+        int page,
+        int pageSize,
+        bool includePrice,
+        CancellationToken cancellationToken)
+    {
         var scope = await ResolveHistoryAsync(subjectKind, subjectId, view, cancellationToken);
         var (timeZone, _) = await ReadCompanyClockAsync(cancellationToken);
-        var includePrice = FieldProjection.CanSee(actor.Permissions, PermissionCatalog.ViewSellingPrice.SensitivityClass!);
         string? pricingNote = null;
         if (scope.View == PartnerHistoryViews.Company && !scope.CompanyHistoryAvailable)
         {
@@ -48,7 +63,7 @@ public sealed partial class WorkAdministration
         return HistoryPage(scope, rows.Select(ToItem).ToArray(), visible, pageSize, total, timeZone, pricingNote);
     }
 
-    public async Task<PartnerHistoryChildPageResponse> ListPartnerHistoryChildrenAsync(
+    public Task<PartnerHistoryChildPageResponse> ListPartnerHistoryChildrenAsync(
         Caller actor,
         Guid projectId,
         string? subjectKind,
@@ -61,6 +76,21 @@ public sealed partial class WorkAdministration
     {
         RequireHistory(actor);
         RequirePage(page, pageSize);
+        return ReadCoherently(
+            token => ReadPartnerHistoryChildrenAsync(projectId, subjectKind, subjectId, view, search, page, pageSize, token),
+            cancellationToken);
+    }
+
+    private async Task<PartnerHistoryChildPageResponse> ReadPartnerHistoryChildrenAsync(
+        Guid projectId,
+        string? subjectKind,
+        Guid? subjectId,
+        string? view,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
         var scope = await ResolveHistoryAsync(subjectKind, subjectId, view, cancellationToken);
         if (scope.View == PartnerHistoryViews.Company && !scope.CompanyHistoryAvailable)
         {
@@ -200,9 +230,13 @@ public sealed partial class WorkAdministration
             || (quantity != null && order.Quantity == quantity));
     }
 
-    private IQueryable<HistoryRow> ProjectRows(IQueryable<Project> projects, bool includePrice) =>
-        projects.Select(project => new HistoryRow
+    private IQueryable<HistoryRow> ProjectRows(IQueryable<Project> projects, bool includePrice)
+    {
+        var states = CustomerSettlement.ForReceivables(db);
+        return projects.Select(project => new HistoryRow
         {
+            Settlement = states.Where(state => state.OwnerId == project.Id).Select(state => state.State).FirstOrDefault()
+                ?? SettlementStates.NotPriced,
             AgreedAmount = includePrice
                 ? db.AgreedPriceVersions
                     .Where(price => price.ProjectId == project.Id)
@@ -227,12 +261,18 @@ public sealed partial class WorkAdministration
             ProjectTitle = null,
             ProjectReferenceNumber = null,
         });
+    }
 
-    private IQueryable<HistoryRow> StandaloneRows(IQueryable<WorkOrder> orders, bool includePrice) =>
+    private IQueryable<HistoryRow> StandaloneRows(IQueryable<WorkOrder> orders, bool includePrice)
+    {
+        var states = CustomerSettlement.ForReceivables(db);
+        return
         from order in orders
         join type in db.OrderTypes.AsNoTracking() on order.OrderTypeId equals type.Id
         select new HistoryRow
         {
+            Settlement = states.Where(state => state.OwnerId == order.Id).Select(state => state.State).FirstOrDefault()
+                ?? SettlementStates.NotPriced,
             AgreedAmount = includePrice
                 ? db.AgreedPriceVersions
                     .Where(price => price.OrderId == order.Id)
@@ -257,6 +297,7 @@ public sealed partial class WorkAdministration
             ProjectTitle = null,
             ProjectReferenceNumber = null,
         };
+    }
 
     private IQueryable<HistoryRow> ProjectOrderRows(IQueryable<WorkOrder> orders) =>
         from order in orders
@@ -265,6 +306,7 @@ public sealed partial class WorkAdministration
         from project in projects.DefaultIfEmpty()
         select new HistoryRow
         {
+            Settlement = SettlementStates.NotApplicable,
             AgreedAmount = null,
             Kind = PartnerHistoryKinds.ProjectOrder,
             Id = order.Id,
@@ -299,7 +341,7 @@ public sealed partial class WorkAdministration
 
     private static PartnerHistoryItemResponse ToItem(HistoryRow row)
     {
-        var settlement = row.ProjectChild ? SettlementStates.NotApplicable : SettlementStates.Unavailable;
+        var settlement = row.Settlement;
         return new PartnerHistoryItemResponse(
             row.Kind,
             row.Id,
@@ -348,6 +390,8 @@ public sealed partial class WorkAdministration
 
     private sealed class HistoryRow
     {
+        public string Settlement { get; set; } = SettlementStates.NotPriced;
+
         public string Kind { get; set; } = string.Empty;
 
         public Guid Id { get; set; }

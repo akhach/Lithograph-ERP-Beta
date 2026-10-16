@@ -58,9 +58,9 @@ public sealed partial class WorkTests
             Assert.Equal("200", released.UnappliedAmount);
             Assert.Equal("330", await AccountBalanceAsync(director, "Desk cash"));
             Assert.Equal(2, await FinanceCountAsync("finance.movements"));
-            Assert.Equal(SettlementStates.Unavailable, companyPrice.SettlementState);
+            Assert.Equal(SettlementStates.Outstanding, companyPrice.SettlementState);
             var after = await director.GetStringAsync($"/api/work/orders/{companyOrder.Id}", TestContext.Current.CancellationToken);
-            Assert.Contains("\"settlementState\":\"unavailable\"", after, StringComparison.Ordinal);
+            Assert.Contains("\"settlementState\":\"outstanding\"", after, StringComparison.Ordinal);
             Assert.DoesNotContain("\"derivedStatus\":\"completed\"", after, StringComparison.Ordinal);
             Assert.Equal(0, await FinanceCountAsync("purchasing.purchases"));
             Assert.NotEqual(personalObligation, companyObligation);
@@ -239,7 +239,7 @@ public sealed partial class WorkTests
             Assert.Equal("Voided", voidedReceipt.Effect);
             Assert.Equal("0", voidedReceipt.AllocatedAmount);
             Assert.NotNull((await GetOrderAsync(director, order.Id)).WorkFinishedAt);
-            Assert.Equal(SettlementStates.Unavailable, (await GetOrderAsync(director, order.Id)).SettlementState);
+            Assert.Equal(SettlementStates.Outstanding, (await GetOrderAsync(director, order.Id)).SettlementState);
 
             var replacementOrder = await CreateOrderAsync(director, StandaloneOrder(company.Id, "company", orderType.Id, "Second poster"));
             await AgreeAsync(director, replacementOrder.Id, 0, replacementOrder.Version, 40_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, null);

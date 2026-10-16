@@ -8,6 +8,7 @@ import { ImagePreview } from './ImagePreview';
 import type { OrderDraft } from './orderDraft';
 import { TeamGrid, type TeamPerson } from './TeamGrid';
 import { projectFieldSx } from './projectFieldSx';
+import { settlementLabel } from './settlementLabel';
 import type { UploadedImage } from './workClient';
 
 export function ProjectColumns({
@@ -20,6 +21,7 @@ export function ProjectColumns({
   orders,
   pricing,
   costs,
+  settlementState,
 }: {
   draft: OrderDraft;
   people: readonly TeamPerson[];
@@ -30,6 +32,7 @@ export function ProjectColumns({
   orders: ReactNode;
   pricing?: ReactNode;
   costs?: ReactNode;
+  settlementState?: string;
 }) {
   return (
     <Box
@@ -64,7 +67,7 @@ export function ProjectColumns({
       <Column label="Orders">{orders}</Column>
       <Column label="Project pricing, payments, and costs">
         {pricing ?? <Reserved title="Project pricing" message="Project pricing not available yet" />}
-        <Reserved title="Customer payments" message="Shared customer payments not available yet" />
+        <CustomerPayments state={settlementState} unavailable="Shared customer payments not available yet" />
         {costs ?? <Reserved title="Actual costs" message="Project costs not available yet" />}
         <Reserved title="Supplier payments" message="Project costs not available yet" />
       </Column>
@@ -81,6 +84,19 @@ function Column({ label, children }: { label: string; children: ReactNode }) {
       sx={{ overflowY: 'auto', overflowX: 'hidden', minWidth: 0, minHeight: 0, pr: 0.5 }}
     >
       {children}
+    </Box>
+  );
+}
+
+function CustomerPayments({ state, unavailable }: { state?: string; unavailable: string }) {
+  const label = state && state !== 'unavailable' ? settlementLabel(state) : null;
+  if (!label) {
+    return <Reserved title="Customer payments" message={unavailable} />;
+  }
+  return (
+    <Box component="section" aria-label="Customer payments" sx={{ mb: 1, p: 1, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+      <Typography component="h2" sx={{ fontSize: tokens.size.body, fontWeight: 700, m: 0 }}>Customer payments</Typography>
+      <Typography sx={{ mt: 0.5, fontSize: tokens.size.body }}>{label}</Typography>
     </Box>
   );
 }

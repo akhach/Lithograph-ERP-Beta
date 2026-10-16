@@ -157,7 +157,7 @@ public sealed partial class WorkTests(AccessDatabaseFixture fixture)
         var finished = await FinishOrderAsync(director, standalone.Id, standalone.Version, "Ready for the client.");
         Assert.Equal(WorkStates.Pricing, finished.WorkState);
         Assert.NotNull(finished.WorkFinishedAt);
-        Assert.Equal(SettlementStates.Unavailable, finished.SettlementState);
+        Assert.Equal(SettlementStates.NotPriced, finished.SettlementState);
         Assert.Equal(DerivedWorkStatus.AwaitingPayment, finished.DerivedStatus);
         Assert.NotEqual(DerivedWorkStatus.Completed, finished.DerivedStatus);
         var editFinished = await PutOrderAsync(director, finished, "Should not stick", finished.Team.Select(TeamSlotBody.From).ToArray());
@@ -177,7 +177,7 @@ public sealed partial class WorkTests(AccessDatabaseFixture fixture)
         Assert.NotNull(cancelled.WorkFinishedAt);
         Assert.Equal("The job was withdrawn.", cancelled.CancellationReason);
         Assert.Equal(DerivedWorkStatus.Cancelled, cancelled.DerivedStatus);
-        Assert.Equal(SettlementStates.Unavailable, cancelled.SettlementState);
+        Assert.Equal(SettlementStates.NotPriced, cancelled.SettlementState);
         var reopenCancelled = await PostReasonAsync(director, $"/api/work/orders/{cancelled.Id}/reopen", "Try again", cancelled.Version);
         await AuthClient.AssertErrorAsync(reopenCancelled, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
         Assert.Equal(
@@ -190,7 +190,7 @@ public sealed partial class WorkTests(AccessDatabaseFixture fixture)
         var openProject = await GetProjectAsync(director, project.Id);
         Assert.Null(openProject.WorkFinishedAt);
         Assert.Equal(DerivedWorkStatus.Open, openProject.DerivedStatus);
-        Assert.Equal(SettlementStates.Unavailable, openProject.SettlementState);
+        Assert.Equal(SettlementStates.NotPriced, openProject.SettlementState);
 
         var blockedFinish = await PostReasonAsync(director, $"/api/work/projects/{project.Id}/finish", "Project work is done.", openProject.Version);
         await AuthClient.AssertErrorAsync(blockedFinish, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
@@ -631,11 +631,10 @@ public sealed partial class WorkTests(AccessDatabaseFixture fixture)
 
         await FinishOrderAsync(director, openChild.Id, openChild.Version, "Cover is printed.");
         var cancelledChild = await CancelOrderAsync(director, other.Id, other.Version, "Insert was dropped.");
-        var deferred = await PostReasonAsync(director, $"/api/work/projects/{project.Id}/finish", "Done", project.Version);
-        var deferredBody = await AuthClient.AssertErrorAsync(deferred, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
-        Assert.Contains(WorkText.FinishCancelledChildren, deferredBody.Errors!["projectId"]);
-        Assert.Null((await GetProjectAsync(director, project.Id)).WorkFinishedAt);
+        var finishedWithCancelledChild = await FinishProjectAsync(director, project.Id, project.Version, "Done");
+        Assert.NotNull(finishedWithCancelledChild.WorkFinishedAt);
         Assert.NotNull(cancelledChild.CancelledAt);
+        Assert.Equal(SettlementStates.NotPriced, finishedWithCancelledChild.SettlementState);
 
         var clean = await CreateProjectAsync(director, company.Id, "Clean catalog", null, null);
         var only = await CreateOrderAsync(director, ProjectOrder(clean.Id, orderType.Id, "Only"));
@@ -752,7 +751,10 @@ public sealed partial class WorkTests(AccessDatabaseFixture fixture)
 
         var json = await director.GetStringAsync("/api/work/orders?inProgress=true&pageSize=50", TestContext.Current.CancellationToken);
         Assert.Contains("awaiting_payment", json, StringComparison.Ordinal);
-        Assert.DoesNotContain("price", json, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not_priced", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("agreedPrice", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("agreedTotal", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("receivable", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("paid", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("amount", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("completed", json, StringComparison.OrdinalIgnoreCase);
@@ -779,6 +781,7 @@ public sealed partial class WorkTests(AccessDatabaseFixture fixture)
         Assert.Equal(50, firstNone.Items.Length);
         Assert.Equal(20, thirdNone.Items.Length);
         Assert.Equal(120, thirdNone.Total);
+        Assert.All(thirdNone.Items, item => Assert.Equal(SettlementStates.NotPriced, item.SettlementState));
         Assert.Equal(3, (int)Math.Ceiling(firstNone.Total / (double)first.PageSize));
         Assert.Equal("Order 120", firstNone.Items[0].Title);
         Assert.Contains(thirdNone.Items, item => item.Title == "Order 001");
@@ -834,7 +837,7 @@ public sealed partial class WorkTests(AccessDatabaseFixture fixture)
             Assert.False(Item(atMidnight, exact.Id).Overdue);
             Assert.False(Item(atMidnight, finished.Id).Overdue);
             Assert.Equal(yesterday, Item(atMidnight, finished.Id).Deadline);
-            Assert.Equal(SettlementStates.Unavailable, Item(atMidnight, finished.Id).SettlementState);
+            Assert.Equal(SettlementStates.NotPriced, Item(atMidnight, finished.Id).SettlementState);
             Assert.Equal(DerivedWorkStatus.AwaitingPayment, Item(atMidnight, finished.Id).DerivedStatus);
             Assert.DoesNotContain(Shown(atMidnight), item => item.Id == cancelled.Id || item.Id == finishedChild.Id || item.Id == project.Id);
             Assert.Single(atMidnight.Groups!.SelectMany(group => group.Items), item => item.Id == urgent.Id);
@@ -858,7 +861,7 @@ public sealed partial class WorkTests(AccessDatabaseFixture fixture)
             Assert.Equal(DerivedWorkStatus.AwaitingPayment, ColumnOf(status, finished.Id));
             Assert.Equal(DerivedWorkStatus.AwaitingPayment, ColumnOf(status, project.Id));
             Assert.Equal(OrderGrouping.Project, Item(status, project.Id).RecordType);
-            Assert.Equal(SettlementStates.Unavailable, Item(status, project.Id).SettlementState);
+            Assert.Equal(SettlementStates.NotPriced, Item(status, project.Id).SettlementState);
             Assert.Equal(DerivedWorkStatus.Open, Item(status, project.Id).DerivedStatus);
             Assert.Equal(WorkStates.NeedsClarification, ColumnOf(status, child.Id));
             Assert.Equal(SettlementStates.NotApplicable, Item(status, child.Id).SettlementState);

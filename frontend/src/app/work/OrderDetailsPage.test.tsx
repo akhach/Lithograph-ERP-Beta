@@ -327,6 +327,24 @@ describe('Order details workspace', () => {
     expect(screen.queryByRole('heading', { name: 'Agreed price' })).not.toBeInTheDocument();
   });
 
+  it('shows the settlement label in customer payments without an amount', async () => {
+    const settled: OrderDetail = {
+      ...order,
+      kind: 'standalone',
+      projectId: null,
+      projectReferenceNumber: null,
+      settlementState: 'settled',
+      derivedStatus: 'completed',
+    };
+    renderDetails(reader, detailsClient({ getOrder: vi.fn(async () => settled) }));
+    expect(await screen.findByRole('heading', { name: 'Customer payments' })).toBeInTheDocument();
+    const payments = screen.getByRole('region', { name: 'Customer payments' });
+    expect(within(payments).getByText('Settled')).toBeInTheDocument();
+    expect(within(payments).queryByText('Financial information not available yet')).not.toBeInTheDocument();
+    expect(screen.getByText('Financial information not available yet')).toBeInTheDocument();
+    expect(screen.queryByText(/150,000|AMD/)).not.toBeInTheDocument();
+  });
+
   it('blocks price approval while the title, quantity, or description is unsaved', async () => {
     const user = setupUser();
     const agreePrice = vi.fn();

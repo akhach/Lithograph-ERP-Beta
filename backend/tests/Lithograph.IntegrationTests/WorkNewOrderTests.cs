@@ -47,7 +47,7 @@ public sealed partial class WorkTests
         Assert.Equal("Reception cover", created.Title);
         Assert.Equal(WorkStates.NeedsClarification, created.WorkState);
         Assert.Null(created.WorkFinishedAt);
-        Assert.Equal("unavailable", created.SettlementState);
+        Assert.Equal("not_priced", created.SettlementState);
         Assert.Equal(owner.Id, created.Team.Single().EmployeeId);
         Assert.Equal(@"\\SERVER\Jobs", created.Folders.Single().FolderPath);
         Assert.Equal("cover.cdr", created.Folders.Single().FileName);

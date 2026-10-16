@@ -300,6 +300,14 @@ describe('Project details', () => {
     expect(api.getProject).toHaveBeenCalledTimes(2);
   });
 
+  it('shows a known project settlement in customer payments', async () => {
+    renderProject({}, { ...project, settlementState: 'outstanding' });
+    const payments = await screen.findByRole('region', { name: 'Customer payments' });
+    expect(within(payments).getByText('Payment outstanding')).toBeInTheDocument();
+    expect(screen.queryByText('Shared customer payments not available yet')).not.toBeInTheDocument();
+    expect(screen.queryByText(/AMD|40,000/)).not.toBeInTheDocument();
+  });
+
   it('returns to the partner history that opened the project', async () => {
     const back = '/partners/companies/company-1?q=lobby&page=2&expanded=project-1';
     renderProject({}, project, orders, `/projects/project-1?historyReturn=${encodeURIComponent(back)}`);

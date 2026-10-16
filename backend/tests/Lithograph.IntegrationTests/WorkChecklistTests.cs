@@ -44,7 +44,7 @@ public sealed partial class WorkTests
         Assert.Contains(saved.Activity, entry => entry.Summary.Contains("checklist", StringComparison.Ordinal));
         Assert.DoesNotContain(saved.Activity, entry => entry.Summary.Contains("removed checklist items", StringComparison.Ordinal));
         Assert.Null(saved.WorkFinishedAt);
-        Assert.Equal("unavailable", saved.SettlementState);
+        Assert.Equal("not_priced", saved.SettlementState);
 
         var childDone = await SaveChecklistAsync(director, order, saved.Version, [
             Row(parent, null, "Prepare plates", false, "Check the cyan plate.\nThen the black.", @"\\SERVER\Jobs", "cover.cdr", [active.Id]),
@@ -64,7 +64,7 @@ public sealed partial class WorkTests
         Assert.False(parentDone.Checklist.Single(item => item.Id == child).Completed);
         Assert.True(parentDone.Checklist.Single(item => item.Id == sibling).Completed);
         Assert.Null(parentDone.WorkFinishedAt);
-        Assert.Equal("unavailable", parentDone.SettlementState);
+        Assert.Equal("not_priced", parentDone.SettlementState);
 
         var reordered = await SaveChecklistAsync(director, order, parentDone.Version, [
             Row(sibling, null, "Pack", true),

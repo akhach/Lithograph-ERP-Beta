@@ -3,8 +3,8 @@ using Lithograph.Domain.Modules.Work;
 namespace Lithograph.Application.Modules.Work;
 
 /// <summary>
-/// Payment tracking is not implemented. Standalone orders and projects stay unavailable.
-/// Project children have no customer payment of their own.
+/// The cannot-answer constant. Lists and details derive each record in SQL.
+/// This reader is not that answer and is never treated as settled.
 /// </summary>
 public interface ISettlementStateReader
 {
