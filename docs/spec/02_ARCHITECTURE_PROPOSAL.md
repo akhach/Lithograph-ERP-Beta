@@ -1,6 +1,8 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.25 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.26 — 16 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+
+Revision 2.26: the M4 preparation records a recommended treatment for a price reduced below allocations (P-64). It does not answer Q-33. Payments are not implemented.
 
 Revision 2.25: M3a is implemented for immediate-transfer record corrections. Account locks for a correction use the same advisory-key order as a transfer. Effective balances ignore offset and superseded rows (`modules/finance.md` §16).
 
@@ -412,6 +414,7 @@ Example: agreed 150,000, received and allocated 120,000, new agreed price 100,00
    - **Client credit**: release 20,000 of allocation back to an unapplied client advance (allocation reversal entries, linked to the price version), usable for future work of the same client.
    - **Refund due**: create a refund-due obligation of 20,000 (A-FIN-11); the refund movement is recorded later.
 4. Until Q-33 is decided, the operation is rejected when the new price is below the allocated amount, with a clear message. Reductions that stay at or above the allocated amount work normally.
+5. The M4 preparation recommends that the Director choose one of those two treatments inside the price command (P-64). That recommendation is not approved. Q-33 stays open.
 
 ### 8.5 Project-level agreed pricing — option B selected (A-PRC-19)
 

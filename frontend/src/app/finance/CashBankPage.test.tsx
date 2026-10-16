@@ -336,6 +336,74 @@ describe('cash and bank accounts', () => {
     expect(create).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Replace with corrected facts' })).toBeInTheDocument();
   });
+
+  it('does not carry a correction draft onto the next transfer', async () => {
+    const user = userEvent.setup();
+    const bank: Account = { ...account, id: 'account-2', name: 'City bank', kind: 'bank', balance: '0' };
+    const otherTransfer: AccountTransfer = {
+      ...recordedTransfer,
+      id: 'transfer-2',
+      amount: '2500',
+      note: 'Bank top-up',
+      correctionTargetId: 'transfer-2',
+    };
+    const director: CurrentUser = {
+      id: 'user-4',
+      username: 'director',
+      roles: ['Director'],
+      permissions: [viewAccountsPermission],
+    };
+    renderPage(director, clientOf([account, bank]), transfersOf([recordedTransfer, otherTransfer]));
+
+    await user.click(await screen.findByRole('tab', { name: 'Transactions' }));
+    const openButtons = screen.getAllByRole('button', { name: 'Open' });
+    await user.click(openButtons[0]);
+    const panel = screen.getByTestId('transfer-panel');
+    expect(within(panel).getByText('Note Petty cash')).toBeInTheDocument();
+    await user.click(within(panel).getByRole('button', { name: 'Replace with corrected facts' }));
+    await user.type(within(panel).getByLabelText('Reason'), 'Wrong cash box');
+    await user.click(within(panel).getByLabelText('Replacement source'));
+    await user.click(await screen.findByRole('option', { name: 'Desk cash' }));
+    await user.click(within(panel).getByLabelText('Replacement destination'));
+    await user.click(await screen.findByRole('option', { name: 'City bank' }));
+    await user.type(within(panel).getByLabelText('Replacement amount'), '4000');
+    await user.type(within(panel).getByLabelText('Replacement business date'), '2026-10-02');
+    await user.click(within(panel).getByRole('checkbox', { name: correctionDeclaration }));
+    expect(within(panel).getByText('Proposed replacement: 4000 AMD from Desk cash to City bank on 2026-10-02.')).toBeInTheDocument();
+
+    await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(within(panel).getByLabelText('Reason')).toHaveValue('Wrong cash box');
+    expect(within(panel).getByLabelText('Replacement amount')).toHaveValue('4000');
+    expect(within(panel).getByRole('checkbox', { name: correctionDeclaration })).toBeChecked();
+
+    await user.click(within(panel).getByRole('button', { name: 'Close' }));
+    await user.click(screen.getByRole('button', { name: 'Leave' }));
+    expect(within(panel).queryByLabelText('Reason')).not.toBeInTheDocument();
+
+    await user.click(screen.getAllByRole('button', { name: 'Open' })[1]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(panel).getByText('Note Bank top-up')).toBeInTheDocument();
+    expect(within(panel).getByText((_, element) => element?.tagName === 'P' && (element.textContent ?? '').includes('2,500 AMD'))).toBeInTheDocument();
+    await user.click(within(panel).getByRole('button', { name: 'Replace with corrected facts' }));
+    expect(within(panel).getByLabelText('Reason')).toHaveValue('');
+    expect(within(panel).getByLabelText('Replacement source')).not.toHaveTextContent('Desk cash');
+    expect(within(panel).getByLabelText('Replacement source')).not.toHaveTextContent('City bank');
+    expect(within(panel).getByLabelText('Replacement destination')).not.toHaveTextContent('Desk cash');
+    expect(within(panel).getByLabelText('Replacement destination')).not.toHaveTextContent('City bank');
+    expect(within(panel).getByLabelText('Replacement amount')).toHaveValue('');
+    expect(within(panel).getByLabelText('Replacement business date')).toHaveValue('');
+    expect(within(panel).getByRole('checkbox', { name: correctionDeclaration })).not.toBeChecked();
+    expect(within(panel).queryByText(/Proposed replacement: 4000 AMD/)).not.toBeInTheDocument();
+
+    await user.type(within(panel).getByLabelText('Reason'), 'Should not follow');
+    await user.click(screen.getAllByRole('button', { name: 'Open' })[0]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(panel).getByText('Note Petty cash')).toBeInTheDocument();
+    expect(within(panel).queryByLabelText('Reason')).not.toBeInTheDocument();
+    expect(within(panel).queryByText('Should not follow')).not.toBeInTheDocument();
+  });
 });
 
 const recordedTransfer: AccountTransfer = {

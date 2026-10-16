@@ -1,6 +1,6 @@
 # Cash & Bank — accounts and opening amounts (M1a)
 
-Status: **M1a, immediate transfers, and M3a transfer-record correction implemented**, revision 1.5 — 16 October 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. P-50, P-51, P-52, P-53, and P-54 are confirmed. P-55, P-56, P-57, and P-58 are approved for immediate-transfer corrections only. Q-49 and Q-50 are resolved. P-48 is not approved. `finance.post_account_movements` is not in the catalog. Fees, in-transit transfers, customer and supplier payments, employee settlements, opening corrections, and reconciliation are not implemented. M3a does not complete M3. Q-20, Q-25, and Q-32 stay open except for the portions named in the approvals. B2, including A-CAL-24, is unchanged.
+Status: **M1a, immediate transfers, and M3a transfer-record correction implemented**, revision 1.6 — 16 October 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. P-50, P-51, P-52, P-53, and P-54 are confirmed. P-55, P-56, P-57, and P-58 are approved for immediate-transfer corrections only. Q-49 and Q-50 are resolved. P-48 is not approved. `finance.post_account_movements` is not in the catalog. Fees, in-transit transfers, customer and supplier payments, employee settlements, opening corrections, and reconciliation are not implemented. M3a does not complete M3. §17 proposes customer receipts and is not approved or implemented. Q-20, Q-25, Q-32, Q-33, and Q-10 stay open except for the portions named in the approvals. B2, including A-CAL-24, is unchanged.
 
 Approved rules cited here keep their homes in the register: A-GEN-07, A-FIN-01…08, A-ACC-08, A-ACC-09, A-PRC-07, A-PRC-12, P-44, P-45, P-46, and P-47. This file is the mechanism.
 
@@ -104,7 +104,7 @@ M3a correction authority is active Director membership plus `finance.view_accoun
 - The immediate-transfer checkpoint uses the internal post in §5 and §6. It is implemented. A public generic incoming or outgoing endpoint stays unauthorized. The movement purpose check accepts only `internal_transfer`. A later workflow widens that check in its own migration and still creates the movement through `AccountMovementWriter`.
 - **M2** remains the later scope for a fee movement and explicit in-transit handling (A-FIN-05, Q-20). This checkpoint does not implement that scope. A completed fee-free pair does not increase both balances and does not change the AMD total.
 - **M3a** is the correction of one already recorded immediate transfer (§16). It is implemented for that record only. It appends a linked correction and does not edit the original (A-FIN-08). It does not by itself create a customer refund. A mistaken opening is corrected in a separately authorized slice, not by editing the account. Fees and in-transit transfers are not part of M3a. The rest of M3 is not implemented.
-- **M4** allocates an incoming movement to existing receivables of the same client. The movement remains the money record. The allocation is a different record (A-FIN-03, A-FIN-09). Unapplied amounts stay explicit. Q-33 stays open.
+- **M4** is proposed in §17 and is not implemented. A receipt would be one incoming movement. Allocation would be a different record (A-FIN-03, A-FIN-09). Unapplied amounts stay explicit. Q-33 stays open. P-59…P-65 are not approved.
 - **M5** uses the same movement plus an allocation to the supplier payable created in B1. Paid now joins the purchase command. A failure leaves neither the purchase nor the movement (A-PUR-07).
 
 The rest of M3, and M4 and M5, are not started.
@@ -289,3 +289,33 @@ There is no refund, fee, in-transit, opening-correction, or reconciliation contr
 9. Losing Director membership or account visibility blocks replay and recovery and discloses no other actor's correction.
 10. A fee-free void or replacement leaves the sum of AMD balances unchanged.
 11. Obligations, purchases, allocations, agreed prices, costs, and work completion stay unchanged.
+
+## 17. Proposed customer receipts — not approved
+
+This section records the M4 proposal. It does not implement it, and it does not approve P-59…P-65. Q-33, Q-10, and P-31 stay open. The review packet is `docs/reviews/customer-settlement-foundation.md`.
+
+A customer receipt records money already received. It does not start a transfer. It is one incoming movement on one existing AMD cash or bank account, through a new `AccountMovementWriter` method and a new purpose `customer_receipt`. It is not stored as `internal_transfer` or `transfer_correction`. `finance_movements_parent_ck` today allows only those two purposes, so a receipt needs its own migration. `EffectiveHistory.ForAccount` today keeps only movements that resolve to a transfer root (`EffectiveHistory.cs`). A receipt with no transfer id would not change the cash balance until that walk includes it. That inclusion is part of M4a, not a later cleanup.
+
+Allocation does not move account money. It applies part of an existing receipt to an existing `customer_receivable` of the same customer. The obligation row is the one S1 or S2 already created. There is no second receivable and no receivable on a project child.
+
+| Action | Account money | Application |
+|---|---|---|
+| Record a receipt | One economic incoming | The whole amount starts unapplied |
+| Allocate or release | None | Changes how much of that receipt covers which obligation |
+| Correct a receipt record | Removes or replaces the economic incoming | Reverses or restates allocations in the same command |
+| Refund money actually returned | A later outgoing movement (M6) | Not a recording correction |
+
+Amounts stay whole AMD drams. A movement is 1 through 999,999,999,999. The account balance may accumulate past that cap and must stay within 0 and 9,999,999,999,999,999 (P-44). No currency conversion.
+
+Commands, each with its own financial idempotency type: `finance.record_customer_receipt`, `finance.allocate_customer_receipt`, and `finance.correct_customer_receipt`. A lost response for one type cannot be replayed as another. M3a `finance.correct_immediate_transfer` cannot void a receipt, and it cannot reverse allocations.
+
+Lock order for a command that touches both: work locks first when the command also writes work (the price command already locks the order or project, then the obligation). A receipt or allocation that does not write work locks Finance accounts in `FinanceAdvisoryLocks.Accounts` order, then obligations in advisory-key order. It does not lock an account after an obligation. After the locks, re-read the unapplied remainder and the obligation remainder. Neither may go below zero.
+
+Proposed checkpoints, each able to stop:
+
+1. **M4a.** Record an unallocated receipt and correct that unallocated record. Settlement stays `unavailable` (P-12).
+2. **M4b.** Allocate to eligible obligations, including an explicit unapplied remainder, and correct an allocated receipt in one command. The reader still stays `unavailable`.
+3. **M4c.** After P-31 is confirmed, replace `unavailable` with `not_priced`, `outstanding`, and `settled` for standalone orders and projects. Project children stay `not_applicable`. This is the scenario A checkpoint.
+4. **M4d.** Only after Q-33 is answered. Until then, a price below the allocated amount stays rejected (`02` §8.4).
+
+M4a and M4b are both required before M4 is accepted. M3a does not supply the receipt correction. Supplier payments, refunds, fees, in-transit transfers, salaries, employee settlements, and reconciliation stay out.
