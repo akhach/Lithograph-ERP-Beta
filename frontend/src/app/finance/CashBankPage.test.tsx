@@ -16,7 +16,7 @@ import {
 import { viewEmployeesPermission } from '../people/employeesClient';
 import { correctionDeclaration, type CorrectionDraft, type CorrectionsClient, type TransferCorrection } from './correctionClient';
 import { transferBetweenAccountsPermission, transferDeclaration, type AccountTransfer, type TransfersClient } from './transferClient';
-import { allocateCustomerReceiptsPermission, recordCustomerReceiptsPermission, viewCustomerMoneyPermission, type CustomerReceipt, type ReceiptsClient } from './receiptClient';
+import { allocateCustomerReceiptsPermission, receiptCorrectionDeclaration, recordCustomerReceiptsPermission, viewCustomerMoneyPermission, type CustomerReceipt, type ReceiptsClient } from './receiptClient';
 
 const account: Account = {
   id: 'account-1',
@@ -677,6 +677,99 @@ describe('cash and bank accounts', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The allocation is more than this receipt.');
     expect(screen.queryByText('Paid')).not.toBeInTheDocument();
     expect(screen.queryByText('Completed')).not.toBeInTheDocument();
+  });
+
+  it('shows an account-only reader the receipt label without an unapplied amount', async () => {
+    const user = userEvent.setup();
+    const receipt: CustomerReceipt = {
+      id: 'receipt-1',
+      accountId: account.id,
+      accountName: 'Desk cash',
+      customerKind: null,
+      customerId: null,
+      customerName: null,
+      customerIsActive: null,
+      amount: '30000',
+      currency: 'AMD',
+      businessOn: '2026-10-16',
+      note: null,
+      effect: 'Customer receipt',
+      unappliedAmount: null,
+      allocatedAmount: null,
+      declaration: 'The money was received into this account on this date.',
+      isCurrent: true,
+      state: 'current',
+      postingSequence: 1,
+      recordedAt: '2026-10-16T12:00:00Z',
+      chain: [],
+    };
+    renderPage(viewer, clientOf([account]), transfersOf(), correctionsOf(), receiptsOf([receipt]));
+
+    await user.click(await screen.findByRole('tab', { name: 'Transactions' }));
+    const receiptList = await screen.findByTestId('receipt-list');
+    expect(within(receiptList).getByRole('columnheader', { name: 'Effect' })).toBeInTheDocument();
+    expect(within(receiptList).getAllByText('Customer receipt').length).toBeGreaterThan(0);
+    expect(within(receiptList).queryByText(/Unapplied/)).not.toBeInTheDocument();
+    await user.click(within(receiptList).getByRole('button', { name: 'Open' }));
+    const summary = await screen.findByText('2026-10-16 · 30,000 AMD · Desk cash');
+    const details = summary.parentElement as HTMLElement;
+    expect(within(details).getByText('Customer receipt')).toBeInTheDocument();
+    expect(within(details).queryByText(/Unapplied/)).not.toBeInTheDocument();
+    expect(within(details).queryByText(/Allocated/)).not.toBeInTheDocument();
+  });
+
+  it('clears a finished-work confirmation when the correction reason changes', async () => {
+    const user = userEvent.setup();
+    const correct = vi.fn();
+    const receipt: CustomerReceipt = {
+      id: 'receipt-1',
+      accountId: account.id,
+      accountName: 'Desk cash',
+      customerKind: 'company',
+      customerId: 'company-1',
+      customerName: 'North Press',
+      customerIsActive: true,
+      amount: '30000',
+      currency: 'AMD',
+      businessOn: '2026-10-16',
+      note: null,
+      effect: 'Allocated',
+      unappliedAmount: '0',
+      allocatedAmount: '30000',
+      declaration: 'The money was received into this account on this date.',
+      isCurrent: true,
+      state: 'current',
+      postingSequence: 1,
+      recordedAt: '2026-10-16T12:00:00Z',
+      chain: [],
+    };
+    const receipts = receiptsOf([receipt]);
+    receipts.correct = correct;
+    const director: CurrentUser = {
+      id: 'user-3',
+      username: 'director',
+      roles: ['Director'],
+      permissions: [viewAccountsPermission, viewCustomerMoneyPermission],
+    };
+    renderPage(director, clientOf([account]), transfersOf(), correctionsOf(), receipts);
+
+    await user.click(await screen.findByRole('tab', { name: 'Transactions' }));
+    await user.click(await screen.findByRole('button', { name: 'Open' }));
+    await user.click(screen.getByRole('button', { name: 'Void this incorrect receipt' }));
+    await user.type(screen.getByLabelText('Reason'), 'Wrong drawer');
+    await user.click(screen.getByRole('checkbox', { name: receiptCorrectionDeclaration }));
+    correct.mockRejectedValueOnce(new ApiRequestError(400, 'VALIDATION_FAILED', 'Confirm the finished work.', {
+      outstandingConfirmed: ['Confirm that finished work would be left outstanding. This does not mark the work unpaid or reopen production.'],
+    }));
+    await user.click(screen.getByRole('button', { name: 'Void this incorrect receipt' }));
+    const confirmation = await screen.findByRole('checkbox', { name: /finished work would be left outstanding/ });
+    await user.click(confirmation);
+    expect(confirmation).toBeChecked();
+    await user.type(screen.getByLabelText('Reason'), ' again');
+    expect(screen.queryByRole('checkbox', { name: /finished work would be left outstanding/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Void this incorrect receipt' }));
+    await waitFor(() => expect(correct).toHaveBeenCalledTimes(2));
+    expect(correct.mock.calls[1][0]).toMatchObject({ reason: 'Wrong drawer again', outstandingConfirmed: false });
   });
 });
 

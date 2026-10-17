@@ -474,7 +474,7 @@ export function ReceiptDetails({
         {receipt.customerName ? <Typography sx={{ fontSize: tokens.size.body }}>Customer {receipt.customerName}{receipt.customerIsActive === false ? ' (inactive)' : ''}</Typography> : <Typography sx={{ fontSize: tokens.size.body }}>Customer receipt</Typography>}
         {receipt.note ? <Typography sx={{ fontSize: tokens.size.body }}>Note {receipt.note}</Typography> : null}
         {receipt.allocatedAmount != null ? <Typography sx={{ fontSize: tokens.size.body }}>Allocated {formatStoredDecimal(receipt.allocatedAmount)} AMD</Typography> : null}
-        {receipt.unappliedAmount != null ? <Typography sx={{ fontSize: tokens.size.body }}>Unapplied {formatStoredDecimal(receipt.unappliedAmount)} AMD</Typography> : <Typography sx={{ fontSize: tokens.size.body }}>{receipt.effect}</Typography>}
+        {receipt.unappliedAmount != null ? <Typography sx={{ fontSize: tokens.size.body }}>Unapplied {formatStoredDecimal(receipt.unappliedAmount)} AMD</Typography> : receipt.customerName || receipt.effect !== 'Customer receipt' ? <Typography sx={{ fontSize: tokens.size.body }}>{receipt.effect}</Typography> : null}
         {canAllocate && current && mode === null ? (
           <ReceiptAllocationForm receipt={receipt} client={receiptClient} onDirty={setDirty} onLocked={setLocked} onChanged={onChanged} />
         ) : null}
@@ -679,6 +679,18 @@ function ReceiptCorrectionForm({
   const dirty = reason.trim() !== '' || confirmed || outstandingConfirmed || (mode === 'replace' && (accountId !== '' || customer !== null || amount.trim() !== '' || businessOn !== '' || note.trim() !== ''));
   const locked = submitting || uncertain || reused || checking;
 
+  function forgetOutstandingConfirmation() {
+    setOutstandingConfirmed(false);
+    setFields((current) => {
+      if (!current.outstandingConfirmed) {
+        return current;
+      }
+      const next = { ...current };
+      delete next.outstandingConfirmed;
+      return next;
+    });
+  }
+
   useEffect(() => {
     onDirty(dirty);
     onLocked(locked);
@@ -789,7 +801,11 @@ function ReceiptCorrectionForm({
         return;
       }
       pending.current = null;
-      setFields(fieldErrors(caught));
+      const nextFields = fieldErrors(caught);
+      if (!nextFields.outstandingConfirmed) {
+        setOutstandingConfirmed(false);
+      }
+      setFields(nextFields);
       setError(failureMessage(caught));
     } finally {
       inflight.current = false;
@@ -818,24 +834,24 @@ function ReceiptCorrectionForm({
       </Typography>
       {mode === 'replace' ? (
         <>
-          <TextField select label="Replacement account" value={accountId} disabled={locked} error={Boolean(fields.accountId)} helperText={fields.accountId} onChange={(event) => setAccountId(event.target.value)}>
+          <TextField select label="Replacement account" value={accountId} disabled={locked} error={Boolean(fields.accountId)} helperText={fields.accountId} onChange={(event) => { setAccountId(event.target.value); forgetOutstandingConfirmation(); }}>
             <MenuItem value="">Choose</MenuItem>
             {accounts.map((account) => <MenuItem key={account.id} value={account.id}>{account.name}</MenuItem>)}
           </TextField>
-          <TextField label="Replacement customer" value={customerQuery} disabled={locked} error={Boolean(fields.customerId)} helperText={fields.customerId} onChange={(event) => setCustomerQuery(event.target.value)} />
+          <TextField label="Replacement customer" value={customerQuery} disabled={locked} error={Boolean(fields.customerId)} helperText={fields.customerId} onChange={(event) => { setCustomerQuery(event.target.value); forgetOutstandingConfirmation(); }} />
           <Box sx={{ display: 'grid', gap: 0.5, maxHeight: 160, overflow: 'auto' }}>
             {customers.map((item) => (
-              <Button key={`${item.kind}-${item.id}`} variant={customer?.id === item.id ? 'contained' : 'outlined'} disabled={locked} onClick={() => setCustomer(item)} sx={{ justifyContent: 'flex-start' }}>
+              <Button key={`${item.kind}-${item.id}`} variant={customer?.id === item.id ? 'contained' : 'outlined'} disabled={locked} onClick={() => { setCustomer(item); forgetOutstandingConfirmation(); }} sx={{ justifyContent: 'flex-start' }}>
                 {item.name}{item.isActive ? '' : ' (inactive)'}
               </Button>
             ))}
           </Box>
-          <TextField label="Replacement amount" value={amount} disabled={locked} error={Boolean(fields.amount)} helperText={fields.amount || amountMessage} onChange={(event) => setAmount(event.target.value)} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
-          <TextField label="Replacement business date" type="date" value={businessOn} disabled={locked} error={Boolean(fields.businessOn)} helperText={fields.businessOn || 'Enter the replacement business date. It is not filled in for you.'} onChange={(event) => setBusinessOn(event.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-          <TextField label="Replacement note" value={note} disabled={locked} onChange={(event) => setNote(event.target.value)} />
+          <TextField label="Replacement amount" value={amount} disabled={locked} error={Boolean(fields.amount)} helperText={fields.amount || amountMessage} onChange={(event) => { setAmount(event.target.value); forgetOutstandingConfirmation(); }} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+          <TextField label="Replacement business date" type="date" value={businessOn} disabled={locked} error={Boolean(fields.businessOn)} helperText={fields.businessOn || 'Enter the replacement business date. It is not filled in for you.'} onChange={(event) => { setBusinessOn(event.target.value); forgetOutstandingConfirmation(); }} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField label="Replacement note" value={note} disabled={locked} onChange={(event) => { setNote(event.target.value); forgetOutstandingConfirmation(); }} />
         </>
       ) : null}
-      <TextField label="Reason" value={reason} disabled={locked} error={Boolean(fields.reason)} helperText={fields.reason} onChange={(event) => setReason(event.target.value)} />
+      <TextField label="Reason" value={reason} disabled={locked} error={Boolean(fields.reason)} helperText={fields.reason} onChange={(event) => { setReason(event.target.value); forgetOutstandingConfirmation(); }} />
       <FormControlLabel control={<Checkbox checked={confirmed} disabled={locked} onChange={(event) => setConfirmed(event.target.checked)} />} label={receiptCorrectionDeclaration} />
       {fields.outstandingConfirmed ? (
         <FormControlLabel control={<Checkbox checked={outstandingConfirmed} disabled={locked} onChange={(event) => setOutstandingConfirmed(event.target.checked)} />} label="Confirm that finished work would be left outstanding. This does not mark the work unpaid or reopen production." />

@@ -176,6 +176,7 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 DELETE FROM finance.movements;
                 DELETE FROM finance.receipt_allocations;
                 DELETE FROM finance.receipt_corrections;
+                DELETE FROM finance.allocation_serial;
                 DELETE FROM finance.receipts;
                 ALTER TABLE finance.receipts ENABLE TRIGGER USER;
                 ALTER TABLE finance.receipt_corrections ENABLE TRIGGER USER;

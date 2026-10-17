@@ -239,12 +239,14 @@ public sealed partial class ReceiptAdministration(
         CancellationToken cancellationToken)
     {
         await RequireCorrectAsync(actor, cancellationToken);
+        await faults.BeforeFinancialLocksAsync(cancellationToken);
         var target = await db.Receipts.AsNoTracking().SingleOrDefaultAsync(receipt => receipt.Id == draft.TargetReceiptId, cancellationToken);
         if (target is null)
         {
             throw RequestException.Validation("targetReceiptId", CorrectionRules.TargetMessage);
         }
 
+        var lockedOwners = await LockCorrectionWorkAsync(context, target.Id, draft.KeptAllocations, cancellationToken);
         var replacementAccountId = draft.AccountId ?? target.AccountId;
         foreach (var accountLock in FinanceAdvisoryLocks.Accounts(target.AccountId, replacementAccountId))
         {
@@ -301,7 +303,7 @@ public sealed partial class ReceiptAdministration(
             replacementCustomer = await RequireCustomerAsync(draft.CustomerKind!, draft.CustomerId!.Value, cancellationToken);
         }
 
-        var restatement = await RestateAllocationsAsync(context, target, draft, replacementCustomer, cancellationToken);
+        var restatement = await RestateAllocationsAsync(context, target, draft, replacementCustomer, lockedOwners, cancellationToken);
         var recordedAt = context.UtcNow;
         var correctionId = Guid.CreateVersion7();
         var replacementId = draft.Action == CorrectionRules.Replace ? Guid.CreateVersion7() : (Guid?)null;
@@ -733,9 +735,24 @@ public sealed partial class ReceiptAdministration(
         var amount = AccountValidation.FormatWhole(receipt.Amount);
         var allocated = customer ? allocation?.Allocated ?? 0 : 0;
         var unapplied = current ? receipt.Amount - allocated : 0;
-        var effect = !current
-            ? state == "voided" ? "Voided" : "Superseded"
-            : customer && unapplied == 0 && allocated > 0 ? "Allocated" : ReceiptRules.Unapplied;
+        string effect;
+        string? unappliedAmount;
+        if (!current)
+        {
+            effect = state == "voided" ? "Voided" : "Superseded";
+            unappliedAmount = customer ? AccountValidation.FormatWhole(0) : null;
+        }
+        else if (!customer)
+        {
+            effect = ReceiptRules.Label;
+            unappliedAmount = null;
+        }
+        else
+        {
+            unappliedAmount = AccountValidation.FormatWhole(unapplied);
+            effect = unapplied == 0 && allocated > 0 ? "Allocated" : ReceiptRules.Unapplied;
+        }
+
         return new ReceiptResponse(
             receipt.Id,
             accounts ? receipt.AccountId : null,
@@ -749,7 +766,7 @@ public sealed partial class ReceiptAdministration(
             receipt.BusinessOn.ToString("yyyy-MM-dd"),
             customer ? receipt.Note : null,
             effect,
-            customer ? AccountValidation.FormatWhole(unapplied) : current ? amount : "0",
+            unappliedAmount,
             receipt.Declaration,
             current,
             state,

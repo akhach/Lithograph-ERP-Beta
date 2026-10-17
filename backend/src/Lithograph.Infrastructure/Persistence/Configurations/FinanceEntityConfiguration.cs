@@ -51,6 +51,7 @@ public sealed class ObligationConfiguration : IEntityTypeConfiguration<Obligatio
             table.HasCheckConstraint(
                 "finance_obligations_customer_ck",
                 "(kind = 'customer_receivable' AND ((customer_company_id IS NOT NULL AND customer_contact_id IS NULL) OR (customer_company_id IS NULL AND customer_contact_id IS NOT NULL))) OR (kind = 'supplier_payable' AND customer_company_id IS NULL AND customer_contact_id IS NULL)");
+            table.HasCheckConstraint("finance_obligations_allocation_epoch_ck", "allocation_epoch >= 0");
             table.HasTrigger("finance_obligations_customer_seal");
         });
         entity.HasKey(obligation => obligation.Id);
@@ -62,6 +63,10 @@ public sealed class ObligationConfiguration : IEntityTypeConfiguration<Obligatio
         entity.Property(obligation => obligation.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
         entity.Property(obligation => obligation.CancellationTreatment).HasColumnName("cancellation_treatment").HasMaxLength(20).IsRequired();
         entity.Property(obligation => obligation.CancellationMarkedAt).HasColumnName("cancellation_marked_at");
+        entity.Property(obligation => obligation.AllocationEpoch)
+            .HasColumnName("allocation_epoch")
+            .HasDefaultValue(0L)
+            .ValueGeneratedOnAddOrUpdate();
         entity.Property(obligation => obligation.CreatedAt).HasColumnName("created_at");
         entity.HasIndex(obligation => new { obligation.Kind, obligation.OwnerId })
             .IsUnique()
@@ -258,6 +263,7 @@ public sealed class CustomerReceiptConfiguration : IEntityTypeConfiguration<Cust
         {
             table.HasTrigger("finance_receipts_seal");
             table.HasTrigger("finance_receipts_shape_ck");
+            table.HasTrigger("finance_receipts_allocation_serial");
             table.HasCheckConstraint(
                 "finance_receipts_customer_ck",
                 "(customer_company_id IS NOT NULL AND customer_contact_id IS NULL) OR (customer_company_id IS NULL AND customer_contact_id IS NOT NULL)");
@@ -304,6 +310,7 @@ public sealed class ReceiptCorrectionConfiguration : IEntityTypeConfiguration<Re
         {
             table.HasTrigger("finance_receipt_corrections_seal");
             table.HasTrigger("finance_receipt_corrections_shape_ck");
+            table.HasTrigger("finance_receipt_corrections_allocation_ck");
             table.HasCheckConstraint("finance_receipt_corrections_action_ck", "action IN ('void', 'replace')");
             table.HasCheckConstraint("finance_receipt_corrections_reason_ck", "char_length(reason) BETWEEN 1 AND 500");
             table.HasCheckConstraint(

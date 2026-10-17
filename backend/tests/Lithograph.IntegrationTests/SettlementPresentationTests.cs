@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
@@ -380,13 +381,28 @@ public sealed partial class WorkTests
             var accountJson = await bookkeeper.GetStringAsync($"/api/finance/receipts/{receipt.Id}", TestContext.Current.CancellationToken);
             Assert.Contains("Hidden drawer", accountJson, StringComparison.Ordinal);
             Assert.Contains("30000", accountJson, StringComparison.Ordinal);
+            Assert.Contains("\"effect\":\"Customer receipt\"", accountJson, StringComparison.Ordinal);
+            Assert.Contains("\"unappliedAmount\":null", accountJson, StringComparison.Ordinal);
             Assert.Contains("\"allocatedAmount\":null", accountJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("Unapplied", accountJson, StringComparison.Ordinal);
             Assert.DoesNotContain("North Press", accountJson, StringComparison.Ordinal);
             Assert.DoesNotContain("Restricted poster", accountJson, StringComparison.Ordinal);
+            var listed = await bookkeeper.GetStringAsync("/api/finance/receipts?pageSize=50", TestContext.Current.CancellationToken);
+            Assert.Contains("\"effect\":\"Customer receipt\"", listed, StringComparison.Ordinal);
+            Assert.Contains("\"unappliedAmount\":null", listed, StringComparison.Ordinal);
+            Assert.DoesNotContain("Unapplied", listed, StringComparison.Ordinal);
+            Assert.DoesNotContain("North Press", listed, StringComparison.Ordinal);
             var history = await bookkeeper.GetStringAsync($"/api/finance/accounts/{cash}/history", TestContext.Current.CancellationToken);
             Assert.Contains("Customer receipt", history, StringComparison.Ordinal);
+            Assert.DoesNotContain("Unapplied", history, StringComparison.Ordinal);
             Assert.DoesNotContain("North Press", history, StringComparison.Ordinal);
             Assert.DoesNotContain("Restricted poster", history, StringComparison.Ordinal);
+            var recovery = await bookkeeper.GetAsync($"/api/finance/receipts/recoveries/{Guid.NewGuid()}", TestContext.Current.CancellationToken);
+            var recoveryBody = await recovery.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.Forbidden, recovery.StatusCode);
+            Assert.DoesNotContain("Unapplied", recoveryBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("30000", recoveryBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("North Press", recoveryBody, StringComparison.Ordinal);
         }
         finally
         {
@@ -439,7 +455,8 @@ public sealed partial class WorkTests
             Assert.Single(unlockedRace, result => result is null);
             Assert.Contains(
                 unlockedRace,
-                result => result is not null && (result.Contains("exceed", StringComparison.Ordinal) || result.Contains("deadlock detected", StringComparison.Ordinal)));
+                result => result is not null && (result.Contains("exceed", StringComparison.Ordinal) || result.Contains("could not serialize access", StringComparison.Ordinal)));
+            Assert.DoesNotContain(unlockedRace, result => result is not null && result.Contains("deadlock detected", StringComparison.Ordinal));
             Assert.Equal(100m, await AllocatedNetAsync(unlockedObligation));
             Assert.Equal(3, await FinanceCountAsync("finance.movements"));
         }
@@ -457,7 +474,7 @@ public sealed partial class WorkTests
         {
             await using var scope = fixture.Factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
-            await using var transaction = await db.Database.BeginTransactionAsync(TestContext.Current.CancellationToken);
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, TestContext.Current.CancellationToken);
             if (Interlocked.Increment(ref started) == 2)
             {
                 ready.TrySetResult();
@@ -467,10 +484,10 @@ public sealed partial class WorkTests
             if (lockFirst)
             {
                 await db.Database.ExecuteSqlInterpolatedAsync(
-                    $"SELECT id FROM finance.receipts WHERE id = {receiptId} FOR UPDATE",
+                    $"UPDATE finance.allocation_serial SET epoch = epoch + 1 WHERE subject_kind = 'receipt' AND subject_id = {receiptId}",
                     TestContext.Current.CancellationToken);
                 await db.Database.ExecuteSqlInterpolatedAsync(
-                    $"SELECT id FROM finance.obligations WHERE id = {obligationId} FOR UPDATE",
+                    $"UPDATE finance.obligations SET allocation_epoch = allocation_epoch + 1 WHERE id = {obligationId}",
                     TestContext.Current.CancellationToken);
             }
 
@@ -490,13 +507,24 @@ public sealed partial class WorkTests
                 await transaction.CommitAsync(TestContext.Current.CancellationToken);
                 return null;
             }
-            catch (DbException exception)
+            catch (Exception exception)
             {
-                return exception.Message;
+                return ExceptionText(exception);
             }
         }
 
         return await Task.WhenAll(InsertAsync(), InsertAsync());
+    }
+
+    private static string ExceptionText(Exception exception)
+    {
+        var text = exception.Message;
+        for (var inner = exception.InnerException; inner is not null; inner = inner.InnerException)
+        {
+            text += " " + inner.Message;
+        }
+
+        return text;
     }
 
     private async Task<decimal> AllocatedNetAsync(Guid obligationId)

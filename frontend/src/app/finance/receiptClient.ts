@@ -39,7 +39,7 @@ export type CustomerReceipt = {
   currency: string | null;
   businessOn: string | null;
   note: string | null;
-  effect: 'Unapplied' | 'Allocated' | 'Superseded' | 'Voided' | null;
+  effect: 'Unapplied' | 'Allocated' | 'Superseded' | 'Voided' | 'Customer receipt' | null;
   unappliedAmount: string | null;
   declaration: string | null;
   isCurrent: boolean | null;

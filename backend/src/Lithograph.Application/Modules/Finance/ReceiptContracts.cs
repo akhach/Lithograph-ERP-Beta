@@ -57,6 +57,8 @@ public interface IReceiptRecordFault
     void AfterAllocationFlush();
 
     Task AfterAllocationHeldAsync(CancellationToken cancellationToken);
+
+    Task BeforeFinancialLocksAsync(CancellationToken cancellationToken);
 }
 
 public sealed class NoReceiptRecordFault : IReceiptRecordFault
@@ -86,6 +88,8 @@ public sealed class NoReceiptRecordFault : IReceiptRecordFault
     }
 
     public Task AfterAllocationHeldAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task BeforeFinancialLocksAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 public sealed record AllocationInput(Guid? ObligationId, string? Amount);

@@ -1944,6 +1944,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                     b.ToTable("receipts", "finance", t =>
                         {
+                            t.HasTrigger("finance_receipts_allocation_serial");
+
                             t.HasTrigger("finance_receipts_seal");
 
                             t.HasTrigger("finance_receipts_shape_ck");
@@ -2037,6 +2039,12 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<long>("AllocationEpoch")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("allocation_epoch");
+
                     b.Property<DateTimeOffset?>("CancellationMarkedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("cancellation_marked_at");
@@ -2088,6 +2096,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                     b.ToTable("obligations", "finance", t =>
                         {
                             t.HasTrigger("finance_obligations_customer_seal");
+
+                            t.HasCheckConstraint("finance_obligations_allocation_epoch_ck", "allocation_epoch >= 0");
 
                             t.HasCheckConstraint("finance_obligations_cancellation_ck", "(cancellation_treatment = 'none' AND cancellation_marked_at IS NULL) OR (cancellation_treatment = 'pending' AND cancellation_marked_at IS NOT NULL)");
 
@@ -2331,6 +2341,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                     b.ToTable("receipt_corrections", "finance", t =>
                         {
+                            t.HasTrigger("finance_receipt_corrections_allocation_ck");
+
                             t.HasTrigger("finance_receipt_corrections_seal");
 
                             t.HasTrigger("finance_receipt_corrections_shape_ck");

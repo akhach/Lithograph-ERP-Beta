@@ -275,7 +275,9 @@ public sealed partial class CommandRunner(
         for (var current = exception; current is not null; current = current.InnerException)
         {
             if (current is PostgresException postgres
-                && postgres.SqlState is PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.LockNotAvailable)
+                && postgres.SqlState is PostgresErrorCodes.DeadlockDetected
+                    or PostgresErrorCodes.LockNotAvailable
+                    or PostgresErrorCodes.SerializationFailure)
             {
                 return new RequestException(
                     ErrorCodes.ConflictRetry,

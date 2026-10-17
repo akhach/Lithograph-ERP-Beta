@@ -97,7 +97,8 @@ public sealed class ConflictMappingTests
     [Theory]
     [InlineData(PostgresErrorCodes.DeadlockDetected)]
     [InlineData(PostgresErrorCodes.LockNotAvailable)]
-    public void DeadlockAndLockTimeout_MapToRetryableConflict(string sqlState)
+    [InlineData(PostgresErrorCodes.SerializationFailure)]
+    public void SafeDatabaseAbort_MapsToRetryableConflict(string sqlState)
     {
         var postgres = new PostgresException("driver-detail-sentinel", "ERROR", "ERROR", sqlState);
         var mapped = CommandRunner.MapConflict(postgres);
@@ -107,6 +108,19 @@ public sealed class ConflictMappingTests
         Assert.Equal(409, request.StatusCode);
         Assert.Equal("The request conflicted with another change. Try again.", request.Message);
         Assert.DoesNotContain("driver-detail-sentinel", request.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TriggerRejection_StaysUnmapped()
+    {
+        var postgres = new PostgresException(
+            "A cancellation-pending receivable accepts no new allocation.",
+            "ERROR",
+            "ERROR",
+            PostgresErrorCodes.RaiseException);
+        var mapped = CommandRunner.MapConflict(postgres);
+
+        Assert.Same(postgres, mapped);
     }
 }
 

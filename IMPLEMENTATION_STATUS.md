@@ -1,10 +1,46 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 17 October 2026 (M4c per-record customer settlement). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`. The settlement-review handoff is `docs/reviews/m4c-settlement-review-handoff.md`.
+Last updated: 17 October 2026 (customer-settlement audit corrections). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`. The review and its disposition are `docs/reviews/customer-settlement-implementation-review.md`.
 
 ## Current slice
 
-**M4c — per-record customer settlement and payment-aware work presentation. Not production-ready.** This does not complete M4. M4d was not started. Customer credit, refunds, supplier payments, fees, employee settlements, and currency conversion are not implemented. The Opus review of this settlement chain is `docs/reviews/customer-settlement-implementation-review.md`. Its verdict is acceptable after corrections, and M4d waits for findings M1, M3, M4 and L3. The next step is those corrections, not M4d.
+**Customer-settlement audit corrections. Not production-ready.** This does not complete M4 and does not start M4d. Customer credit, refunds, supplier payments, fees, employee settlements, and currency conversion are not implemented. G1–G4 stay open. The next step is a decision on those questions, not M4d.
+
+The corrections close the engineering defects that do not need a business decision. An allocation that waits behind a cancellation reloads the obligation after the receivable lock and returns 400 with the pending-allocation message, for an existing receipt and for a receipt created with an initial allocation. A receipt correction takes the required Work locks, projects before orders, before the account, receipt, and receivable locks, then reads the finished mark again. The outstanding confirmation is cleared when the correction's account, customer, amount, date, note, or reason changes, and when the server no longer asks for it. Checking the box does not clear it. The warning is still only the receipt-correction warning.
+
+An account-only reader sees the effect `Customer receipt` and no unapplied amount. The customer and the allocated amount stay omitted. Account history uses the same label. Recovery of a receipt still requires the recording permission, so that reader receives 403.
+
+The database backstop is migration `20261017043712_SerializeReceiptAllocationCapacity`. It was reviewed and applied to `lithograph_beta_dev` and, through the test host, to `lithograph_beta_test`. It adds `finance.obligations.allocation_epoch` and `finance.allocation_serial`. The allocation trigger updates those non-key rows, which takes `FOR NO KEY UPDATE` and does not upgrade against the insert's foreign-key `FOR KEY SHARE`. Under Read Committed the waiting update sees the committed sum. Under Repeatable Read a change after the snapshot aborts with `40001`, which the command runner returns as 409. A release cannot make one receipt-and-obligation pair negative. A receipt correction cannot commit while that receipt's allocation net is not zero; a release in the same transaction can. The correction command is still the writer of that release. Development business rows were not reset. `D:\Lithograph ERP` was not changed. The earlier migrations were not edited.
+
+Same-customer replacement of a receipt that still allocates cancellation-pending work does not commit. The retained test is `BlockedBusinessQuestion_ReplacingAReceiptAllocatedToACancelledOrder_CommitsNeitherChoice`. It proves neither a preserved allocation nor a released one was written. That question is G2 and is not decided here.
+
+A recorded purchase still creates the expected purchase and payable and does not create an account movement. The movement count is compared before and after. The payable and adjustment assertions stay.
+
+### What remains
+
+- G1–G4 are open. The decision table in the review quotes the questions and is not an approval.
+- M2 stays blocked by G2. The database still rejects the positive correction delta, and the application does not map that `P0001` to a business response. L4 was left that way so the blocked case is not hidden.
+- Reading every receipt and transfer correction when one record is opened is unchanged.
+- M4d was not started.
+
+### Checks
+
+- `dotnet test backend\Lithograph.slnx` — exit 0. Unit tests: 321 passed, 0 failed, about 1 second. Integration tests: 238 passed, 0 failed, 2 minutes 16 seconds. This includes the rewritten audit regressions, the blocked G2 test, the purchase movement count, and the account-only receipt assertions.
+- Frontend, after the receipt display and confirmation-reset change: `npm run lint` exit 0. `npx tsc -b --pretty false` exit 0. `npx vitest run` at the committed default timeout exit 0: 36 files, 240 tests passed, 34.81 seconds. `npm run build` exit 0. The chunk is `dist/assets/index-Ce6lrJ8f.js`, 1,059.90 kB, gzip 296.93 kB. The existing chunk-size warning remains. The timeout was not raised.
+
+### Isolated browser session
+
+`http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only, hosting environment Testing). External Google Chrome used a new temporary profile. The debugger was bound to 127.0.0.1. This was not the embedded browser.
+
+The director priced a standalone order at 30,000 AMD, recorded one fully allocated cash receipt, and finished the order. An account-only user then opened Cash & Bank. The receipt list showed Customer receipt, Desk cash, and 30,000 AMD, with the effect Customer receipt. The details showed the same date, amount, account, and Customer receipt, and “This record is current.” Neither the list nor the details showed Unapplied, an allocated amount, or the customer. The account history read “2026-10-16 · Customer receipt · 30,000 AMD”. The receipt read from the API had effect Customer receipt, a null unapplied amount, a null allocated amount, and no customer. Recovery of an unknown key returned 403 and did not include the customer, the amount, or Unapplied. The page’s general explanation still says a receipt can stay unapplied. That sentence is not this receipt’s effect or total.
+
+The director opened the same receipt and chose Void this incorrect receipt. The first submit, with the reason “Wrong drawer” and the declaration checked, was sent with the outstanding confirmation false. The page then showed the finished-work confirmation. That box was checked, the reason was changed to “Wrong drawer again”, and the box disappeared. The second submit sent the new reason with the confirmation false. The confirmation came back unchecked, the receipt stayed current, and the void was not recorded.
+
+The temporary Chrome window, Vite on port 5174, and the Testing API on port 5181 were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed after those connection overrides were cleared. `lithograph_beta_test` is setup-required with zero users. The development database was not reset. `D:\Lithograph ERP` was not changed. The development frontend on port 5173 was left running and returned 200. The Development API was restarted on `http://localhost:5180` from the Release build, hosting environment Development. Access catalog synchronized. `/health/live` 200 and `/health/ready` 200.
+
+## M4c — per-record customer settlement
+
+**M4c — per-record customer settlement and payment-aware work presentation. Not production-ready.** Superseded as the current slice by the audit corrections above. This does not complete M4. M4d was not started. Customer credit, refunds, supplier payments, fees, employee settlements, and currency conversion are not implemented. The Opus review of this settlement chain is `docs/reviews/customer-settlement-implementation-review.md`.
 
 Settlement is derived per order and per project from that record's customer receivable and its allocation deltas. There is no stored settlement column and no new migration. No agreed price is `not_priced`, including when an unapplied receipt exists. A remainder above zero is `outstanding`, including while cancellation treatment is pending. Remaining zero with cancellation treatment `none` is `settled`. A project child is `not_applicable` and has no receipt control. `unavailable` remains the cannot-answer constant, and it is also returned when a cancellation-pending receivable has remaining zero. That case is not defined as settled. The receivable is not zeroed. The rest of Q-10 stays open.
 
@@ -18,9 +54,9 @@ Order details, project details, both lists, partner history, and dashboard class
 
 The Customer payments section shows the settlement label and no amount. `unavailable` keeps “Financial information not available yet” on a standalone order and “Shared customer payments not available yet” on a project. A project child keeps “Payments are managed on the project.” Supplier payments stay reserved. The order and project receipt form is the M4b form. A successful record or recovery reloads the order or project.
 
-Work viewers see the settlement label and the derived status. Customer amounts require `finance.view_customer_money`. Account names and balances require `finance.view_accounts`. Recording and allocation keep their own permissions. An account-only receipt reader still sees the account and the amount, with the customer and the allocated amount omitted, and the effect stays Unapplied. That projection is unchanged from M4b.
+Work viewers see the settlement label and the derived status. Customer amounts require `finance.view_customer_money`. Account names and balances require `finance.view_accounts`. Recording and allocation keep their own permissions. At the end of M4c an account-only receipt reader saw the account and the amount, with the customer and the allocated amount omitted, and the effect stayed Unapplied. The audit correction changes that effect to Customer receipt and omits the unapplied amount.
 
-The M4b deferred trigger still locks the receipt row and then the obligation row. Two inserts that commit without that prior lock can deadlock. PostgreSQL aborts one, so both rows do not commit. A transaction that locks the receipt and then the obligation before inserting is serialized, and the second commit raises the overflow. The application commands still take their advisory locks first. The near-ceiling fixture was not run.
+At the end of M4c the deferred trigger locked the receipt row and then the obligation row. Two inserts that committed without that prior lock could deadlock. The audit correction replaces that row lock with the allocation serial and the obligation epoch. The application commands still take their advisory locks first. The near-ceiling fixture was not run.
 
 ### Checks
 

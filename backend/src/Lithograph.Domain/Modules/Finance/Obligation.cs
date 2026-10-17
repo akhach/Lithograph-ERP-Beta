@@ -36,6 +36,9 @@ public sealed class Obligation
 
     public DateTimeOffset? CancellationMarkedAt { get; set; }
 
+    /// <summary>Database serialization token. Writers bump it; the application does not.</summary>
+    public long AllocationEpoch { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 }
 

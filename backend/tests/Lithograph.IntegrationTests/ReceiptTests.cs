@@ -180,10 +180,16 @@ public sealed partial class ReceiptTests(AccessDatabaseFixture fixture)
             Assert.DoesNotContain("North Print", viewerBody, StringComparison.Ordinal);
             Assert.DoesNotContain("Hidden note", viewerBody, StringComparison.Ordinal);
             Assert.Contains("Desk cash", viewerBody, StringComparison.Ordinal);
+            Assert.Contains("\"effect\":\"Customer receipt\"", viewerBody, StringComparison.Ordinal);
+            Assert.Contains("\"unappliedAmount\":null", viewerBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("Unapplied", viewerBody, StringComparison.Ordinal);
             var viewerSearch = await viewer.GetFromJsonAsync<ReceiptPage>($"/api/finance/receipts?search=North%20Print&pageSize=50", TestContext.Current.CancellationToken);
             Assert.Equal(0, viewerSearch!.TotalCount);
             var accountSearch = await viewer.GetFromJsonAsync<ReceiptPage>("/api/finance/receipts?search=Desk%20cash&pageSize=50", TestContext.Current.CancellationToken);
             Assert.Equal(1, accountSearch!.TotalCount);
+            var accountList = await viewer.GetStringAsync("/api/finance/receipts?search=Desk%20cash&pageSize=50", TestContext.Current.CancellationToken);
+            Assert.Contains("\"effect\":\"Customer receipt\"", accountList, StringComparison.Ordinal);
+            Assert.DoesNotContain("Unapplied", accountList, StringComparison.Ordinal);
             var cashierBody = await cashier.GetStringAsync($"/api/finance/receipts/{saved.Id}", TestContext.Current.CancellationToken);
             Assert.Contains("North Print", cashierBody, StringComparison.Ordinal);
             Assert.Contains("Hidden note", cashierBody, StringComparison.Ordinal);
@@ -191,7 +197,14 @@ public sealed partial class ReceiptTests(AccessDatabaseFixture fixture)
             Assert.Equal(HttpStatusCode.Forbidden, (await cashier.GetAsync("/api/finance/accounts?pageSize=50", TestContext.Current.CancellationToken)).StatusCode);
             var history = await viewer.GetStringAsync($"/api/finance/accounts/{cash.Id}/history?page=1&pageSize=50", TestContext.Current.CancellationToken);
             Assert.Contains("Customer receipt", history, StringComparison.Ordinal);
+            Assert.DoesNotContain("Unapplied", history, StringComparison.Ordinal);
             Assert.DoesNotContain("North Print", history, StringComparison.Ordinal);
+            var viewerRecovery = await viewer.GetAsync($"/api/finance/receipts/recoveries/{failedKey}", TestContext.Current.CancellationToken);
+            var viewerRecoveryBody = await viewerRecovery.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.Forbidden, viewerRecovery.StatusCode);
+            Assert.DoesNotContain("Unapplied", viewerRecoveryBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("North Print", viewerRecoveryBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("40", viewerRecoveryBody, StringComparison.Ordinal);
 
             var foreign = await recorder.GetAsync($"/api/finance/receipts/recoveries/{failedKey}", TestContext.Current.CancellationToken);
             var foreignBody = await foreign.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);

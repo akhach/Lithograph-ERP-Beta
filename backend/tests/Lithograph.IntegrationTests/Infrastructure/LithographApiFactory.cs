@@ -469,10 +469,20 @@ public sealed class ReceiptRecordFaultGate : IReceiptRecordFault
 
     public int AfterAllocation { get; set; }
 
+    private TaskCompletionSource? beforeLocksEntry;
+
+    private Task? beforeLocksRelease;
+
     public void ArmLock(TaskCompletionSource entered, Task releaseLock)
     {
         release = releaseLock;
         pendingEntry = entered;
+    }
+
+    public void ArmBeforeFinancialLocks(TaskCompletionSource entered, Task releaseLock)
+    {
+        beforeLocksRelease = releaseLock;
+        beforeLocksEntry = entered;
     }
 
     public void Clear()
@@ -483,7 +493,9 @@ public sealed class ReceiptRecordFaultGate : IReceiptRecordFault
         AfterOffset = 0;
         AfterAllocation = 0;
         release = null;
+        beforeLocksRelease = null;
         Interlocked.Exchange(ref pendingEntry, null);
+        Interlocked.Exchange(ref beforeLocksEntry, null);
     }
 
     public void AfterReceiptFlush() => ThrowOnce(() => AfterReceipt, value => AfterReceipt = value, "Receipt record fault.");
@@ -501,6 +513,18 @@ public sealed class ReceiptRecordFaultGate : IReceiptRecordFault
     public Task AfterCorrectionHeldAsync(CancellationToken cancellationToken) => HoldAsync(cancellationToken);
 
     public Task AfterAllocationHeldAsync(CancellationToken cancellationToken) => HoldAsync(cancellationToken);
+
+    public async Task BeforeFinancialLocksAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref beforeLocksEntry, null);
+        if (entered is null || beforeLocksRelease is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await beforeLocksRelease.WaitAsync(cancellationToken);
+    }
 
     private static void ThrowOnce(Func<int> read, Action<int> write, string message)
     {

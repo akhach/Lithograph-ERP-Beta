@@ -1,6 +1,6 @@
 # Cash & Bank — accounts and opening amounts (M1a)
 
-Status: **M1a, immediate transfers, M3a transfer-record correction, M4a unallocated customer receipts, M4b receipt allocations, and M4c per-record settlement implemented**, revision 1.11 — 17 October 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. P-50, P-51, P-52, P-53, and P-54 are confirmed. P-55, P-56, P-57, and P-58 are approved for immediate-transfer corrections only. Q-49 and Q-50 are resolved. P-48 is not approved. `finance.post_account_movements` is not in the catalog. `finance.record_customer_receipts` and `finance.allocate_customer_receipts` are in the catalog. Catalog sync grants each to Director only, and both stay delegable. Fees, in-transit transfers, supplier payments, refunds, employee settlements, opening corrections, and reconciliation are not implemented. M3a does not complete M3. M4a, M4b, and M4c (§17) record a customer receipt, allocate it, correct an allocated receipt, and derive per-record settlement. Customer-credit price reductions and the rest of M4 are not implemented. A-PRC-20, A-FIN-19…A-FIN-23, A-CMP-08, and P-31 are approved for the scopes named there. Q-20, Q-25, and Q-32 stay open except for the portions named in the approvals. The rest of Q-10 stays open. B2, including A-CAL-24, is unchanged.
+Status: **M1a, immediate transfers, M3a transfer-record correction, M4a unallocated customer receipts, M4b receipt allocations, and M4c per-record settlement implemented**, revision 1.12 — 17 October 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. P-50, P-51, P-52, P-53, and P-54 are confirmed. P-55, P-56, P-57, and P-58 are approved for immediate-transfer corrections only. Q-49 and Q-50 are resolved. P-48 is not approved. `finance.post_account_movements` is not in the catalog. `finance.record_customer_receipts` and `finance.allocate_customer_receipts` are in the catalog. Catalog sync grants each to Director only, and both stay delegable. Fees, in-transit transfers, supplier payments, refunds, employee settlements, opening corrections, and reconciliation are not implemented. M3a does not complete M3. M4a, M4b, and M4c (§17) record a customer receipt, allocate it, correct an allocated receipt, and derive per-record settlement. Customer-credit price reductions and the rest of M4 are not implemented. A-PRC-20, A-FIN-19…A-FIN-23, A-CMP-08, and P-31 are approved for the scopes named there. Q-20, Q-25, and Q-32 stay open except for the portions named in the approvals. The rest of Q-10 stays open. B2, including A-CAL-24, is unchanged.
 
 Approved rules cited here keep their homes in the register: A-GEN-07, A-FIN-01…08, A-ACC-08, A-ACC-09, A-PRC-07, A-PRC-12, P-44, P-45, P-46, and P-47. This file is the mechanism.
 
@@ -335,29 +335,37 @@ Allocation rows are append-only: allocate, release, correction, or price-change 
 
 ### 17.4 Capacity and locks
 
-Two caps, both re-read after the locks and both enforced by a deferred trigger that takes `SELECT … FOR UPDATE` on the receipt row and the obligation row before summing:
+Two caps, both re-read after the application locks and both enforced by a deferred trigger:
 
 - Net allocations on a current receipt are at least zero and at most that receipt's amount.
 - Net allocations on an obligation are at least zero and at most the sum of its adjustments.
+- The net on one receipt and one obligation is at least zero. A release cannot hide an excess by driving that pair below zero.
+- A receipt correction leaves a zero allocation net on the corrected receipt. A release in the same transaction is visible to that check. The correction command is what writes the release. The trigger does not delete allocations by itself.
 
-A superseded receipt's net is zero. A cross-customer pair is rejected. A supplier payable is not a target. An ordinary CHECK cannot express these sums. The row locks make the trigger safe under Read Committed if a command skips an advisory lock.
+A superseded receipt's net is zero. A cross-customer pair is rejected. A supplier payable is not a target, and the trigger reads the kind before it takes a lock. An ordinary CHECK cannot express these sums.
+
+Receipts are sealed, so the receipt cap cannot bump a column on `finance.receipts`. `finance.allocation_serial` holds one epoch row per receipt. The allocation trigger and the correction trigger update that epoch. Obligations can be updated, so `finance.obligations.allocation_epoch` is the receivable token. The adjustment trigger updates it after the kind check. The application does not read or write these epochs.
+
+The update changes a non-key column, so PostgreSQL takes `FOR NO KEY UPDATE`. That mode does not conflict with the foreign-key `FOR KEY SHARE` taken by the allocation insert, so two inserts no longer deadlock on the receipt or the obligation. The two epoch updates do conflict with each other. One waits until the other commits, then its sum runs.
+
+Under Read Committed the waiting statement takes a new snapshot, so the sum includes the allocation or the cancellation that committed while it waited. Under Repeatable Read or Serializable, an update of a row that changed after the transaction's snapshot raises `40001` and aborts. The invalid sum does not commit. `40001` is the same retryable conflict as a deadlock. A trigger `P0001` stays a database rejection and is not turned into a successful command.
 
 `FinanceEntityOrder` gains Receipt between Account and Obligation. Obligation moves from 2 to 3 in that same change. Advisory keys stay ordered by `FinanceAdvisoryLocks`, not by the raw Guid. Work rank 7 stays before Finance rank 10.
 
 | Command | Lock plan, then re-read |
 |---|---|
 | Record a receipt with no allocation | The account. |
-| Record a receipt with its first allocations | The account, then the new receipt, then each obligation in advisory-key order. |
-| Allocate or release only | The receipt, then the obligations. No account lock, because no movement. |
-| Correct amount, account, or date | Every affected account, then the receipt, then each obligation that still has a net allocation. |
+| Record a receipt with its first allocations | The account, then the new receipt, then each obligation in advisory-key order. Reload the obligation after that lock. |
+| Allocate or release only | The receipt, then the obligations. No account lock, because no movement. Reload the obligation after that lock. |
+| Correct amount, account, or date | The work owners of the current allocations, projects before orders, then every affected account, then the receipt, then each obligation that still has a net allocation. Re-read the finished mark after the work locks. If an allocation owner appears that was not locked, return 409 `CONFLICT_RETRY` and write nothing. |
 | Wrong customer | The same plan. Release every allocation, void the old receipt, insert an unallocated replacement for the correct customer. |
 | Price change that stays at or above allocations | The existing work lock, then the obligation. Compare the allocated sum under that lock. |
 | Price below allocations, once M4d exists | The work lock, then the receipts named by the current allocations, then the obligation. If the receipt set grew, return 409 `CONFLICT_RETRY` and write nothing. |
 | Cancel | The existing work lock, then the obligation. It does not release allocations. |
 
-A command does not lock an account or a receipt after an obligation. After the locks it re-reads the unapplied remainder, the obligation remainder, and the finished mark when the completion warning applies.
+A command does not lock an account or a receipt after an obligation. After the locks it re-reads the obligation, the unapplied remainder, the obligation remainder, and the finished mark when the completion warning applies. A cancellation that committed during the lock wait is the cancellation the allocation sees.
 
-Two transactions that insert allocations and commit without locking the receipt and obligation first can deadlock. PostgreSQL aborts one of them, so both rows do not commit. The measured conflict is the insert's foreign-key key share on the receipt against the deferred trigger's `FOR UPDATE` of that same row. A transaction that locks the receipt and then the obligation before inserting is serialized: the second commit raises the receipt or obligation overflow, and the net stays within the cap. The application commands still take their advisory locks before inserting.
+The application commands still take their advisory locks before inserting. The epoch update is the backstop for a writer that does not. M4d has not started. Whether a same-customer correction may restate an allocation onto cancellation-pending work is not decided here.
 
 ### 17.5 Commands and recovery
 

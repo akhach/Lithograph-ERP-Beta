@@ -1,10 +1,12 @@
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Finance;
+using Lithograph.Application.Modules.Work;
 using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Partners;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
 namespace Lithograph.Infrastructure.Modules.Finance;
@@ -91,6 +93,7 @@ public sealed partial class ReceiptAdministration
         }
 
         obligations = await LoadObligationsAsync(draft.Lines.Select(line => line.ObligationId).ToArray(), cancellationToken);
+        await ReloadObligationsAsync(obligations, cancellationToken);
         var obligationIds = obligations.Select(obligation => obligation.Id).ToArray();
         var receiptNets = await NetsAsync([receipt.Id], cancellationToken);
         var obligationNets = await NetsAsync(null, obligationIds, cancellationToken);
@@ -152,6 +155,7 @@ public sealed partial class ReceiptAdministration
         }
 
         var obligations = await LoadObligationsAsync(draft.Allocations.Select(line => line.ObligationId).ToArray(), cancellationToken);
+        await ReloadObligationsAsync(obligations, cancellationToken);
         var ids = obligations.Select(obligation => obligation.Id).ToArray();
         var nets = await NetsAsync(null, ids, cancellationToken);
         var totals = await ObligationTotalsAsync(ids, cancellationToken);
@@ -183,11 +187,58 @@ public sealed partial class ReceiptAdministration
         return obligations;
     }
 
+    private async Task<HashSet<Guid>> LockCorrectionWorkAsync(
+        ICommandContext context,
+        Guid receiptId,
+        IReadOnlyList<AllocationDraft>? kept,
+        CancellationToken cancellationToken)
+    {
+        var obligationIds = await db.ReceiptAllocations.AsNoTracking()
+            .Where(row => row.ReceiptId == receiptId)
+            .Select(row => row.ObligationId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        if (kept is not null)
+        {
+            foreach (var line in kept)
+            {
+                if (!obligationIds.Contains(line.ObligationId))
+                {
+                    obligationIds.Add(line.ObligationId);
+                }
+            }
+        }
+
+        if (obligationIds.Count == 0)
+        {
+            return [];
+        }
+
+        var owners = await db.Obligations.AsNoTracking()
+            .Where(item => obligationIds.Contains(item.Id))
+            .Select(item => item.OwnerId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        var plan = await finishedWork.OwnersToLockAsync(owners, cancellationToken);
+        foreach (var projectId in plan.ProjectIds)
+        {
+            await context.AcquireAsync(WorkAdvisoryLocks.Project(projectId), cancellationToken);
+        }
+
+        foreach (var orderId in plan.OrderIds)
+        {
+            await context.AcquireAsync(WorkAdvisoryLocks.Order(orderId), cancellationToken);
+        }
+
+        return owners.ToHashSet();
+    }
+
     private async Task<AllocationRestatement> RestateAllocationsAsync(
         ICommandContext context,
         CustomerReceipt target,
         ReceiptCorrectionDraft draft,
         CustomerPair? replacementCustomer,
+        HashSet<Guid> lockedOwners,
         CancellationToken cancellationToken)
     {
         var nets = await NetsForReceiptAsync(target.Id, cancellationToken);
@@ -202,6 +253,15 @@ public sealed partial class ReceiptAdministration
         foreach (var ownerLock in FinanceAdvisoryLocks.Receivables(obligations.Select(obligation => obligation.OwnerId)))
         {
             await context.AcquireAsync(ownerLock, cancellationToken);
+        }
+
+        await ReloadObligationsAsync(obligations, cancellationToken);
+        if (obligations.Any(obligation => !lockedOwners.Contains(obligation.OwnerId)))
+        {
+            throw new RequestException(
+                ErrorCodes.ConflictRetry,
+                "The request conflicted with another change. Try again.",
+                StatusCodes.Status409Conflict);
         }
 
         if (await db.ReceiptCorrections.AnyAsync(correction => correction.TargetReceiptId == target.Id, cancellationToken))
@@ -416,6 +476,14 @@ public sealed partial class ReceiptAdministration
         }
 
         return obligations;
+    }
+
+    private async Task ReloadObligationsAsync(IReadOnlyList<Obligation> obligations, CancellationToken cancellationToken)
+    {
+        foreach (var obligation in obligations)
+        {
+            await db.Entry(obligation).ReloadAsync(cancellationToken);
+        }
     }
 
     private static Obligation ObligationFor(IReadOnlyList<Obligation> obligations, Guid id) =>

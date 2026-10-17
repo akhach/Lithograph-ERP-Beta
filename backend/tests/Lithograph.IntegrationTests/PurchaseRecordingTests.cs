@@ -23,6 +23,7 @@ public sealed class PurchaseRecordingTests(AccessDatabaseFixture fixture)
     public async Task Recording_PreservesAmounts_RestrictsConfirmation_AndCreatesOnePayable()
     {
         await fixture.ResetAsync();
+        var movementsBefore = await CountAsync("finance.movements");
         using var anonymous = fixture.Factory.CreateClient();
         await AuthClient.AssertErrorAsync(await anonymous.GetAsync("/api/purchasing/purchases?pageSize=50", TestContext.Current.CancellationToken), HttpStatusCode.Unauthorized, ErrorCodes.Unauthenticated);
 
@@ -137,7 +138,8 @@ public sealed class PurchaseRecordingTests(AccessDatabaseFixture fixture)
         Assert.Null(adjustment.PriceVersionId);
         Assert.Equal(3, await db.Obligations.CountAsync(row => row.Kind == FinanceRules.SupplierPayable, TestContext.Current.CancellationToken));
         Assert.Equal(0, await db.Obligations.CountAsync(row => row.Kind == FinanceRules.CustomerReceivable, TestContext.Current.CancellationToken));
-        Assert.True(await MissingMoneyTablesAsync(db));
+        Assert.Equal(movementsBefore, await CountAsync("finance.movements"));
+        Assert.True(await AbsentPurchaseTablesAsync(db));
         await using (var connection = new NpgsqlConnection(fixture.ConnectionString))
         {
             await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -180,13 +182,15 @@ public sealed class PurchaseRecordingTests(AccessDatabaseFixture fixture)
         }
         Assert.Equal(4, await CountAsync("purchasing.purchases"));
         Assert.Equal(4, await CountAsync("finance.obligations"));
-        Assert.True(await MissingMoneyTablesAsync());
+        Assert.Equal(movementsBefore, await CountAsync("finance.movements"));
+        Assert.True(await AbsentPurchaseTablesAsync());
     }
 
     [Fact]
     public async Task Recording_RollsBack_Replays_AndRecoversTheSamePurchase()
     {
         await fixture.ResetAsync();
+        var movementsBefore = await CountAsync("finance.movements");
         using var director = await DirectorClientAsync();
         using var second = await SignedInAsync("director");
         var supplier = await CreateCompanyAsync(director, "Board mill", supplier: true, active: true);
@@ -275,7 +279,8 @@ public sealed class PurchaseRecordingTests(AccessDatabaseFixture fixture)
         Assert.Equal("40", stillThere.Payable.Amount);
         Assert.Equal(3, await CountAsync("purchasing.purchases"));
         Assert.Equal(3, await CountAsync("finance.obligation_adjustments"));
-        Assert.True(await MissingMoneyTablesAsync());
+        Assert.Equal(movementsBefore, await CountAsync("finance.movements"));
+        Assert.True(await AbsentPurchaseTablesAsync());
     }
 
     private (TaskCompletionSource Entered, TaskCompletionSource Release) ArmHold()
@@ -398,18 +403,18 @@ public sealed class PurchaseRecordingTests(AccessDatabaseFixture fixture)
         return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    private async Task<bool> MissingMoneyTablesAsync(LithographDbContext? db = null)
+    private async Task<bool> AbsentPurchaseTablesAsync(LithographDbContext? db = null)
     {
         if (db is not null)
         {
-            return await QueryMissingAsync(db);
+            return await QueryAbsentPurchaseTablesAsync(db);
         }
 
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        return await QueryMissingAsync(scope.ServiceProvider.GetRequiredService<LithographDbContext>());
+        return await QueryAbsentPurchaseTablesAsync(scope.ServiceProvider.GetRequiredService<LithographDbContext>());
     }
 
-    private static async Task<bool> QueryMissingAsync(LithographDbContext db)
+    private static async Task<bool> QueryAbsentPurchaseTablesAsync(LithographDbContext db)
     {
         var connection = db.Database.GetDbConnection();
         if (connection.State != System.Data.ConnectionState.Open)
@@ -420,7 +425,6 @@ public sealed class PurchaseRecordingTests(AccessDatabaseFixture fixture)
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT to_regclass('finance.payments') IS NULL
-               AND to_regclass('finance.movements') IS NULL
                AND to_regclass('warehouse.movements') IS NULL
                AND to_regclass('warehouse.stock_movements') IS NULL
             """;
