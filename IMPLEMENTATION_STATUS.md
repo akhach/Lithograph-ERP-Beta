@@ -4,7 +4,7 @@ Last updated: 17 October 2026 (M4c per-record customer settlement). Not producti
 
 ## Current slice
 
-**M4c — per-record customer settlement and payment-aware work presentation. Not production-ready.** This does not complete M4. M4d was not started. Customer credit, refunds, supplier payments, fees, employee settlements, and currency conversion are not implemented. The next step is the Opus review of this settlement chain.
+**M4c — per-record customer settlement and payment-aware work presentation. Not production-ready.** This does not complete M4. M4d was not started. Customer credit, refunds, supplier payments, fees, employee settlements, and currency conversion are not implemented. The Opus review of this settlement chain is `docs/reviews/customer-settlement-implementation-review.md`. Its verdict is acceptable after corrections, and M4d waits for findings M1, M3, M4 and L3. The next step is those corrections, not M4d.
 
 Settlement is derived per order and per project from that record's customer receivable and its allocation deltas. There is no stored settlement column and no new migration. No agreed price is `not_priced`, including when an unapplied receipt exists. A remainder above zero is `outstanding`, including while cancellation treatment is pending. Remaining zero with cancellation treatment `none` is `settled`. A project child is `not_applicable` and has no receipt control. `unavailable` remains the cannot-answer constant, and it is also returned when a cancellation-pending receivable has remaining zero. That case is not defined as settled. The receivable is not zeroed. The rest of Q-10 stays open.
 
