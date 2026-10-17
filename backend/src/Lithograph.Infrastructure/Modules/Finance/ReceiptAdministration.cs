@@ -300,7 +300,7 @@ public sealed partial class ReceiptAdministration(
                 throw RequestException.Validation("businessOn", ReceiptRules.OpeningDateMessage);
             }
 
-            replacementCustomer = await RequireCustomerAsync(draft.CustomerKind!, draft.CustomerId!.Value, cancellationToken);
+            replacementCustomer = await RequireCorrectionCustomerAsync(target, draft.CustomerKind!, draft.CustomerId!.Value, cancellationToken);
         }
 
         var restatement = await RestateAllocationsAsync(context, target, draft, replacementCustomer, lockedOwners, cancellationToken);
@@ -525,7 +525,7 @@ public sealed partial class ReceiptAdministration(
 
         var accounts = ReceiptValidation.CanSeeAccounts(actor);
         var customer = ReceiptValidation.CanSeeCustomer(actor);
-        var corrections = await db.ReceiptCorrections.AsNoTracking().ToListAsync(cancellationToken);
+        var corrections = await CorrectionChains.ForReceiptAsync(db, receipt.Id, cancellationToken);
         var chainIds = ChainReceiptIds(receipt.Id, corrections).ToArray();
         var chainReceipts = await db.Receipts.AsNoTracking().Where(candidate => chainIds.Contains(candidate.Id)).ToListAsync(cancellationToken);
         var names = await NamesAsync(chainReceipts, accounts, customer, cancellationToken);
@@ -626,6 +626,44 @@ public sealed partial class ReceiptAdministration(
         var rows = await ordered.Skip((list.Page - 1) * list.PageSize).Take(list.PageSize).ToListAsync(cancellationToken);
         var customers = rows.Select(row => new ReceiptCustomerItem(row.Kind, row.Id, row.Name, row.IsActive)).ToArray();
         return new ReceiptCustomerListResponse(customers, list.Page, list.PageSize, total);
+    }
+
+    private async Task<CustomerPair> RequireCorrectionCustomerAsync(
+        CustomerReceipt target,
+        string kind,
+        Guid customerId,
+        CancellationToken cancellationToken)
+    {
+        var sameStoredCustomer = kind == CustomerParty.Company
+            ? target.CustomerCompanyId == customerId && target.CustomerContactId is null
+            : kind == CustomerParty.Contact
+                && target.CustomerContactId == customerId
+                && target.CustomerCompanyId is null;
+        if (!sameStoredCustomer)
+        {
+            return await RequireCustomerAsync(kind, customerId, cancellationToken);
+        }
+
+        if (kind == CustomerParty.Company)
+        {
+            var company = await db.PartnerCompanies.AsNoTracking()
+                .SingleOrDefaultAsync(candidate => candidate.Id == customerId, cancellationToken);
+            if (company is null)
+            {
+                throw RequestException.Validation("customerId", ReceiptRules.CustomerMessage);
+            }
+
+            return new CustomerPair(company.Id, null);
+        }
+
+        var contact = await db.Contacts.AsNoTracking()
+            .SingleOrDefaultAsync(candidate => candidate.Id == customerId, cancellationToken);
+        if (contact is null)
+        {
+            throw RequestException.Validation("customerId", ReceiptRules.CustomerMessage);
+        }
+
+        return new CustomerPair(null, contact.Id);
     }
 
     private async Task<CustomerPair> RequireCustomerAsync(string kind, Guid customerId, CancellationToken cancellationToken)

@@ -284,6 +284,15 @@ public sealed partial class CommandRunner(
                     "The request conflicted with another change. Try again.",
                     StatusCodes.Status409Conflict);
             }
+
+            if (current is PostgresException raised && raised.SqlState == PostgresErrorCodes.RaiseException)
+            {
+                var translated = FinanceTriggerRejections.Translate(raised);
+                if (!ReferenceEquals(translated, raised))
+                {
+                    return translated;
+                }
+            }
         }
 
         return exception;

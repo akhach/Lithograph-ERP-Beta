@@ -1,0 +1,34 @@
+using Lithograph.Application.Errors;
+using Lithograph.Domain.Modules.Finance;
+using Npgsql;
+
+namespace Lithograph.Infrastructure.Platform;
+
+/// <summary>
+/// Translates the finance trigger messages this installation raises.
+/// An unrecognized P0001 stays a database rejection. The response never includes the driver text.
+/// </summary>
+internal static class FinanceTriggerRejections
+{
+    public static Exception Translate(PostgresException postgres) =>
+        postgres.MessageText switch
+        {
+            "A cancellation-pending receivable accepts no new allocation." =>
+                RequestException.Validation("keptAllocations", AllocationRules.PendingMessage),
+            "Receipt allocations exceed the receipt." =>
+                RequestException.Validation("allocations", AllocationRules.OverReceiptMessage),
+            "Receivable allocations exceed the obligation." =>
+                RequestException.Validation("allocations", AllocationRules.OverObligationMessage),
+            "A receipt cannot release more than it allocated to one receivable." =>
+                RequestException.Validation("allocations", AllocationRules.PairFloorMessage),
+            "An allocation must use the same customer." =>
+                RequestException.Validation("allocations", AllocationRules.CustomerMessage),
+            "A superseded receipt cannot keep an allocation." =>
+                RequestException.Validation("targetReceiptId", AllocationRules.CurrentMessage),
+            "A receipt correction cannot leave an allocation on the corrected receipt." =>
+                RequestException.Validation("targetReceiptId", ReceiptCorrectionRules.AllocationRemainsMessage),
+            "A receivable cannot fall below its allocations or below zero." =>
+                RequestException.Validation("amount", AllocationRules.BelowAllocatedMessage),
+            _ => postgres,
+        };
+}

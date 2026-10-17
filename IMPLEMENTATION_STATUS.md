@@ -1,10 +1,51 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 17 October 2026 (customer-settlement audit corrections). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`. The review and its disposition are `docs/reviews/customer-settlement-implementation-review.md`.
+Last updated: 17 October 2026 (G1–G4 settlement decisions). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`.
 
 ## Current slice
 
-**Customer-settlement audit corrections. Not production-ready.** This does not complete M4 and does not start M4d. Customer credit, refunds, supplier payments, fees, employee settlements, and currency conversion are not implemented. G1–G4 stay open. The next step is a decision on those questions, not M4d.
+**G1–G4 settlement decisions. Not production-ready.** This does not complete M4 and does not start M4d. Customer credit, refunds, supplier payments, fees, employee settlements, and currency conversion are not implemented. Charges, receivable write-down, and refund authorization stay open in Q-10. The next checkpoint is M4d, and it was not started.
+
+A-SET-02 keeps settlement `unavailable` while cancellation treatment is pending and the remaining amount is zero. The price, the receivable, and the allocations stay. Cancelled derived status keeps its precedence. A-FIN-24 rejects a receipt replacement that would keep a positive allocation on that receivable, including a same-customer replacement. The command does not release or carry those allocations. An authorized user can release them first. A rejected replacement leaves the original receipt, its allocations, the account history, and the balances unchanged. A-CMP-08 confirms that a caller with the existing finish authority may finish a project explicitly when every child is cancelled. The project is not finished automatically, and that finish does not change the project price, debt, allocations, or settlement. An unfinished non-cancelled child still blocks finish. A-FIN-25 allows a correction to name the customer already stored on the receipt after that customer loses the Client role. A new receipt for an ineligible customer stays rejected. Naming a different customer still uses the current eligibility check. Historical eligibility does not bypass A-FIN-24.
+
+The pending-allocation check runs in `RestateAllocationsAsync` after the work, account, receipt, and receivable locks and after the obligation is reloaded. A fully released receipt has a zero net, and that zero is not written as an allocation row. `RequireCorrectionCustomerAsync` compares the requested customer with the locked receipt. One receipt or transfer read walks only that chain, and the ledger starts from the movements on the requested accounts. The walk uses the existing unique indexes `finance_receipt_corrections_target_receipt_uq`, `finance_receipt_corrections_replacement_receipt_uq`, `finance_transfer_corrections_target_transfer_uq`, and `finance_transfer_corrections_target_correction_uq`. No new index was required and no migration was added. Recognized finance trigger messages map to the matching field validation. An unrecognized `P0001` stays unmapped. `40001` stays the retryable 409 with rollback. The response does not include SQL or the driver text.
+
+`FinishProjectAsync` still returns its read outside the command snapshot. The detail page reloads. That read was not changed. `DashboardMove` still receives the unused `unavailable` constant and does not use it to hide cards.
+
+The untracked file `backend/CustomerSettlementAuditReproducers.cs` is empty. It is outside the integration-test project, so it is not compiled or executed. The tracked regressions are in `backend/tests/Lithograph.IntegrationTests/CustomerSettlementAuditReproducers.cs`. The empty file was left untracked and was not committed. `C5-review-complete.zip` was left untracked.
+
+### Findings
+
+| Finding | Result |
+|---|---|
+| M1, M3, M4, L1, L2, L3, L5, L6 checkbox, L7 | Fixed in `adc6a9f`. |
+| M2, G2 | Fixed. A-FIN-24. |
+| G1 | Fixed. A-SET-02. |
+| G3 | Fixed. A-CMP-08, existing finish authority. |
+| G4, L6 client role | Fixed. A-FIN-25. |
+| L4 | Recognized trigger messages are translated. An unrecognized `P0001` stays a database rejection. `40001` is unchanged. |
+| L6 correction load | Fixed. The read is the relevant chain, not the whole table. |
+| L6 finish read | Deferred. The command result is still read outside its snapshot. |
+| L6 unused settlement constant | Deferred. It does not decide dashboard membership. |
+| Q-10 charges, write-down, and refunds | Open. |
+
+### Checks
+
+- `dotnet test backend\tests\Lithograph.UnitTests\Lithograph.UnitTests.csproj --filter FullyQualifiedName~ConflictMappingTests` — exit 0. 5 passed, 0 failed. This includes the recognized pending-allocation message and an unrecognized `P0001` that stays the same exception. `40001` stays 409.
+- `dotnet test backend\Lithograph.slnx` — exit 0. Unit tests: 322 passed, 0 failed, about 1 second. Integration tests: 245 passed, 0 failed, 2 minutes 24 seconds. This includes the G1–G4 regressions, the release-then-correct path, the unrelated correction chain, the concurrent cancellation, and the earlier audit regressions.
+- Frontend, after the correction alert: `npm run lint` exit 0. `npm run typecheck` exit 0. `npm test` at the committed default timeout exit 0: 36 files, 241 tests passed, 32.47 seconds. `npm run build` exit 0. The chunk is `dist/assets/index-ClLE_A9O.js`, 1,060.01 kB, gzip 296.95 kB. The existing chunk-size warning remains. The timeout was not raised.
+
+### Isolated browser session
+
+`http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only, hosting environment Testing). External Google Chrome used a new temporary profile. The debugger was bound to 127.0.0.1. This was not the embedded browser. No screenshot set was regenerated.
+
+The director priced Paid then stopped at 10,000 AMD, recorded one fully allocated cash receipt, and cancelled the order. On Cash & Bank the receipt was opened and Replace with corrected facts was filled for Main bank, the same customer, 10,000 AMD, and 2026-10-16. Submit showed the alerts “This obligation is waiting for cancellation treatment.” and “One or more fields are invalid.” The page still said “This record is current.” The receipt read back as current, with a chain of one current entry. Desk cash stayed 10,000 AMD and Main bank stayed 0.
+
+The temporary Chrome window, Vite on port 5174, and the Testing API on port 5181 were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed after those connection overrides were cleared. `lithograph_beta_test` is setup-required with zero users. The development database was not reset. `D:\Lithograph ERP` was not changed. The development frontend on port 5173 was left running and returned 200. The Development API was restarted on `http://localhost:5180` from the Release build, hosting environment Development. `/health/live` 200 and `/health/ready` 200.
+
+## Previous slice — customer-settlement audit corrections
+
+**Customer-settlement audit corrections. Not production-ready.** Superseded as the current slice by the G1–G4 decisions above. This does not complete M4 and does not start M4d. Customer credit, refunds, supplier payments, fees, employee settlements, and currency conversion are not implemented. At the end of this slice G1–G4 were open. Those decisions are recorded above.
 
 The corrections close the engineering defects that do not need a business decision. An allocation that waits behind a cancellation reloads the obligation after the receivable lock and returns 400 with the pending-allocation message, for an existing receipt and for a receipt created with an initial allocation. A receipt correction takes the required Work locks, projects before orders, before the account, receipt, and receivable locks, then reads the finished mark again. The outstanding confirmation is cleared when the correction's account, customer, amount, date, note, or reason changes, and when the server no longer asks for it. Checking the box does not clear it. The warning is still only the receipt-correction warning.
 
@@ -16,12 +57,12 @@ Same-customer replacement of a receipt that still allocates cancellation-pending
 
 A recorded purchase still creates the expected purchase and payable and does not create an account movement. The movement count is compared before and after. The payable and adjustment assertions stay.
 
-### What remains
+### What remained at the end of that slice
 
-- G1–G4 are open. The decision table in the review quotes the questions and is not an approval.
-- M2 stays blocked by G2. The database still rejects the positive correction delta, and the application does not map that `P0001` to a business response. L4 was left that way so the blocked case is not hidden.
-- Reading every receipt and transfer correction when one record is opened is unchanged.
-- M4d was not started.
+- G1–G4 were open. They are approved and implemented in the current slice.
+- M2 was blocked by G2. A-FIN-24 now rejects that replacement in the application.
+- Reading every receipt and transfer correction when one record is opened was unchanged. The current slice limits that read to the relevant chain.
+- M4d was not started. It is still the next checkpoint.
 
 ### Checks
 

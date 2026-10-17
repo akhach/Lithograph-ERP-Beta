@@ -226,7 +226,7 @@ public sealed class TransferAdministration(
                     throw NotMatched();
                 }
 
-                var chain = await LoadChainAsync(token);
+                var chain = await LoadChainAsync([transfer.Id], token);
                 return await ProjectAsync(transfer, chain, token);
             },
             cancellationToken);
@@ -241,7 +241,7 @@ public sealed class TransferAdministration(
             .Skip((list.Page - 1) * list.PageSize)
             .Take(list.PageSize)
             .ToListAsync(cancellationToken);
-        var chain = await LoadChainAsync(cancellationToken);
+        var chain = await LoadChainAsync(rows.Select(row => row.Id).ToArray(), cancellationToken);
         var transfers = new List<TransferResponse>(rows.Count);
         foreach (var row in rows)
         {
@@ -332,9 +332,9 @@ public sealed class TransferAdministration(
             entries);
     }
 
-    private async Task<ChainContext> LoadChainAsync(CancellationToken cancellationToken)
+    private async Task<ChainContext> LoadChainAsync(IReadOnlyCollection<Guid> transferIds, CancellationToken cancellationToken)
     {
-        var corrections = await db.TransferCorrections.AsNoTracking().ToListAsync(cancellationToken);
+        var corrections = await CorrectionChains.ForTransfersAsync(db, transferIds, cancellationToken);
         var byTarget = new Dictionary<Guid, TransferCorrection>();
         foreach (var correction in corrections)
         {

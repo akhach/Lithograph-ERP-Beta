@@ -55,6 +55,8 @@ public static class ReceiptCorrectionRules
 
     public const string AboveCeilingMessage = "This correction would take the account above 9,999,999,999,999,999 AMD.";
 
+    public const string AllocationRemainsMessage = "Release the allocations on this receipt before correcting it.";
+
     /// <summary>
     /// A caller that has not loaded the allocation plan still fails closed.
     /// The receipt correction command restates the real net instead of calling this with zero.

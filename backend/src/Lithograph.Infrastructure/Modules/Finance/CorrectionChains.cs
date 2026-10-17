@@ -1,0 +1,225 @@
+using Lithograph.Domain.Modules.Finance;
+using Lithograph.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace Lithograph.Infrastructure.Modules.Finance;
+
+/// <summary>
+/// Walks one correction chain through the existing target and replacement indexes.
+/// The query count is the chain depth, capped, and never the whole correction table.
+/// </summary>
+internal static class CorrectionChains
+{
+    public const int MaximumDepth = 64;
+
+    public static Task<List<ReceiptCorrection>> ForReceiptAsync(
+        LithographDbContext db,
+        Guid receiptId,
+        CancellationToken cancellationToken) =>
+        ReceiptsTouchingAsync(db, [receiptId], [], cancellationToken);
+
+    public static async Task<List<ReceiptCorrection>> ReceiptsTouchingAsync(
+        LithographDbContext db,
+        IReadOnlyCollection<Guid> receiptIds,
+        IReadOnlyCollection<Guid> correctionIds,
+        CancellationToken cancellationToken)
+    {
+        var found = new Dictionary<Guid, ReceiptCorrection>();
+        var exploredReceipts = new HashSet<Guid>(receiptIds);
+        var exploredCorrections = new HashSet<Guid>(correctionIds);
+        var receiptFrontier = new HashSet<Guid>(receiptIds);
+        var correctionFrontier = new HashSet<Guid>(correctionIds);
+        for (var depth = 0; depth < MaximumDepth; depth++)
+        {
+            if (receiptFrontier.Count == 0 && correctionFrontier.Count == 0)
+            {
+                return found.Values.ToList();
+            }
+
+            var receiptBatch = receiptFrontier.ToArray();
+            var correctionBatch = correctionFrontier.ToArray();
+            receiptFrontier.Clear();
+            correctionFrontier.Clear();
+            var rows = await LoadReceiptRowsAsync(db, receiptBatch, correctionBatch, cancellationToken);
+            foreach (var row in rows)
+            {
+                if (!found.TryAdd(row.Id, row))
+                {
+                    continue;
+                }
+
+                if (exploredReceipts.Add(row.TargetReceiptId))
+                {
+                    receiptFrontier.Add(row.TargetReceiptId);
+                }
+
+                if (row.ReplacementReceiptId is Guid replacementId && exploredReceipts.Add(replacementId))
+                {
+                    receiptFrontier.Add(replacementId);
+                }
+            }
+        }
+
+        throw new InvalidOperationException("A receipt correction chain cannot cycle.");
+    }
+
+    public static async Task<List<TransferCorrection>> ForTransfersAsync(
+        LithographDbContext db,
+        IReadOnlyCollection<Guid> transferIds,
+        CancellationToken cancellationToken)
+    {
+        var found = new Dictionary<Guid, TransferCorrection>();
+        var exploredTransfers = new HashSet<Guid>(transferIds);
+        var exploredCorrections = new HashSet<Guid>();
+        var transferFrontier = new HashSet<Guid>(transferIds);
+        var correctionFrontier = new HashSet<Guid>();
+        for (var depth = 0; depth < MaximumDepth; depth++)
+        {
+            if (transferFrontier.Count == 0 && correctionFrontier.Count == 0)
+            {
+                return found.Values.ToList();
+            }
+
+            var transferBatch = transferFrontier.ToArray();
+            var correctionBatch = correctionFrontier.ToArray();
+            transferFrontier.Clear();
+            correctionFrontier.Clear();
+            var rows = await LoadTransferRowsAsync(db, transferBatch, correctionBatch, cancellationToken);
+            foreach (var row in rows)
+            {
+                if (!found.TryAdd(row.Id, row))
+                {
+                    continue;
+                }
+
+                if (exploredCorrections.Add(row.Id))
+                {
+                    correctionFrontier.Add(row.Id);
+                }
+
+                if (row.TargetTransferId is Guid transferId && exploredTransfers.Add(transferId))
+                {
+                    transferFrontier.Add(transferId);
+                }
+
+                if (row.TargetCorrectionId is Guid parentId && exploredCorrections.Add(parentId))
+                {
+                    correctionFrontier.Add(parentId);
+                }
+            }
+        }
+
+        throw new InvalidOperationException("A transfer correction chain cannot cycle.");
+    }
+
+    public static async Task<List<TransferCorrection>> TransfersTouchingAsync(
+        LithographDbContext db,
+        IReadOnlyCollection<Guid> transferIds,
+        IReadOnlyCollection<Guid> correctionIds,
+        CancellationToken cancellationToken)
+    {
+        var found = new Dictionary<Guid, TransferCorrection>();
+        var exploredTransfers = new HashSet<Guid>(transferIds);
+        var exploredCorrections = new HashSet<Guid>(correctionIds);
+        var transferFrontier = new HashSet<Guid>(transferIds);
+        var correctionFrontier = new HashSet<Guid>(correctionIds);
+        for (var depth = 0; depth < MaximumDepth; depth++)
+        {
+            if (transferFrontier.Count == 0 && correctionFrontier.Count == 0)
+            {
+                return found.Values.ToList();
+            }
+
+            var transferBatch = transferFrontier.ToArray();
+            var correctionBatch = correctionFrontier.ToArray();
+            transferFrontier.Clear();
+            correctionFrontier.Clear();
+            var rows = await LoadTransferRowsAsync(db, transferBatch, correctionBatch, cancellationToken);
+            foreach (var row in rows)
+            {
+                if (!found.TryAdd(row.Id, row))
+                {
+                    continue;
+                }
+
+                if (exploredCorrections.Add(row.Id))
+                {
+                    correctionFrontier.Add(row.Id);
+                }
+
+                if (row.TargetTransferId is Guid transferId && exploredTransfers.Add(transferId))
+                {
+                    transferFrontier.Add(transferId);
+                }
+
+                if (row.TargetCorrectionId is Guid parentId && exploredCorrections.Add(parentId))
+                {
+                    correctionFrontier.Add(parentId);
+                }
+            }
+        }
+
+        throw new InvalidOperationException("A transfer correction chain cannot cycle.");
+    }
+
+    private static async Task<List<ReceiptCorrection>> LoadReceiptRowsAsync(
+        LithographDbContext db,
+        Guid[] receiptBatch,
+        Guid[] correctionBatch,
+        CancellationToken cancellationToken)
+    {
+        if (receiptBatch.Length > 0 && correctionBatch.Length > 0)
+        {
+            return await db.ReceiptCorrections.AsNoTracking()
+                .Where(correction =>
+                    correctionBatch.Contains(correction.Id)
+                    || receiptBatch.Contains(correction.TargetReceiptId)
+                    || (correction.ReplacementReceiptId != null && receiptBatch.Contains(correction.ReplacementReceiptId.Value)))
+                .ToListAsync(cancellationToken);
+        }
+
+        if (receiptBatch.Length > 0)
+        {
+            return await db.ReceiptCorrections.AsNoTracking()
+                .Where(correction =>
+                    receiptBatch.Contains(correction.TargetReceiptId)
+                    || (correction.ReplacementReceiptId != null && receiptBatch.Contains(correction.ReplacementReceiptId.Value)))
+                .ToListAsync(cancellationToken);
+        }
+
+        return await db.ReceiptCorrections.AsNoTracking()
+            .Where(correction => correctionBatch.Contains(correction.Id))
+            .ToListAsync(cancellationToken);
+    }
+
+    private static async Task<List<TransferCorrection>> LoadTransferRowsAsync(
+        LithographDbContext db,
+        Guid[] transferBatch,
+        Guid[] correctionBatch,
+        CancellationToken cancellationToken)
+    {
+        if (transferBatch.Length > 0 && correctionBatch.Length > 0)
+        {
+            return await db.TransferCorrections.AsNoTracking()
+                .Where(correction =>
+                    correctionBatch.Contains(correction.Id)
+                    || (correction.TargetTransferId != null && transferBatch.Contains(correction.TargetTransferId.Value))
+                    || (correction.TargetCorrectionId != null && correctionBatch.Contains(correction.TargetCorrectionId.Value)))
+                .ToListAsync(cancellationToken);
+        }
+
+        if (transferBatch.Length > 0)
+        {
+            return await db.TransferCorrections.AsNoTracking()
+                .Where(correction =>
+                    correction.TargetTransferId != null && transferBatch.Contains(correction.TargetTransferId.Value))
+                .ToListAsync(cancellationToken);
+        }
+
+        return await db.TransferCorrections.AsNoTracking()
+            .Where(correction =>
+                correctionBatch.Contains(correction.Id)
+                || (correction.TargetCorrectionId != null && correctionBatch.Contains(correction.TargetCorrectionId.Value)))
+            .ToListAsync(cancellationToken);
+    }
+}

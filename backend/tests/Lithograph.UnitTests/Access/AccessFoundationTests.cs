@@ -111,10 +111,28 @@ public sealed class ConflictMappingTests
     }
 
     [Fact]
-    public void TriggerRejection_StaysUnmapped()
+    public void RecognizedTriggerRejection_BecomesTheBusinessMessage()
     {
         var postgres = new PostgresException(
             "A cancellation-pending receivable accepts no new allocation.",
+            "ERROR",
+            "ERROR",
+            PostgresErrorCodes.RaiseException);
+        var mapped = CommandRunner.MapConflict(postgres);
+
+        var request = Assert.IsType<RequestException>(mapped);
+        Assert.Equal(ErrorCodes.ValidationFailed, request.Code);
+        Assert.Equal(400, request.StatusCode);
+        Assert.Equal(AllocationRules.PendingMessage, request.Errors!["keptAllocations"][0]);
+        Assert.DoesNotContain("finance.", request.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(postgres.MessageText, request.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TriggerRejection_StaysUnmapped()
+    {
+        var postgres = new PostgresException(
+            "An allocation has no obligation.",
             "ERROR",
             "ERROR",
             PostgresErrorCodes.RaiseException);

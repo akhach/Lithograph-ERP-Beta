@@ -771,6 +771,53 @@ describe('cash and bank accounts', () => {
     await waitFor(() => expect(correct).toHaveBeenCalledTimes(2));
     expect(correct.mock.calls[1][0]).toMatchObject({ reason: 'Wrong drawer again', outstandingConfirmed: false });
   });
+
+  it('shows the cancellation-pending rejection on a receipt correction', async () => {
+    const user = userEvent.setup();
+    const correct = vi.fn().mockRejectedValue(new ApiRequestError(400, 'VALIDATION_FAILED', 'One or more fields are invalid.', {
+      keptAllocations: ['This obligation is waiting for cancellation treatment.'],
+    }));
+    const receipt: CustomerReceipt = {
+      id: 'receipt-1',
+      accountId: account.id,
+      accountName: 'Desk cash',
+      customerKind: 'company',
+      customerId: 'company-1',
+      customerName: 'North Press',
+      customerIsActive: true,
+      amount: '10000',
+      currency: 'AMD',
+      businessOn: '2026-10-16',
+      note: null,
+      effect: 'Allocated',
+      unappliedAmount: '0',
+      allocatedAmount: '10000',
+      declaration: 'The money was received into this account on this date.',
+      isCurrent: true,
+      state: 'current',
+      postingSequence: 1,
+      recordedAt: '2026-10-16T12:00:00Z',
+      chain: [],
+    };
+    const receipts = receiptsOf([receipt]);
+    receipts.correct = correct;
+    const director: CurrentUser = {
+      id: 'user-3',
+      username: 'director',
+      roles: ['Director'],
+      permissions: [viewAccountsPermission, viewCustomerMoneyPermission],
+    };
+    renderPage(director, clientOf([account]), transfersOf(), correctionsOf(), receipts);
+
+    await user.click(await screen.findByRole('tab', { name: 'Transactions' }));
+    await user.click(await screen.findByRole('button', { name: 'Open' }));
+    await user.click(screen.getByRole('button', { name: 'Void this incorrect receipt' }));
+    await user.type(screen.getByLabelText('Reason'), 'Wrong account');
+    await user.click(screen.getByRole('checkbox', { name: receiptCorrectionDeclaration }));
+    await user.click(screen.getByRole('button', { name: 'Void this incorrect receipt' }));
+
+    expect(await screen.findByText('This obligation is waiting for cancellation treatment.')).toBeInTheDocument();
+  });
 });
 
 const recordedTransfer: AccountTransfer = {

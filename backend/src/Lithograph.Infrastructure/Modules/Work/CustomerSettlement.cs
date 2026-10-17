@@ -9,8 +9,8 @@ namespace Lithograph.Infrastructure.Modules.Work;
 /// Per-owner settlement from the customer receivable. A project child is not a row here.
 /// No receivable is not priced, even when an unapplied receipt exists.
 /// Remaining above zero is outstanding. Remaining zero is settled.
-/// A cancellation-pending receivable whose remaining is zero is unavailable:
-/// the design does not define settled for that case, and this does not zero the receivable.
+/// A cancellation-pending receivable whose remaining is zero is unavailable (A-SET-02).
+/// The price, the receivable, and the allocations stay as they are.
 /// </summary>
 internal static class CustomerSettlement
 {

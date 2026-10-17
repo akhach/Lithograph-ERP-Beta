@@ -857,6 +857,7 @@ function ReceiptCorrectionForm({
         <FormControlLabel control={<Checkbox checked={outstandingConfirmed} disabled={locked} onChange={(event) => setOutstandingConfirmed(event.target.checked)} />} label="Confirm that finished work would be left outstanding. This does not mark the work unpaid or reopen production." />
       ) : null}
       {fields.correctionDeclared ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{fields.correctionDeclared}</Typography> : null}
+      {fields.keptAllocations ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{fields.keptAllocations}</Typography> : null}
       {error ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{error}</Typography> : null}
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
         <Button variant="contained" disabled={checking || reused || (submitting && !uncertain)} onClick={() => void save()}>

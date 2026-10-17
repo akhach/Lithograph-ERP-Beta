@@ -23,10 +23,16 @@ public static class FinanceLedger
             : await db.Movements.AsNoTracking()
                 .Where(movement => accountIds.Contains(movement.AccountId))
                 .ToListAsync(cancellationToken);
-        var corrections = await db.TransferCorrections.AsNoTracking().ToListAsync(cancellationToken);
-        var transferIds = movements
+        var transferSeeds = movements
             .Where(movement => movement.TransferId is not null)
             .Select(movement => movement.TransferId!.Value)
+            .ToArray();
+        var transferCorrectionSeeds = movements
+            .Where(movement => movement.CorrectionId is not null)
+            .Select(movement => movement.CorrectionId!.Value)
+            .ToArray();
+        var corrections = await CorrectionChains.TransfersTouchingAsync(db, transferSeeds, transferCorrectionSeeds, cancellationToken);
+        var transferIds = transferSeeds
             .Concat(corrections.Where(correction => correction.TargetTransferId is not null).Select(correction => correction.TargetTransferId!.Value))
             .Distinct()
             .ToArray();
@@ -35,10 +41,16 @@ public static class FinanceLedger
             : await db.Transfers.AsNoTracking()
                 .Where(transfer => transferIds.Contains(transfer.Id))
                 .ToListAsync(cancellationToken);
-        var receiptCorrections = await db.ReceiptCorrections.AsNoTracking().ToListAsync(cancellationToken);
-        var receiptIds = movements
+        var receiptSeeds = movements
             .Where(movement => movement.ReceiptId is not null)
             .Select(movement => movement.ReceiptId!.Value)
+            .ToArray();
+        var receiptCorrectionSeeds = movements
+            .Where(movement => movement.ReceiptCorrectionId is not null)
+            .Select(movement => movement.ReceiptCorrectionId!.Value)
+            .ToArray();
+        var receiptCorrections = await CorrectionChains.ReceiptsTouchingAsync(db, receiptSeeds, receiptCorrectionSeeds, cancellationToken);
+        var receiptIds = receiptSeeds
             .Concat(receiptCorrections.Select(correction => correction.TargetReceiptId))
             .Concat(receiptCorrections.Where(correction => correction.ReplacementReceiptId is not null).Select(correction => correction.ReplacementReceiptId!.Value))
             .Distinct()

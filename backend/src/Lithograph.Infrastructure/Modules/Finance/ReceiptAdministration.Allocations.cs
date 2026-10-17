@@ -241,7 +241,7 @@ public sealed partial class ReceiptAdministration
         HashSet<Guid> lockedOwners,
         CancellationToken cancellationToken)
     {
-        var nets = await NetsForReceiptAsync(target.Id, cancellationToken);
+        var nets = NonZero(await NetsForReceiptAsync(target.Id, cancellationToken));
         var named = draft.KeptAllocations?.Select(line => line.ObligationId) ?? [];
         var obligationIds = nets.Keys.Concat(named).Distinct().ToArray();
         if (obligationIds.Length == 0)
@@ -269,7 +269,7 @@ public sealed partial class ReceiptAdministration
             throw RequestException.Validation("targetReceiptId", CorrectionRules.StaleTargetMessage);
         }
 
-        nets = await NetsForReceiptAsync(target.Id, cancellationToken);
+        nets = NonZero(await NetsForReceiptAsync(target.Id, cancellationToken));
         var sameCustomer = replacementCustomer is not null
             && replacementCustomer.CompanyId == target.CustomerCompanyId
             && replacementCustomer.ContactId == target.CustomerContactId;
@@ -287,6 +287,12 @@ public sealed partial class ReceiptAdministration
             releases.Add(new AllocationDraft(net.Key, net.Value));
             if (keep > 0 && draft.Action == CorrectionRules.Replace)
             {
+                var obligation = ObligationFor(obligations, net.Key);
+                if (obligation.CancellationTreatment != FinanceRules.CancellationNone)
+                {
+                    throw RequestException.Validation("keptAllocations", AllocationRules.PendingMessage);
+                }
+
                 rows.Add(new AllocationDraft(net.Key, keep));
             }
         }
@@ -507,6 +513,9 @@ public sealed partial class ReceiptAdministration
             throw RequestException.Validation("lines", AllocationRules.PendingMessage);
         }
     }
+
+    private static Dictionary<Guid, decimal> NonZero(Dictionary<Guid, decimal> nets) =>
+        nets.Where(pair => pair.Value != 0m).ToDictionary(pair => pair.Key, pair => pair.Value);
 
     private async Task<Dictionary<Guid, decimal>> NetsForReceiptAsync(Guid receiptId, CancellationToken cancellationToken)
     {

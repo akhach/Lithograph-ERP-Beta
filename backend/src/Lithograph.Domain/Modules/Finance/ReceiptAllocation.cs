@@ -24,6 +24,8 @@ public static class AllocationRules
 
     public const string PendingMessage = "This obligation is waiting for cancellation treatment.";
 
+    public const string PairFloorMessage = "A receipt cannot release more than it allocated to one receivable.";
+
     public const string CurrentMessage = "Only the current receipt can be allocated.";
 
     public const string ObligationMessage = "Choose a receivable for this customer.";

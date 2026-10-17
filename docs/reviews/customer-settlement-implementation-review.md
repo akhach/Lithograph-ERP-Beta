@@ -33,6 +33,30 @@ These questions are copied from the review. They are not approved.
 | G3. A project whose children are all cancelled. Under A-CMP-08, every non-cancelled child is finished, so `FinishProjectAsync` allows finish when there are none. Confirm that this is intended. | A-CMP-08 lets a project finish when every non-cancelled child is finished. A cancelled child does not change the project price. | A project whose only child was cancelled has no non-cancelled child left. The current command allows finish. | Allow that finish, or require at least one finished child. Example: one child, cancelled, project price unchanged. Finish records the project finished. | Confirm the current reading of A-CMP-08. Do not add a new block without that confirmation. | None. The command already follows the written rule. The confirmation itself is open. |
 | G4. A customer who lost the client role. A-FIN-22 covers inactive customers. It does not say whether a payer who is no longer a client may have a same-customer receipt corrected (L6). | A-FIN-22 lets an inactive customer pay. It does not mention loss of the client role. | A company pays, then the client role is removed. A same-customer correction of the account or the date calls `RequireCustomerAsync` and rejects the company. | Keep that rejection, or allow the correction because the receipt already names that payer. Example: 500 AMD cash, client role removed, replace onto the bank for the same company. | Allow the same-customer account, date, or amount correction. Do not treat it as a new customer. | Same-customer receipt correction after the payer loses the client role. The current rejection stays until this is decided. |
 
+## Disposition — G1–G4 approved, 17 October 2026
+
+This disposition supersedes the G1–G4, M2, L4, and L6 rows in the disposition above. The findings in the sections below stay the review record. This is not a production-ready claim. Charges, receivable write-down, and refund authorization stay open in Q-10. M4d has not started.
+
+| Finding | Result |
+|---|---|
+| M1 | Fixed in `adc6a9f`. |
+| M2 | Fixed. A-FIN-24 rejects the positive carry in `RestateAllocationsAsync` after the locks and the fresh read. The command returns 400 `keptAllocations` and writes nothing. An explicit allocation release can precede an otherwise valid correction. |
+| M3, L2, L3 | Fixed in `adc6a9f`. |
+| M4 | Fixed in `adc6a9f`. |
+| L1 | Fixed in `adc6a9f`. |
+| L4 | Recognized finance trigger messages now map to the matching business validation. An unrecognized `P0001`, including “An allocation has no obligation.”, stays unmapped. `40001` stays the retryable 409 with rollback. The response does not include SQL or the driver text. |
+| L5 | Fixed in `adc6a9f`. |
+| L6 checkbox | Fixed in `adc6a9f`. |
+| L6 correction load | Fixed. One receipt or transfer read walks that chain through the existing target and replacement indexes. The ledger seeds from the requested account’s movements. There is no new index and no migration. |
+| L6 client role | Fixed. A-FIN-25 allows the same stored customer after the Client role ends. A different customer still uses the current eligibility check. A new receipt for an ineligible customer stays rejected. |
+| L6 finish read | Deferred. `FinishProjectAsync` still returns `ReadProjectAsync` outside `ReadCoherently`. The detail page reloads. This pass does not change that read. |
+| L6 unused settlement constant | Deferred. `DashboardMove` still receives the unused `unavailable` constant and does not use it to hide cards. |
+| L7 | Fixed in `adc6a9f`. |
+| G1 | Fixed. A-SET-02 approves `unavailable` while cancellation treatment is pending and remaining is zero. The price, receivable, and allocations stay. Cancelled derived status keeps its precedence. |
+| G2 | Fixed by the M2 row. A-FIN-24. |
+| G3 | Fixed. A-CMP-08 confirms that every cancelled child allows an explicit finish by the existing finish authority. There is no automatic finish and no Director-only permission. Price, debt, allocations, and settlement stay unchanged. An unfinished non-cancelled child still blocks finish. |
+| G4 | Fixed by the L6 client-role row. A-FIN-25. Historical eligibility does not bypass A-FIN-24. |
+
 ## Verdict
 
 **Acceptable after corrections.** The money model holds. A receipt raises one account once, allocation and release move no money, every price path is guarded with full rollback, settlement is classified in SQL before pagination, and the permission split matches A-FIN-20 and A-FIN-21 in every route checked except one receipt projection.
