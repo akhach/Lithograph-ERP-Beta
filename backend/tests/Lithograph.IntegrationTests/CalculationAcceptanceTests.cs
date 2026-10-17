@@ -121,10 +121,12 @@ public sealed class CalculationAcceptanceTests(AccessDatabaseFixture fixture)
                 allocations = new[] { new { obligationId, amount = "120000" } },
             });
             Assert.Equal(HttpStatusCode.OK, allocated.StatusCode);
+            var receiptId = (await allocated.Content.ReadFromJsonAsync<IdRow>(TestContext.Current.CancellationToken))!.Id;
             var lower = await SaveAsync(director, priced, template, 1, "100000");
             var priceKey = Guid.NewGuid();
             var rejected = await PostAcceptAsync(director, priced, lower, template.PriceId, 1, AgreedPriceRules.IncludesTax, "Below the receipt", priceKey);
-            await AuthClient.AssertErrorAsync(rejected, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
+            var rejectedError = await AuthClient.AssertErrorAsync(rejected, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
+            Assert.Equal(AllocationRules.CreditRequiredMessage, rejectedError.Errors!["creditConfirmed"][0]);
             Assert.Equal(1, await VersionCountAsync(order.Id));
             await using (var scope = fixture.Factory.Services.CreateAsyncScope())
             {
@@ -136,6 +138,62 @@ public sealed class CalculationAcceptanceTests(AccessDatabaseFixture fixture)
             var accepted = await AcceptAsync(director, priced, covered, template.PriceId, 1, AgreedPriceRules.IncludesTax, "Still covered", priceKey);
             Assert.Equal(140_000m, accepted.Receivable!.Amount);
             Assert.Equal(2, await VersionCountAsync(order.Id));
+
+            var creditResult = await SaveAsync(director, accepted, template, 3, "100000");
+            var preview = await AuthClient.PostAsync(
+                director,
+                $"/api/work/orders/{order.Id}/agreed-price/calculation/credit-preview",
+                new
+                {
+                    expectedSequence = accepted.AgreedPrice!.Sequence,
+                    expectedOrderVersion = accepted.Version,
+                    calculationResultId = creditResult.ResultId,
+                    outputFieldId = template.PriceId,
+                    taxTreatment = AgreedPriceRules.IncludesTax,
+                    reason = "Release the excess",
+                });
+            var previewJson = await preview.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            Assert.True(preview.StatusCode == HttpStatusCode.OK, previewJson);
+            using var previewDocument = System.Text.Json.JsonDocument.Parse(previewJson);
+            var previewBody = previewDocument.RootElement;
+            Assert.Equal(140_000m, previewBody.GetProperty("currentAmount").GetDecimal());
+            Assert.Equal(100_000m, previewBody.GetProperty("proposedAmount").GetDecimal());
+            Assert.Equal(120_000m, previewBody.GetProperty("allocatedAmount").GetDecimal());
+            Assert.Equal(20_000m, previewBody.GetProperty("excessAmount").GetDecimal());
+            Assert.Equal(AllocationRules.CreditStatement, previewBody.GetProperty("statement").GetString());
+            Assert.Equal(AllocationRules.CreditNoMovement, previewBody.GetProperty("noMovement").GetString());
+            var reduced = await AcceptAsync(
+                director,
+                accepted,
+                creditResult,
+                template.PriceId,
+                accepted.AgreedPrice.Sequence,
+                AgreedPriceRules.IncludesTax,
+                "Release the excess",
+                creditConfirmation: previewBody.GetProperty("confirmation").GetString());
+            Assert.Equal(100_000m, reduced.AgreedPrice!.Amount);
+            Assert.Equal(100_000m, reduced.Receivable!.Amount);
+            Assert.Equal(SettlementStates.Settled, reduced.SettlementState);
+            var creditVersion = reduced.AgreedPrice.History.Single(version => version.Sequence == accepted.AgreedPrice.Sequence + 1);
+            Assert.Equal(AgreedPriceRules.Calculation, creditVersion.SourceKind);
+            Assert.Equal(creditResult.ResultId, creditVersion.CalculationResultId);
+            Assert.Equal(template.PriceId, creditVersion.OutputFieldId);
+            Assert.Equal(3, await VersionCountAsync(order.Id));
+            await using (var creditScope = fixture.Factory.Services.CreateAsyncScope())
+            {
+                var db = creditScope.ServiceProvider.GetRequiredService<LithographDbContext>();
+                var rows = await db.ReceiptAllocations.AsNoTracking()
+                    .Where(row => row.ReceiptId == receiptId)
+                    .ToListAsync(TestContext.Current.CancellationToken);
+                Assert.Equal(-20_000m, Assert.Single(rows, row => row.Kind == AllocationRules.PriceChange).Delta);
+                Assert.Equal(100_000m, rows.Sum(row => row.Delta));
+                Assert.Equal(120_000m, await db.Movements.AsNoTracking()
+                    .Where(row => row.AccountId == accountId)
+                    .SumAsync(
+                        row => row.Direction == AccountMovementDirection.In ? row.Amount : -row.Amount,
+                        TestContext.Current.CancellationToken));
+                Assert.Equal(company.Id, (await db.Receipts.AsNoTracking().SingleAsync(row => row.Id == receiptId, TestContext.Current.CancellationToken)).CustomerCompanyId);
+            }
         }
         finally
         {
@@ -614,9 +672,10 @@ public sealed class CalculationAcceptanceTests(AccessDatabaseFixture fixture)
         string taxTreatment,
         string? reason,
         Guid? key = null,
-        decimal? trustedAmount = null)
+        decimal? trustedAmount = null,
+        string? creditConfirmation = null)
     {
-        var response = await PostAcceptAsync(client, order, saved, fieldId, expectedSequence, taxTreatment, reason, key, trustedAmount);
+        var response = await PostAcceptAsync(client, order, saved, fieldId, expectedSequence, taxTreatment, reason, key, trustedAmount, creditConfirmation: creditConfirmation);
         var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.True(response.StatusCode == HttpStatusCode.OK, json);
         return (await response.Content.ReadFromJsonAsync<OrderRow>(TestContext.Current.CancellationToken))!;
@@ -632,7 +691,8 @@ public sealed class CalculationAcceptanceTests(AccessDatabaseFixture fixture)
         string? reason,
         Guid? key = null,
         decimal? trustedAmount = null,
-        int? expectedVersion = null) =>
+        int? expectedVersion = null,
+        string? creditConfirmation = null) =>
         AuthClient.PostAsync(
             client,
             $"/api/work/orders/{order.Id}/agreed-price/calculation",
@@ -647,6 +707,7 @@ public sealed class CalculationAcceptanceTests(AccessDatabaseFixture fixture)
                 amount = trustedAmount,
                 currency = trustedAmount is null ? null : "USD",
                 released = trustedAmount is null ? (bool?)null : true,
+                creditConfirmation,
             },
             headers: new Dictionary<string, string> { ["Idempotency-Key"] = (key ?? Guid.NewGuid()).ToString() });
 
@@ -846,6 +907,8 @@ public sealed class CalculationAcceptanceTests(AccessDatabaseFixture fixture)
         public PriceRow? AgreedPrice { get; set; }
 
         public ReceivableRow? Receivable { get; set; }
+
+        public string SettlementState { get; set; } = "";
     }
 
     private sealed class PriceRow
@@ -870,6 +933,8 @@ public sealed class CalculationAcceptanceTests(AccessDatabaseFixture fixture)
         public Guid? CalculationResultId { get; set; }
 
         public string? OutputFieldId { get; set; }
+
+        public int Sequence { get; set; }
     }
 
     private sealed class ReceivableRow

@@ -62,7 +62,7 @@ public static class AgreedPriceValidation
             reason);
     }
 
-    public static string Fingerprint(Guid orderId, AgreedPriceCommand command) =>
+    public static string Fingerprint(Guid orderId, AgreedPriceCommand command, string? creditConfirmation) =>
         RequestFingerprint.Of(new Dictionary<string, string?>
         {
             ["orderId"] = orderId.ToString("D"),
@@ -72,10 +72,11 @@ public static class AgreedPriceValidation
             ["currency"] = command.Currency,
             ["taxTreatment"] = command.TaxTreatment,
             ["reason"] = command.RawReason,
+            ["creditConfirmation"] = creditConfirmation,
         });
 
-    public static IdempotencyScope Scope(Guid actorUserId, Guid orderId, Guid idempotencyKey, AgreedPriceCommand command) =>
-        new(actorUserId, WorkCommands.AgreeOrderPrice, idempotencyKey, Fingerprint(orderId, command), IdempotencyRecord.Financial);
+    public static IdempotencyScope Scope(Guid actorUserId, Guid orderId, Guid idempotencyKey, AgreedPriceCommand command, string? creditConfirmation) =>
+        new(actorUserId, WorkCommands.AgreeOrderPrice, idempotencyKey, Fingerprint(orderId, command, creditConfirmation), IdempotencyRecord.Financial);
 
     public static AgreedPriceCommand NormalizeCalculation(
         int expectedSequence,
@@ -131,7 +132,7 @@ public static class AgreedPriceValidation
             reason);
     }
 
-    public static string CalculationFingerprint(Guid orderId, Guid calculationResultId, string outputFieldId, AgreedPriceCommand command) =>
+    public static string CalculationFingerprint(Guid orderId, Guid calculationResultId, string outputFieldId, AgreedPriceCommand command, string? creditConfirmation) =>
         RequestFingerprint.Of(new Dictionary<string, string?>
         {
             ["source"] = AgreedPriceRules.Calculation,
@@ -142,6 +143,7 @@ public static class AgreedPriceValidation
             ["outputFieldId"] = outputFieldId,
             ["taxTreatment"] = command.TaxTreatment,
             ["reason"] = command.RawReason,
+            ["creditConfirmation"] = creditConfirmation,
         });
 
     public static IdempotencyScope CalculationScope(
@@ -150,12 +152,13 @@ public static class AgreedPriceValidation
         Guid idempotencyKey,
         Guid calculationResultId,
         string outputFieldId,
-        AgreedPriceCommand command) =>
+        AgreedPriceCommand command,
+        string? creditConfirmation) =>
         new(
             actorUserId,
             WorkCommands.AgreeOrderPrice,
             idempotencyKey,
-            CalculationFingerprint(orderId, calculationResultId, outputFieldId, command),
+            CalculationFingerprint(orderId, calculationResultId, outputFieldId, command, creditConfirmation),
             IdempotencyRecord.Financial);
 
     public static AgreedPriceCommand NormalizeProject(
@@ -179,7 +182,7 @@ public static class AgreedPriceValidation
         return Normalize(expectedSequence, expectedProjectVersion, amount, currency, taxTreatment, reason);
     }
 
-    public static string ProjectFingerprint(Guid projectId, AgreedPriceCommand command) =>
+    public static string ProjectFingerprint(Guid projectId, AgreedPriceCommand command, string? creditConfirmation) =>
         RequestFingerprint.Of(new Dictionary<string, string?>
         {
             ["projectId"] = projectId.ToString("D"),
@@ -189,8 +192,9 @@ public static class AgreedPriceValidation
             ["currency"] = command.Currency,
             ["taxTreatment"] = command.TaxTreatment,
             ["reason"] = command.RawReason,
+            ["creditConfirmation"] = creditConfirmation,
         });
 
-    public static IdempotencyScope ProjectScope(Guid actorUserId, Guid projectId, Guid idempotencyKey, AgreedPriceCommand command) =>
-        new(actorUserId, WorkCommands.AgreeProjectPrice, idempotencyKey, ProjectFingerprint(projectId, command), IdempotencyRecord.Financial);
+    public static IdempotencyScope ProjectScope(Guid actorUserId, Guid projectId, Guid idempotencyKey, AgreedPriceCommand command, string? creditConfirmation) =>
+        new(actorUserId, WorkCommands.AgreeProjectPrice, idempotencyKey, ProjectFingerprint(projectId, command, creditConfirmation), IdempotencyRecord.Financial);
 }

@@ -444,6 +444,113 @@ describe('Order details workspace', () => {
     expect(screen.getAllByText('Financial information not available yet')).toHaveLength(2);
   });
 
+  it('shows the credit release before confirmation and keeps the entered price when that release is stale', async () => {
+    const user = setupUser();
+    const priced = approvable({
+      agreedPrice: {
+        sequence: 1,
+        amount: 150000,
+        currency: 'AMD',
+        taxTreatment: 'includes_tax',
+        cancellationTreatmentPending: false,
+        history: [{
+          id: 'price-1',
+          sequence: 1,
+          amount: 150000,
+          currency: 'AMD',
+          taxTreatment: 'includes_tax',
+          reason: 'First price',
+          agreedAt: '2026-10-11T12:00:00.000Z',
+        }],
+      },
+    });
+    const plan = {
+      currentAmount: 150000,
+      proposedAmount: 100000,
+      currency: 'AMD',
+      allocatedAmount: 120000,
+      excessAmount: 20000,
+      customerName: 'North Press',
+      statement: 'The excess will remain as unapplied credit for this customer. No refund will be recorded.',
+      noMovement: 'No money moves.',
+      releases: [{ receiptId: 'receipt-1', accountName: 'City bank', amount: 20000, postingSequence: 2 }],
+      confirmation: 'token-1',
+    };
+    const refreshed = {
+      ...plan,
+      excessAmount: 25000,
+      confirmation: 'token-2',
+      releases: [{ receiptId: 'receipt-1', accountName: 'City bank', amount: 25000, postingSequence: 2 }],
+    };
+    const approved = approvable({
+      ...priced,
+      agreedPrice: {
+        ...priced.agreedPrice!,
+        sequence: 2,
+        amount: 100000,
+        history: [
+          priced.agreedPrice!.history[0],
+          { ...priced.agreedPrice!.history[0], id: 'price-2', sequence: 2, amount: 100000, reason: 'Reduce the agreed price' },
+        ],
+      },
+    });
+    const previewOrderCredit = vi.fn()
+      .mockResolvedValueOnce(plan)
+      .mockResolvedValueOnce(plan)
+      .mockResolvedValueOnce(refreshed);
+    const agreePrice = vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(400, 'VALIDATION_FAILED', 'Review it again.', {
+        creditConfirmed: ['This credit release changed. Review it again before approving the price.'],
+      }))
+      .mockResolvedValueOnce(approved);
+    renderDetails(editor, detailsClient({
+      getOrder: vi.fn(async () => priced),
+      previewOrderCredit,
+      agreePrice,
+    }));
+    await screen.findByRole('heading', { name: 'Agreed price' });
+    await user.type(screen.getByRole('textbox', { name: 'Agreed amount' }), '100000');
+    await chooseTax(user, 'Includes tax');
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'Reduce the agreed price');
+    await user.click(screen.getByRole('button', { name: 'Approve price' }));
+    const panel = await screen.findByRole('region', { name: 'Unapplied credit' });
+    expect(agreePrice).not.toHaveBeenCalled();
+    expect(within(panel).getByText('Release 20,000 AMD from City bank')).toBeInTheDocument();
+    expect(within(panel).getByText('Customer: North Press')).toBeInTheDocument();
+    expect(within(panel).getByText(plan.statement)).toBeInTheDocument();
+    expect(within(panel).getByText(plan.noMovement)).toBeInTheDocument();
+    const quantity = screen.getByRole('textbox', { name: 'Quantity' });
+    await user.clear(quantity);
+    await user.type(quantity, '9');
+    expect(screen.getByRole('button', { name: 'Confirm price reduction' })).toBeDisabled();
+    expect(within(panel).getByText('Release 20,000 AMD from City bank')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.getByRole('textbox', { name: 'Agreed amount' })).toHaveValue('100000');
+    expect(screen.getByRole('textbox', { name: 'Reason' })).toHaveValue('Reduce the agreed price');
+    await user.click(within(screen.getByRole('region', { name: 'Unapplied credit' })).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('region', { name: 'Unapplied credit' })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Agreed amount' })).toHaveValue('100000');
+    expect(screen.getByRole('combobox', { name: 'Tax treatment' })).toHaveTextContent('Includes tax');
+    expect(screen.getByRole('textbox', { name: 'Reason' })).toHaveValue('Reduce the agreed price');
+    await user.click(screen.getByRole('button', { name: 'Approve price' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirm price reduction' }));
+    expect(await screen.findByText('Release 25,000 AMD from City bank')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('This credit release changed. Review it again before approving the price.');
+    expect(screen.getByRole('textbox', { name: 'Agreed amount' })).toHaveValue('100000');
+    expect(screen.getByRole('textbox', { name: 'Reason' })).toHaveValue('Reduce the agreed price');
+    const key = agreePrice.mock.calls[0]?.[2];
+    expect(agreePrice).toHaveBeenCalledWith(orderId, expect.objectContaining({
+      amount: 100000,
+      taxTreatment: 'includes_tax',
+      reason: 'Reduce the agreed price',
+      creditConfirmation: 'token-1',
+    }), key);
+    await user.click(screen.getByRole('button', { name: 'Confirm price reduction' }));
+    await waitFor(() => expect(agreePrice).toHaveBeenCalledTimes(2));
+    expect(agreePrice).toHaveBeenLastCalledWith(orderId, expect.objectContaining({ creditConfirmation: 'token-2' }), key);
+    expect(previewOrderCredit).toHaveBeenCalledTimes(3);
+  });
+
   it('does not approve after a failed or conflicting save until the order is loaded again', async () => {
     const user = setupUser();
     const failedAgree = vi.fn(async () => approvable({ version: 6 }));

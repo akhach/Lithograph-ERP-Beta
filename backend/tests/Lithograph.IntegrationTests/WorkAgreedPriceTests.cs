@@ -571,9 +571,10 @@ public sealed partial class WorkTests
         string? currency,
         string? taxTreatment,
         string? reason,
-        Guid? key = null)
+        Guid? key = null,
+        string? creditConfirmation = null)
     {
-        var response = await PostPriceAsync(client, orderId, expectedSequence, expectedOrderVersion, amount, currency, taxTreatment, reason, key);
+        var response = await PostPriceAsync(client, orderId, expectedSequence, expectedOrderVersion, amount, currency, taxTreatment, reason, key, creditConfirmation);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<PricedOrder>(TestContext.Current.CancellationToken))!;
     }
@@ -587,11 +588,12 @@ public sealed partial class WorkTests
         string? currency,
         string? taxTreatment,
         string? reason,
-        Guid? key = null) =>
+        Guid? key = null,
+        string? creditConfirmation = null) =>
         AuthClient.PostAsync(
             client,
             $"/api/work/orders/{orderId}/agreed-price",
-            new { expectedSequence, expectedOrderVersion, amount, currency, taxTreatment, reason },
+            new { expectedSequence, expectedOrderVersion, amount, currency, taxTreatment, reason, creditConfirmation },
             headers: Key(key ?? Guid.NewGuid()));
 
     private static async Task<PricedOrder> ReadPriceAsync(HttpClient client, Guid orderId) =>

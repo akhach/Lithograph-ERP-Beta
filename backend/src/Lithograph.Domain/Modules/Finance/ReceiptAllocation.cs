@@ -16,6 +16,14 @@ public static class AllocationRules
 
     public const string BelowAllocatedMessage = "This price is below the amount already allocated to this work.";
 
+    public const string CreditRequiredMessage = "Confirm the unapplied credit before approving this price.";
+
+    public const string CreditStaleMessage = "This credit release changed. Review it again before approving the price.";
+
+    public const string CreditStatement = "The excess will remain as unapplied credit for this customer. No refund will be recorded.";
+
+    public const string CreditNoMovement = "No money moves.";
+
     public const string OverReceiptMessage = "This allocation is more than the unapplied receipt.";
 
     public const string OverObligationMessage = "This allocation is more than the remaining obligation.";

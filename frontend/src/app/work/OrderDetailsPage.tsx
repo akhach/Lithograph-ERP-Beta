@@ -101,24 +101,28 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
   const editable = canEdit && open;
 
   async function approvePrice(input: AgreedPriceInput) {
-    if (!order || !client.agreePrice || priceChangesPending || input.expectedOrderVersion !== order.version) {
+    const current = orderRef.current;
+    if (!current || !client.agreePrice || priceChangesPending || input.expectedOrderVersion !== current.version) {
       return;
     }
     try {
-      const saved = await client.agreePrice(order.id, input, priceKey.current);
+      const saved = await client.agreePrice(current.id, input, priceKey.current);
       priceKey.current = crypto.randomUUID();
-      setOrder(saved);
-      if (saved.version !== order.version) {
-        setDraft(draftFromOrder(saved));
-        setBaseVersion(saved.version);
-        setConflict(false);
-      }
+      applyAcceptedOrder(saved);
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 422) {
         priceKey.current = crypto.randomUUID();
       }
       throw error;
     }
+  }
+
+  function previewPrice(input: AgreedPriceInput) {
+    const current = orderRef.current;
+    if (!current || !client.previewOrderCredit) {
+      throw new Error('This price cannot be previewed.');
+    }
+    return client.previewOrderCredit(current.id, input);
   }
 
   function applyAcceptedOrder(saved: OrderDetail) {
@@ -511,7 +515,13 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
         pricing={order.kind === 'standalone' && (order.agreedPrice || order.canApprovePrice || canRecordWorkReceipt(user, order.customer, order.receivable)) ? (
           <>
             {order.agreedPrice || order.canApprovePrice ? (
-              <AgreedPriceCard subject={order} busy={busy} changesPending={priceChangesPending} onApprove={approvePrice} />
+              <AgreedPriceCard
+                subject={order}
+                busy={busy}
+                changesPending={priceChangesPending}
+                onApprove={approvePrice}
+                onPreview={client.previewOrderCredit ? previewPrice : undefined}
+              />
             ) : null}
             <WorkReceiptPanel
               user={user}
@@ -546,6 +556,9 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
               orderVersion: order.version,
               accept: acceptCalculation,
               resolve: resolveAcceptance,
+              preview: client.previewCalculationCredit
+                ? (input) => client.previewCalculationCredit!(order.id, input)
+                : undefined,
             } : undefined}
             onStale={() => setReloadToken((value) => value + 1)}
           />

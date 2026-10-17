@@ -411,9 +411,10 @@ public sealed partial class WorkTests
         string? currency,
         string? taxTreatment,
         string? reason,
-        Guid? key = null)
+        Guid? key = null,
+        string? creditConfirmation = null)
     {
-        var response = await PostProjectPriceAsync(client, projectId, expectedSequence, expectedProjectVersion, amount, currency, taxTreatment, reason, key);
+        var response = await PostProjectPriceAsync(client, projectId, expectedSequence, expectedProjectVersion, amount, currency, taxTreatment, reason, key, creditConfirmation);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<PricedProject>(TestContext.Current.CancellationToken))!;
     }
@@ -427,11 +428,12 @@ public sealed partial class WorkTests
         string? currency,
         string? taxTreatment,
         string? reason,
-        Guid? key = null) =>
+        Guid? key = null,
+        string? creditConfirmation = null) =>
         AuthClient.PostAsync(
             client,
             $"/api/work/projects/{projectId}/agreed-price",
-            new { expectedSequence, expectedProjectVersion, amount, currency, taxTreatment, reason },
+            new { expectedSequence, expectedProjectVersion, amount, currency, taxTreatment, reason, creditConfirmation },
             headers: Key(key ?? Guid.NewGuid()));
 
     private static Task<HttpResponseMessage> PutProjectAsync(HttpClient client, ProjectBody project, string title) =>

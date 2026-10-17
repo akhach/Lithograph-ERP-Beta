@@ -1,3 +1,4 @@
+using Lithograph.Application.Coordination;
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Finance;
@@ -11,75 +12,83 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Lithograph.Infrastructure.Modules.Finance;
 
-public sealed class FinanceAdministration(LithographDbContext db) : IFinanceAdministration
+public sealed partial class FinanceAdministration(LithographDbContext db, IAgreedPriceFault faults) : IFinanceAdministration
 {
     public async Task EstablishOrAdjustReceivableAsync(
         ICommandContext context,
         Caller actor,
         RecordedAgreedPrice price,
         Guid idempotencyKey,
+        CreditReleaseBinding credit,
         CancellationToken cancellationToken = default)
+    {
+        if (price.Sequence == 1)
+        {
+            await OpenReceivableAsync(context, actor, price, idempotencyKey, cancellationToken);
+            return;
+        }
+
+        if (price.PreviousAmount is not decimal previous)
+        {
+            throw new InvalidOperationException("This work has no receivable to adjust.");
+        }
+
+        if (previous == price.Amount)
+        {
+            await context.AcquireAsync(FinanceAdvisoryLocks.Receivable(price.OwnerId), cancellationToken);
+            return;
+        }
+
+        var obligationId = await db.Obligations.AsNoTracking()
+            .Where(candidate => candidate.Kind == FinanceRules.CustomerReceivable && candidate.OwnerId == price.OwnerId)
+            .Select(candidate => (Guid?)candidate.Id)
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new InvalidOperationException("This work has no receivable to adjust.");
+        var candidates = await EffectiveAllocationsAsync(obligationId, cancellationToken);
+        var allocated = candidates.Sum(item => item.Net);
+        if (price.Amount < previous || price.Amount < allocated)
+        {
+            await ReleaseCreditAsync(context, actor, price, previous, idempotencyKey, credit, candidates, cancellationToken);
+            return;
+        }
+
+        await AdjustAboveAllocationsAsync(context, actor, price, previous, idempotencyKey, cancellationToken);
+    }
+
+    private async Task OpenReceivableAsync(
+        ICommandContext context,
+        Caller actor,
+        RecordedAgreedPrice price,
+        Guid idempotencyKey,
+        CancellationToken cancellationToken)
     {
         await context.AcquireAsync(FinanceAdvisoryLocks.Receivable(price.OwnerId), cancellationToken);
         var obligation = await db.Obligations.SingleOrDefaultAsync(
             candidate => candidate.Kind == FinanceRules.CustomerReceivable && candidate.OwnerId == price.OwnerId,
             cancellationToken);
-        if (price.Sequence == 1)
+        if (obligation is not null)
         {
-            if (obligation is not null)
-            {
-                throw new InvalidOperationException("This work already has a receivable.");
-            }
-
-            if ((price.CustomerCompanyId is null) == (price.CustomerContactId is null))
-            {
-                throw RequestException.Validation("amount", AllocationRules.NoCustomerMessage);
-            }
-
-            obligation = new Obligation
-            {
-                Id = Guid.CreateVersion7(),
-                Kind = FinanceRules.CustomerReceivable,
-                OwnerId = price.OwnerId,
-                CustomerCompanyId = price.CustomerCompanyId,
-                CustomerContactId = price.CustomerContactId,
-                Currency = AgreedPriceRules.Amd,
-                CancellationTreatment = FinanceRules.CancellationNone,
-                CreatedAt = context.UtcNow,
-            };
-            db.Obligations.Add(obligation);
-            db.ObligationAdjustments.Add(Adjustment(obligation.Id, price.Amount, FinanceRules.OpeningReason, price, actor.UserId, idempotencyKey, context.UtcNow));
-        }
-        else if (price.PreviousAmount is decimal previous && previous != price.Amount)
-        {
-            if (obligation is null)
-            {
-                throw new InvalidOperationException("This work has no receivable to adjust.");
-            }
-
-            var delta = price.Amount - previous;
-            var currentTotal = await db.ObligationAdjustments
-                .Where(adjustment => adjustment.ObligationId == obligation.Id)
-                .SumAsync(adjustment => (decimal?)adjustment.Delta, cancellationToken) ?? 0m;
-            var allocated = await db.ReceiptAllocations
-                .Where(row => row.ObligationId == obligation.Id)
-                .SumAsync(row => (decimal?)row.Delta, cancellationToken) ?? 0m;
-            var nextTotal = currentTotal + delta;
-            if (nextTotal < 0 || nextTotal < allocated)
-            {
-                throw RequestException.Validation("amount", AllocationRules.BelowAllocatedMessage);
-            }
-
-            db.ObligationAdjustments.Add(Adjustment(
-                obligation.Id,
-                delta,
-                price.Reason ?? "Agreed price change",
-                price,
-                actor.UserId,
-                idempotencyKey,
-                context.UtcNow));
+            throw new InvalidOperationException("This work already has a receivable.");
         }
 
+        if ((price.CustomerCompanyId is null) == (price.CustomerContactId is null))
+        {
+            throw RequestException.Validation("amount", AllocationRules.NoCustomerMessage);
+        }
+
+        obligation = new Obligation
+        {
+            Id = Guid.CreateVersion7(),
+            Kind = FinanceRules.CustomerReceivable,
+            OwnerId = price.OwnerId,
+            CustomerCompanyId = price.CustomerCompanyId,
+            CustomerContactId = price.CustomerContactId,
+            Currency = AgreedPriceRules.Amd,
+            CancellationTreatment = FinanceRules.CancellationNone,
+            CreatedAt = context.UtcNow,
+        };
+        db.Obligations.Add(obligation);
+        db.ObligationAdjustments.Add(Adjustment(obligation.Id, price.Amount, FinanceRules.OpeningReason, price, actor.UserId, idempotencyKey, context.UtcNow));
         await context.FlushAsync(ModuleNames.Finance, cancellationToken);
     }
 

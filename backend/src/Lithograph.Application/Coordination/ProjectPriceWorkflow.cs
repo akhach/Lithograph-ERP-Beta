@@ -30,18 +30,33 @@ public sealed class ProjectPriceWorkflow(
         string? taxTreatment,
         string? reason,
         Guid idempotencyKey,
+        string? creditConfirmation = null,
         CancellationToken cancellationToken = default)
     {
         await RequireDirectorAsync(caller, cancellationToken);
+        var confirmation = CreditConfirmation.Clean(creditConfirmation);
         var command = AgreedPriceValidation.NormalizeProject(expectedSequence, expectedProjectVersion, amount, currency, taxTreatment, reason);
-        var scope = AgreedPriceValidation.ProjectScope(caller.UserId, projectId, idempotencyKey, command);
+        var scope = AgreedPriceValidation.ProjectScope(caller.UserId, projectId, idempotencyKey, command, confirmation);
         return await runner.RunIdempotentAsync(
             scope,
             async (context, token) =>
             {
                 var recorded = await work.RecordProjectAgreedPriceAsync(context, caller, projectId, command, idempotencyKey, token);
                 faults.AfterPriceVersion();
-                await finance.EstablishOrAdjustReceivableAsync(context, caller, recorded, idempotencyKey, token);
+                await finance.EstablishOrAdjustReceivableAsync(
+                    context,
+                    caller,
+                    recorded,
+                    idempotencyKey,
+                    new CreditReleaseBinding(
+                        CreditConfirmation.Project,
+                        command.ExpectedOrderVersion,
+                        command.TaxTreatment,
+                        command.RawReason,
+                        null,
+                        null,
+                        confirmation),
+                    token);
                 faults.AfterReceivableWrite();
                 return new IdempotencyOutcome(WorkResources.AgreedPriceVersion, recorded.VersionId);
             },
@@ -75,6 +90,35 @@ public sealed class ProjectPriceWorkflow(
         }
 
         return new AgreedPriceCommit(resource.ResourceId, null, projectId, located.Sequence);
+    }
+
+    public async Task<CreditReleasePreview> PreviewAsync(
+        Caller caller,
+        Guid projectId,
+        int expectedSequence,
+        int expectedProjectVersion,
+        decimal amount,
+        string? currency,
+        string? taxTreatment,
+        string? reason,
+        CancellationToken cancellationToken = default)
+    {
+        await RequireDirectorAsync(caller, cancellationToken);
+        var command = AgreedPriceValidation.NormalizeProject(expectedSequence, expectedProjectVersion, amount, currency, taxTreatment, reason);
+        return await runner.ReadSnapshotAsync(
+            token => finance.ReadCreditPreviewAsync(
+                caller,
+                projectId,
+                true,
+                command.ExpectedSequence,
+                command.ExpectedOrderVersion,
+                command.Amount,
+                command.TaxTreatment,
+                command.RawReason,
+                null,
+                null,
+                token),
+            cancellationToken);
     }
 
     public async Task<ProjectResponse> CancelAsync(Caller caller, Guid projectId, ReasonWrite request, CancellationToken cancellationToken = default)

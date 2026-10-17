@@ -1,10 +1,41 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 17 October 2026 (G1–G4 settlement decisions). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`.
+Last updated: 17 October 2026 (M4d customer credit). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`.
 
 ## Current slice
 
-**G1–G4 settlement decisions. Not production-ready.** This does not complete M4 and does not start M4d. Customer credit, refunds, supplier payments, fees, employee settlements, and currency conversion are not implemented. Charges, receivable write-down, and refund authorization stay open in Q-10. The next checkpoint is M4d, and it was not started.
+**M4d customer credit. Not production-ready.** A Director can confirm a price reduction below effective receipt allocations. The server releases the newest posted allocations first, in part on the last one, and leaves that money unapplied for the same customer (A-PRC-20, A-FIN-19). The price version, the receivable adjustment, and the releases commit together. No account movement is written. Refund due, supplier payments, fees, employee settlements, and reconciliation are not implemented. Charges, receivable write-down, and refund authorization stay open in Q-10. The next checkpoint is M5, and it was not started.
+
+The manual order command, the calculation-sourced order command, and the project command use the same credit path. There is no second price command and no new screen. A tax-only change adds no adjustment and no release. A reduction that stays at or above the allocated sum needs no confirmation. A reduction below that sum without the server's confirmation token is rejected and writes nothing. A token that does not match the plan read after the locks is rejected. The command does not apply a different plan.
+
+The preview is read-only. It shows the current and proposed prices, the effective allocation, the excess, the releases, the customer, and the sentences “The excess will remain as unapplied credit for this customer. No refund will be recorded.” and “No money moves.” Changing the amount, tax, or reason clears the preview and keeps the entered values. Cancel closes the preview and keeps those values. A dirty work draft still blocks approval. Saving work does not approve the price.
+
+The lock plan is the work lock, then the receipts with a positive net, then the obligation. If that receipt set grows while the locks are taken, the command returns 409 and writes nothing. Releases are appended `price_change` rows and are flushed before the adjustment, so the immediate allocation check still sees the previous obligation total. The deferred floor trigger checks both at commit. Those triggers were not changed. No migration was added. `price_change` and the allocation floor already existed.
+
+`FinishProjectAsync` still returns its read outside the command snapshot. The detail page reloads. That read was not changed. `DashboardMove` still receives the unused `unavailable` constant and does not use it to hide cards.
+
+### Checks
+
+- `dotnet test backend\Lithograph.slnx` — exit 0. Unit tests: 325 passed, 0 failed, about 1 second. Integration tests: 251 passed, 0 failed, 2 minutes 44 seconds. This includes the 150,000 / 120,000 / 100,000 release, newest-allocation order, partial release, ordinary reductions, tax-only change, the calculation-sourced path, the project path, stale confirmation, concurrent allocation, rollback at each write, same-key recovery, and the allocation triggers.
+- Frontend: `npm run lint` exit 0. `npm run typecheck` exit 0. One `npm test` run while the backend suite was also running timed out the existing Cash & Bank test `does not carry a correction draft onto the next transfer` at 5111 ms. The timeout was not raised. The isolated rerun passed: 36 files, 242 tests, 31.51 seconds. `npm run build` exit 0. The chunk is `dist/assets/index-DHI-wAxD.js`, 1,064.08 kB, gzip 298.05 kB. The existing chunk-size warning remains.
+
+### Isolated browser session
+
+`http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only, hosting environment Testing). External Google Chrome used a new temporary profile. The debugger was bound to 127.0.0.1. This was not the embedded browser.
+
+At 1366×768 the director opened a standalone order priced at 150,000 AMD with 30,000 allocated from Desk cash and 90,000 from City bank. Changing the quantity to 9 disabled Approve price and kept the entered 100,000 AMD, Includes tax, and the reason. Discard restored the quantity and kept those fields. Approve price showed the proposal: current 150,000, proposed 100,000, allocated 120,000, excess 20,000, customer North Press, and “Release 20,000 AMD from City bank,” with both credit sentences. Cancel closed that proposal and kept the fields. Confirming it settled the order at 100,000 AMD. The cash receipt stayed 30,000 allocated and 0 unapplied. The bank receipt became 70,000 allocated and 20,000 unapplied. Desk cash stayed 30,000 AMD and City bank stayed 90,000 AMD.
+
+A second standalone order, previewed at 20,000 excess, received another 10,000 allocation before confirmation. The page showed “This credit release changed. Review it again before approving the price.” and a refreshed 30,000 excess. The entered amount and reason stayed. The agreed price stayed 150,000 AMD and the original receipt stayed fully allocated.
+
+At 1920×1080 a project priced at 90,000 AMD with 80,000 allocated from Desk cash was reduced to 70,000 AMD. The proposal released 10,000 AMD from Desk cash. Confirmation settled the project. The receipt became 70,000 allocated and 10,000 unapplied. The cash and bank balances did not change.
+
+The financial column overflowed vertically and not horizontally at both sizes, on the order and on the project. Approve price was reachable after scrolling that column. Lost-response recovery was not exercised in the browser. The manual and project price forms do not offer a retry control, and this Testing API has no fault that can drop a committed response. Same-key recovery is in the integration tests.
+
+The temporary Chrome window, Vite on port 5174, and the Testing API on port 5181 were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed after those connection overrides were cleared. `lithograph_beta_test` is setup-required with zero users. The development database was not reset. `D:\Lithograph ERP` was not changed. The development frontend on port 5173 was left running and returned 200. The Development API was restarted on `http://localhost:5180` from the Release build, hosting environment Development. `/health/live` 200 and `/health/ready` 200.
+
+## Previous slice — G1–G4 settlement decisions
+
+**G1–G4 settlement decisions. Not production-ready.** Superseded as the current slice by M4d above. Customer credit is now implemented. Refunds, supplier payments, fees, employee settlements, and currency conversion were not implemented here. Charges, receivable write-down, and refund authorization stay open in Q-10.
 
 A-SET-02 keeps settlement `unavailable` while cancellation treatment is pending and the remaining amount is zero. The price, the receivable, and the allocations stay. Cancelled derived status keeps its precedence. A-FIN-24 rejects a receipt replacement that would keep a positive allocation on that receivable, including a same-customer replacement. The command does not release or carry those allocations. An authorized user can release them first. A rejected replacement leaves the original receipt, its allocations, the account history, and the balances unchanged. A-CMP-08 confirms that a caller with the existing finish authority may finish a project explicitly when every child is cancelled. The project is not finished automatically, and that finish does not change the project price, debt, allocations, or settlement. An unfinished non-cancelled child still blocks finish. A-FIN-25 allows a correction to name the customer already stored on the receipt after that customer loses the Client role. A new receipt for an ineligible customer stays rejected. Naming a different customer still uses the current eligibility check. Historical eligibility does not bypass A-FIN-24.
 

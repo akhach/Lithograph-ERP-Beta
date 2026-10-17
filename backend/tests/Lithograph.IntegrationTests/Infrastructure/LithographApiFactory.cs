@@ -1,3 +1,4 @@
+using System.Globalization;
 using Lithograph.Application.Coordination;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Calculation;
@@ -147,6 +148,17 @@ public sealed class LithographApiFactory(
         });
     }
 
+    /// <summary>
+    /// Keeps cookies the server issued under the test clock. The stock cookie jar drops a
+    /// session whose expiry is behind the wall clock even when that session is still valid
+    /// for the clock the API is using.
+    /// </summary>
+    public new HttpClient CreateClient()
+    {
+        ClientOptions.HandleCookies = false;
+        return CreateDefaultClient(new TestCookieJar());
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing && OwnsStorage)
@@ -155,6 +167,69 @@ public sealed class LithographApiFactory(
         }
 
         base.Dispose(disposing);
+    }
+
+    private sealed class TestCookieJar : DelegatingHandler
+    {
+        private readonly Dictionary<string, string> cookies = new(StringComparer.Ordinal);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (cookies.Count > 0 && !request.Headers.Contains("Cookie"))
+            {
+                request.Headers.TryAddWithoutValidation(
+                    "Cookie",
+                    string.Join("; ", cookies.Select(pair => pair.Key + "=" + pair.Value)));
+            }
+
+            var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            if (response.Headers.TryGetValues("Set-Cookie", out var values))
+            {
+                foreach (var value in values)
+                {
+                    Remember(value);
+                }
+            }
+
+            return response;
+        }
+
+        private void Remember(string setCookie)
+        {
+            var parts = setCookie.Split(';');
+            var pair = parts[0];
+            var separator = pair.IndexOf('=', StringComparison.Ordinal);
+            if (separator <= 0)
+            {
+                return;
+            }
+
+            var name = pair[..separator].Trim();
+            var raw = pair[(separator + 1)..].Trim();
+            if (name.Length == 0 || raw.Length == 0 || Cleared(parts))
+            {
+                cookies.Remove(name);
+                return;
+            }
+
+            cookies[name] = raw;
+        }
+
+        private static bool Cleared(string[] parts)
+        {
+            foreach (var part in parts.Skip(1))
+            {
+                var item = part.Trim();
+                if (item.StartsWith("max-age=", StringComparison.OrdinalIgnoreCase)
+                    && int.TryParse(item.AsSpan("max-age=".Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out var age)
+                    && age <= 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 }
 
@@ -829,6 +904,8 @@ public sealed class AgreedPriceFaultGate : IAgreedPriceFault
 
     public int AfterVersion { get; set; }
 
+    public int AfterAdjustment { get; set; }
+
     public int AfterReceivable { get; set; }
 
     public void ArmLock(TaskCompletionSource entered, Task releaseLock)
@@ -840,6 +917,7 @@ public sealed class AgreedPriceFaultGate : IAgreedPriceFault
     public void Clear()
     {
         AfterVersion = 0;
+        AfterAdjustment = 0;
         AfterReceivable = 0;
         release = null;
         Interlocked.Exchange(ref pendingEntry, null);
@@ -856,6 +934,17 @@ public sealed class AgreedPriceFaultGate : IAgreedPriceFault
         throw new InvalidOperationException("Injected price failure.");
     }
 
+    public Task AfterReceivableAdjustmentAsync(CancellationToken cancellationToken)
+    {
+        if (AfterAdjustment <= 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        AfterAdjustment--;
+        throw new InvalidOperationException("Injected receivable adjustment failure.");
+    }
+
     public void AfterReceivableWrite()
     {
         if (AfterReceivable <= 0)
@@ -867,7 +956,9 @@ public sealed class AgreedPriceFaultGate : IAgreedPriceFault
         throw new InvalidOperationException("Injected receivable failure.");
     }
 
-    public async Task AfterOrderLockedAsync(CancellationToken cancellationToken)
+    public Task AfterOrderLockedAsync(CancellationToken cancellationToken) => HoldAdjustmentAsync(cancellationToken);
+
+    private async Task HoldAdjustmentAsync(CancellationToken cancellationToken)
     {
         var entered = Interlocked.Exchange(ref pendingEntry, null);
         if (entered is null || release is null)

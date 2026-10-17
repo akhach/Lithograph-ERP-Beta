@@ -109,6 +109,12 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
   const [recoveryNote, setRecoveryNote] = useState<string | null>(null);
   const [receiptActivity, setReceiptActivity] = useState({ dirty: false, locked: false });
   const priceKey = useRef(crypto.randomUUID());
+  const projectRef = useRef(project);
+  const draftRef = useRef(draft);
+  useEffect(() => {
+    projectRef.current = project;
+    draftRef.current = draft;
+  }, [project, draft]);
   const clean = project && draft ? draftFromProject(project) : null;
   const dirty = Boolean(project && draft && clean && (!sameProjectDraft(draft, clean) || baseVersion !== project.version));
   const priceChangesPending = dirty || conflict || saveUnconfirmed;
@@ -118,32 +124,64 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
   const open = Boolean(project && !project.workFinishedAt && !project.cancelledAt);
   const editable = canEdit && open;
 
+  function applySavedProject(saved: ProjectDetail) {
+    const previous = projectRef.current;
+    const currentDraft = draftRef.current;
+    setProject(saved);
+    if (!previous || !currentDraft) {
+      return;
+    }
+    if (!sameProjectDraft(currentDraft, draftFromProject(previous))) {
+      if (saved.version !== previous.version) {
+        setConflict(true);
+      }
+      return;
+    }
+    if (saved.version !== previous.version) {
+      setDraft(draftFromProject(saved));
+      setBaseVersion(saved.version);
+      setConflict(false);
+    }
+  }
+
   async function approvePrice(input: AgreedPriceInput) {
-    if (!project || !client.agreeProjectPrice || priceChangesPending || input.expectedOrderVersion !== project.version) {
+    const current = projectRef.current;
+    if (!current || !client.agreeProjectPrice || priceChangesPending || input.expectedOrderVersion !== current.version) {
       return;
     }
     try {
-      const saved = await client.agreeProjectPrice(project.id, {
+      const saved = await client.agreeProjectPrice(current.id, {
         expectedSequence: input.expectedSequence,
         expectedProjectVersion: input.expectedOrderVersion,
         amount: input.amount,
         currency: input.currency,
         taxTreatment: input.taxTreatment,
         reason: input.reason,
+        creditConfirmation: input.creditConfirmation,
       }, priceKey.current);
       priceKey.current = crypto.randomUUID();
-      setProject(saved);
-      if (saved.version !== project.version) {
-        setDraft(draftFromProject(saved));
-        setBaseVersion(saved.version);
-        setConflict(false);
-      }
+      applySavedProject(saved);
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 422) {
         priceKey.current = crypto.randomUUID();
       }
       throw error;
     }
+  }
+
+  function previewProjectPrice(input: AgreedPriceInput) {
+    const current = projectRef.current;
+    if (!current || !client.previewProjectCredit) {
+      throw new Error('This price cannot be previewed.');
+    }
+    return client.previewProjectCredit(current.id, {
+      expectedSequence: input.expectedSequence,
+      expectedProjectVersion: input.expectedOrderVersion,
+      amount: input.amount,
+      currency: input.currency,
+      taxTreatment: input.taxTreatment,
+      reason: input.reason,
+    });
   }
 
   useEffect(() => {
@@ -478,6 +516,7 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
                 changesPending={priceChangesPending}
                 changesSentence="Save or discard project changes before approving a price."
                 onApprove={approvePrice}
+                onPreview={client.previewProjectCredit ? previewProjectPrice : undefined}
               />
             ) : null}
             <WorkReceiptPanel

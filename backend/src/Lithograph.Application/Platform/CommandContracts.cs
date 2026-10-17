@@ -360,6 +360,31 @@ public static class FinanceAdvisoryLocks
         return new AdvisoryLock(ModuleRank.Finance, FinanceEntityOrder.Receipt, keys.Key1, keys.Key2);
     }
 
+    /// <summary>
+    /// Receipt locks for one command, ordered by advisory key and then by receipt id.
+    /// Duplicate ids are acquired once. A price reduction acquires these before the receivable.
+    /// </summary>
+    public static IReadOnlyList<AdvisoryLock> Receipts(IEnumerable<Guid> receiptIds)
+    {
+        var seen = new HashSet<(int Key1, int Key2)>();
+        var locks = new List<AdvisoryLock>();
+        foreach (var item in receiptIds
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .Select(id => (Id: id, Lock: Receipt(id)))
+            .OrderBy(item => item.Lock.Key1)
+            .ThenBy(item => item.Lock.Key2)
+            .ThenBy(item => item.Id))
+        {
+            if (seen.Add((item.Lock.Key1, item.Lock.Key2)))
+            {
+                locks.Add(item.Lock);
+            }
+        }
+
+        return locks;
+    }
+
     public static AdvisoryLock Receivable(Guid orderId)
     {
         var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.FinanceObligation, orderId);

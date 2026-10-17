@@ -10,7 +10,8 @@ import Typography from '@mui/material/Typography';
 import { ApiRequestError, failureMessage, fieldError } from '../api/client';
 import { tokens } from '../../theme/tokens';
 import { taxTreatments } from '../work/agreedPrice';
-import type { AcceptCalculationPriceInput } from '../work/workClient';
+import { CreditReleasePreviewPanel } from '../work/CreditReleasePreview';
+import type { AcceptCalculationPriceInput, CreditPreview } from '../work/workClient';
 import { classifySaveFailure } from './calculatorSession';
 import type { SavedCalculation } from './orderCalculatorClient';
 import {
@@ -32,6 +33,7 @@ export type PriceAcceptance = {
   orderVersion: number;
   accept: (body: AcceptCalculationPriceInput, idempotencyKey: string) => Promise<void>;
   resolve: (idempotencyKey: string) => Promise<boolean>;
+  preview?: (body: AcceptCalculationPriceInput) => Promise<CreditPreview>;
 };
 
 const blockedMessage = 'Save or discard order changes before approving a price.';
@@ -52,6 +54,8 @@ export function AcceptSavedPrice({
   const [taxTreatment, setTaxTreatment] = useState('');
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [credit, setCredit] = useState<CreditPreview | null>(null);
+  const [creditKey, setCreditKey] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [reused, setReused] = useState(false);
@@ -75,6 +79,8 @@ export function AcceptSavedPrice({
     setReused(false);
     setTaxTreatment('');
     setReason('');
+    setCredit(null);
+    setCreditKey('');
     setError(null);
     onUnresolved(false);
   }
@@ -119,9 +125,29 @@ export function AcceptSavedPrice({
     if (!held && acceptance.blocked) {
       return;
     }
-    const body = held ?? build(selected?.fieldId ?? '');
-    if (!body) {
+    const drafted = held ?? build(selected?.fieldId ?? '');
+    if (!drafted) {
       return;
+    }
+    const requestKey = `${drafted.outputFieldId}|${drafted.taxTreatment}|${drafted.reason ?? ''}|${acceptance.priceSequence}|${acceptance.orderVersion}|${saved.resultId}`;
+    const activeCredit = !held && credit && creditKey === requestKey && credit.excessAmount > 0 ? credit : null;
+    let body = drafted;
+    if (!held && acceptance.preview && acceptance.priceSequence > 0) {
+      if (!activeCredit) {
+        try {
+          const plan = await acceptance.preview(drafted);
+          if (plan.excessAmount > 0) {
+            setCredit(plan);
+            setCreditKey(requestKey);
+            return;
+          }
+        } catch (caught) {
+          setError(fieldError(caught, 'amount') ?? fieldError(caught, 'taxTreatment') ?? fieldError(caught, 'reason') ?? fieldError(caught, 'outputFieldId') ?? fieldError(caught, 'calculationResultId') ?? failureMessage(caught));
+          return;
+        }
+      } else {
+        body = { ...drafted, creditConfirmation: activeCredit.confirmation };
+      }
     }
     inflight.current = true;
     pending.current = body;
@@ -153,7 +179,21 @@ export function AcceptSavedPrice({
       if (caught instanceof ApiRequestError && caught.status === 422) {
         key.current = crypto.randomUUID();
       }
-      setError(fieldError(caught, 'amount') ?? fieldError(caught, 'currency') ?? fieldError(caught, 'taxTreatment') ?? fieldError(caught, 'reason') ?? fieldError(caught, 'outputFieldId') ?? fieldError(caught, 'calculationResultId') ?? failureMessage(caught));
+      const creditError = fieldError(caught, 'creditConfirmed');
+      if (creditError && acceptance.preview && acceptance.priceSequence > 0) {
+        setError(creditError);
+        try {
+          const previewBody = { ...body, creditConfirmation: null };
+          const plan = await acceptance.preview(previewBody);
+          setCredit(plan.excessAmount > 0 ? plan : null);
+          setCreditKey(`${previewBody.outputFieldId}|${previewBody.taxTreatment}|${previewBody.reason ?? ''}|${acceptance.priceSequence}|${acceptance.orderVersion}|${saved.resultId}`);
+        } catch (refresh) {
+          setCredit(null);
+          setError(failureMessage(refresh));
+        }
+        return;
+      }
+      setError(creditError ?? fieldError(caught, 'amount') ?? fieldError(caught, 'currency') ?? fieldError(caught, 'taxTreatment') ?? fieldError(caught, 'reason') ?? fieldError(caught, 'outputFieldId') ?? fieldError(caught, 'calculationResultId') ?? failureMessage(caught));
     } finally {
       inflight.current = false;
       setSubmitting(false);
@@ -210,7 +250,11 @@ export function AcceptSavedPrice({
             value={chosenId}
             displayEmpty
             disabled={frozen}
-            onChange={(event) => setFieldId(event.target.value)}
+            onChange={(event) => {
+              setFieldId(event.target.value);
+              setCredit(null);
+              setCreditKey('');
+            }}
           >
             <MenuItem value="">Choose an output</MenuItem>
             {candidates.map((field) => (
@@ -232,7 +276,11 @@ export function AcceptSavedPrice({
           value={taxTreatment}
           displayEmpty
           disabled={frozen}
-          onChange={(event) => setTaxTreatment(event.target.value)}
+          onChange={(event) => {
+            setTaxTreatment(event.target.value);
+            setCredit(null);
+            setCreditKey('');
+          }}
         >
           <MenuItem value="">Choose tax treatment</MenuItem>
           {taxTreatments.map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
@@ -241,17 +289,24 @@ export function AcceptSavedPrice({
       <TextField
         label="Reason"
         value={reason}
-        onChange={(event) => setReason(event.target.value)}
+        onChange={(event) => {
+          setReason(event.target.value);
+          setCredit(null);
+          setCreditKey('');
+        }}
         required={acceptance.priceSequence > 0}
         disabled={frozen}
         helperText={acceptance.priceSequence > 0 ? 'Required for a price change.' : 'Optional for the first price.'}
       />
+      {credit && credit.excessAmount > 0 && !uncertain && !reused ? (
+        <CreditReleasePreviewPanel preview={credit} onCancel={() => { setCredit(null); setCreditKey(''); }} />
+      ) : null}
       {submitting ? <Typography role="status" sx={{ fontSize: tokens.size.body }}>{approvingPriceLabel}</Typography> : null}
       {error ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{error}</Typography> : null}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
         {reused ? null : (
           <Button type="submit" variant="contained" disabled={submitting || checking || (!uncertain && (acceptance.blocked || !selected))}>
-            {submitting ? approvingPriceLabel : uncertain ? 'Retry the original acceptance' : 'Accept as agreed price'}
+            {submitting ? approvingPriceLabel : uncertain ? 'Retry the original acceptance' : credit && credit.excessAmount > 0 ? 'Confirm price reduction' : 'Accept as agreed price'}
           </Button>
         )}
         {uncertain || reused ? (

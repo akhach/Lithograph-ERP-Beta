@@ -11,6 +11,20 @@ public interface IFinanceAdministration
         Caller actor,
         RecordedAgreedPrice price,
         Guid idempotencyKey,
+        CreditReleaseBinding credit,
+        CancellationToken cancellationToken = default);
+
+    Task<CreditReleasePreview> ReadCreditPreviewAsync(
+        Caller actor,
+        Guid ownerId,
+        bool project,
+        int expectedSequence,
+        int expectedVersion,
+        decimal proposedAmount,
+        string taxTreatment,
+        string? rawReason,
+        Guid? calculationResultId,
+        string? outputFieldId,
         CancellationToken cancellationToken = default);
 
     Task MarkCancellationPendingAsync(ICommandContext context, Guid orderId, CancellationToken cancellationToken = default);
@@ -43,3 +57,27 @@ public interface IFinanceAdministration
 }
 
 public sealed record SupplierPayableRead(Guid ObligationId, decimal Amount, string Currency);
+
+/// <summary>The price request the confirmation is bound to. Release amounts are not part of it.</summary>
+public sealed record CreditReleaseBinding(
+    string OwnerKind,
+    int ExpectedVersion,
+    string TaxTreatment,
+    string? RawReason,
+    Guid? CalculationResultId,
+    string? OutputFieldId,
+    string? Confirmation);
+
+public sealed record CreditReleasePreviewLine(Guid ReceiptId, string? AccountName, decimal Amount, long PostingSequence);
+
+public sealed record CreditReleasePreview(
+    decimal CurrentAmount,
+    decimal ProposedAmount,
+    string Currency,
+    decimal AllocatedAmount,
+    decimal ExcessAmount,
+    string CustomerName,
+    string Statement,
+    string NoMovement,
+    CreditReleasePreviewLine[] Releases,
+    string? Confirmation);

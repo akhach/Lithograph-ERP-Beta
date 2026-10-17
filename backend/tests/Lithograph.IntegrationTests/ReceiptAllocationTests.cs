@@ -216,7 +216,7 @@ public sealed partial class WorkTests
             release.TrySetResult();
             var committed = await ReadReceiptAsync(await first);
             await AuthClient.AssertErrorAsync(await competing, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
-            await AuthClient.AssertErrorAsync(await reducing, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
+            await AuthClient.AssertErrorAsync(await reducing, HttpStatusCode.Conflict, ErrorCodes.ConflictRetry);
             Assert.Equal("60000", committed.AllocatedAmount);
             Assert.Equal(1, await VersionCountAsync(order.Id));
             var recovered = await ReadReceiptAsync(await director.GetAsync($"/api/finance/receipt-allocations/recoveries/{firstKey}", TestContext.Current.CancellationToken));

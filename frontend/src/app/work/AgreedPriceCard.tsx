@@ -10,7 +10,8 @@ import Typography from '@mui/material/Typography';
 import { failureMessage, fieldError } from '../api/client';
 import { indicatorColors, tokens } from '../../theme/tokens';
 import { formatAgreedAmount, taxLabel, taxTreatments } from './agreedPrice';
-import type { AgreedPrice, AgreedPriceInput } from './workClient';
+import { CreditReleasePreviewPanel } from './CreditReleasePreview';
+import type { AgreedPrice, AgreedPriceInput, CreditPreview } from './workClient';
 
 const amountPattern = /^(?:[1-9]\d{0,11})$/;
 
@@ -19,6 +20,7 @@ export function AgreedPriceCard({
   busy,
   changesPending,
   onApprove,
+  onPreview,
   changesSentence = 'Save or discard order changes before approving a price.',
 }: {
   subject: {
@@ -29,6 +31,7 @@ export function AgreedPriceCard({
   busy: boolean;
   changesPending: boolean;
   onApprove: (input: AgreedPriceInput) => Promise<void>;
+  onPreview?: (input: AgreedPriceInput) => Promise<CreditPreview>;
   changesSentence?: string;
 }) {
   const price = subject.agreedPrice ?? null;
@@ -36,7 +39,11 @@ export function AgreedPriceCard({
   const [taxTreatment, setTaxTreatment] = useState('');
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<CreditPreview | null>(null);
+  const [previewKey, setPreviewKey] = useState('');
   const sequence = price?.sequence ?? 0;
+  const signature = `${amount}|${taxTreatment}|${reason.trim()}|${sequence}|${subject.version}`;
+  const activePreview = preview && previewKey === signature && preview.excessAmount > 0 ? preview : null;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -57,21 +64,53 @@ export function AgreedPriceCard({
       return;
     }
     setError(null);
+    const input: AgreedPriceInput = {
+      expectedSequence: sequence,
+      expectedOrderVersion: subject.version,
+      amount: Number(amount),
+      currency: 'AMD',
+      taxTreatment,
+      reason: trimmedReason.length === 0 ? null : trimmedReason,
+    };
     try {
-      await onApprove({
-        expectedSequence: sequence,
-        expectedOrderVersion: subject.version,
-        amount: Number(amount),
-        currency: 'AMD',
-        taxTreatment,
-        reason: trimmedReason.length === 0 ? null : trimmedReason,
-      });
+      let confirmation: string | null = null;
+      if (onPreview && sequence > 0 && !activePreview) {
+        const plan = await onPreview(input);
+        if (plan.excessAmount > 0) {
+          setPreview(plan);
+          setPreviewKey(signature);
+          return;
+        }
+      } else if (activePreview) {
+        confirmation = activePreview.confirmation;
+      }
+      await onApprove({ ...input, creditConfirmation: confirmation });
       setAmount('');
       setTaxTreatment('');
       setReason('');
+      setPreview(null);
+      setPreviewKey('');
     } catch (caught) {
+      const credit = fieldError(caught, 'creditConfirmed');
+      if (credit && onPreview && sequence > 0) {
+        setError(credit);
+        try {
+          const plan = await onPreview(input);
+          setPreview(plan.excessAmount > 0 ? plan : null);
+          setPreviewKey(signature);
+        } catch (refresh) {
+          setPreview(null);
+          setError(failureMessage(refresh));
+        }
+        return;
+      }
       setError(fieldError(caught, 'amount') ?? fieldError(caught, 'taxTreatment') ?? fieldError(caught, 'reason') ?? failureMessage(caught));
     }
+  }
+
+  function clearPreview() {
+    setPreview(null);
+    setPreviewKey('');
   }
 
   return (
@@ -121,7 +160,10 @@ export function AgreedPriceCard({
           <TextField
             label="Agreed amount"
             value={amount}
-            onChange={(event) => setAmount(event.target.value)}
+            onChange={(event) => {
+              setAmount(event.target.value);
+              clearPreview();
+            }}
             required
             slotProps={{ htmlInput: { inputMode: 'numeric' } }}
           />
@@ -134,7 +176,10 @@ export function AgreedPriceCard({
               label="Tax treatment"
               value={taxTreatment}
               displayEmpty
-              onChange={(event) => setTaxTreatment(event.target.value)}
+              onChange={(event) => {
+                setTaxTreatment(event.target.value);
+                clearPreview();
+              }}
             >
               <MenuItem value="">Choose tax treatment</MenuItem>
               {taxTreatments.map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
@@ -143,10 +188,14 @@ export function AgreedPriceCard({
           <TextField
             label="Reason"
             value={reason}
-            onChange={(event) => setReason(event.target.value)}
+            onChange={(event) => {
+              setReason(event.target.value);
+              clearPreview();
+            }}
             required={sequence > 0}
             helperText={sequence > 0 ? 'Required for a price change.' : 'Optional for the first price.'}
           />
+          {activePreview ? <CreditReleasePreviewPanel preview={activePreview} onCancel={clearPreview} /> : null}
           {error ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{error}</Typography> : null}
           <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
             <Button
@@ -155,7 +204,7 @@ export function AgreedPriceCard({
               disabled={busy || changesPending}
               aria-describedby={changesPending ? 'agreed-price-draft-note' : undefined}
             >
-              Approve price
+              {activePreview ? 'Confirm price reduction' : 'Approve price'}
             </Button>
             {changesPending ? (
               <Typography id="agreed-price-draft-note" sx={{ fontSize: tokens.size.body }}>

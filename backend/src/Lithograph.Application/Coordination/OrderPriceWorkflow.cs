@@ -14,6 +14,8 @@ public interface IAgreedPriceFault
 {
     void AfterPriceVersion();
 
+    Task AfterReceivableAdjustmentAsync(CancellationToken cancellationToken);
+
     void AfterReceivableWrite();
 
     Task AfterOrderLockedAsync(CancellationToken cancellationToken);
@@ -24,6 +26,8 @@ public sealed class NoAgreedPriceFault : IAgreedPriceFault
     public void AfterPriceVersion()
     {
     }
+
+    public Task AfterReceivableAdjustmentAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public void AfterReceivableWrite()
     {
@@ -55,18 +59,26 @@ public sealed class OrderPriceWorkflow(
         string? taxTreatment,
         string? reason,
         Guid idempotencyKey,
+        string? creditConfirmation = null,
         CancellationToken cancellationToken = default)
     {
         await RequireDirectorAsync(caller, cancellationToken);
+        var confirmation = CreditConfirmation.Clean(creditConfirmation);
         var command = AgreedPriceValidation.Normalize(expectedSequence, expectedOrderVersion, amount, currency, taxTreatment, reason);
-        var scope = AgreedPriceValidation.Scope(caller.UserId, orderId, idempotencyKey, command);
+        var scope = AgreedPriceValidation.Scope(caller.UserId, orderId, idempotencyKey, command, confirmation);
         return await runner.RunIdempotentAsync(
             scope,
             async (context, token) =>
             {
                 var recorded = await work.RecordAgreedPriceAsync(context, caller, orderId, command, idempotencyKey, token);
                 faults.AfterPriceVersion();
-                await finance.EstablishOrAdjustReceivableAsync(context, caller, recorded, idempotencyKey, token);
+                await finance.EstablishOrAdjustReceivableAsync(
+                    context,
+                    caller,
+                    recorded,
+                    idempotencyKey,
+                    Binding(CreditConfirmation.Order, command, null, null, confirmation),
+                    token);
                 faults.AfterReceivableWrite();
                 return new IdempotencyOutcome(WorkResources.AgreedPriceVersion, recorded.VersionId);
             },
@@ -94,9 +106,11 @@ public sealed class OrderPriceWorkflow(
         string? taxTreatment,
         string? reason,
         Guid idempotencyKey,
+        string? creditConfirmation = null,
         CancellationToken cancellationToken = default)
     {
         await RequireDirectorAsync(caller, cancellationToken);
+        var confirmation = CreditConfirmation.Clean(creditConfirmation);
         var command = AgreedPriceValidation.NormalizeCalculation(
             expectedSequence,
             expectedOrderVersion,
@@ -110,7 +124,8 @@ public sealed class OrderPriceWorkflow(
             idempotencyKey,
             calculationResultId,
             outputFieldId!,
-            command);
+            command,
+            confirmation);
         return await runner.RunIdempotentAsync(
             scope,
             async (context, token) =>
@@ -133,7 +148,13 @@ public sealed class OrderPriceWorkflow(
                     },
                     token);
                 faults.AfterPriceVersion();
-                await finance.EstablishOrAdjustReceivableAsync(context, caller, recorded, idempotencyKey, token);
+                await finance.EstablishOrAdjustReceivableAsync(
+                    context,
+                    caller,
+                    recorded,
+                    idempotencyKey,
+                    Binding(CreditConfirmation.Order, command, calculationResultId, outputFieldId, confirmation),
+                    token);
                 faults.AfterReceivableWrite();
                 return new IdempotencyOutcome(WorkResources.AgreedPriceVersion, recorded.VersionId);
             },
@@ -169,6 +190,79 @@ public sealed class OrderPriceWorkflow(
         return new AgreedPriceCommit(resource.ResourceId, orderId, null, located.Sequence);
     }
 
+    public async Task<CreditReleasePreview> PreviewAsync(
+        Caller caller,
+        Guid orderId,
+        int expectedSequence,
+        int expectedOrderVersion,
+        decimal amount,
+        string? currency,
+        string? taxTreatment,
+        string? reason,
+        CancellationToken cancellationToken = default)
+    {
+        await RequireDirectorAsync(caller, cancellationToken);
+        var command = AgreedPriceValidation.Normalize(expectedSequence, expectedOrderVersion, amount, currency, taxTreatment, reason);
+        return await runner.ReadSnapshotAsync(
+            token => finance.ReadCreditPreviewAsync(
+                caller,
+                orderId,
+                false,
+                command.ExpectedSequence,
+                command.ExpectedOrderVersion,
+                command.Amount,
+                command.TaxTreatment,
+                command.RawReason,
+                null,
+                null,
+                token),
+            cancellationToken);
+    }
+
+    public async Task<CreditReleasePreview> PreviewCalculationAsync(
+        Caller caller,
+        Guid orderId,
+        int expectedSequence,
+        int expectedOrderVersion,
+        Guid calculationResultId,
+        string? outputFieldId,
+        string? taxTreatment,
+        string? reason,
+        CancellationToken cancellationToken = default)
+    {
+        await RequireDirectorAsync(caller, cancellationToken);
+        var command = AgreedPriceValidation.NormalizeCalculation(
+            expectedSequence,
+            expectedOrderVersion,
+            calculationResultId,
+            outputFieldId,
+            taxTreatment,
+            reason);
+        return await runner.ReadSnapshotAsync(
+            async token =>
+            {
+                var price = await calculations.ReadReleasedSellingPriceAsync(
+                    caller,
+                    orderId,
+                    calculationResultId,
+                    outputFieldId!,
+                    token);
+                return await finance.ReadCreditPreviewAsync(
+                    caller,
+                    orderId,
+                    false,
+                    command.ExpectedSequence,
+                    command.ExpectedOrderVersion,
+                    price.Amount,
+                    command.TaxTreatment,
+                    command.RawReason,
+                    price.ResultId,
+                    price.FieldId,
+                    token);
+            },
+            cancellationToken);
+    }
+
     public async Task<OrderResponse> CancelAsync(Caller caller, Guid orderId, ReasonWrite request, CancellationToken cancellationToken = default)
     {
         if (!caller.Permissions.Contains(PermissionCatalog.CancelWork.Code))
@@ -200,4 +294,19 @@ public sealed class OrderPriceWorkflow(
 
     private static RequestException NotMatched() =>
         new(ErrorCodes.NotFound, "This approval could not be matched.", 404);
+
+    private static CreditReleaseBinding Binding(
+        string ownerKind,
+        AgreedPriceCommand command,
+        Guid? calculationResultId,
+        string? outputFieldId,
+        string? confirmation) =>
+        new(
+            ownerKind,
+            command.ExpectedOrderVersion,
+            command.TaxTreatment,
+            command.RawReason,
+            calculationResultId,
+            outputFieldId,
+            confirmation);
 }

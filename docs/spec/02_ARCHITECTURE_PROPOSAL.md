@@ -1,8 +1,10 @@
 # 02 — Architecture proposal
 
-Status: **Proposed**, revision 2.30 — 17 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
+Status: **Proposed**, revision 2.31 — 17 October 2026. F3a implemented the command runner, tracked-write validation, advisory-lock helper, and Access authentication tables. C5 confirmed P-32. C7a confirmed P-34. That does not approve the rest of this document.
 
-Revision 2.30: M4c derives settlement per owner from the receivable and its allocations. The parameterless reader remains the cannot-answer constant. A cancellation-pending receivable with a zero remainder is not defined as settled and stays `unavailable`. Customer credit is not implemented.
+Revision 2.31: M4d implements the confirmed customer-credit release on the existing price commands (A-PRC-20, A-FIN-19). A missing or stale confirmation writes nothing. No account movement and no refund-due obligation are written. The parameterless reader remains the cannot-answer constant.
+
+Revision 2.30: M4c derives settlement per owner from the receivable and its allocations. The parameterless reader remains the cannot-answer constant. A cancellation-pending receivable with a zero remainder is not defined as settled and stays `unavailable`. Customer credit was not implemented at that revision.
 
 Revision 2.29: M4b stores the customer on the receivable, appends allocation history, and rejects a price below the allocated sum. Allocation does not move account money. At that revision the settlement reader still returned unavailable. Customer credit is not implemented.
 
@@ -419,8 +421,8 @@ Example: agreed 150,000, received and allocated 120,000, new agreed price 100,00
 1. The new version and a −50,000 receivable adjustment are recorded; the receivable becomes 100,000.
 2. Allocations now exceed the receivable by 20,000. The same transaction must record an explicit treatment of the excess — it is never left implicit, and allocations are never silently deleted.
 3. Possible treatments were client credit or refund due. **A-PRC-20 resolves this as customer credit only.** Refund due waits for M6 and is not written by the price command. The releases follow A-FIN-19.
-4. Until the M4d command exists, the operation is rejected when the new price is below the allocated amount. Reductions that stay at or above the allocated amount work normally. The rejection is not in the current receivable adjustment code. It arrives with the M4b allocation schema (`modules/finance.md` §17).
-5. The M4 preparation revision approves that treatment. It does not implement it.
+4. M4d implements that command on the existing manual, calculation-sourced, and project price paths. A missing or stale confirmation is rejected and writes nothing. A matching confirmation releases the newest posted allocations, in part on the last one, and leaves the money unapplied for the same customer. Reductions that stay at or above the allocated amount write the adjustment and release nothing. The mechanism is `modules/finance.md` §17.
+5. The M4 preparation revision approved that treatment. M4d implements it. Refund due remains M6.
 
 ### 8.5 Project-level agreed pricing — option B selected (A-PRC-19)
 

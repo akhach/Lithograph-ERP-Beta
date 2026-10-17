@@ -237,6 +237,27 @@ export type AgreedPriceInput = {
   currency: string;
   taxTreatment: string;
   reason: string | null;
+  creditConfirmation?: string | null;
+};
+
+export type CreditPreviewLine = {
+  receiptId: string;
+  accountName: string | null;
+  amount: number;
+  postingSequence: number;
+};
+
+export type CreditPreview = {
+  currentAmount: number;
+  proposedAmount: number;
+  currency: string;
+  allocatedAmount: number;
+  excessAmount: number;
+  customerName: string;
+  statement: string;
+  noMovement: string;
+  releases: CreditPreviewLine[];
+  confirmation: string | null;
 };
 
 export type AcceptCalculationPriceInput = {
@@ -246,6 +267,7 @@ export type AcceptCalculationPriceInput = {
   outputFieldId: string;
   taxTreatment: string;
   reason: string | null;
+  creditConfirmation?: string | null;
 };
 
 export type PriceApproval = {
@@ -262,6 +284,7 @@ export type ProjectAgreedPriceInput = {
   currency: string;
   taxTreatment: string;
   reason: string | null;
+  creditConfirmation?: string | null;
 };
 
 export type OrderCreate = {
@@ -351,7 +374,9 @@ export type OrderDetailsClient = {
   reopenOrder: (orderId: string, version: number, reason: string) => Promise<OrderDetail>;
   cancelOrder: (orderId: string, version: number, reason: string) => Promise<OrderDetail>;
   agreePrice?: (orderId: string, body: AgreedPriceInput, idempotencyKey: string) => Promise<OrderDetail>;
+  previewOrderCredit?: (orderId: string, body: AgreedPriceInput) => Promise<CreditPreview>;
   acceptCalculationPrice?: (orderId: string, body: AcceptCalculationPriceInput, idempotencyKey: string) => Promise<OrderDetail>;
+  previewCalculationCredit?: (orderId: string, body: AcceptCalculationPriceInput) => Promise<CreditPreview>;
   resolvePriceApproval?: (idempotencyKey: string) => Promise<PriceApproval>;
   listOrderTypes: () => Promise<OrderTypeOption[]>;
   listAssignmentCandidates: () => Promise<AssignmentCandidate[]>;
@@ -479,6 +504,7 @@ export type ProjectClient = {
   reopenProject: (projectId: string, version: number, reason: string) => Promise<ProjectDetail>;
   cancelProject: (projectId: string, version: number, reason: string) => Promise<ProjectDetail>;
   agreeProjectPrice?: (projectId: string, body: ProjectAgreedPriceInput, idempotencyKey: string) => Promise<ProjectDetail>;
+  previewProjectCredit?: (projectId: string, body: ProjectAgreedPriceInput) => Promise<CreditPreview>;
   listAssignmentCandidates: () => Promise<AssignmentCandidate[]>;
   searchCompanyContacts: (companyId: string, search: string, page: number, pageSize: number) => Promise<CompanyContactPage>;
   uploadImage: (file: File) => Promise<UploadedImage>;
@@ -524,8 +550,12 @@ export const workClient: WorkClient & NewOrderClient & OrderTypeClient & Project
   cancelOrder: (orderId, version, reason) => apiRequest<OrderDetail>(`/api/work/orders/${orderId}/cancel`, 'POST', { reason, version }),
   agreePrice: (orderId, body, idempotencyKey) =>
     apiRequest<OrderDetail>(`/api/work/orders/${orderId}/agreed-price`, 'POST', body, { 'Idempotency-Key': idempotencyKey }),
+  previewOrderCredit: (orderId, body) =>
+    apiRequest<CreditPreview>(`/api/work/orders/${orderId}/agreed-price/credit-preview`, 'POST', body),
   acceptCalculationPrice: (orderId, body, idempotencyKey) =>
     apiRequest<OrderDetail>(`/api/work/orders/${orderId}/agreed-price/calculation`, 'POST', body, { 'Idempotency-Key': idempotencyKey }),
+  previewCalculationCredit: (orderId, body) =>
+    apiRequest<CreditPreview>(`/api/work/orders/${orderId}/agreed-price/calculation/credit-preview`, 'POST', body),
   resolvePriceApproval: (idempotencyKey) =>
     apiRequest<PriceApproval>(`/api/work/price-approvals/${idempotencyKey}`, 'GET'),
   listOrderTypes: () => apiRequest<OrderTypeOption[]>('/api/work/order-types', 'GET'),
@@ -583,6 +613,8 @@ export const workClient: WorkClient & NewOrderClient & OrderTypeClient & Project
   cancelProject: (projectId, version, reason) => apiRequest<ProjectDetail>(`/api/work/projects/${projectId}/cancel`, 'POST', { reason, version }),
   agreeProjectPrice: (projectId, body, idempotencyKey) =>
     apiRequest<ProjectDetail>(`/api/work/projects/${projectId}/agreed-price`, 'POST', body, { 'Idempotency-Key': idempotencyKey }),
+  previewProjectCredit: (projectId, body) =>
+    apiRequest<CreditPreview>(`/api/work/projects/${projectId}/agreed-price/credit-preview`, 'POST', body),
   createOrderType: (name, isActive) =>
     apiRequest<OrderTypeOption>('/api/work/order-types', 'POST', { name, isActive }),
   updateOrderType: (orderType, name, isActive) =>

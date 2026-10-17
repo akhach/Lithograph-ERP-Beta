@@ -2,6 +2,7 @@ using Lithograph.Api.Authentication;
 using Lithograph.Application.Coordination;
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
+using Lithograph.Application.Modules.Finance;
 using Lithograph.Application.Modules.Work;
 using Lithograph.Domain.Modules.Access;
 using Microsoft.AspNetCore.Authorization;
@@ -172,6 +173,19 @@ public sealed class WorkController(
     public async Task<ProjectResponse> CancelProject(Guid projectId, [FromBody] ReasonBody request, CancellationToken cancellationToken) =>
         await projectPrices.CancelAsync(await RequireCallerAsync(cancellationToken), projectId, request.ToWrite(), cancellationToken);
 
+    [HttpPost("projects/{projectId:guid}/agreed-price/credit-preview")]
+    public async Task<CreditReleasePreview> PreviewProjectCredit(Guid projectId, [FromBody] ProjectAgreedPriceBody request, CancellationToken cancellationToken) =>
+        await projectPrices.PreviewAsync(
+            await RequireCallerAsync(cancellationToken),
+            projectId,
+            request.ExpectedSequence,
+            request.ExpectedProjectVersion,
+            request.Amount,
+            request.Currency,
+            request.TaxTreatment,
+            request.Reason,
+            cancellationToken);
+
     [HttpPost("projects/{projectId:guid}/agreed-price")]
     public async Task<ProjectResponse> AgreeProjectPrice(Guid projectId, [FromBody] ProjectAgreedPriceBody request, CancellationToken cancellationToken) =>
         await projectPrices.AgreeAsync(
@@ -184,6 +198,7 @@ public sealed class WorkController(
             request.TaxTreatment,
             request.Reason,
             RequireKey(),
+            request.CreditConfirmation,
             cancellationToken);
 
     [HttpGet("assignment-candidates")]
@@ -275,6 +290,19 @@ public sealed class WorkController(
     public async Task<OrderResponse> CancelOrder(Guid orderId, [FromBody] ReasonBody request, CancellationToken cancellationToken) =>
         await prices.CancelAsync(await RequireCallerAsync(cancellationToken), orderId, request.ToWrite(), cancellationToken);
 
+    [HttpPost("orders/{orderId:guid}/agreed-price/credit-preview")]
+    public async Task<CreditReleasePreview> PreviewOrderCredit(Guid orderId, [FromBody] AgreedPriceBody request, CancellationToken cancellationToken) =>
+        await prices.PreviewAsync(
+            await RequireCallerAsync(cancellationToken),
+            orderId,
+            request.ExpectedSequence,
+            request.ExpectedOrderVersion,
+            request.Amount,
+            request.Currency,
+            request.TaxTreatment,
+            request.Reason,
+            cancellationToken);
+
     [HttpPost("orders/{orderId:guid}/agreed-price")]
     public async Task<OrderResponse> AgreePrice(Guid orderId, [FromBody] AgreedPriceBody request, CancellationToken cancellationToken) =>
         await prices.AgreeAsync(
@@ -287,6 +315,20 @@ public sealed class WorkController(
             request.TaxTreatment,
             request.Reason,
             RequireKey(),
+            request.CreditConfirmation,
+            cancellationToken);
+
+    [HttpPost("orders/{orderId:guid}/agreed-price/calculation/credit-preview")]
+    public async Task<CreditReleasePreview> PreviewCalculationCredit(Guid orderId, [FromBody] AcceptCalculationBody request, CancellationToken cancellationToken) =>
+        await prices.PreviewCalculationAsync(
+            await RequireCallerAsync(cancellationToken),
+            orderId,
+            request.ExpectedSequence,
+            request.ExpectedOrderVersion,
+            request.CalculationResultId,
+            request.OutputFieldId,
+            request.TaxTreatment,
+            request.Reason,
             cancellationToken);
 
     [HttpPost("orders/{orderId:guid}/agreed-price/calculation")]
@@ -301,6 +343,7 @@ public sealed class WorkController(
             request.TaxTreatment,
             request.Reason,
             RequireKey(),
+            request.CreditConfirmation,
             cancellationToken);
 
     [HttpGet("price-approvals/{idempotencyKey:guid}")]
@@ -520,6 +563,8 @@ public sealed class WorkController(
         public string? TaxTreatment { get; set; }
 
         public string? Reason { get; set; }
+
+        public string? CreditConfirmation { get; set; }
     }
 
     public sealed class AgreedPriceBody
@@ -535,6 +580,8 @@ public sealed class WorkController(
         public string? TaxTreatment { get; set; }
 
         public string? Reason { get; set; }
+
+        public string? CreditConfirmation { get; set; }
     }
 
     public sealed class ProjectAgreedPriceBody
@@ -550,6 +597,8 @@ public sealed class WorkController(
         public string? TaxTreatment { get; set; }
 
         public string? Reason { get; set; }
+
+        public string? CreditConfirmation { get; set; }
     }
 
     public sealed class ReasonBody
