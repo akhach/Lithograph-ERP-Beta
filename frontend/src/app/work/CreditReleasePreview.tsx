@@ -8,7 +8,15 @@ import type { CreditPreview } from './workClient';
 export const creditReleaseStatement = 'The excess will remain as unapplied credit for this customer. No refund will be recorded.';
 export const creditNoMovement = 'No money moves.';
 
-export function CreditReleasePreviewPanel({ preview, onCancel }: { preview: CreditPreview; onCancel: () => void }) {
+export function CreditReleasePreviewPanel({
+  preview,
+  onCancel,
+  locked = false,
+}: {
+  preview: CreditPreview;
+  onCancel: () => void;
+  locked?: boolean;
+}) {
   return (
     <Box component="section" aria-label="Unapplied credit" sx={{ p: 1, border: 1, borderColor: 'divider', borderRadius: 1, display: 'grid', gap: 0.5 }}>
       <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>Unapplied credit</Typography>
@@ -26,7 +34,7 @@ export function CreditReleasePreviewPanel({ preview, onCancel }: { preview: Cred
       </Box>
       <Typography sx={{ fontSize: tokens.size.body }}>{creditReleaseStatement}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{creditNoMovement}</Typography>
-      <Button type="button" onClick={onCancel}>Cancel</Button>
+      <Button type="button" onClick={onCancel} disabled={locked}>Cancel</Button>
     </Box>
   );
 }

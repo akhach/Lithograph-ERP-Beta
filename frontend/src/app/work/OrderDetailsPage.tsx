@@ -85,7 +85,7 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
   const [reason, setReason] = useState('');
   const [recoveryNote, setRecoveryNote] = useState<string | null>(null);
   const [receiptActivity, setReceiptActivity] = useState({ dirty: false, locked: false });
-  const priceKey = useRef(crypto.randomUUID());
+  const [priceUnresolved, setPriceUnresolved] = useState(false);
   const orderRef = useRef(order);
   const draftRef = useRef(draft);
   useEffect(() => {
@@ -95,26 +95,17 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
   const clean = order ? draftFromOrder(order) : null;
   const dirty = Boolean(order && draft && clean && (!sameDraft(draft, clean) || baseVersion !== order.version));
   const priceChangesPending = dirty || conflict || saveUnconfirmed;
-  const guard = useLeaveGuard(dirty || receiptActivity.dirty || receiptActivity.locked);
+  const guard = useLeaveGuard(dirty || receiptActivity.dirty || receiptActivity.locked || priceUnresolved);
   const canEdit = user.permissions.includes(editWorkPermission);
   const open = Boolean(order && !order.workFinishedAt && !order.cancelledAt);
   const editable = canEdit && open;
 
-  async function approvePrice(input: AgreedPriceInput) {
+  async function approvePrice(input: AgreedPriceInput, idempotencyKey: string) {
     const current = orderRef.current;
-    if (!current || !client.agreePrice || priceChangesPending || input.expectedOrderVersion !== current.version) {
-      return;
+    if (!current || !client.agreePrice) {
+      throw new Error('This price cannot be approved.');
     }
-    try {
-      const saved = await client.agreePrice(current.id, input, priceKey.current);
-      priceKey.current = crypto.randomUUID();
-      applyAcceptedOrder(saved);
-    } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 422) {
-        priceKey.current = crypto.randomUUID();
-      }
-      throw error;
-    }
+    applyAcceptedOrder(await client.agreePrice(current.id, input, idempotencyKey));
   }
 
   function previewPrice(input: AgreedPriceInput) {
@@ -520,7 +511,9 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
                 busy={busy}
                 changesPending={priceChangesPending}
                 onApprove={approvePrice}
+                onResolve={resolveAcceptance}
                 onPreview={client.previewOrderCredit ? previewPrice : undefined}
+                onUnresolved={setPriceUnresolved}
               />
             ) : null}
             <WorkReceiptPanel

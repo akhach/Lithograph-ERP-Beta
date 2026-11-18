@@ -505,6 +505,7 @@ export type ProjectClient = {
   cancelProject: (projectId: string, version: number, reason: string) => Promise<ProjectDetail>;
   agreeProjectPrice?: (projectId: string, body: ProjectAgreedPriceInput, idempotencyKey: string) => Promise<ProjectDetail>;
   previewProjectCredit?: (projectId: string, body: ProjectAgreedPriceInput) => Promise<CreditPreview>;
+  resolvePriceApproval?: (idempotencyKey: string) => Promise<PriceApproval>;
   listAssignmentCandidates: () => Promise<AssignmentCandidate[]>;
   searchCompanyContacts: (companyId: string, search: string, page: number, pageSize: number) => Promise<CompanyContactPage>;
   uploadImage: (file: File) => Promise<UploadedImage>;

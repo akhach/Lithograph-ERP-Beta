@@ -908,6 +908,8 @@ public sealed class AgreedPriceFaultGate : IAgreedPriceFault
 
     public int AfterReceivable { get; set; }
 
+    public int AfterCommitted { get; set; }
+
     public void ArmLock(TaskCompletionSource entered, Task releaseLock)
     {
         release = releaseLock;
@@ -919,6 +921,7 @@ public sealed class AgreedPriceFaultGate : IAgreedPriceFault
         AfterVersion = 0;
         AfterAdjustment = 0;
         AfterReceivable = 0;
+        AfterCommitted = 0;
         release = null;
         Interlocked.Exchange(ref pendingEntry, null);
     }
@@ -954,6 +957,17 @@ public sealed class AgreedPriceFaultGate : IAgreedPriceFault
 
         AfterReceivable--;
         throw new InvalidOperationException("Injected receivable failure.");
+    }
+
+    public void AfterCommittedRead()
+    {
+        if (AfterCommitted <= 0)
+        {
+            return;
+        }
+
+        AfterCommitted--;
+        throw new InvalidOperationException("Injected committed price response failure.");
     }
 
     public Task AfterOrderLockedAsync(CancellationToken cancellationToken) => HoldAdjustmentAsync(cancellationToken);

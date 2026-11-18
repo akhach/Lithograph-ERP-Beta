@@ -108,7 +108,7 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
   const actionDetailsOpen = actionDetailsFor === projectId;
   const [recoveryNote, setRecoveryNote] = useState<string | null>(null);
   const [receiptActivity, setReceiptActivity] = useState({ dirty: false, locked: false });
-  const priceKey = useRef(crypto.randomUUID());
+  const [priceUnresolved, setPriceUnresolved] = useState(false);
   const projectRef = useRef(project);
   const draftRef = useRef(draft);
   useEffect(() => {
@@ -118,7 +118,7 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
   const clean = project && draft ? draftFromProject(project) : null;
   const dirty = Boolean(project && draft && clean && (!sameProjectDraft(draft, clean) || baseVersion !== project.version));
   const priceChangesPending = dirty || conflict || saveUnconfirmed;
-  const guard = useLeaveGuard(dirty || receiptActivity.dirty || receiptActivity.locked);
+  const guard = useLeaveGuard(dirty || receiptActivity.dirty || receiptActivity.locked || priceUnresolved);
   const canView = user.permissions.includes(viewWorkPermission);
   const canEdit = user.permissions.includes(editWorkPermission);
   const open = Boolean(project && !project.workFinishedAt && !project.cancelledAt);
@@ -144,26 +144,41 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
     }
   }
 
-  async function approvePrice(input: AgreedPriceInput) {
+  async function approvePrice(input: AgreedPriceInput, idempotencyKey: string) {
     const current = projectRef.current;
-    if (!current || !client.agreeProjectPrice || priceChangesPending || input.expectedOrderVersion !== current.version) {
-      return;
+    if (!current || !client.agreeProjectPrice) {
+      throw new Error('This price cannot be approved.');
+    }
+    applySavedProject(await client.agreeProjectPrice(current.id, {
+      expectedSequence: input.expectedSequence,
+      expectedProjectVersion: input.expectedOrderVersion,
+      amount: input.amount,
+      currency: input.currency,
+      taxTreatment: input.taxTreatment,
+      reason: input.reason,
+      creditConfirmation: input.creditConfirmation,
+    }, idempotencyKey));
+  }
+
+  async function resolveProjectPrice(idempotencyKey: string) {
+    const current = projectRef.current;
+    if (!current || !client.resolvePriceApproval) {
+      return false;
     }
     try {
-      const saved = await client.agreeProjectPrice(current.id, {
-        expectedSequence: input.expectedSequence,
-        expectedProjectVersion: input.expectedOrderVersion,
-        amount: input.amount,
-        currency: input.currency,
-        taxTreatment: input.taxTreatment,
-        reason: input.reason,
-        creditConfirmation: input.creditConfirmation,
-      }, priceKey.current);
-      priceKey.current = crypto.randomUUID();
+      const found = await client.resolvePriceApproval(idempotencyKey);
+      if (found.projectId !== current.id) {
+        return false;
+      }
+      const saved = await client.getProject(current.id);
+      if (saved.id !== current.id) {
+        return false;
+      }
       applySavedProject(saved);
+      return true;
     } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 422) {
-        priceKey.current = crypto.randomUUID();
+      if (error instanceof ApiRequestError && error.status === 404) {
+        return false;
       }
       throw error;
     }
@@ -516,7 +531,9 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
                 changesPending={priceChangesPending}
                 changesSentence="Save or discard project changes before approving a price."
                 onApprove={approvePrice}
+                onResolve={resolveProjectPrice}
                 onPreview={client.previewProjectCredit ? previewProjectPrice : undefined}
+                onUnresolved={setPriceUnresolved}
               />
             ) : null}
             <WorkReceiptPanel

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Lithograph.Application.Errors;
+using Lithograph.Application.Modules.Work;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Work;
@@ -477,6 +478,156 @@ public sealed partial class WorkTests
         {
             fixture.Factory.Clock.Reset();
         }
+    }
+
+    [Fact]
+    public async Task LegacyPriceFingerprint_ReplaysTheSameRequest_AndRejectsADifferentPayload()
+    {
+        await fixture.ResetAsync();
+        using var director = await DirectorClientAsync();
+        var company = await CreateCompanyAsync(director, "North Press", clientRole: true);
+        var orderType = await CreateOrderTypeAsync(director, "Brochure", true);
+        var order = await CreateOrderAsync(director, StandaloneOrder(company.Id, "company", orderType.Id, "Poster"));
+        var key = Guid.NewGuid();
+        var priced = await AgreeAsync(director, order.Id, 0, order.Version, 150_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, null, key);
+        var command = AgreedPriceValidation.Normalize(0, order.Version, 150_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, null);
+        var legacy = AgreedPriceValidation.LegacyFingerprint(order.Id, command);
+        await ReplaceFingerprintAsync(key, legacy);
+        var replay = await AgreeAsync(director, order.Id, 0, order.Version, 150_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, null, key);
+        Assert.Equal(priced.AgreedPrice!.History[0].Id, replay.AgreedPrice!.History[0].Id);
+        Assert.Equal(1, await VersionCountAsync(order.Id));
+        Assert.Equal(1, await IdempotencyCountAsync(key));
+
+        var confirmed = await PostPriceAsync(director, order.Id, 0, order.Version, 150_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, null, key, "client-supplied-plan");
+        await AuthClient.AssertErrorAsync(confirmed, HttpStatusCode.UnprocessableEntity, ErrorCodes.IdempotencyKeyReused);
+        var changed = await PostPriceAsync(director, order.Id, 0, order.Version, 140_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, null, key);
+        await AuthClient.AssertErrorAsync(changed, HttpStatusCode.UnprocessableEntity, ErrorCodes.IdempotencyKeyReused);
+        Assert.Equal(1, await VersionCountAsync(order.Id));
+        var recovered = await director.GetFromJsonAsync<PriceCommit>($"/api/work/price-approvals/{key}", TestContext.Current.CancellationToken);
+        Assert.Equal(priced.AgreedPrice.History[0].Id, recovered!.VersionId);
+        Assert.Equal(order.Id, recovered.OrderId);
+
+        var project = await CreateProjectAsync(director, company.Id, "Install", null, null);
+        var projectKey = Guid.NewGuid();
+        var projectPrice = await AgreeProjectAsync(director, project.Id, 0, project.Version, 90_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, null, projectKey);
+        var projectCommand = AgreedPriceValidation.NormalizeProject(0, project.Version, 90_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, null);
+        await ReplaceFingerprintAsync(projectKey, AgreedPriceValidation.LegacyProjectFingerprint(project.Id, projectCommand));
+        var projectReplay = await AgreeProjectAsync(director, project.Id, 0, project.Version, 90_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, null, projectKey);
+        Assert.Equal(projectPrice.AgreedPrice!.History[0].Id, projectReplay.AgreedPrice!.History[0].Id);
+        Assert.Equal(1, await ProjectVersionCountAsync(project.Id));
+        var projectConfirmed = await PostProjectPriceAsync(director, project.Id, 0, project.Version, 90_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, null, projectKey, "client-supplied-plan");
+        await AuthClient.AssertErrorAsync(projectConfirmed, HttpStatusCode.UnprocessableEntity, ErrorCodes.IdempotencyKeyReused);
+        Assert.Equal(1, await ProjectVersionCountAsync(project.Id));
+        var projectFound = await director.GetFromJsonAsync<ProjectPriceCommit>($"/api/work/price-approvals/{projectKey}", TestContext.Current.CancellationToken);
+        Assert.Equal(projectPrice.AgreedPrice.History[0].Id, projectFound!.VersionId);
+        Assert.Equal(project.Id, projectFound.ProjectId);
+    }
+
+    [Fact]
+    public async Task CreditRelease_RecoversAfterTheCommittedResponseIsDropped()
+    {
+        await fixture.ResetAsync();
+        UseCreditClock();
+        try
+        {
+            using var director = await DirectorClientAsync();
+            var company = await CreateCompanyAsync(director, "North Press", clientRole: true);
+            var orderType = await CreateOrderTypeAsync(director, "Brochure", true);
+            var order = await CreateOrderAsync(director, StandaloneOrder(company.Id, "company", orderType.Id, "Poster"));
+            var priced = await AgreeAsync(director, order.Id, 0, order.Version, 150_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, null);
+            var obligation = await ObligationIdAsync(director, $"/api/work/orders/{order.Id}");
+            var bank = await OpenAccountAsync(director, "City bank", "bank");
+            var receipt = await ReadReceiptAsync(await PostAllocatedReceiptAsync(director, bank, company.Id, "120000", obligation, "120000", Guid.NewGuid()));
+            var movements = await MovementCountAsync();
+            var balance = await AccountBalanceAsync(director, "City bank");
+            var preview = await PreviewOrderAsync(director, order.Id, 1, priced.Version, 100_000m, "Reduce the agreed price");
+            Assert.Equal(20_000m, preview.ExcessAmount);
+            Assert.False(string.IsNullOrWhiteSpace(preview.Confirmation));
+            var key = Guid.NewGuid();
+            fixture.Factory.PriceFault.Clear();
+            fixture.Factory.PriceFault.AfterCommitted = 1;
+            var dropped = await PostPriceAsync(director, order.Id, 1, priced.Version, 100_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, "Reduce the agreed price", key, preview.Confirmation);
+            await AuthClient.AssertErrorAsync(dropped, HttpStatusCode.InternalServerError, ErrorCodes.InternalError);
+            Assert.Equal(2, await VersionCountAsync(order.Id));
+            Assert.Equal(1, await PriceChangeCountAsync(obligation));
+            Assert.Equal(1, await IdempotencyCountAsync(key));
+            Assert.Equal(movements, await MovementCountAsync());
+            Assert.Equal(balance, await AccountBalanceAsync(director, "City bank"));
+            Assert.Equal("100000", (await ReadReceiptAsync(await director.GetAsync($"/api/finance/receipts/{receipt.Id}", TestContext.Current.CancellationToken))).AllocatedAmount);
+            Assert.Equal("20000", (await ReadReceiptAsync(await director.GetAsync($"/api/finance/receipts/{receipt.Id}", TestContext.Current.CancellationToken))).UnappliedAmount);
+            var recovered = await director.GetFromJsonAsync<PriceCommit>($"/api/work/price-approvals/{key}", TestContext.Current.CancellationToken);
+            Assert.Equal(order.Id, recovered!.OrderId);
+            Assert.Equal(2, recovered.Sequence);
+
+            var permissions = (await director.GetFromJsonAsync<PermissionBody[]>("/api/access/permissions", TestContext.Current.CancellationToken))!;
+            var viewWork = permissions.Single(permission => permission.Code == PermissionCatalog.ViewWork.Code).Id;
+            await CreateUserAsync(director, "reader", [await CreateRoleAsync(director, "Reader", [viewWork])]);
+            using var reader = await SignedInAsync("reader");
+            await AuthClient.AssertErrorAsync(
+                await reader.GetAsync($"/api/work/price-approvals/{key}", TestContext.Current.CancellationToken),
+                HttpStatusCode.Forbidden,
+                ErrorCodes.Forbidden);
+            await AuthClient.AssertErrorAsync(
+                await PostPriceAsync(reader, order.Id, 1, priced.Version, 100_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, "Reduce the agreed price", key, preview.Confirmation),
+                HttpStatusCode.Forbidden,
+                ErrorCodes.Forbidden);
+            Assert.Equal(2, await VersionCountAsync(order.Id));
+            Assert.Equal(1, await PriceChangeCountAsync(obligation));
+
+            var replay = await AgreeAsync(director, order.Id, 1, priced.Version, 100_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, "Reduce the agreed price", key, preview.Confirmation);
+            Assert.Equal(recovered.VersionId, replay.AgreedPrice!.History.Single(version => version.Sequence == 2).Id);
+            Assert.Equal(2, await VersionCountAsync(order.Id));
+            Assert.Equal(1, await PriceChangeCountAsync(obligation));
+            Assert.Equal(movements, await MovementCountAsync());
+            Assert.Equal(balance, await AccountBalanceAsync(director, "City bank"));
+
+            var project = await CreateProjectAsync(director, company.Id, "Install", null, null);
+            var projectPrice = await AgreeProjectAsync(director, project.Id, 0, project.Version, 90_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, null);
+            var projectObligation = await ObligationIdAsync(director, $"/api/work/projects/{project.Id}");
+            var projectReceipt = await ReadReceiptAsync(await PostAllocatedReceiptAsync(director, bank, company.Id, "80000", projectObligation, "80000", Guid.NewGuid()));
+            var projectPreview = await PreviewProjectAsync(director, project.Id, 1, projectPrice.Version, 70_000m, "Smaller project");
+            Assert.Equal(10_000m, projectPreview.ExcessAmount);
+            Assert.False(string.IsNullOrWhiteSpace(projectPreview.Confirmation));
+            var projectBalance = await AccountBalanceAsync(director, "City bank");
+            var projectMovements = await MovementCountAsync();
+            var projectKey = Guid.NewGuid();
+            fixture.Factory.PriceFault.AfterCommitted = 1;
+            var projectDropped = await PostProjectPriceAsync(director, project.Id, 1, projectPrice.Version, 70_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, "Smaller project", projectKey, projectPreview.Confirmation);
+            await AuthClient.AssertErrorAsync(projectDropped, HttpStatusCode.InternalServerError, ErrorCodes.InternalError);
+            Assert.Equal(2, await ProjectVersionCountAsync(project.Id));
+            Assert.Equal(1, await PriceChangeCountAsync(projectObligation));
+            Assert.Equal(projectMovements, await MovementCountAsync());
+            Assert.Equal(projectBalance, await AccountBalanceAsync(director, "City bank"));
+            var projectFound = await director.GetFromJsonAsync<ProjectPriceCommit>($"/api/work/price-approvals/{projectKey}", TestContext.Current.CancellationToken);
+            Assert.Equal(project.Id, projectFound!.ProjectId);
+            var projectReplay = await AgreeProjectAsync(director, project.Id, 1, projectPrice.Version, 70_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, "Smaller project", projectKey, projectPreview.Confirmation);
+            Assert.Equal(projectFound.VersionId, projectReplay.AgreedPrice!.History.Single(version => version.Sequence == 2).Id);
+            Assert.Equal(2, await ProjectVersionCountAsync(project.Id));
+            Assert.Equal(1, await PriceChangeCountAsync(projectObligation));
+            Assert.Equal("70000", (await ReadReceiptAsync(await director.GetAsync($"/api/finance/receipts/{projectReceipt.Id}", TestContext.Current.CancellationToken))).AllocatedAmount);
+            Assert.Equal("10000", (await ReadReceiptAsync(await director.GetAsync($"/api/finance/receipts/{projectReceipt.Id}", TestContext.Current.CancellationToken))).UnappliedAmount);
+            Assert.Equal(projectBalance, await AccountBalanceAsync(director, "City bank"));
+        }
+        finally
+        {
+            fixture.Factory.PriceFault.Clear();
+            fixture.Factory.Clock.Reset();
+        }
+    }
+
+    private async Task ReplaceFingerprintAsync(Guid key, string fingerprint)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+        var stored = await db.IdempotencyRecords.AsNoTracking()
+            .Where(record => record.IdempotencyKey == key)
+            .Select(record => record.Fingerprint)
+            .SingleAsync(TestContext.Current.CancellationToken);
+        Assert.NotEqual(fingerprint, stored.Trim());
+        var updated = await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE platform.idempotency_records SET fingerprint = {fingerprint} WHERE idempotency_key = {key}",
+            TestContext.Current.CancellationToken);
+        Assert.Equal(1, updated);
     }
 
     private void UseCreditClock() =>

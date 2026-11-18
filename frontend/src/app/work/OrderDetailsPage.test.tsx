@@ -8,12 +8,7 @@ import { ApiRequestError, type CurrentUser } from '../api/client';
 import { useCalculatorPermission, type OrderCalculatorClient } from '../calculation/orderCalculatorClient';
 import { theme } from '../../theme/theme';
 import { OrderDetailsPage } from './OrderDetailsPage';
-
-// The default delay of 0 still queues one timer per character. If the long
-// approval test is stopped at the suite limit, those timers type into the next test.
-function setupUser() {
-  return userEvent.setup({ delay: null });
-}
+import { checkPriceLabel, priceLockedMessage, retryPriceLabel, uncertainPriceUncheckedMessage } from './priceApprovalRecovery';
 import {
   cancelWorkPermission,
   editWorkPermission,
@@ -24,6 +19,12 @@ import {
   type OrderDetail,
   type OrderDetailsClient,
 } from './workClient';
+
+// The default delay of 0 still queues one timer per character. If the long
+// approval test is stopped at the suite limit, those timers type into the next test.
+function setupUser() {
+  return userEvent.setup({ delay: null });
+}
 
 const orderId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
@@ -549,6 +550,105 @@ describe('Order details workspace', () => {
     await waitFor(() => expect(agreePrice).toHaveBeenCalledTimes(2));
     expect(agreePrice).toHaveBeenLastCalledWith(orderId, expect.objectContaining({ creditConfirmation: 'token-2' }), key);
     expect(previewOrderCredit).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the original price approval when the response is lost', async () => {
+    const user = setupUser();
+    const priced = approvable({
+      agreedPrice: {
+        sequence: 1,
+        amount: 150000,
+        currency: 'AMD',
+        taxTreatment: 'includes_tax',
+        cancellationTreatmentPending: false,
+        history: [{
+          id: 'price-1',
+          sequence: 1,
+          amount: 150000,
+          currency: 'AMD',
+          taxTreatment: 'includes_tax',
+          reason: 'First price',
+          agreedAt: '2026-10-11T12:00:00.000Z',
+        }],
+      },
+    });
+    const approved = approvable({
+      version: 4,
+      title: 'Reception cover',
+      agreedPrice: {
+        sequence: 2,
+        amount: 100000,
+        currency: 'AMD',
+        taxTreatment: 'includes_tax',
+        cancellationTreatmentPending: false,
+        history: [
+          priced.agreedPrice!.history[0],
+          { ...priced.agreedPrice!.history[0], id: 'price-2', sequence: 2, amount: 100000, reason: 'Reduce the agreed price' },
+        ],
+      },
+    });
+    const plan = {
+      currentAmount: 150000,
+      proposedAmount: 100000,
+      currency: 'AMD',
+      allocatedAmount: 120000,
+      excessAmount: 20000,
+      customerName: 'North Press',
+      statement: 'The excess will remain as unapplied credit for this customer. No refund will be recorded.',
+      noMovement: 'No money moves.',
+      releases: [{ receiptId: 'receipt-1', accountName: 'City bank', amount: 20000, postingSequence: 2 }],
+      confirmation: 'token-1',
+    };
+    const previewOrderCredit = vi.fn(async () => plan);
+    const agreePrice = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(approved);
+    const resolvePriceApproval = vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(403, 'FORBIDDEN', 'You do not have permission for this action.'))
+      .mockResolvedValueOnce({ versionId: 'price-2', orderId: 'another-order', projectId: null, sequence: 2 });
+    renderDetails(editor, detailsClient({
+      getOrder: vi.fn(async () => priced),
+      previewOrderCredit,
+      agreePrice,
+      resolvePriceApproval,
+    }));
+    await screen.findByRole('heading', { name: 'Agreed price' });
+    await user.type(screen.getByRole('textbox', { name: 'Agreed amount' }), '100000');
+    await chooseTax(user, 'Includes tax');
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'Reduce the agreed price');
+    await user.click(screen.getByRole('button', { name: 'Approve price' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirm price reduction' }));
+    expect(await screen.findByRole('button', { name: retryPriceLabel })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: checkPriceLabel })).toBeInTheDocument();
+    expect(screen.getByText(priceLockedMessage)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Agreed amount' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Reason' })).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Order title' }), { target: { value: 'Reception cover revised' } });
+    await user.click(screen.getByRole('button', { name: checkPriceLabel }));
+    expect(await screen.findByText(uncertainPriceUncheckedMessage)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: checkPriceLabel })).toBeInTheDocument();
+    expect(agreePrice).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: checkPriceLabel }));
+    expect(await screen.findByText('This price was not approved. Retry the original approval. A new approval was not sent.')).toBeInTheDocument();
+    expect(screen.getAllByText('150,000 AMD').length).toBeGreaterThan(0);
+    expect(screen.queryByText('100,000 AMD')).not.toBeInTheDocument();
+    const key = agreePrice.mock.calls[0]?.[2];
+    expect(agreePrice).toHaveBeenCalledWith(orderId, expect.objectContaining({
+      amount: 100000,
+      creditConfirmation: 'token-1',
+    }), key);
+    await user.click(screen.getByRole('button', { name: retryPriceLabel }));
+    expect((await screen.findAllByText('100,000 AMD')).length).toBeGreaterThan(0);
+    expect(agreePrice).toHaveBeenCalledTimes(2);
+    expect(agreePrice).toHaveBeenLastCalledWith(orderId, expect.objectContaining({
+      amount: 100000,
+      reason: 'Reduce the agreed price',
+      creditConfirmation: 'token-1',
+    }), key);
+    expect(previewOrderCredit).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('textbox', { name: 'Order title' })).toHaveValue('Reception cover revised');
+    expect(screen.getByRole('button', { name: 'Discard and reload' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: checkPriceLabel })).not.toBeInTheDocument();
   });
 
   it('does not approve after a failed or conflicting save until the order is loaded again', async () => {

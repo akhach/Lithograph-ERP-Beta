@@ -75,8 +75,28 @@ public static class AgreedPriceValidation
             ["creditConfirmation"] = creditConfirmation,
         });
 
+    // Approvals stored before the confirmation field was added hash this same request without that field.
+    // A null confirmation still matches those rows. A supplied confirmation is a different request.
+    public static string LegacyFingerprint(Guid orderId, AgreedPriceCommand command) =>
+        RequestFingerprint.Of(new Dictionary<string, string?>
+        {
+            ["orderId"] = orderId.ToString("D"),
+            ["expectedSequence"] = command.ExpectedSequence.ToString(CultureInfo.InvariantCulture),
+            ["expectedOrderVersion"] = command.ExpectedOrderVersion.ToString(CultureInfo.InvariantCulture),
+            ["amount"] = command.Amount.ToString("0", CultureInfo.InvariantCulture),
+            ["currency"] = command.Currency,
+            ["taxTreatment"] = command.TaxTreatment,
+            ["reason"] = command.RawReason,
+        });
+
     public static IdempotencyScope Scope(Guid actorUserId, Guid orderId, Guid idempotencyKey, AgreedPriceCommand command, string? creditConfirmation) =>
-        new(actorUserId, WorkCommands.AgreeOrderPrice, idempotencyKey, Fingerprint(orderId, command, creditConfirmation), IdempotencyRecord.Financial);
+        new(
+            actorUserId,
+            WorkCommands.AgreeOrderPrice,
+            idempotencyKey,
+            Fingerprint(orderId, command, creditConfirmation),
+            IdempotencyRecord.Financial,
+            creditConfirmation is null ? LegacyFingerprint(orderId, command) : null);
 
     public static AgreedPriceCommand NormalizeCalculation(
         int expectedSequence,
@@ -146,6 +166,19 @@ public static class AgreedPriceValidation
             ["creditConfirmation"] = creditConfirmation,
         });
 
+    public static string LegacyCalculationFingerprint(Guid orderId, Guid calculationResultId, string outputFieldId, AgreedPriceCommand command) =>
+        RequestFingerprint.Of(new Dictionary<string, string?>
+        {
+            ["source"] = AgreedPriceRules.Calculation,
+            ["orderId"] = orderId.ToString("D"),
+            ["expectedSequence"] = command.ExpectedSequence.ToString(CultureInfo.InvariantCulture),
+            ["expectedOrderVersion"] = command.ExpectedOrderVersion.ToString(CultureInfo.InvariantCulture),
+            ["calculationResultId"] = calculationResultId.ToString("D"),
+            ["outputFieldId"] = outputFieldId,
+            ["taxTreatment"] = command.TaxTreatment,
+            ["reason"] = command.RawReason,
+        });
+
     public static IdempotencyScope CalculationScope(
         Guid actorUserId,
         Guid orderId,
@@ -159,7 +192,10 @@ public static class AgreedPriceValidation
             WorkCommands.AgreeOrderPrice,
             idempotencyKey,
             CalculationFingerprint(orderId, calculationResultId, outputFieldId, command, creditConfirmation),
-            IdempotencyRecord.Financial);
+            IdempotencyRecord.Financial,
+            creditConfirmation is null
+                ? LegacyCalculationFingerprint(orderId, calculationResultId, outputFieldId, command)
+                : null);
 
     public static AgreedPriceCommand NormalizeProject(
         int expectedSequence,
@@ -195,6 +231,24 @@ public static class AgreedPriceValidation
             ["creditConfirmation"] = creditConfirmation,
         });
 
+    public static string LegacyProjectFingerprint(Guid projectId, AgreedPriceCommand command) =>
+        RequestFingerprint.Of(new Dictionary<string, string?>
+        {
+            ["projectId"] = projectId.ToString("D"),
+            ["expectedSequence"] = command.ExpectedSequence.ToString(CultureInfo.InvariantCulture),
+            ["expectedProjectVersion"] = command.ExpectedOrderVersion.ToString(CultureInfo.InvariantCulture),
+            ["amount"] = command.Amount.ToString("0", CultureInfo.InvariantCulture),
+            ["currency"] = command.Currency,
+            ["taxTreatment"] = command.TaxTreatment,
+            ["reason"] = command.RawReason,
+        });
+
     public static IdempotencyScope ProjectScope(Guid actorUserId, Guid projectId, Guid idempotencyKey, AgreedPriceCommand command, string? creditConfirmation) =>
-        new(actorUserId, WorkCommands.AgreeProjectPrice, idempotencyKey, ProjectFingerprint(projectId, command, creditConfirmation), IdempotencyRecord.Financial);
+        new(
+            actorUserId,
+            WorkCommands.AgreeProjectPrice,
+            idempotencyKey,
+            ProjectFingerprint(projectId, command, creditConfirmation),
+            IdempotencyRecord.Financial,
+            creditConfirmation is null ? LegacyProjectFingerprint(projectId, command) : null);
 }

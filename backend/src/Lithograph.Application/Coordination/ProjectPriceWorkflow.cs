@@ -62,6 +62,7 @@ public sealed class ProjectPriceWorkflow(
             },
             async (versionId, token) =>
             {
+                faults.AfterCommittedRead();
                 await RequireDirectorAsync(caller, token);
                 var located = await work.ReadPriceVersionAsync(versionId, token);
                 if (located.ProjectId is not Guid ownerId)

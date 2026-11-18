@@ -50,13 +50,17 @@ public interface ICommandRunner
 /// <summary>A committed create's resource. No request body or response body is included.</summary>
 public readonly record struct CommittedResource(string ResourceType, Guid ResourceId);
 
-/// <summary>One caller's key for one command. The fingerprint is the exact bound payload.</summary>
+/// <summary>
+/// One caller's key for one command. The fingerprint is the exact bound payload.
+/// <see cref="CompatibleFingerprint"/> is an older hash of that same payload, accepted only when the caller proved the request did not change.
+/// </summary>
 public sealed record IdempotencyScope(
     Guid ActorUserId,
     string CommandType,
     Guid Key,
     string Fingerprint,
-    string CommandClass = IdempotencyRecord.Other);
+    string CommandClass = IdempotencyRecord.Other,
+    string? CompatibleFingerprint = null);
 
 /// <summary>The resource a committed create should be read back from. No response body is stored.</summary>
 public readonly record struct IdempotencyOutcome(string ResourceType, Guid ResourceId);

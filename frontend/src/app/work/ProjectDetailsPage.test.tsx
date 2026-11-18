@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +6,7 @@ import { ThemeProvider } from '@mui/material/styles';
 import { ApiRequestError, type CurrentUser } from '../api/client';
 import { theme } from '../../theme/theme';
 import { ProjectDetailsPage } from './ProjectDetailsPage';
+import { checkPriceLabel, priceNotApprovedMessage, retryPriceLabel } from './priceApprovalRecovery';
 import {
   cancelWorkPermission,
   createWorkPermission,
@@ -13,6 +14,7 @@ import {
   finishWorkPermission,
   uploadFilesPermission,
   viewWorkPermission,
+  type ProjectAgreedPriceInput,
   type ProjectClient,
   type ProjectDetail,
   type ProjectOrderPage,
@@ -298,6 +300,102 @@ describe('Project details', () => {
       amount: 90000,
     }), expect.any(String));
     expect(api.getProject).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers a lost project price without a second approval or losing the draft', async () => {
+    const user = userEvent.setup({ delay: null });
+    const approvable = { ...project, canApprovePrice: true };
+    const approved = {
+      ...approvable,
+      version: 4,
+      title: 'Lobby refresh',
+      agreedPrice: {
+        sequence: 1,
+        amount: 180000,
+        currency: 'AMD',
+        taxTreatment: 'includes_tax',
+        cancellationTreatmentPending: false,
+        history: [{
+          id: 'price-1',
+          sequence: 1,
+          amount: 180000,
+          currency: 'AMD',
+          taxTreatment: 'includes_tax',
+          reason: 'Install included',
+          agreedAt: '2026-10-11T12:00:00.000Z',
+        }],
+      },
+    };
+    const agreeProjectPrice = vi.fn<(
+      projectId: string,
+      body: ProjectAgreedPriceInput,
+      idempotencyKey: string,
+    ) => Promise<ProjectDetail>>()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const resolvePriceApproval = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ versionId: 'price-1', orderId: null, projectId: 'other-project', sequence: 1 })
+      .mockResolvedValueOnce({ versionId: 'price-1', orderId: null, projectId: 'project-1', sequence: 1 });
+    renderProject({
+      agreeProjectPrice,
+      resolvePriceApproval,
+      getProject: vi.fn()
+        .mockResolvedValueOnce(approvable)
+        .mockResolvedValueOnce(approved),
+    }, approvable);
+    await screen.findByRole('heading', { name: 'Agreed price' });
+    await user.type(screen.getByRole('textbox', { name: 'Agreed amount' }), '180000');
+    await user.click(screen.getByRole('combobox', { name: 'Tax treatment' }));
+    await user.click(screen.getByRole('option', { name: 'Includes tax' }));
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'Install included');
+    await user.click(screen.getByRole('button', { name: 'Approve price' }));
+    expect(await screen.findByRole('button', { name: retryPriceLabel })).toBeInTheDocument();
+    const title = screen.getByRole('textbox', { name: 'Project title' });
+    await user.clear(title);
+    await user.type(title, 'Lobby signs');
+    await user.click(screen.getByRole('button', { name: checkPriceLabel }));
+    expect(await screen.findByRole('button', { name: checkPriceLabel })).toBeEnabled();
+    expect(agreeProjectPrice).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: checkPriceLabel }));
+    expect(await screen.findByText(priceNotApprovedMessage)).toBeInTheDocument();
+    expect(screen.queryByText('180,000 AMD')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: checkPriceLabel }));
+    expect((await screen.findAllByText('180,000 AMD')).length).toBeGreaterThan(0);
+    expect(agreeProjectPrice).toHaveBeenCalledTimes(1);
+    const key = agreeProjectPrice.mock.calls[0]?.[2];
+    expect(agreeProjectPrice).toHaveBeenCalledWith('project-1', expect.objectContaining({
+      expectedProjectVersion: 3,
+      amount: 180000,
+      taxTreatment: 'includes_tax',
+      reason: 'Install included',
+      creditConfirmation: null,
+    }), key);
+    expect(screen.getByRole('textbox', { name: 'Project title' })).toHaveValue('Lobby signs');
+    expect(screen.getByRole('button', { name: 'Discard and reload' })).toBeInTheDocument();
+  });
+
+  it('leaves the project price form editable when approval is rejected', async () => {
+    const user = userEvent.setup({ delay: null });
+    const approvable = { ...project, canApprovePrice: true };
+    const agreeProjectPrice = vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(400, 'VALIDATION_FAILED', 'Enter a whole AMD amount from 1 to 999,999,999,999.', {
+        amount: ['Enter a whole AMD amount from 1 to 999,999,999,999.'],
+      }))
+      .mockResolvedValueOnce({ ...approvable, version: 4 });
+    renderProject({ agreeProjectPrice }, approvable);
+    await screen.findByRole('heading', { name: 'Agreed price' });
+    await user.type(screen.getByRole('textbox', { name: 'Agreed amount' }), '180000');
+    await user.click(screen.getByRole('combobox', { name: 'Tax treatment' }));
+    await user.click(screen.getByRole('option', { name: 'No tax charged' }));
+    await user.click(screen.getByRole('button', { name: 'Approve price' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a whole AMD amount from 1 to 999,999,999,999.');
+    expect(screen.queryByRole('button', { name: checkPriceLabel })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Agreed amount' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Approve price' })).toBeEnabled();
+    const key = agreeProjectPrice.mock.calls[0]?.[2];
+    await user.click(screen.getByRole('button', { name: 'Approve price' }));
+    await waitFor(() => expect(agreeProjectPrice).toHaveBeenCalledTimes(2));
+    expect(agreeProjectPrice).toHaveBeenLastCalledWith('project-1', expect.objectContaining({ amount: 180000 }), key);
   });
 
   it('shows a known project settlement in customer payments', async () => {

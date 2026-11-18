@@ -18,6 +18,12 @@ public interface IAgreedPriceFault
 
     void AfterReceivableWrite();
 
+    /// <summary>
+    /// Runs when a committed price is read back, including the read after the transaction commits.
+    /// A throw here drops that response and leaves the stored approval in place.
+    /// </summary>
+    void AfterCommittedRead();
+
     Task AfterOrderLockedAsync(CancellationToken cancellationToken);
 }
 
@@ -30,6 +36,10 @@ public sealed class NoAgreedPriceFault : IAgreedPriceFault
     public Task AfterReceivableAdjustmentAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public void AfterReceivableWrite()
+    {
+    }
+
+    public void AfterCommittedRead()
     {
     }
 
@@ -84,6 +94,7 @@ public sealed class OrderPriceWorkflow(
             },
             async (versionId, token) =>
             {
+                faults.AfterCommittedRead();
                 await RequireDirectorAsync(caller, token);
                 var located = await work.ReadPriceVersionAsync(versionId, token);
                 if (located.OrderId is not Guid orderId)
@@ -160,6 +171,7 @@ public sealed class OrderPriceWorkflow(
             },
             async (versionId, token) =>
             {
+                faults.AfterCommittedRead();
                 await RequireDirectorAsync(caller, token);
                 var located = await work.ReadPriceVersionAsync(versionId, token);
                 if (located.OrderId != orderId)

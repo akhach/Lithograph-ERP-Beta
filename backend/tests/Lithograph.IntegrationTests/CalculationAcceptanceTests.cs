@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Calculation;
+using Lithograph.Application.Modules.Work;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Platform;
@@ -494,6 +495,44 @@ public sealed class CalculationAcceptanceTests(AccessDatabaseFixture fixture)
             TestContext.Current.CancellationToken));
         Assert.Contains("sealed calculation result", failure?.ToString(), StringComparison.Ordinal);
         Assert.Equal("150000", (await ReadAsync(director, rollback.Id, 1)).Fields.Single(field => field.FieldId == template.PriceId).Value);
+    }
+
+    [Fact]
+    public async Task Accept_ReplaysALegacyFingerprint_AndRejectsAConfirmationOnThatKey()
+    {
+        await fixture.ResetAsync();
+        using var director = await DirectorClientAsync();
+        var template = await PublishAsync(director, "price");
+        var orderType = await CreateOrderTypeAsync(director, "Brochure");
+        await LinkAsync(director, orderType, template.TemplateId);
+        var company = await CreateCompanyAsync(director, "North client");
+        var order = await CreateOrderAsync(director, company.Id, orderType.Id, "Poster");
+        var saved = await SaveAsync(director, order, template, 0, "150000");
+        var key = Guid.NewGuid();
+        var priced = await AcceptAsync(director, order, saved, template.PriceId, 0, AgreedPriceRules.IncludesTax, null, key);
+        var command = AgreedPriceValidation.NormalizeCalculation(0, order.Version, saved.ResultId, template.PriceId, AgreedPriceRules.IncludesTax, null);
+        var legacy = AgreedPriceValidation.LegacyCalculationFingerprint(order.Id, saved.ResultId, template.PriceId, command);
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+            var stored = await db.IdempotencyRecords.AsNoTracking()
+                .Where(record => record.IdempotencyKey == key)
+                .Select(record => record.Fingerprint)
+                .SingleAsync(TestContext.Current.CancellationToken);
+            Assert.NotEqual(legacy, stored.Trim());
+            var updated = await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE platform.idempotency_records SET fingerprint = {legacy} WHERE idempotency_key = {key}",
+                TestContext.Current.CancellationToken);
+            Assert.Equal(1, updated);
+        }
+
+        var replay = await AcceptAsync(director, order, saved, template.PriceId, 0, AgreedPriceRules.IncludesTax, null, key);
+        Assert.Equal(priced.AgreedPrice!.History[0].Id, replay.AgreedPrice!.History[0].Id);
+        Assert.Equal(1, await VersionCountAsync(order.Id));
+        var confirmed = await PostAcceptAsync(director, order, saved, template.PriceId, 0, AgreedPriceRules.IncludesTax, null, key, creditConfirmation: "client-supplied-plan");
+        await AuthClient.AssertErrorAsync(confirmed, HttpStatusCode.UnprocessableEntity, ErrorCodes.IdempotencyKeyReused);
+        Assert.Equal(1, await VersionCountAsync(order.Id));
+        Assert.Equal(priced.AgreedPrice.History[0].Id, (await GetOrderAsync(director, order.Id)).AgreedPrice!.History[0].Id);
     }
 
     private (TaskCompletionSource Entered, TaskCompletionSource Release) ArmOrderLock()

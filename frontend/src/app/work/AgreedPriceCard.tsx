@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import FormControl from '@mui/material/FormControl';
@@ -7,10 +7,22 @@ import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { failureMessage, fieldError } from '../api/client';
+import { ApiRequestError, failureMessage, fieldError } from '../api/client';
 import { indicatorColors, tokens } from '../../theme/tokens';
 import { formatAgreedAmount, taxLabel, taxTreatments } from './agreedPrice';
 import { CreditReleasePreviewPanel } from './CreditReleasePreview';
+import {
+  approvingPriceLabel,
+  checkPriceLabel,
+  classifyPriceFailure,
+  priceLockedMessage,
+  priceNotApprovedMessage,
+  retryPriceLabel,
+  reusedPriceMissingMessage,
+  reusedPriceUncheckedMessage,
+  uncertainPriceMessage,
+  uncertainPriceUncheckedMessage,
+} from './priceApprovalRecovery';
 import type { AgreedPrice, AgreedPriceInput, CreditPreview } from './workClient';
 
 const amountPattern = /^(?:[1-9]\d{0,11})$/;
@@ -20,7 +32,9 @@ export function AgreedPriceCard({
   busy,
   changesPending,
   onApprove,
+  onResolve,
   onPreview,
+  onUnresolved,
   changesSentence = 'Save or discard order changes before approving a price.',
 }: {
   subject: {
@@ -30,8 +44,10 @@ export function AgreedPriceCard({
   };
   busy: boolean;
   changesPending: boolean;
-  onApprove: (input: AgreedPriceInput) => Promise<void>;
+  onApprove: (input: AgreedPriceInput, idempotencyKey: string) => Promise<void>;
+  onResolve: (idempotencyKey: string) => Promise<boolean>;
   onPreview?: (input: AgreedPriceInput) => Promise<CreditPreview>;
+  onUnresolved?: (unresolved: boolean) => void;
   changesSentence?: string;
 }) {
   const price = subject.agreedPrice ?? null;
@@ -41,30 +57,84 @@ export function AgreedPriceCard({
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<CreditPreview | null>(null);
   const [previewKey, setPreviewKey] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const [reused, setReused] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const inflight = useRef(false);
+  const key = useRef(crypto.randomUUID());
+  const pending = useRef<AgreedPriceInput | null>(null);
   const sequence = price?.sequence ?? 0;
   const signature = `${amount}|${taxTreatment}|${reason.trim()}|${sequence}|${subject.version}`;
   const activePreview = preview && previewKey === signature && preview.excessAmount > 0 ? preview : null;
+  const frozen = submitting || uncertain || reused || checking;
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (busy || changesPending) {
+  function complete() {
+    pending.current = null;
+    key.current = crypto.randomUUID();
+    setUncertain(false);
+    setReused(false);
+    setAmount('');
+    setTaxTreatment('');
+    setReason('');
+    setPreview(null);
+    setPreviewKey('');
+    setError(null);
+    onUnresolved?.(false);
+  }
+
+  async function lookup(fromReused: boolean) {
+    if (checking) {
       return;
     }
+    setChecking(true);
+    setError(null);
+    try {
+      const found = await onResolve(key.current);
+      if (found) {
+        complete();
+        return;
+      }
+      if (fromReused) {
+        setReused(true);
+        setUncertain(false);
+        onUnresolved?.(true);
+        setError(reusedPriceMissingMessage);
+        return;
+      }
+      setUncertain(true);
+      onUnresolved?.(true);
+      setError(priceNotApprovedMessage);
+    } catch {
+      onUnresolved?.(true);
+      if (fromReused) {
+        setReused(true);
+        setUncertain(false);
+        setError(reusedPriceUncheckedMessage);
+        return;
+      }
+      setUncertain(true);
+      setError(uncertainPriceUncheckedMessage);
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  function build(): AgreedPriceInput | null {
     const trimmedReason = reason.trim();
     if (!amountPattern.test(amount)) {
       setError('Enter a whole AMD amount from 1 to 999,999,999,999.');
-      return;
+      return null;
     }
     if (!taxTreatments.some(([value]) => value === taxTreatment)) {
       setError('Choose a tax treatment.');
-      return;
+      return null;
     }
     if (sequence > 0 && trimmedReason.length === 0) {
       setError('Enter a reason for this price change.');
-      return;
+      return null;
     }
-    setError(null);
-    const input: AgreedPriceInput = {
+    return {
       expectedSequence: sequence,
       expectedOrderVersion: subject.version,
       amount: Number(amount),
@@ -72,30 +142,73 @@ export function AgreedPriceCard({
       taxTreatment,
       reason: trimmedReason.length === 0 ? null : trimmedReason,
     };
-    try {
-      let confirmation: string | null = null;
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (inflight.current || checking || reused) {
+      return;
+    }
+    const held = pending.current;
+    if (!held && (busy || changesPending)) {
+      return;
+    }
+    let body = held;
+    if (!body) {
+      const drafted = build();
+      if (!drafted) {
+        return;
+      }
       if (onPreview && sequence > 0 && !activePreview) {
-        const plan = await onPreview(input);
-        if (plan.excessAmount > 0) {
-          setPreview(plan);
-          setPreviewKey(signature);
+        try {
+          const plan = await onPreview(drafted);
+          if (plan.excessAmount > 0) {
+            setPreview(plan);
+            setPreviewKey(signature);
+            return;
+          }
+        } catch (caught) {
+          setError(fieldError(caught, 'amount') ?? fieldError(caught, 'taxTreatment') ?? fieldError(caught, 'reason') ?? failureMessage(caught));
           return;
         }
-      } else if (activePreview) {
-        confirmation = activePreview.confirmation;
       }
-      await onApprove({ ...input, creditConfirmation: confirmation });
-      setAmount('');
-      setTaxTreatment('');
-      setReason('');
-      setPreview(null);
-      setPreviewKey('');
+      body = { ...drafted, creditConfirmation: activePreview ? activePreview.confirmation : null };
+    }
+    inflight.current = true;
+    pending.current = body;
+    onUnresolved?.(true);
+    setSubmitting(true);
+    setError(null);
+    try {
+      await onApprove(body, key.current);
+      complete();
     } catch (caught) {
+      const kind = classifyPriceFailure(caught);
+      if (kind === 'uncertain') {
+        setUncertain(true);
+        onUnresolved?.(true);
+        setError(uncertainPriceMessage);
+        return;
+      }
+      if (kind === 'reused') {
+        setReused(true);
+        setUncertain(false);
+        onUnresolved?.(true);
+        await lookup(true);
+        return;
+      }
+      pending.current = null;
+      setUncertain(false);
+      setReused(false);
+      onUnresolved?.(false);
+      if (caught instanceof ApiRequestError && caught.status === 422) {
+        key.current = crypto.randomUUID();
+      }
       const credit = fieldError(caught, 'creditConfirmed');
       if (credit && onPreview && sequence > 0) {
         setError(credit);
         try {
-          const plan = await onPreview(input);
+          const plan = await onPreview({ ...body, creditConfirmation: null });
           setPreview(plan.excessAmount > 0 ? plan : null);
           setPreviewKey(signature);
         } catch (refresh) {
@@ -104,11 +217,17 @@ export function AgreedPriceCard({
         }
         return;
       }
-      setError(fieldError(caught, 'amount') ?? fieldError(caught, 'taxTreatment') ?? fieldError(caught, 'reason') ?? failureMessage(caught));
+      setError(credit ?? fieldError(caught, 'amount') ?? fieldError(caught, 'taxTreatment') ?? fieldError(caught, 'reason') ?? failureMessage(caught));
+    } finally {
+      inflight.current = false;
+      setSubmitting(false);
     }
   }
 
   function clearPreview() {
+    if (frozen) {
+      return;
+    }
     setPreview(null);
     setPreviewKey('');
   }
@@ -165,10 +284,11 @@ export function AgreedPriceCard({
               clearPreview();
             }}
             required
+            disabled={frozen}
             slotProps={{ htmlInput: { inputMode: 'numeric' } }}
           />
           <Typography sx={{ fontSize: tokens.size.body }}>AMD</Typography>
-          <FormControl required fullWidth>
+          <FormControl required fullWidth disabled={frozen}>
             <InputLabel id="agreed-price-tax-label" shrink>Tax treatment</InputLabel>
             <Select
               labelId="agreed-price-tax-label"
@@ -193,19 +313,26 @@ export function AgreedPriceCard({
               clearPreview();
             }}
             required={sequence > 0}
+            disabled={frozen}
             helperText={sequence > 0 ? 'Required for a price change.' : 'Optional for the first price.'}
           />
-          {activePreview ? <CreditReleasePreviewPanel preview={activePreview} onCancel={clearPreview} /> : null}
+          {activePreview ? <CreditReleasePreviewPanel preview={activePreview} onCancel={clearPreview} locked={frozen} /> : null}
           {error ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{error}</Typography> : null}
+          {uncertain || reused ? <Typography role="status" sx={{ fontSize: tokens.size.body }}>{priceLockedMessage}</Typography> : null}
           <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
             <Button
               type="submit"
               variant="contained"
-              disabled={busy || changesPending}
+              disabled={submitting || checking || reused || (!uncertain && (busy || changesPending))}
               aria-describedby={changesPending ? 'agreed-price-draft-note' : undefined}
             >
-              {activePreview ? 'Confirm price reduction' : 'Approve price'}
+              {submitting ? approvingPriceLabel : uncertain ? retryPriceLabel : activePreview ? 'Confirm price reduction' : 'Approve price'}
             </Button>
+            {uncertain || reused ? (
+              <Button type="button" variant="outlined" disabled={checking || submitting} onClick={() => void lookup(reused)}>
+                {checkPriceLabel}
+              </Button>
+            ) : null}
             {changesPending ? (
               <Typography id="agreed-price-draft-note" sx={{ fontSize: tokens.size.body }}>
                 {changesSentence}

@@ -223,7 +223,7 @@ public sealed partial class CommandRunner(
             cancellationToken);
         if (row is null
             || row.ResourceType == PendingResource
-            || !string.Equals(row.Fingerprint.Trim(), scope.Fingerprint, StringComparison.Ordinal))
+            || !FingerprintMatches(row.Fingerprint, scope))
         {
             return false;
         }
@@ -319,10 +319,22 @@ public sealed partial class CommandRunner(
             || string.IsNullOrWhiteSpace(scope.CommandType)
             || scope.CommandType.Length > 80
             || scope.Fingerprint.Length != 64
-            || !scope.Fingerprint.All(static character => character is (>= '0' and <= '9') or (>= 'a' and <= 'f')))
+            || !scope.Fingerprint.All(static character => character is (>= '0' and <= '9') or (>= 'a' and <= 'f'))
+            || (scope.CompatibleFingerprint is not null
+                && (scope.CompatibleFingerprint.Length != 64
+                    || !scope.CompatibleFingerprint.All(static character => character is (>= '0' and <= '9') or (>= 'a' and <= 'f')))))
         {
             throw new InvalidOperationException("The idempotency scope is incomplete.");
         }
+    }
+
+    // The compatible hash is the same request stored before a later field was added. It does not execute that request again.
+    private static bool FingerprintMatches(string stored, IdempotencyScope scope)
+    {
+        var trimmed = stored.Trim();
+        return string.Equals(trimmed, scope.Fingerprint, StringComparison.Ordinal)
+            || (scope.CompatibleFingerprint is not null
+                && string.Equals(trimmed, scope.CompatibleFingerprint, StringComparison.Ordinal));
     }
 
     // Allow-listed reviewed SQL: inserts this actor's key or leaves a committed row in place. No unique-violation is caught.
@@ -420,7 +432,7 @@ public sealed partial class CommandRunner(
             throw InProgress();
         }
 
-        if (!string.Equals(row.Fingerprint.Trim(), scope.Fingerprint, StringComparison.Ordinal))
+        if (!FingerprintMatches(row.Fingerprint, scope))
         {
             throw Reused();
         }
