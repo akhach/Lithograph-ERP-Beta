@@ -179,12 +179,19 @@ export type PurchaseLineInput = {
   discrepancyReason: string | null;
 };
 
+export type PurchasePaymentCreate = {
+  accountId: string;
+  amount: string;
+  businessOn: string;
+};
+
 export type PurchaseCreate = {
   supplierId: string;
   purchasedOn: string;
   taxState: 'unconfirmed' | 'confirmed';
   recoverableAmount: string | null;
   lines: PurchaseLineInput[];
+  payment?: PurchasePaymentCreate | null;
 };
 
 export type PurchasePriceVersion = {

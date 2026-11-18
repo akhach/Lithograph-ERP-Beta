@@ -79,6 +79,25 @@ public sealed class SupplierPaymentAdministration(
         return new SupplierSettlementRead(payments.Sum(payment => payment.Amount), payable, payments);
     }
 
+    public Task<DateOnly> CompanyTodayAsync(CancellationToken cancellationToken = default) =>
+        TodayAsync(cancellationToken);
+
+    public async Task EnsureCurrentPostAuthorityAsync(Caller actor, CancellationToken cancellationToken = default)
+    {
+        if (!await HasPostPermissionAsync(actor, cancellationToken))
+        {
+            throw Forbidden();
+        }
+    }
+
+    public Task<IdempotencyOutcome> WriteAsync(
+        ICommandContext context,
+        Caller actor,
+        SupplierPaymentDraft draft,
+        Guid idempotencyKey,
+        CancellationToken cancellationToken = default) =>
+        PostPreparedAsync(actor, draft, idempotencyKey, context, cancellationToken);
+
     private async Task<IdempotencyOutcome> PostAsync(
         Caller actor,
         SupplierPaymentDraft draft,
@@ -89,6 +108,16 @@ public sealed class SupplierPaymentAdministration(
         RequirePost(actor);
         await context.AcquireAsync(FinanceAdvisoryLocks.Account(draft.AccountId), cancellationToken);
         await context.AcquireAsync(FinanceAdvisoryLocks.Payable(draft.PurchaseId), cancellationToken);
+        return await PostPreparedAsync(actor, draft, idempotencyKey, context, cancellationToken);
+    }
+
+    private async Task<IdempotencyOutcome> PostPreparedAsync(
+        Caller actor,
+        SupplierPaymentDraft draft,
+        Guid idempotencyKey,
+        ICommandContext context,
+        CancellationToken cancellationToken)
+    {
         if (!await HasPostPermissionAsync(actor, cancellationToken))
         {
             throw Forbidden();
@@ -271,6 +300,9 @@ public sealed class SupplierPaymentAdministration(
             .MaxAsync(movement => (int?)movement.PostingSequence, cancellationToken);
         return (max ?? 0) + 1;
     }
+
+    private async Task<DateOnly> TodayAsync(CancellationToken cancellationToken) =>
+        AccountValidation.Today(clock.GetUtcNow(), await TimeZoneIdAsync(cancellationToken));
 
     private Task<string?> TimeZoneIdAsync(CancellationToken cancellationToken) =>
         db.CompanyProfiles.AsNoTracking().Select(profile => profile.TimeZone).SingleOrDefaultAsync(cancellationToken);

@@ -15,12 +15,31 @@ public sealed class PurchaseAdministration(
     ICommandRunner runner,
     IPurchaseAllocationReadFault allocationReads) : IPurchaseRecords
 {
-    public async Task<Guid> CreateAsync(
+    public Task<Guid> CreateAsync(
         ICommandContext context,
         Caller actor,
         PurchaseDraft draft,
         Guid idempotencyKey,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        InsertAsync(context, actor, draft, idempotencyKey, null, false, cancellationToken);
+
+    public Task<Guid> CreateHeldAsync(
+        ICommandContext context,
+        Caller actor,
+        PurchaseDraft draft,
+        Guid idempotencyKey,
+        Guid purchaseId,
+        CancellationToken cancellationToken = default) =>
+        InsertAsync(context, actor, draft, idempotencyKey, purchaseId, true, cancellationToken);
+
+    private async Task<Guid> InsertAsync(
+        ICommandContext context,
+        Caller actor,
+        PurchaseDraft draft,
+        Guid idempotencyKey,
+        Guid? assignedId,
+        bool purchaseLockHeld,
+        CancellationToken cancellationToken)
     {
         if (!PurchaseValidation.CanRecord(actor) || idempotencyKey == Guid.Empty)
         {
@@ -28,8 +47,16 @@ public sealed class PurchaseAdministration(
         }
 
         RequireConsistent(draft);
-        var purchaseId = Guid.CreateVersion7();
-        await context.AcquireAsync(PurchasingAdvisoryLocks.Purchase(purchaseId), cancellationToken);
+        var purchaseId = assignedId ?? Guid.CreateVersion7();
+        if (purchaseId == Guid.Empty)
+        {
+            throw new InvalidOperationException("A purchase record requires an id.");
+        }
+
+        if (!purchaseLockHeld)
+        {
+            await context.AcquireAsync(PurchasingAdvisoryLocks.Purchase(purchaseId), cancellationToken);
+        }
         await RequireActiveSupplierAsync(draft.SupplierId, cancellationToken);
         var now = context.UtcNow;
         db.Purchases.Add(new Purchase

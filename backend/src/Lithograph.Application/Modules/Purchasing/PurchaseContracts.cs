@@ -7,6 +7,9 @@ public interface IPurchaseRecords
 {
     Task<Guid> CreateAsync(ICommandContext context, Caller actor, PurchaseDraft draft, Guid idempotencyKey, CancellationToken cancellationToken = default);
 
+    /// <summary>Inserts a purchase whose lock the caller already holds. It does not acquire a lock.</summary>
+    Task<Guid> CreateHeldAsync(ICommandContext context, Caller actor, PurchaseDraft draft, Guid idempotencyKey, Guid purchaseId, CancellationToken cancellationToken = default);
+
     Task<PurchasingPage<PurchaseSummaryResponse>> ListAsync(Caller actor, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 
     Task<PurchaseRecord> ReadAsync(Guid purchaseId, bool includeWorkLabels, CancellationToken cancellationToken = default);
@@ -24,12 +27,17 @@ public sealed record PurchaseLineInput(
     bool ConfirmDiscrepancy,
     string? DiscrepancyReason);
 
+public sealed record PurchasePaymentInput(Guid? AccountId, string? Amount, string? BusinessOn);
+
 public sealed record PurchaseInput(
     Guid SupplierId,
     DateOnly? PurchasedOn,
     string? TaxState,
     string? RecoverableAmount,
-    IReadOnlyList<PurchaseLineInput>? Lines);
+    IReadOnlyList<PurchaseLineInput>? Lines,
+    PurchasePaymentInput? Payment = null);
+
+public sealed record PurchasePaymentDraft(Guid AccountId, decimal Amount, string Currency, DateOnly BusinessOn);
 
 public sealed record PurchaseLineDraft(
     string? Specifications,

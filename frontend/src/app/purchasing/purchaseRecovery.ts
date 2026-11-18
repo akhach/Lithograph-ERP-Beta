@@ -5,6 +5,18 @@ export type PurchaseFailureKind = 'rejected' | 'uncertain' | 'reused';
 export const uncertainPurchaseMessage =
   'This purchase may still be saving. Retry the original save before changing it. This records a purchase and a supplier payable. It does not record a payment.';
 
+export const uncertainPaidPurchaseMessage =
+  'This purchase may still be saving. Check the original save before changing it. The purchase and its payment are saved together.';
+
+export const purchaseRecordedRefreshMessage =
+  'Purchase recorded; purchase details could not be refreshed.';
+
+export const purchaseLockedMessage =
+  'This purchase is still unresolved. Stay on this page until it is confirmed.';
+
+export const purchaseRefreshLockedMessage =
+  'Purchase recorded; purchase details could not be refreshed. Stay on this page until they refresh.';
+
 export const purchaseNotRecordedMessage =
   'This purchase was not recorded. Retry the original save. A new purchase was not sent.';
 

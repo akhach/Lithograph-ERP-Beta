@@ -91,6 +91,23 @@ public interface ISupplierPayments
     Task<SupplierPaymentResponse> ResolveAsync(Caller actor, Guid idempotencyKey, CancellationToken cancellationToken = default);
 
     Task<SupplierSettlementRead> ReadSettlementAsync(Guid purchaseId, CancellationToken cancellationToken = default);
+
+    /// <summary>The company business date. It does not post a payment.</summary>
+    Task<DateOnly> CompanyTodayAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Rechecks the three payment gates against current role grants.</summary>
+    Task EnsureCurrentPostAuthorityAsync(Caller actor, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Writes one payment inside the caller's open command. The caller holds the account and payable locks.
+    /// This does not claim an idempotency key and does not commit.
+    /// </summary>
+    Task<IdempotencyOutcome> WriteAsync(
+        ICommandContext context,
+        Caller actor,
+        SupplierPaymentDraft draft,
+        Guid idempotencyKey,
+        CancellationToken cancellationToken = default);
 }
 
 public static class SupplierPaymentValidation
@@ -107,19 +124,29 @@ public static class SupplierPaymentValidation
             throw RequestException.Validation("purchaseId", "Choose a purchase.");
         }
 
-        if (input.AccountId is not Guid accountId || accountId == Guid.Empty)
+        var funding = RequireFunding(input.AccountId, input.Amount, input.BusinessOn, today);
+        return new SupplierPaymentDraft(purchaseId, funding.AccountId, funding.Amount, AccountRules.Amd, funding.BusinessOn);
+    }
+
+    public static (Guid AccountId, decimal Amount, DateOnly BusinessOn) RequireFunding(
+        Guid? accountId,
+        string? amount,
+        string? businessOn,
+        DateOnly today)
+    {
+        if (accountId is not Guid parsedAccount || parsedAccount == Guid.Empty)
         {
             throw RequestException.Validation("accountId", SupplierPaymentRules.AccountMessage);
         }
 
-        var amount = ParseAmount(input.Amount);
-        var businessOn = ParseDate(input.BusinessOn);
-        if (businessOn > today)
+        var parsedAmount = ParseAmount(amount);
+        var parsedDate = ParseDate(businessOn);
+        if (parsedDate > today)
         {
             throw RequestException.Validation("businessOn", TransferRules.FutureDateMessage);
         }
 
-        return new SupplierPaymentDraft(purchaseId, accountId, amount, AccountRules.Amd, businessOn);
+        return (parsedAccount, parsedAmount, parsedDate);
     }
 
     public static string Fingerprint(SupplierPaymentDraft draft) =>

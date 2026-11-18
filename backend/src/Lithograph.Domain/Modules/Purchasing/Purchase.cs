@@ -19,6 +19,9 @@ public static class PurchaseRules
 
     public const string Resource = "purchase";
 
+    /// <summary>The original purchase command included a payment. A later payment on the purchase does not use this type.</summary>
+    public const string PaidResource = "purchase-with-payment";
+
     public const string AllocationResource = "purchase_cost_allocation";
 
     public const string CorrectionResource = "purchase_correction";

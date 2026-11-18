@@ -640,6 +640,10 @@ public sealed class RecordPurchaseFaultGate : IRecordPurchaseFault
 
     public int AfterPayable { get; set; }
 
+    public int AfterPayment { get; set; }
+
+    public int AfterCommitted { get; set; }
+
     public void ArmLock(TaskCompletionSource entered, Task releaseLock)
     {
         release = releaseLock;
@@ -650,6 +654,8 @@ public sealed class RecordPurchaseFaultGate : IRecordPurchaseFault
     {
         AfterPurchase = 0;
         AfterPayable = 0;
+        AfterPayment = 0;
+        AfterCommitted = 0;
         release = null;
         Interlocked.Exchange(ref pendingEntry, null);
     }
@@ -674,6 +680,28 @@ public sealed class RecordPurchaseFaultGate : IRecordPurchaseFault
 
         AfterPayable--;
         throw new InvalidOperationException("Injected payable failure.");
+    }
+
+    public void AfterPaymentFlush()
+    {
+        if (AfterPayment <= 0)
+        {
+            return;
+        }
+
+        AfterPayment--;
+        throw new InvalidOperationException("Injected payment failure.");
+    }
+
+    public void AfterCommittedRead()
+    {
+        if (AfterCommitted <= 0)
+        {
+            return;
+        }
+
+        AfterCommitted--;
+        throw new InvalidOperationException("Injected committed read failure.");
     }
 
     public async Task AfterPurchaseHeldAsync(CancellationToken cancellationToken)

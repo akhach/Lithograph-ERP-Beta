@@ -1,6 +1,6 @@
 # Purchasing — purchases and actual cost (B1)
 
-Status: Revision 1.9 — 16 October 2026. Business rules are A-PUR-20…30 in `03_DECISION_REGISTER.md`. B1a, B1b, B1c, B1d, and the B2 actual-cost read are implemented. A purchase-sourced price read returns the original purchase facts only to a caller who may also read the purchase. A calculator may select that price manually (A-PUR-30). Payments are not this slice. Quotation rules A-PUR-10…19 and calculation rules A-CAL-04 and A-CAL-23 stay as they are. Customer agreed prices stay A-PRC-08 and A-PRC-15…19.
+Status: Revision 1.10 — 19 November 2026. Business rules are A-PUR-20…30 in `03_DECISION_REGISTER.md`. B1a, B1b, B1c, B1d, and the B2 actual-cost read are implemented. Paid now is the optional last step of recording a purchase (A-PUR-07). A purchase-sourced price read returns the original purchase facts only to a caller who may also read the purchase. A calculator may select that price manually (A-PUR-30). Payment correction, advances, and refunds are not this slice. Quotation rules A-PUR-10…19 and calculation rules A-CAL-04 and A-CAL-23 stay as they are. Customer agreed prices stay A-PRC-08 and A-PRC-15…19.
 
 Q-45 and Q-46 are A-PUR-26 and A-PUR-27. B1c implements them. Proportional redistribution, currency conversion, tax-eligibility calculation, and silent rounding are not approved.
 
@@ -40,7 +40,7 @@ A line identifier may be stored on an allocation so the user can see which line 
 
 ## 3. Record purchase (B1a)
 
-`RecordPurchaseWorkflow` calls `Purchasing.CreatePurchase`, then `Finance.EstablishSupplierPayable`. It does not call a payment, advance, or expense-advance operation (A-PUR-24). Those operations remain available to M5 (A-PUR-07, A-PUR-08).
+`RecordPurchaseWorkflow` calls `Purchasing.CreatePurchase`, then `Finance.EstablishSupplierPayable`. When the request includes a payment, it writes that payment in the same command through the shared supplier-payment writer (A-PUR-07). It does not call the public supplier-payment command. It does not record an advance or an expense advance (A-PUR-08). Leaving the payment out records no payment (A-PUR-24).
 
 One `RunIdempotentAsync` call, command class `financial`, command type `purchasing.record_purchase`:
 
@@ -50,9 +50,9 @@ One `RunIdempotentAsync` call, command class `financial`, command type `purchasi
 4. Acquire the lock plan in §7, then write.
 5. Purchasing inserts the purchase and its lines, sets the tax state from the request, and stores actual cost by A-PUR-22.
 6. Finance inserts one supplier obligation and one opening adjustment equal to the supplier total.
-7. Commit, or roll back both writes. A fault after the purchase insert leaves neither purchase nor payable.
+7. Commit, or roll back every write. A fault after the purchase insert leaves neither purchase, payable, nor payment.
 
-The request carries no account and no payment amount. The panel has no Paid now control. Reference `08-purchases` shows that control; B1 does not implement it.
+A request with no payment fields records the purchase and the payable only (A-PUR-24). Its fingerprint stays the historical unpaid fingerprint. Paid now adds the account, amount, currency, and payment date to the fingerprint of that same purchase command (A-PUR-07). The paid command locks the new purchase, then the funding account, then the payable, before those writes. Recovery reads whether the original command included a payment. It does not infer that from a payment recorded later.
 
 ## 4. Allocations (B1b)
 
@@ -100,7 +100,7 @@ Lock acquisition stays one helper, before the first write, in module rank, then 
 
 ## 8. Purchases list and panel
 
-Purchasing has the Purchases tab (A-PUR-01). The list is compact: supplier, date, supplier total, actual cost, tax state, and unallocated remainder. The remainder is actual cost minus the effective allocations. The same panel creates a purchase and opens an existing one. Create shows each line's quantity unit, quantity, price basis, unit price, reference amount, and supplier line total, and asks for confirmation and a reason when those amounts differ (A-PUR-14, A-PUR-29). The recoverable amount is entered only when an active Director confirms one. Details shows the posted purchase, its payable, actual cost, the allocated total, and the unallocated remainder. A caller who may allocate and view work can edit an allocation draft and save it. Posted purchase totals, tax, and the supplier payable are not edited in place. A Director may append a correction. A caller who may manage supplier prices may save a purchase-sourced price from an original line. Neither view shows an account, a payment amount, Paid now, or a purchase-to-quotation action. Save, outlined Cancel, and Close follow the other purchasing panels, including the dirty-draft leave guard.
+Purchasing has the Purchases tab (A-PUR-01). The list is compact: supplier, date, supplier total, actual cost, tax state, and unallocated remainder. The remainder is actual cost minus the effective allocations. The same panel creates a purchase and opens an existing one. Create shows each line's quantity unit, quantity, price basis, unit price, reference amount, and supplier line total, and asks for confirmation and a reason when those amounts differ (A-PUR-14, A-PUR-29). The recoverable amount is entered only when an active Director confirms one. Details shows the posted purchase, its payable, actual cost, the allocated total, and the unallocated remainder. A caller who may allocate and view work can edit an allocation draft and save it. Posted purchase totals, tax, and the supplier payable are not edited in place. A Director may append a correction. A caller who may manage supplier prices may save a purchase-sourced price from an original line. Create shows Paid now only to a caller who can record a supplier payment, view accounts, and read the purchase. Details shows the payable, the amount already paid, the amount remaining, and each payment. Neither view offers a purchase-to-quotation action. Save, outlined Cancel, and Close follow the other purchasing panels, including the dirty-draft leave guard.
 
 The tax state uses two labels: "Recoverable tax not confirmed" and "Recoverable tax confirmed", with the confirmed amount on the second. The first label is not "0 tax". Confirmed zero is shown as a confirmed amount of 0.
 

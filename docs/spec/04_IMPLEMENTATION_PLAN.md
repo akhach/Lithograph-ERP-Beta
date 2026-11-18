@@ -480,11 +480,17 @@ Approved design in `modules/finance.md` §17. M4a, M4b, M4c, and M4d are impleme
 - **Acceptance:** 100,000 with actual cost 100,000, pay 30,000, 70,000 remains; an unfunded second 30,000 is rejected; a funded second 30,000 leaves 40,000 and the cost stays 100,000. Two payments cannot exceed the payable. A supplier-total reduction below the applied amount writes nothing.
 - **Evidence:** integration tests, including both commit orders, the database backstop, fault injection, and recovery. Browser check of the partial payment, the lost response, and the account-only history.
 
-### M5 — Supplier settlements and Paid now
-- **Prerequisites:** M5a. Q-18 is answered (A-FIN-26).
-- **Scope still not started:** supplier advances and their application; supplier refunds; an append-only correction of a supplier payment; Paid now added as the optional last step of the *Record purchase* workflow; supplier settlement card in order/project details.
-- **Acceptance:** scenario C remains (100,000 paid 60,000 ⇒ 40,000 unpaid and 100,000 cost). Paying twice cannot over-allocate. Applying an advance creates no movement. Injected failure at a future Paid now step leaves neither purchase, payable nor payment.
-- **Evidence:** tests including fault injection. M5a covers the existing-payable part of scenario C only.
+### M5b — Paid now on Record purchase
+Implemented. Prerequisites: M5a. A-PUR-07 and A-FIN-26…A-FIN-29. The rest of this section is the checkpoint that was built. Payment correction, advances, refunds, and the settlement card stay in the following M5 item.
+- **Scope:** Paid now is the optional last step of *Record purchase*. It starts off. Off records the purchase and the payable and no payment. On names one existing AMD account, a positive whole AMD amount no greater than the supplier payable, and an explicit payment date. Partial and full amounts are allowed. The purchase, the payable, and that payment commit in the purchase command or the command rolls all of them back. The public supplier-payment command is not called.
+- **Stop:** payment correction, supplier advances, supplier refunds, and the order or project settlement card. Operational use still waits for an append-only payment correction (A-FIN-28).
+- **Acceptance:** 100,000 with no confirmed recoverable tax, paid 60,000, leaves payable 100,000, paid 60,000, remaining 40,000, and actual cost 100,000. Confirmed recoverable tax can make actual cost differ from the payable. A failed payment does not leave an unpaid purchase. A lost response recovers one purchase and one payment.
+
+### M5 — Supplier settlements still not started
+- **Prerequisites:** M5a and M5b. Q-18 is answered (A-FIN-26).
+- **Scope still not started:** supplier advances and their application; supplier refunds; an append-only correction of a supplier payment; supplier settlement card in order/project details.
+- **Acceptance:** scenario C remains (100,000 paid 60,000 ⇒ 40,000 unpaid and 100,000 cost). Paying twice cannot over-allocate. Applying an advance creates no movement. Injected failure at the Paid now step leaves neither purchase, payable nor payment.
+- **Evidence:** M5a covers a payment against an existing payable. M5b covers Paid now. The advance, refund, correction, and settlement card are not started.
 
 ### M6 — Cancellation and refunds
 - **Prerequisites:** M4; **Q-10 answered**.

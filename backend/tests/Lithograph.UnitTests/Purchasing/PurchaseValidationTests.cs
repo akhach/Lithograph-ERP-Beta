@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Purchasing;
+using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules.Purchasing;
 
 namespace Lithograph.UnitTests.Purchasing;
@@ -154,6 +155,42 @@ public sealed class PurchaseValidationTests
             Line("2", "60000", "120000", priceBasis: "per 1000 sheets")));
         Assert.NotEqual(PurchaseValidation.Fingerprint(first), PurchaseValidation.Fingerprint(basis));
         Assert.Equal(PurchaseValidation.Fingerprint(first), PurchaseValidation.Fingerprint(first));
+    }
+
+    [Fact]
+    public void Fingerprint_KeepsAnUnpaidPurchaseStable_AndIncludesEveryPaymentField()
+    {
+        var draft = PurchaseValidation.Normalize(Input(PurchaseRules.Unconfirmed, null, Line("2", "60000", "120000")));
+        var line = Assert.Single(draft.Lines);
+        var unpaid = new Dictionary<string, string?>
+        {
+            ["supplierId"] = draft.SupplierId.ToString("D"),
+            ["purchasedOn"] = "2026-10-15",
+            ["taxState"] = draft.TaxState,
+            ["recoverableAmount"] = null,
+            ["supplierTotal"] = "120000",
+            ["actualCost"] = "120000",
+            ["lineCount"] = "1",
+            ["line.0.specifications"] = line.Specifications,
+            ["line.0.quantityUnit"] = line.QuantityUnit,
+            ["line.0.priceBasis"] = line.PriceBasis,
+            ["line.0.quantity"] = PurchasingValidation.FormatAmount(line.Quantity),
+            ["line.0.unitPrice"] = PurchasingValidation.FormatAmount(line.UnitPrice),
+            ["line.0.referenceAmount"] = line.ReferenceAmount,
+            ["line.0.lineTotal"] = "120000",
+            ["line.0.confirmDiscrepancy"] = "false",
+            ["line.0.reason"] = null,
+        };
+        Assert.Equal(RequestFingerprint.Of(unpaid), PurchaseValidation.Fingerprint(draft));
+        Assert.Equal(PurchaseValidation.Fingerprint(draft), PurchaseValidation.Fingerprint(draft, null));
+
+        var payment = new PurchasePaymentDraft(Guid.Parse("33333333-3333-3333-3333-333333333333"), 60000m, "AMD", new DateOnly(2026, 11, 18));
+        var paid = PurchaseValidation.Fingerprint(draft, payment);
+        Assert.NotEqual(PurchaseValidation.Fingerprint(draft), paid);
+        Assert.NotEqual(paid, PurchaseValidation.Fingerprint(draft, payment with { AccountId = Guid.Parse("44444444-4444-4444-4444-444444444444") }));
+        Assert.NotEqual(paid, PurchaseValidation.Fingerprint(draft, payment with { Amount = 60001m }));
+        Assert.NotEqual(paid, PurchaseValidation.Fingerprint(draft, payment with { BusinessOn = new DateOnly(2026, 11, 17) }));
+        Assert.NotEqual(paid, PurchaseValidation.Fingerprint(draft, payment with { Currency = "USD" }));
     }
 
     [Fact]

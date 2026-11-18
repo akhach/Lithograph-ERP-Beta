@@ -70,7 +70,10 @@ public sealed class PurchasesController(
                     line.UnitPrice,
                     line.LineTotal,
                     line.ConfirmDiscrepancy,
-                    line.DiscrepancyReason)).ToArray()),
+                    line.DiscrepancyReason)).ToArray(),
+                request.Payment is null
+                    ? null
+                    : new PurchasePaymentInput(request.Payment.AccountId, request.Payment.Amount, request.Payment.BusinessOn)),
             idempotencyKey,
             cancellationToken);
     }
@@ -160,6 +163,17 @@ public sealed class PurchasesController(
         public Guid? IdempotencyKey { get; set; }
 
         public PurchaseLineBody[]? Lines { get; set; }
+
+        public PaymentBody? Payment { get; set; }
+    }
+
+    public sealed class PaymentBody
+    {
+        public Guid? AccountId { get; set; }
+
+        public string? Amount { get; set; }
+
+        public string? BusinessOn { get; set; }
     }
 
     public sealed class PurchaseLineBody

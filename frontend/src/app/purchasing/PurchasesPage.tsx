@@ -19,6 +19,7 @@ import { PurchasePriceEditor } from './PurchasePriceDraft';
 import { type Account, type AccountsClient, accountsClient, viewAccountsPermission } from '../finance/accountClient';
 import { manageSupplierPricesPermission } from './purchasingClient';
 import { SupplierPaymentSection, SupplierPaymentStayDialog } from './SupplierPaymentDraft';
+import { refreshPurchaseDetailsLabel, supplierPaymentCheckpoint, supplierPaymentMeaning } from './supplierPaymentRecovery';
 import { viewWorkPermission } from '../work/workClient';
 import {
   allocatePurchaseCostsPermission,
@@ -38,10 +39,14 @@ import {
 import {
   checkPurchaseLabel,
   classifyPurchaseFailure,
+  purchaseLockedMessage,
   purchaseNotRecordedMessage,
+  purchaseRecordedRefreshMessage,
+  purchaseRefreshLockedMessage,
   reusedMissingMessage,
   reusedUncheckedMessage,
   savingPurchaseLabel,
+  uncertainPaidPurchaseMessage,
   uncertainPurchaseMessage,
   uncertainUncheckedMessage,
 } from './purchaseRecovery';
@@ -73,6 +78,10 @@ type Draft = {
   taxState: 'unconfirmed' | 'confirmed';
   recoverableAmount: string;
   lines: LineDraft[];
+  paidNow: boolean;
+  paymentAccountId: string;
+  paymentAmount: string;
+  paymentDate: string;
 };
 
 const fieldSx = {
@@ -260,7 +269,10 @@ export function PurchasesPage({
             <PurchaseDraftPanel
               client={client}
               canConfirm={canConfirm}
+              canPay={canPay}
+              accounts={funding}
               onDirtyChange={setDraftDirty}
+              onLockedChange={setLockMessage}
               onClose={() => setCreating(false)}
               onPosted={(detail) => {
                 setCreating(false);
@@ -371,14 +383,20 @@ export function PurchasesPage({
 export function PurchaseDraftPanel({
   client,
   canConfirm,
+  canPay = false,
+  accounts = [],
   onDirtyChange,
+  onLockedChange,
   onClose,
   onPosted,
   contextNote = null,
 }: {
   client: PurchaseClient;
   canConfirm: boolean;
+  canPay?: boolean;
+  accounts?: Account[];
   onDirtyChange: (dirty: boolean) => void;
+  onLockedChange?: (message: string | null) => void;
   onClose: () => void;
   onPosted: (detail: PurchaseDetail) => void;
   contextNote?: string | null;
@@ -393,19 +411,31 @@ export function PurchaseDraftPanel({
   const [uncertain, setUncertain] = useState(false);
   const [reused, setReused] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [recordedId, setRecordedId] = useState<string | null>(null);
   const [pendingLeave, setPendingLeave] = useState(false);
   const keyRef = useRef(crypto.randomUUID());
   const pending = useRef<PurchaseCreate | null>(null);
   const inflight = useRef(false);
   const dirty = JSON.stringify(draft) !== baseline;
-  const locked = submitting || uncertain || reused || checking;
-  const guard = useLeaveGuard(dirty || locked);
+  const locked = submitting || uncertain || reused || checking || recordedId !== null;
+  const holdMessage = recordedId !== null
+    ? purchaseRefreshLockedMessage
+    : locked
+      ? purchaseLockedMessage
+      : null;
+  const guard = useLeaveGuard(dirty || holdMessage !== null);
+  const funding = accounts.filter((account) => account.currency === 'AMD');
 
   useEffect(() => {
-    onDirtyChange(dirty || locked);
-  }, [dirty, locked, onDirtyChange]);
+    onDirtyChange(holdMessage === null && dirty);
+  }, [dirty, holdMessage, onDirtyChange]);
 
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+
+  useEffect(() => {
+    onLockedChange?.(holdMessage);
+    return () => onLockedChange?.(null);
+  }, [holdMessage, onLockedChange]);
 
   useEffect(() => {
     let cancelled = false;
@@ -431,7 +461,7 @@ export function PurchaseDraftPanel({
       : supplierTotal;
 
   async function save() {
-    if (inflight.current || checking || reused) {
+    if (inflight.current || checking || reused || recordedId) {
       return;
     }
     const body = pending.current ?? build();
@@ -443,13 +473,15 @@ export function PurchaseDraftPanel({
     setSubmitting(true);
     setError(null);
     try {
-      onPosted(await client.create(body, keyRef.current));
+      const created = await client.create(body, keyRef.current);
       pending.current = null;
+      setUncertain(false);
+      onPosted(created);
     } catch (caught) {
       const kind = classifyPurchaseFailure(caught);
       if (kind === 'uncertain') {
         setUncertain(true);
-        setError(uncertainPurchaseMessage);
+        setError(body.payment ? uncertainPaidPurchaseMessage : uncertainPurchaseMessage);
         return;
       }
       if (kind === 'reused') {
@@ -469,12 +501,56 @@ export function PurchaseDraftPanel({
     }
   }
 
+  async function showRecorded(purchaseId: string) {
+    try {
+      const fresh = await client.get(purchaseId);
+      if (fresh.id !== purchaseId) {
+        setRecordedId(purchaseId);
+        setUncertain(false);
+        setError(purchaseRecordedRefreshMessage);
+        return;
+      }
+      pending.current = null;
+      setRecordedId(null);
+      setUncertain(false);
+      onPosted(fresh);
+    } catch {
+      setRecordedId(purchaseId);
+      setUncertain(false);
+      setError(purchaseRecordedRefreshMessage);
+    }
+  }
+
+  async function refreshDetails() {
+    if (!recordedId || inflight.current) {
+      return;
+    }
+    inflight.current = true;
+    setChecking(true);
+    setError(null);
+    try {
+      const fresh = await client.get(recordedId);
+      if (fresh.id !== recordedId) {
+        setError(purchaseRecordedRefreshMessage);
+        return;
+      }
+      pending.current = null;
+      setRecordedId(null);
+      onPosted(fresh);
+    } catch {
+      setError(purchaseRecordedRefreshMessage);
+    } finally {
+      inflight.current = false;
+      setChecking(false);
+    }
+  }
+
   async function lookup(fromReused: boolean) {
     setChecking(true);
     setError(null);
     try {
-      onPosted(await client.resolve(keyRef.current));
-      pending.current = null;
+      const found = await client.resolve(keyRef.current);
+      await showRecorded(found.id);
     } catch (caught) {
       if (caught instanceof ApiRequestError && caught.status === 404) {
         setError(fromReused ? reusedMissingMessage : purchaseNotRecordedMessage);
@@ -525,17 +601,24 @@ export function PurchaseDraftPanel({
       });
     }
     const confirmed = canConfirm && draft.taxState === 'confirmed';
+    if (draft.paidNow && (!draft.paymentAccountId || draft.paymentAmount.trim() === '' || draft.paymentDate === '')) {
+      setError('Choose the funding account, a positive whole AMD amount, and the payment date.');
+      return null;
+    }
     return {
       supplierId: draft.supplierId,
       purchasedOn: draft.purchasedOn,
       taxState: confirmed ? 'confirmed' : 'unconfirmed',
       recoverableAmount: confirmed ? draft.recoverableAmount.trim() : null,
       lines,
+      payment: draft.paidNow
+        ? { accountId: draft.paymentAccountId, amount: draft.paymentAmount.trim(), businessOn: draft.paymentDate }
+        : null,
     };
   }
 
   function requestClose() {
-    if (dirty || locked) {
+    if (holdMessage !== null || dirty) {
       setPendingLeave(true);
       return;
     }
@@ -549,16 +632,21 @@ export function PurchaseDraftPanel({
         <Button size="small" variant="outlined" aria-label="Close" onClick={requestClose} disabled={submitting || checking}>Close</Button>
       </Box>
       <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
-        Saving records the purchase and the supplier payable. It does not record a payment.
+        {draft.paidNow
+          ? 'Saving records the purchase, the supplier payable, and this payment together.'
+          : 'Saving records the purchase and the supplier payable. It does not record a payment.'}
       </Typography>
       {contextNote ? <Typography sx={{ fontSize: tokens.size.body }}>{contextNote}</Typography> : null}
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-        <Button variant="contained" disabled={checking || reused || (submitting && !uncertain)} onClick={() => void save()}>
+        <Button variant="contained" disabled={checking || reused || recordedId !== null || (submitting && !uncertain)} onClick={() => void save()}>
           {submitting ? savingPurchaseLabel : uncertain ? 'Retry the original save' : 'Save'}
         </Button>
-        <Button variant="outlined" disabled={locked} onClick={requestClose}>Cancel</Button>
-        {uncertain || reused ? (
+        <Button variant="outlined" disabled={submitting || checking} onClick={requestClose}>Cancel</Button>
+        {recordedId === null && (uncertain || reused) ? (
           <Button variant="outlined" disabled={checking} onClick={() => void lookup(reused)}>{checkPurchaseLabel}</Button>
+        ) : null}
+        {recordedId !== null ? (
+          <Button variant="outlined" disabled={checking} onClick={() => void refreshDetails()}>{refreshPurchaseDetailsLabel}</Button>
         ) : null}
       </Box>
       {error ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{error}</Typography> : null}
@@ -685,7 +773,67 @@ export function PurchaseDraftPanel({
           ? `Actual cost: ${actualCost ? money(actualCost) : 'Enter a whole-AMD recoverable amount that does not exceed the supplier total.'}`
           : `Actual cost: ${supplierTotal ? money(supplierTotal) : 'Enter whole-AMD line totals.'} Recoverable tax not confirmed.`}
       </Typography>
-      <LeaveDialog open={pendingLeave || guard.pendingTo !== null} onStay={() => { setPendingLeave(false); guard.stay(); }} onLeave={() => { setPendingLeave(false); if (guard.pendingTo) { guard.leave(); return; } onClose(); }} />
+      {canPay ? (
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+          <Box component="label" sx={{ display: 'flex', gap: 1, alignItems: 'center', fontSize: tokens.size.body }}>
+            <Box
+              component="input"
+              type="checkbox"
+              aria-label="Paid now"
+              checked={draft.paidNow}
+              disabled={locked}
+              onChange={(event) => setDraft((current) => ({ ...current, paidNow: event.target.checked }))}
+            />
+            Paid now
+          </Box>
+          {draft.paidNow ? (
+            <>
+              <Typography sx={{ fontSize: tokens.size.body }}>{supplierPaymentMeaning}</Typography>
+              <Typography sx={{ fontSize: tokens.size.body }}>{supplierPaymentCheckpoint}</Typography>
+              <Typography sx={{ fontSize: tokens.size.body }}>This payment applies to the supplier total, not the actual cost.</Typography>
+              <Box component="label" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: tokens.size.body }}>
+                Funding account
+                <Box
+                  component="select"
+                  aria-label="Funding account"
+                  value={draft.paymentAccountId}
+                  disabled={locked || funding.length === 0}
+                  onChange={(event) => setDraft((current) => ({ ...current, paymentAccountId: event.target.value }))}
+                  sx={fieldSx}
+                >
+                  <option value="">Choose an account</option>
+                  {funding.map((account) => (
+                    <option key={account.id} value={account.id}>{`${account.name} (${account.kind})`}</option>
+                  ))}
+                </Box>
+              </Box>
+              <Field label="Payment amount" value={draft.paymentAmount} disabled={locked} onChange={(value) => setDraft((current) => ({ ...current, paymentAmount: value }))} />
+              <Box component="label" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: tokens.size.body }}>
+                Payment date
+                <Box
+                  component="input"
+                  type="date"
+                  aria-label="Payment date"
+                  value={draft.paymentDate}
+                  disabled={locked}
+                  onChange={(event) => setDraft((current) => ({ ...current, paymentDate: event.target.value }))}
+                  sx={fieldSx}
+                />
+              </Box>
+            </>
+          ) : null}
+        </Box>
+      ) : null}
+      <SupplierPaymentStayDialog
+        message={holdMessage ?? ''}
+        open={holdMessage !== null && (pendingLeave || guard.pendingTo !== null)}
+        onStay={() => { setPendingLeave(false); guard.stay(); }}
+      />
+      <LeaveDialog
+        open={holdMessage === null && (pendingLeave || guard.pendingTo !== null)}
+        onStay={() => { setPendingLeave(false); guard.stay(); }}
+        onLeave={() => { setPendingLeave(false); if (guard.pendingTo) { guard.leave(); return; } onClose(); }}
+      />
     </Box>
   );
 
@@ -872,7 +1020,17 @@ function emptyLine(): LineDraft {
 }
 
 function emptyDraft(): Draft {
-  return { supplierId: '', purchasedOn: today(), taxState: 'unconfirmed', recoverableAmount: '', lines: [emptyLine()] };
+  return {
+    supplierId: '',
+    purchasedOn: today(),
+    taxState: 'unconfirmed',
+    recoverableAmount: '',
+    lines: [emptyLine()],
+    paidNow: false,
+    paymentAccountId: '',
+    paymentAmount: '',
+    paymentDate: '',
+  };
 }
 
 function today(): string {

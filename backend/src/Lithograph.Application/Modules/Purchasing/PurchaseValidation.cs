@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
+using Lithograph.Application.Modules.Finance;
 using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Platform;
@@ -62,7 +63,19 @@ public static class PurchaseValidation
         return new PurchaseDraft(input.SupplierId, purchasedOn, taxState, recoverable, supplierTotal, actualCost, lines);
     }
 
-    public static string Fingerprint(PurchaseDraft draft)
+    public static bool PaymentRequested(PurchasePaymentInput? payment) =>
+        payment is not null
+        && ((payment.AccountId is Guid accountId && accountId != Guid.Empty)
+            || !string.IsNullOrWhiteSpace(payment.Amount)
+            || !string.IsNullOrWhiteSpace(payment.BusinessOn));
+
+    public static PurchasePaymentDraft NormalizePayment(PurchasePaymentInput payment, DateOnly today)
+    {
+        var funding = SupplierPaymentValidation.RequireFunding(payment.AccountId, payment.Amount, payment.BusinessOn, today);
+        return new PurchasePaymentDraft(funding.AccountId, funding.Amount, PurchaseRules.Currency, funding.BusinessOn);
+    }
+
+    public static string Fingerprint(PurchaseDraft draft, PurchasePaymentDraft? payment = null)
     {
         var fields = new Dictionary<string, string?>
         {
@@ -88,11 +101,19 @@ public static class PurchaseValidation
             fields[$"line.{index}.reason"] = line.DiscrepancyReason;
         }
 
+        if (payment is not null)
+        {
+            fields["payment.accountId"] = payment.AccountId.ToString("D");
+            fields["payment.amount"] = FormatWhole(payment.Amount);
+            fields["payment.businessOn"] = payment.BusinessOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            fields["payment.currency"] = payment.Currency;
+        }
+
         return RequestFingerprint.Of(fields);
     }
 
-    public static IdempotencyScope Scope(Guid actorUserId, Guid idempotencyKey, PurchaseDraft draft) =>
-        new(actorUserId, PurchaseRules.RecordCommand, idempotencyKey, Fingerprint(draft), IdempotencyRecord.Financial);
+    public static IdempotencyScope Scope(Guid actorUserId, Guid idempotencyKey, PurchaseDraft draft, PurchasePaymentDraft? payment = null) =>
+        new(actorUserId, PurchaseRules.RecordCommand, idempotencyKey, Fingerprint(draft, payment), IdempotencyRecord.Financial);
 
     public static PurchaseCorrectionDraft NormalizeCorrection(Guid purchaseId, PurchaseCorrectionInput input)
     {

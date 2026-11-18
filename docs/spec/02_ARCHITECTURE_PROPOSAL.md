@@ -230,7 +230,7 @@ The order below is the business write sequence. It usually follows ascending mod
 
 | Workflow | Calls in order | Notes |
 |---|---|---|
-| **Record purchase** | Purchasing.CreatePurchase → Finance.EstablishSupplierPayable. M5 may later add Finance.RecordSupplierPayment / ApplySupplierAdvance / SettleFromExpenseAdvance in that same command | B1 creates the purchase and the payable together and records no payment (A-PUR-09, A-PUR-24). Paid now stays M5 (A-PUR-07). Design: `modules/purchasing.md` |
+| **Record purchase** | Purchasing.CreatePurchase → Finance.EstablishSupplierPayable, then the shared supplier-payment write when Paid now is included | B1 without a payment creates the purchase and the payable and records no payment (A-PUR-09, A-PUR-24). Paid now is that same command (A-PUR-07). Advances stay later M5. Design: `modules/purchasing.md` |
 | **Correct purchase amount** | Purchasing.CorrectPurchase → Finance.AdjustSupplierPayable | The original purchase stays (A-PUR-25). The payable adjustment is the change in supplier total. B1c rejects a correction that would reduce actual cost below existing allocations (A-PUR-27). A supplier total below payments already applied is rejected (A-FIN-27). |
 | **Agree order price** (manual) | Work.RecordAgreedPrice → Finance.EstablishOrAdjustReceivable → *(from M4, if reduced below allocated)* Finance excess treatment (§8.4) | Standalone orders only. Director only (A-PRC-09). Lock plan and checks: §8.8 |
 | **Accept calculation as agreed price** | Calculation query (read result, no write) → Work.RecordAgreedPrice (source = result id) → Finance.EstablishOrAdjustReceivable | The calculation result is not modified |
@@ -441,7 +441,7 @@ Consequences to weigh: per-order revenue reporting (A, C1, C2 have it; B does no
 
 Approved rules: A-PUR-20…30. The mechanism is `modules/purchasing.md`. B1a records the purchase and one supplier payable. B1b allocates that purchase's actual cost. B1c appends a correction. B1d records a purchase-sourced supplier price. A calculator may select that price manually (A-PUR-30). The selection does not change the purchase or the payable.
 
-- *Record purchase* creates the purchase and its payable in one transaction (§4.4). If the payable cannot be created, the purchase is not saved (A-PUR-09).
+- *Record purchase* creates the purchase and its payable in one transaction (§4.4). If the payable cannot be created, the purchase is not saved (A-PUR-09). Paid now, when included, writes its payment in that same transaction or leaves none of them (A-PUR-07).
 - B1 records no payment and no warehouse movement (A-PUR-24). Paid now is M5. When M5 adds it, the movement and its allocation to the payable join that same transaction; a failure leaves nothing (A-PUR-07).
 - Later payments, advance applications and expense-advance settlements are allocations to the payable; they never add cost (A-FIN-13).
 - A purchase correction appends history and a linked payable adjustment when the supplier total changes (A-PUR-25, A-PUR-26, A-PUR-27, A-PUR-29). It does not overwrite the original. B1c is implemented.

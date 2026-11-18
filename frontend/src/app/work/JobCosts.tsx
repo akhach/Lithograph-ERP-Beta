@@ -118,6 +118,7 @@ function CostSections({
   const [reload, setReload] = useState(0);
   const [adding, setAdding] = useState(false);
   const [purchaseDirty, setPurchaseDirty] = useState(false);
+  const [draftLock, setDraftLock] = useState<string | null>(null);
   const [opened, setOpened] = useState<PurchaseDetail | null>(null);
   const [purchaseLock, setPurchaseLock] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -234,14 +235,17 @@ function CostSections({
         )}
         {notice ? <Typography role="status" sx={{ mt: 1, fontSize: tokens.size.body }}>{notice}</Typography> : null}
         {canRecord ? <Button sx={{ mt: 1 }} variant="contained" onClick={() => setAdding(true)}>Add purchase</Button> : null}
-        <Dialog open={adding} onClose={() => { if (!purchaseDirty) { setAdding(false); } }} fullWidth maxWidth="sm">
+        <Dialog open={adding} onClose={() => { if (!purchaseDirty && !draftLock) { setAdding(false); } }} fullWidth maxWidth="sm">
           <DialogContent>
             {adding ? (
               <PurchaseDraftPanel
                 client={purchases}
                 canConfirm={user.roles.includes('Director')}
+                canPay={canPay}
+                accounts={funding}
                 contextNote={contextNote}
                 onDirtyChange={setPurchaseDirty}
+                onLockedChange={setDraftLock}
                 onClose={() => setAdding(false)}
                 onPosted={() => {
                   setAdding(false);

@@ -3,6 +3,7 @@ using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Finance;
 using Lithograph.Application.Modules.Purchasing;
 using Lithograph.Application.Platform;
+using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Purchasing;
 
 namespace Lithograph.Application.Coordination;
@@ -13,6 +14,10 @@ public interface IRecordPurchaseFault
     void AfterPurchaseFlush();
 
     void AfterPayableFlush();
+
+    void AfterPaymentFlush();
+
+    void AfterCommittedRead();
 
     Task AfterPurchaseHeldAsync(CancellationToken cancellationToken);
 }
@@ -27,12 +32,21 @@ public sealed class NoRecordPurchaseFault : IRecordPurchaseFault
     {
     }
 
+    public void AfterPaymentFlush()
+    {
+    }
+
+    public void AfterCommittedRead()
+    {
+    }
+
     public Task AfterPurchaseHeldAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 /// <summary>
 /// Records one purchase and exactly one supplier payable in one financial command.
-/// It does not record a payment or a warehouse movement (A-PUR-24).
+/// Paid now also writes one supplier payment in that same command (A-PUR-07).
+/// Leaving the payment out records no payment (A-PUR-24).
 /// </summary>
 public sealed class RecordPurchaseWorkflow(
     ICommandRunner runner,
@@ -56,21 +70,44 @@ public sealed class RecordPurchaseWorkflow(
         RequireRecord(caller);
         var draft = PurchaseValidation.Normalize(input);
         await RequireConfirmationAuthorityAsync(caller, draft.TaxState, cancellationToken);
-        var scope = PurchaseValidation.Scope(caller.UserId, idempotencyKey, draft);
+        var payment = await NormalizePaymentAsync(caller, input.Payment, cancellationToken);
+        var scope = PurchaseValidation.Scope(caller.UserId, idempotencyKey, draft, payment);
         return await runner.RunIdempotentAsync(
             scope,
             async (context, token) =>
             {
                 RequireRecord(caller);
                 await RequireConfirmationAuthorityAsync(caller, draft.TaxState, token);
-                var purchaseId = await purchases.CreateAsync(context, caller, draft, idempotencyKey, token);
+                if (payment is null)
+                {
+                    var purchaseId = await purchases.CreateAsync(context, caller, draft, idempotencyKey, token);
+                    faults.AfterPurchaseFlush();
+                    await faults.AfterPurchaseHeldAsync(token);
+                    await finance.EstablishSupplierPayableAsync(context, caller, purchaseId, draft.SupplierTotal, idempotencyKey, token);
+                    faults.AfterPayableFlush();
+                    return new IdempotencyOutcome(PurchaseRules.Resource, purchaseId);
+                }
+
+                await payments.EnsureCurrentPostAuthorityAsync(caller, token);
+                var paidPurchaseId = Guid.CreateVersion7();
+                await context.AcquireAsync(PurchasingAdvisoryLocks.Purchase(paidPurchaseId), token);
+                await context.AcquireAsync(FinanceAdvisoryLocks.Account(payment.AccountId), token);
+                await context.AcquireAsync(FinanceAdvisoryLocks.Payable(paidPurchaseId), token);
+                await purchases.CreateHeldAsync(context, caller, draft, idempotencyKey, paidPurchaseId, token);
                 faults.AfterPurchaseFlush();
                 await faults.AfterPurchaseHeldAsync(token);
-                await finance.EstablishSupplierPayableAsync(context, caller, purchaseId, draft.SupplierTotal, idempotencyKey, token);
+                await finance.EstablishSupplierPayableAsync(context, caller, paidPurchaseId, draft.SupplierTotal, idempotencyKey, token);
                 faults.AfterPayableFlush();
-                return new IdempotencyOutcome(PurchaseRules.Resource, purchaseId);
+                await payments.WriteAsync(
+                    context,
+                    caller,
+                    new SupplierPaymentDraft(paidPurchaseId, payment.AccountId, payment.Amount, payment.Currency, payment.BusinessOn),
+                    idempotencyKey,
+                    token);
+                faults.AfterPaymentFlush();
+                return new IdempotencyOutcome(PurchaseRules.PaidResource, paidPurchaseId);
             },
-            async (purchaseId, token) => await ReadForActorAsync(caller, purchaseId, token),
+            (purchaseId, token) => ReadForActorAsync(caller, purchaseId, payment is not null, token),
             cancellationToken);
     }
 
@@ -87,17 +124,52 @@ public sealed class RecordPurchaseWorkflow(
     {
         RequireRead(caller);
         var committed = await runner.ReadCommittedResourceAsync(caller.UserId, PurchaseRules.RecordCommand, idempotencyKey, cancellationToken);
-        if (committed is not CommittedResource resource || resource.ResourceType != PurchaseRules.Resource)
+        var paid = committed is CommittedResource paidResource && paidResource.ResourceType == PurchaseRules.PaidResource;
+        if (committed is not CommittedResource resource
+            || resource.ResourceId == Guid.Empty
+            || (resource.ResourceType != PurchaseRules.Resource && !paid))
         {
             throw NotMatched();
         }
 
-        return await ReadForActorAsync(caller, resource.ResourceId, cancellationToken);
+        return await ReadForActorAsync(caller, resource.ResourceId, paid, cancellationToken);
     }
 
-    private async Task<PurchaseDetailResponse> ReadForActorAsync(Caller caller, Guid purchaseId, CancellationToken cancellationToken)
+    private async Task<PurchasePaymentDraft?> NormalizePaymentAsync(
+        Caller caller,
+        PurchasePaymentInput? payment,
+        CancellationToken cancellationToken)
     {
-        RequireRead(caller);
+        if (!PurchaseValidation.PaymentRequested(payment))
+        {
+            return null;
+        }
+
+        if (!SupplierPaymentValidation.CanPost(caller))
+        {
+            throw new RequestException(ErrorCodes.Forbidden, SupplierPaymentRules.PermissionMessage, 403);
+        }
+
+        return PurchaseValidation.NormalizePayment(payment!, await payments.CompanyTodayAsync(cancellationToken));
+    }
+
+    private async Task<PurchaseDetailResponse> ReadForActorAsync(
+        Caller caller,
+        Guid purchaseId,
+        bool originalIncludedPayment,
+        CancellationToken cancellationToken)
+    {
+        if (originalIncludedPayment)
+        {
+            RequireRecord(caller);
+            await payments.EnsureCurrentPostAuthorityAsync(caller, cancellationToken);
+        }
+        else
+        {
+            RequireRead(caller);
+        }
+
+        faults.AfterCommittedRead();
         var detail = await ComposeForCallerAsync(caller, purchaseId, cancellationToken);
         if (detail.TaxState == PurchaseRules.Confirmed)
         {
