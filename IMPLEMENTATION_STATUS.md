@@ -1,6 +1,6 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 19 November 2026 (Paid now on Record purchase). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`.
+Last updated: 19 November 2026 (supplier-payment correction packet). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The correction proposal is `docs/reviews/supplier-payment-corrections.md` and is not approved.
 
 ## Current slice
 
@@ -10,7 +10,7 @@ One purchase command, one permanent idempotency claim, and one commit. The purch
 
 A forged payment from a caller who cannot pay is rejected before the claim. Replay and recovery of a paid command recheck purchase-recording authority and the three M5a payment gates. Confirmed recoverable tax still requires the Director role. If payment validation or posting fails, the command leaves no purchase, payable, payment, application, movement, or completed claim. The form keeps the lines and the entered payment fields editable. The user can turn Paid now off and submit again. After an uncertain response, the original key and request stay on the page. New purchase and in-app navigation that would discard them are blocked, and the page offers a read-only check. If the purchase is stored and its details cannot be refreshed, the page offers refresh only. A payment recorded against an existing purchase keeps the M5a recovery behavior from `6f23499`.
 
-A mistaken payment stays posted. This checkpoint is for test data. An append-only correction is required before operational use. A supplier refund is not that correction (A-FIN-28). Payment correction, supplier advances, supplier refunds, and the order or project settlement card were not started. The next authorized slice is the rest of M5, and it was not started. No migration was added. `20261118192152_AddSupplierPayments` was not edited.
+A mistaken payment stays posted. This checkpoint is for test data. An append-only correction is required before operational use. A supplier refund is not that correction (A-FIN-28). The proposal is `docs/reviews/supplier-payment-corrections.md`. It is not approved and was not implemented. Payment correction, supplier advances, supplier refunds, and the order or project settlement card were not started. The next authorized slice is the rest of M5, and it was not started. No migration was added. `20261118192152_AddSupplierPayments` was not edited.
 
 `FinishProjectAsync` still returns its read outside the command snapshot. The detail page reloads. `DashboardMove` still receives the unused `unavailable` constant and does not use it to hide cards.
 
