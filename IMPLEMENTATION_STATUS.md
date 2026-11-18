@@ -44,6 +44,22 @@ The temporary Chrome window, Vite on port 5174, and the Testing API on port 5181
 
 Operational restriction: A-FIN-28. A mistaken supplier payment stays posted. M5a is test data until an append-only correction exists.
 
+### Recovery navigation
+
+An ordinary unsaved payment draft still asks Stay or Leave, and Stay keeps the entered fields. From the first submit until the outcome is definite, the original purchase, idempotency key, and request stay together. New purchase, Close, opening another purchase, a Purchasing tab, and an application link are blocked and explain why. They do not discard the request, and a late response does not replace another purchase. There is no browser storage and no recovery after the browser is closed.
+
+If the payment is stored and the purchase-details read fails, the page says “Payment recorded; purchase details could not be refreshed.” and offers a read-only refresh. That failure does not become a rejected payment and does not send another payment. An inconclusive check says “We couldn’t confirm whether this payment was recorded.” and keeps the same key and the check action. A permission failure or a result for another purchase keeps the request and does not show those details. A validation rejection from the original payment still leaves the fields editable.
+
+- Frontend, after this correction: `npm run lint` exit 0. `npm run typecheck` exit 0. `npm test` at the default timeout exit 0: 37 files, 255 tests, 34.38 seconds. `npm run build` exit 0. The chunk is `dist/assets/index-7ZSeNBjd.js`, 1,074.89 kB, gzip 300.92 kB. The existing chunk-size warning remains. The timeout was not raised. No backend or migration change.
+
+### Recovery browser check
+
+`http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only). External Google Chrome used a new temporary profile. No screenshot was taken.
+
+A 100,000 AMD purchase for Recovery mill had actual cost 100,000 AMD. Recovery cash opened at 100,000 AMD. Chrome aborted one committed 30,000 AMD payment response. “Check whether the payment was recorded.” was shown. New purchase then showed “Stay on this purchase” and “This supplier payment is still unresolved. Stay on this purchase until it is confirmed.” There was no Leave action. The new-purchase form did not open. The check action and Recovery mill remained. Stay, then the check, showed remaining 70,000 AMD for Recovery mill. The stored purchase had one payment, 30,000 AMD applied, 70,000 AMD remaining, and actual cost 100,000 AMD.
+
+The temporary Chrome window, Vite on port 5174, and the Testing API on port 5181 were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed after the connection overrides were cleared. `lithograph_beta_test` is setup-required with zero users. The development database was not reset. `D:\Lithograph ERP` was not changed. The empty untracked file `backend/CustomerSettlementAuditReproducers.cs` was left untouched.
+
 ## Previous slice — M4d customer credit
 
 **M4d customer credit. Not production-ready.** Superseded as the current slice by M5a above. A Director can confirm a price reduction below effective receipt allocations. The server releases the newest posted allocations first, in part on the last one, and leaves that money unapplied for the same customer (A-PRC-20, A-FIN-19). The price version, the receivable adjustment, and the releases commit together. No account movement is written. Refund due, supplier payments, fees, employee settlements, and reconciliation are not implemented. Charges, receivable write-down, and refund authorization stay open in Q-10. A lost approval response on the manual order form or the project form can be recovered without a second approval. The next checkpoint is M5, and it was not started. The decision packet is `docs/reviews/supplier-settlement-foundation.md`. It does not approve Q-18 and it does not authorize an implementation.

@@ -18,7 +18,7 @@ import { CorrectionSection } from './CorrectionDraft';
 import { PurchasePriceEditor } from './PurchasePriceDraft';
 import { type Account, type AccountsClient, accountsClient, viewAccountsPermission } from '../finance/accountClient';
 import { manageSupplierPricesPermission } from './purchasingClient';
-import { SupplierPaymentSection } from './SupplierPaymentDraft';
+import { SupplierPaymentSection, SupplierPaymentStayDialog } from './SupplierPaymentDraft';
 import { viewWorkPermission } from '../work/workClient';
 import {
   allocatePurchaseCostsPermission,
@@ -53,6 +53,7 @@ type PurchasesPageProps = {
   fundingAccounts?: AccountsClient;
   focusId?: string | null;
   onDirtyChange?: (dirty: boolean) => void;
+  onLockedChange?: (message: string | null) => void;
 };
 
 type LineDraft = {
@@ -95,6 +96,7 @@ export function PurchasesPage({
   fundingAccounts = accountsClient,
   focusId = null,
   onDirtyChange,
+  onLockedChange,
 }: PurchasesPageProps) {
   const canRead = user.permissions.includes(viewActualCostPermission) || user.permissions.includes(recordPurchasesPermission);
   const canSavePrice = canRead && user.permissions.includes(manageSupplierPricesPermission);
@@ -114,11 +116,17 @@ export function PurchasesPage({
   const [opened, setOpened] = useState<PurchaseDetail | null>(null);
   const [funding, setFunding] = useState<Account[]>([]);
   const [draftDirty, setDraftDirty] = useState(false);
+  const [lockMessage, setLockMessage] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState(false);
   const [pendingOpen, setPendingOpen] = useState<string | null>(null);
 
   useEffect(() => {
     onDirtyChange?.(draftDirty);
   }, [draftDirty, onDirtyChange]);
+
+  useEffect(() => {
+    onLockedChange?.(lockMessage);
+  }, [lockMessage, onLockedChange]);
 
   useEffect(() => {
     if (!canPay) {
@@ -208,7 +216,7 @@ export function PurchasesPage({
           sx={{ ...fieldSx, maxWidth: 280 }}
         />
         {canRecord ? (
-          <Button variant="contained" onClick={() => { setOpened(null); setCreating(true); }}>
+          <Button variant="contained" onClick={requestNew}>
             New purchase
           </Button>
         ) : null}
@@ -273,15 +281,14 @@ export function PurchasesPage({
               canSavePrice={canSavePrice}
               priceClient={priceClient}
               onDirtyChange={setDraftDirty}
+              onLockedChange={setLockMessage}
               onClose={() => {
-                if (draftDirty) {
-                  setPendingOpen('');
-                  return;
-                }
+                setDraftDirty(false);
+                setLockMessage(null);
                 setOpened(null);
               }}
               onAllocated={(detail) => {
-                setOpened(detail);
+                setOpened((current) => (current?.id === detail.id ? detail : current));
                 setReload((value) => value + 1);
               }}
             />
@@ -294,7 +301,8 @@ export function PurchasesPage({
           </Box>
         </Box>
       ) : null}
-      <Dialog open={pendingOpen !== null} onClose={() => setPendingOpen(null)}>
+      <SupplierPaymentStayDialog message={lockMessage ?? ''} open={blocked && lockMessage !== null} onStay={() => setBlocked(false)} />
+      <Dialog open={pendingOpen !== null} onClose={() => setPendingOpen(null)} transitionDuration={0}>
         <DialogTitle>You have unsaved changes</DialogTitle>
         <DialogContent>
           <Typography sx={{ fontSize: tokens.size.body }}>Leave this draft? Unsaved edits will be discarded.</Typography>
@@ -307,7 +315,10 @@ export function PurchasesPage({
               setPendingOpen(null);
               setCreating(false);
               setDraftDirty(false);
-              if (id) {
+              if (id === '__new__') {
+                setOpened(null);
+                setCreating(true);
+              } else if (id) {
                 void load(id);
               } else {
                 setOpened(null);
@@ -321,7 +332,24 @@ export function PurchasesPage({
     </Box>
   );
 
+  function requestNew() {
+    if (lockMessage) {
+      setBlocked(true);
+      return;
+    }
+    if (draftDirty) {
+      setPendingOpen('__new__');
+      return;
+    }
+    setOpened(null);
+    setCreating(true);
+  }
+
   async function open(id: string) {
+    if (lockMessage) {
+      setBlocked(true);
+      return;
+    }
     if (draftDirty) {
       setPendingOpen(id);
       return;
@@ -685,6 +713,7 @@ export function PurchaseDetails({
   accounts = [],
   canSavePrice,
   onDirtyChange,
+  onLockedChange,
   onClose,
   onAllocated,
 }: {
@@ -697,23 +726,45 @@ export function PurchaseDetails({
   accounts?: Account[];
   canSavePrice: boolean;
   onDirtyChange: (dirty: boolean) => void;
+  onLockedChange?: (message: string | null) => void;
   onClose: () => void;
   onAllocated: (detail: PurchaseDetail) => void;
 }) {
   const [allocationDirty, setAllocationDirty] = useState(false);
   const [correctionDirty, setCorrectionDirty] = useState(false);
   const [paymentDirty, setPaymentDirty] = useState(false);
+  const [paymentHold, setPaymentHold] = useState<string | null>(null);
   const [priceDirty, setPriceDirty] = useState(false);
   const [priceLineId, setPriceLineId] = useState<string | null>(null);
+  const [closeAsked, setCloseAsked] = useState(false);
+  const draftDirty = allocationDirty || correctionDirty || paymentDirty || priceDirty;
+  const guard = useLeaveGuard(draftDirty || paymentHold !== null);
   useEffect(() => {
-    onDirtyChange(allocationDirty || correctionDirty || paymentDirty || priceDirty);
-  }, [allocationDirty, correctionDirty, onDirtyChange, paymentDirty, priceDirty]);
+    onDirtyChange(draftDirty);
+  }, [draftDirty, onDirtyChange]);
+  useEffect(() => {
+    onLockedChange?.(paymentHold);
+    return () => onLockedChange?.(null);
+  }, [onLockedChange, paymentHold]);
+
+  function requestClose() {
+    if (paymentHold || draftDirty) {
+      setCloseAsked(true);
+      return;
+    }
+    onClose();
+  }
+
+  function stayHere() {
+    setCloseAsked(false);
+    guard.stay();
+  }
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, alignItems: 'center' }}>
         <Typography component="h2" sx={{ fontSize: 16, fontWeight: 700 }}>Purchase</Typography>
-        <Button size="small" variant="outlined" aria-label="Close" onClick={onClose}>Close</Button>
+        <Button size="small" variant="outlined" aria-label="Close" onClick={requestClose}>Close</Button>
       </Box>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier: ${detail.supplierActive ? detail.supplierName : `${detail.supplierName} (inactive)`}`}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Purchase date: ${detail.purchasedOn}`}</Typography>
@@ -733,7 +784,12 @@ export function PurchaseDetails({
         canPay={canPay}
         accounts={accounts}
         onDirtyChange={setPaymentDirty}
-        onPaid={onAllocated}
+        onHoldChange={setPaymentHold}
+        onPaid={(next) => {
+          if (next.id === detail.id) {
+            onAllocated(next);
+          }
+        }}
       />
       <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>Original purchase lines</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>These lines are the original purchase facts. A correction does not change them.</Typography>
@@ -769,7 +825,20 @@ export function PurchaseDetails({
         </Box>
       ))}
       <CorrectionSection client={client} detail={detail} canCorrect={canCorrect} onDirtyChange={setCorrectionDirty} onSaved={onAllocated} />
-      <AllocationSection client={client} detail={detail} canEdit={canAllocate} onDirtyChange={setAllocationDirty} onSaved={onAllocated} />
+      <AllocationSection client={client} detail={detail} canEdit={canAllocate} suspendLeaveGuard={paymentHold !== null} onDirtyChange={setAllocationDirty} onSaved={onAllocated} />
+      <SupplierPaymentStayDialog message={paymentHold ?? ''} open={paymentHold !== null && (closeAsked || guard.pendingTo !== null)} onStay={stayHere} />
+      <LeaveDialog
+        open={paymentHold === null && (closeAsked || guard.pendingTo !== null)}
+        onStay={stayHere}
+        onLeave={() => {
+          setCloseAsked(false);
+          if (guard.pendingTo) {
+            guard.leave();
+            return;
+          }
+          onClose();
+        }}
+      />
     </Box>
   );
 }
@@ -785,7 +854,7 @@ function Field({ label, value, disabled, onChange }: { label: string; value: str
 
 function LeaveDialog({ open, onStay, onLeave }: { open: boolean; onStay: () => void; onLeave: () => void }) {
   return (
-    <Dialog open={open} onClose={onStay}>
+    <Dialog open={open} onClose={onStay} transitionDuration={0}>
       <DialogTitle>You have unsaved changes</DialogTitle>
       <DialogContent>
         <Typography sx={{ fontSize: tokens.size.body }}>Leave this draft? Unsaved edits will be discarded.</Typography>

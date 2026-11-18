@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
 import Typography from '@mui/material/Typography';
 import { ApiRequestError, failureMessage } from '../api/client';
 import type { Account } from '../finance/accountClient';
@@ -10,21 +14,27 @@ import type { PurchaseClient, PurchaseDetail, SupplierPaymentResult } from './pu
 import {
   checkSupplierPaymentLabel,
   classifySupplierPaymentFailure,
+  paymentRecordedRefreshMessage,
   recordSupplierPaymentLabel,
+  refreshPurchaseDetailsLabel,
   reusedSupplierPaymentMessage,
   supplierPaymentCheckpoint,
   supplierPaymentDeniedMessage,
+  supplierPaymentLockedMessage,
   supplierPaymentMeaning,
   supplierPaymentNotRecordedMessage,
+  supplierPaymentRefreshLockedMessage,
+  supplierPaymentUnconfirmedMessage,
   uncertainSupplierPaymentMessage,
 } from './supplierPaymentRecovery';
 
 type HeldPayment = {
   key: string;
+  purchaseId: string;
   accountId: string;
   amount: string;
   businessOn: string;
-  notice: string;
+  recorded: boolean;
 };
 
 export function SupplierPaymentSection({
@@ -33,6 +43,7 @@ export function SupplierPaymentSection({
   canPay,
   accounts,
   onDirtyChange,
+  onHoldChange,
   onPaid,
 }: {
   client: PurchaseClient;
@@ -40,6 +51,7 @@ export function SupplierPaymentSection({
   canPay: boolean;
   accounts: Account[];
   onDirtyChange: (dirty: boolean) => void;
+  onHoldChange?: (message: string | null) => void;
   onPaid: (detail: PurchaseDetail) => void;
 }) {
   const [accountId, setAccountId] = useState('');
@@ -54,26 +66,59 @@ export function SupplierPaymentSection({
   const chosenAmount = held?.amount ?? amount;
   const chosenDate = held?.businessOn ?? businessOn;
   const ready = chosenAccount !== '' && chosenAmount.trim() !== '' && chosenDate !== '';
+  const holdMessage = held?.recorded
+    ? supplierPaymentRefreshLockedMessage
+    : submitting || held
+      ? supplierPaymentLockedMessage
+      : null;
 
   useEffect(() => {
-    onDirtyChange(held !== null || accountId !== '' || amount.trim() !== '' || businessOn !== '');
-  }, [accountId, amount, businessOn, held, onDirtyChange]);
+    onDirtyChange(holdMessage === null && (accountId !== '' || amount.trim() !== '' || businessOn !== ''));
+  }, [accountId, amount, businessOn, holdMessage, onDirtyChange]);
+
+  useEffect(() => {
+    onHoldChange?.(holdMessage);
+  }, [holdMessage, onHoldChange]);
 
   if (!canPay) {
     return null;
   }
 
-  async function finish(result: SupplierPaymentResult) {
-    if (result.purchaseId !== detail.id) {
-      setHeld((current) => current && { ...current, notice: supplierPaymentNotRecordedMessage });
-      return;
-    }
-    const next = await client.get(detail.id);
+  function clearDraft() {
     setHeld(null);
     setAccountId('');
     setAmount('');
     setBusinessOn('');
     setError(null);
+  }
+
+  async function readDetails(body: HeldPayment): Promise<PurchaseDetail | null> {
+    try {
+      const next = await client.get(body.purchaseId);
+      if (next.id !== body.purchaseId) {
+        setHeld({ ...body, recorded: true });
+        setError(paymentRecordedRefreshMessage);
+        return null;
+      }
+      return next;
+    } catch {
+      setHeld({ ...body, recorded: true });
+      setError(paymentRecordedRefreshMessage);
+      return null;
+    }
+  }
+
+  async function accept(body: HeldPayment, result: SupplierPaymentResult) {
+    if (result.purchaseId !== body.purchaseId) {
+      setHeld({ ...body, recorded: false });
+      setError(supplierPaymentUnconfirmedMessage);
+      return;
+    }
+    const next = await readDetails(body);
+    if (!next) {
+      return;
+    }
+    clearDraft();
     onPaid(next);
   }
 
@@ -81,14 +126,15 @@ export function SupplierPaymentSection({
     if (locked) {
       return;
     }
-    const body = held ?? {
+    const body: HeldPayment = held ?? {
       key: crypto.randomUUID(),
+      purchaseId: detail.id,
       accountId,
       amount: amount.trim(),
       businessOn,
-      notice: '',
+      recorded: false,
     };
-    if (!body.accountId || !body.amount || !body.businessOn) {
+    if (body.purchaseId !== detail.id || !body.accountId || !body.amount || !body.businessOn) {
       setError('Choose the funding account, a positive whole AMD amount, and the business date.');
       return;
     }
@@ -100,7 +146,7 @@ export function SupplierPaymentSection({
         amount: body.amount,
         businessOn: body.businessOn,
       }, body.key);
-      await finish(result);
+      await accept(body, result);
     } catch (caught) {
       const kind = classifySupplierPaymentFailure(caught);
       if (kind === 'rejected') {
@@ -115,7 +161,7 @@ export function SupplierPaymentSection({
           : kind === 'recoverable'
             ? supplierPaymentNotRecordedMessage
             : uncertainSupplierPaymentMessage;
-      setHeld({ ...body, notice });
+      setHeld({ ...body, recorded: false });
       setError(notice);
     } finally {
       setSubmitting(false);
@@ -123,26 +169,33 @@ export function SupplierPaymentSection({
   }
 
   async function check() {
-    if (!held || submitting) {
+    if (!held || held.recorded || submitting) {
       return;
     }
     setSubmitting(true);
     setError(null);
     try {
       const result = await client.resolveSupplierPayment(held.key);
-      await finish(result);
+      await accept(held, result);
     } catch (caught) {
-      const kind = classifySupplierPaymentFailure(caught);
-      const notice = kind === 'recoverable' && caught instanceof ApiRequestError && caught.status === 403
-        ? supplierPaymentDeniedMessage
-        : kind === 'rejected'
-          ? paymentFailure(caught)
-          : supplierPaymentNotRecordedMessage;
-      setHeld({ ...held, notice });
-      setError(notice);
+      setHeld({ ...held, recorded: false });
+      setError(checkNotice(caught));
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function refreshDetails() {
+    if (!held?.recorded || submitting) {
+      return;
+    }
+    setSubmitting(true);
+    const next = await readDetails(held);
+    if (next) {
+      clearDraft();
+      onPaid(next);
+    }
+    setSubmitting(false);
   }
 
   return (
@@ -199,10 +252,49 @@ export function SupplierPaymentSection({
       <Button variant="contained" disabled={locked || !ready || funding.length === 0} onClick={() => void submit()}>
         {submitting && held === null ? 'Recording the payment…' : recordSupplierPaymentLabel}
       </Button>
-      {held ? (
+      {held && !held.recorded ? (
         <Button variant="outlined" disabled={submitting} onClick={() => void check()}>{checkSupplierPaymentLabel}</Button>
       ) : null}
+      {held?.recorded ? (
+        <Button variant="outlined" disabled={submitting} onClick={() => void refreshDetails()}>{refreshPurchaseDetailsLabel}</Button>
+      ) : null}
     </Box>
+  );
+}
+
+function checkNotice(error: unknown): string {
+  const kind = classifySupplierPaymentFailure(error);
+  if (kind === 'recoverable' && error instanceof ApiRequestError && error.status === 403) {
+    return supplierPaymentDeniedMessage;
+  }
+  if (kind === 'recoverable' && error instanceof ApiRequestError && error.status === 404) {
+    return supplierPaymentNotRecordedMessage;
+  }
+  if (kind === 'reused') {
+    return reusedSupplierPaymentMessage;
+  }
+  return supplierPaymentUnconfirmedMessage;
+}
+
+export function SupplierPaymentStayDialog({
+  message,
+  open,
+  onStay,
+}: {
+  message: string;
+  open: boolean;
+  onStay: () => void;
+}) {
+  return (
+    <Dialog open={open} onClose={onStay} transitionDuration={0}>
+      <DialogTitle>Stay on this purchase</DialogTitle>
+      <DialogContent>
+        <Typography sx={{ fontSize: tokens.size.body }}>{message}</Typography>
+      </DialogContent>
+      <DialogActions>
+        <Button variant="outlined" onClick={onStay}>Stay</Button>
+      </DialogActions>
+    </Dialog>
   );
 }
 

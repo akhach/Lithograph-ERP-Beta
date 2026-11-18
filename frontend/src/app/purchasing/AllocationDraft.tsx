@@ -62,12 +62,14 @@ export function AllocationSection({
   canEdit,
   onDirtyChange,
   onSaved,
+  suspendLeaveGuard = false,
 }: {
   client: PurchaseClient;
   detail: PurchaseDetail;
   canEdit: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onSaved: (detail: PurchaseDetail) => void;
+  suspendLeaveGuard?: boolean;
 }) {
   const [rows, setRows] = useState<DraftRow[]>(() => fromDetail(detail));
   const [baseline, setBaseline] = useState(() => signature(fromDetail(detail)));
@@ -82,7 +84,7 @@ export function AllocationSection({
   const inflight = useRef(false);
   const dirty = canEdit && signature(rows) !== baseline;
   const locked = submitting || uncertain || reused || checking;
-  const guard = useLeaveGuard(dirty || locked);
+  const guard = useLeaveGuard((dirty || locked) && !suspendLeaveGuard);
   const draftTotal = sumAllocations(rows.map((row) => row.amount));
   const draftRemainder = draftTotal === null ? null : remainder(detail.actualCost, draftTotal);
 

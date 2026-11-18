@@ -11,7 +11,9 @@ import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
 import { useLeaveGuard } from '../work/useLeaveGuard';
 import { PurchasesPage } from '../purchasing/PurchasesPage';
+import { SupplierPaymentStayDialog } from '../purchasing/SupplierPaymentDraft';
 import { purchaseClient, type PurchaseClient } from '../purchasing/purchaseClient';
+import type { AccountsClient } from '../finance/accountClient';
 import { SupplierPricesPage } from '../purchasing/SupplierPricesPage';
 import { purchasingClient, type PurchasingClient } from '../purchasing/purchasingClient';
 import { ApiRequestError, failureMessage, fieldError, type CurrentUser } from '../api/client';
@@ -39,6 +41,7 @@ type MaterialsPageProps = {
   client?: MaterialsClient;
   pricesClient?: PurchasingClient;
   purchasesClient?: PurchaseClient;
+  fundingAccounts?: AccountsClient;
   onDirtyChange?: (dirty: boolean) => void;
 };
 
@@ -56,14 +59,20 @@ const emptyQuery: ItemQuery = { search: '', kind: 'all', categoryId: null, page:
 
 type PendingLeave = { kind: 'select'; id: string } | { kind: 'create' } | { kind: 'close' };
 
-export function PurchasingPage({ user, client, pricesClient = purchasingClient, purchasesClient = purchaseClient }: MaterialsPageProps) {
+export function PurchasingPage({ user, client, pricesClient = purchasingClient, purchasesClient = purchaseClient, fundingAccounts }: MaterialsPageProps) {
   const [tab, setTab] = useState<'materials' | 'prices' | 'purchases'>('materials');
   const [draftDirty, setDraftDirty] = useState(false);
+  const [lockMessage, setLockMessage] = useState<string | null>(null);
+  const [lockAsked, setLockAsked] = useState(false);
   const [pendingTab, setPendingTab] = useState<'materials' | 'prices' | 'purchases' | null>(null);
   const [purchaseFocus, setPurchaseFocus] = useState<string | null>(null);
 
   function chooseTab(next: 'materials' | 'prices' | 'purchases') {
     if (next === tab) {
+      return;
+    }
+    if (lockMessage) {
+      setLockAsked(true);
       return;
     }
     if (draftDirty) {
@@ -101,8 +110,18 @@ export function PurchasingPage({ user, client, pricesClient = purchasingClient, 
           }}
         />
       ) : null}
-      {tab === 'purchases' ? <PurchasesPage user={user} client={purchasesClient} focusId={purchaseFocus} onDirtyChange={setDraftDirty} /> : null}
-      <Dialog open={pendingTab !== null} onClose={() => setPendingTab(null)}>
+      {tab === 'purchases' ? (
+        <PurchasesPage
+          user={user}
+          client={purchasesClient}
+          fundingAccounts={fundingAccounts}
+          focusId={purchaseFocus}
+          onDirtyChange={setDraftDirty}
+          onLockedChange={setLockMessage}
+        />
+      ) : null}
+      <SupplierPaymentStayDialog message={lockMessage ?? ''} open={lockAsked && lockMessage !== null} onStay={() => setLockAsked(false)} />
+      <Dialog open={pendingTab !== null} onClose={() => setPendingTab(null)} transitionDuration={0}>
         <DialogTitle>You have unsaved changes</DialogTitle>
         <DialogContent>
           <Typography sx={{ fontSize: tokens.size.body }}>Leave this draft? Unsaved edits will be discarded.</Typography>

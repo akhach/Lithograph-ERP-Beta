@@ -1,17 +1,19 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { Link, MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
 import { theme } from '../../theme/theme';
 import { ApiRequestError, type CurrentUser } from '../api/client';
+import { viewAccountsPermission, type AccountsClient, type Account } from '../finance/accountClient';
 import { PurchasingPage } from '../catalog/MaterialsPage';
 import { viewParametersPermission, type MaterialsClient } from '../catalog/catalogClient';
 import type { PurchasingClient } from './purchasingClient';
 import {
   allocatePurchaseCostsPermission,
   recordPurchasesPermission,
+  recordSupplierPaymentsPermission,
   viewActualCostPermission,
   type AllocationSave,
   type PurchaseClient,
@@ -21,6 +23,7 @@ import {
 } from './purchaseClient';
 import { viewWorkPermission } from '../work/workClient';
 import { PurchasesPage } from './PurchasesPage';
+import { checkSupplierPaymentLabel, recordSupplierPaymentLabel } from './supplierPaymentRecovery';
 
 const director: CurrentUser = {
   id: 'user-1',
@@ -598,7 +601,291 @@ describe('Purchases', () => {
     expect(await screen.findByText('Original purchase lines')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Correct purchase' })).not.toBeInTheDocument();
   });
+
+  it('keeps an unresolved supplier payment in place and then recovers it', async () => {
+    const user = userEvent.setup();
+    const keys: string[] = [];
+    let checks = 0;
+    const api = paymentClient();
+    api.recordSupplierPayment = vi.fn(async (_id: string, _body: { amount: string }, key: string) => {
+      keys.push(key);
+      throw new ApiRequestError(0, 'NETWORK', 'The server could not be reached.');
+    });
+    api.resolveSupplierPayment = vi.fn(async (key: string) => {
+      expect(key).toBe(keys[0]);
+      checks += 1;
+      if (checks === 1) {
+        throw new ApiRequestError(503, 'UNAVAILABLE', 'Secret mill 90000');
+      }
+      return paidResult;
+    });
+    api.get = vi.fn(async (id: string) => {
+      expect(id).toBe(payable.id);
+      return checks < 2 ? payable : paidPurchase;
+    });
+    renderPayments(payer, api, true);
+    await openPayable(user);
+    await submitPayment(user);
+    expect(api.recordSupplierPayment).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: recordSupplierPaymentLabel })).toBeDisabled();
+    expect(screen.getByRole('button', { name: checkSupplierPaymentLabel })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'New purchase' }));
+    const blocked = await screen.findByRole('dialog', { name: 'Stay on this purchase' });
+    expect(blocked).toHaveTextContent('This supplier payment is still unresolved. Stay on this purchase until it is confirmed.');
+    expect(within(blocked).queryByRole('button', { name: 'Leave' })).not.toBeInTheDocument();
+    await user.click(within(blocked).getByRole('button', { name: 'Stay' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByRole('heading', { name: 'New purchase' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: checkSupplierPaymentLabel })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Stay on this purchase' })).getByRole('button', { name: 'Stay' }));
+    await user.click(screen.getByRole('button', { name: 'Ink mill' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Stay on this purchase' })).getByRole('button', { name: 'Stay' }));
+    expect(screen.getByRole('heading', { name: 'Purchase' })).toBeInTheDocument();
+    expect(screen.getAllByText('Supplier: Board mill').length).toBeGreaterThan(0);
+
+    await user.click(screen.getByRole('link', { name: 'Orders' }));
+    const navigation = await screen.findByRole('dialog', { name: 'Stay on this purchase' });
+    expect(within(navigation).queryByRole('button', { name: 'Leave' })).not.toBeInTheDocument();
+    await user.click(within(navigation).getByRole('button', { name: 'Stay' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: checkSupplierPaymentLabel }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('We couldn\'t confirm whether this payment was recorded.');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Secret mill');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('90000');
+    expect(api.recordSupplierPayment).toHaveBeenCalledTimes(1);
+    expect(api.resolveSupplierPayment).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: checkSupplierPaymentLabel }));
+    expect((await screen.findAllByText('Remaining: 70,000 AMD')).length).toBeGreaterThan(0);
+    expect(api.recordSupplierPayment).toHaveBeenCalledTimes(1);
+    expect(api.resolveSupplierPayment).toHaveBeenCalledTimes(2);
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: checkSupplierPaymentLabel })).not.toBeInTheDocument();
+  });
+
+  it('refreshes purchase details after a recorded payment without sending another payment', async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    const api = paymentClient();
+    api.recordSupplierPayment = vi.fn(async () => paidResult);
+    api.get = vi.fn(async (id: string) => {
+      expect(id).toBe(payable.id);
+      reads += 1;
+      if (reads === 2) {
+        throw new ApiRequestError(400, 'VALIDATION_FAILED', 'One or more fields are invalid.', { purchaseId: ['Secret mill 90000'] });
+      }
+      return reads === 1 ? payable : paidPurchase;
+    });
+    renderPayments(payer, api);
+    await openPayable(user);
+    await submitPayment(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Payment recorded; purchase details could not be refreshed.');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Secret mill');
+    expect(screen.getByRole('button', { name: recordSupplierPaymentLabel })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: checkSupplierPaymentLabel })).not.toBeInTheDocument();
+    expect(api.recordSupplierPayment).toHaveBeenCalledTimes(1);
+    expect(api.resolveSupplierPayment).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Ink mill' }));
+    const blocked = await screen.findByRole('dialog', { name: 'Stay on this purchase' });
+    expect(blocked).toHaveTextContent('Payment recorded; purchase details could not be refreshed.');
+    expect(within(blocked).queryByRole('button', { name: 'Leave' })).not.toBeInTheDocument();
+    await user.click(within(blocked).getByRole('button', { name: 'Stay' }));
+    expect(screen.getAllByText('Supplier: Board mill').length).toBeGreaterThan(0);
+
+    await user.click(screen.getByRole('button', { name: 'Refresh purchase details' }));
+    expect((await screen.findAllByText('Remaining: 70,000 AMD')).length).toBeGreaterThan(0);
+    expect(api.recordSupplierPayment).toHaveBeenCalledTimes(1);
+    expect(api.resolveSupplierPayment).not.toHaveBeenCalled();
+    expect(api.get).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText('Ink mill')).toBeInTheDocument();
+    expect(screen.getAllByText('Supplier: Board mill').length).toBeGreaterThan(0);
+  });
+
+  it('asks before leaving an unsaved payment draft and keeps the entered amount', async () => {
+    const user = userEvent.setup();
+    const api = paymentClient();
+    renderPayments(payer, api, true);
+    await openPayable(user);
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Funding account' }), cash.id);
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '30000');
+    await user.click(screen.getByRole('button', { name: 'New purchase' }));
+    expect(await screen.findByRole('dialog', { name: 'You have unsaved changes' })).toHaveTextContent('Leave this draft? Unsaved edits will be discarded.');
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('textbox', { name: 'Amount' })).toHaveValue('30000');
+    expect(api.recordSupplierPayment).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('link', { name: 'Orders' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'You have unsaved changes' })).getByRole('button', { name: 'Stay' }));
+    expect(screen.getByRole('textbox', { name: 'Amount' })).toHaveValue('30000');
+
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'You have unsaved changes' })).getByRole('button', { name: 'Leave' }));
+    expect(screen.queryByRole('textbox', { name: 'Amount' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Purchase' })).not.toBeInTheDocument();
+  });
+
+  it('blocks a purchasing tab change while a supplier payment is unresolved', async () => {
+    const user = userEvent.setup();
+    const materials: MaterialsClient = {
+      listItems: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
+      getItem: vi.fn(),
+      createItem: vi.fn(),
+      updateItem: vi.fn(),
+      listCategoryOptions: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
+    };
+    const api = paymentClient();
+    api.recordSupplierPayment = vi.fn(async () => {
+      throw new ApiRequestError(0, 'NETWORK', 'The server could not be reached.');
+    });
+    render(
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
+        <MemoryRouter>
+          <PurchasingPage
+            user={payer}
+            client={materials}
+            pricesClient={pricesStub()}
+            purchasesClient={api}
+            fundingAccounts={fundingClient()}
+          />
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+    await user.click(screen.getByRole('tab', { name: 'Purchases' }));
+    await openPayable(user);
+    await submitPayment(user);
+    await user.click(screen.getByRole('tab', { name: 'Materials & services' }));
+    const blocked = await screen.findByRole('dialog', { name: 'Stay on this purchase' });
+    expect(blocked).toHaveTextContent('This supplier payment is still unresolved. Stay on this purchase until it is confirmed.');
+    expect(within(blocked).queryByRole('button', { name: 'Leave' })).not.toBeInTheDocument();
+    await user.click(within(blocked).getByRole('button', { name: 'Stay' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: checkSupplierPaymentLabel })).toBeEnabled();
+    expect(screen.getByRole('tab', { name: 'Purchases' })).toHaveAttribute('aria-selected', 'true');
+    expect(api.recordSupplierPayment).toHaveBeenCalledTimes(1);
+  });
 });
+
+const cash: Account = {
+  id: 'account-1',
+  name: 'Petty cash',
+  kind: 'cash',
+  currency: 'AMD',
+  openingAmount: '100000',
+  openingOn: '2026-10-01',
+  balance: '100000',
+  recordedAt: '2026-10-01T00:00:00Z',
+  responsibleEmployee: null,
+};
+
+const payer: CurrentUser = {
+  id: 'user-3',
+  username: 'payer',
+  roles: ['Director'],
+  permissions: [viewActualCostPermission, recordPurchasesPermission, viewAccountsPermission, recordSupplierPaymentsPermission],
+};
+
+const payable: PurchaseDetail = {
+  ...posted,
+  supplierTotal: '100000',
+  actualCost: '100000',
+  unallocatedAmount: '100000',
+  originalSupplierTotal: '100000',
+  originalActualCost: '100000',
+  lines: [{ ...posted.lines[0], quantity: '1', unitPrice: '100000', referenceAmount: '100000', lineTotal: '100000' }],
+  payable: { obligationId: 'payable-1', amount: '100000', currency: 'AMD' },
+  appliedAmount: '0',
+  remainingAmount: '100000',
+  payments: [],
+};
+
+const paidPurchase: PurchaseDetail = {
+  ...payable,
+  appliedAmount: '30000',
+  remainingAmount: '70000',
+  payments: [{ id: 'payment-1', amount: '30000', businessOn: '2026-11-18', accountId: cash.id, accountName: cash.name }],
+};
+
+const paidResult = {
+  id: 'payment-1',
+  purchaseId: payable.id,
+  amount: '30000',
+  currency: 'AMD',
+  businessOn: '2026-11-18',
+  accountId: cash.id,
+  accountName: cash.name,
+  appliedAmount: '30000',
+  remainingAmount: '70000',
+};
+
+function fundingClient(): AccountsClient {
+  return {
+    list: vi.fn(async () => ({ accounts: [cash], currency: 'AMD', balanceTotal: '100000', page: 1, pageSize: 100, totalCount: 1 })),
+    read: vi.fn(),
+    history: vi.fn(),
+    create: vi.fn(),
+    resolve: vi.fn(),
+  };
+}
+
+function paymentClient(): PurchaseClient {
+  const api = client();
+  api.list = vi.fn(async () => ({
+    items: [
+      summaryOf(payable, '100000'),
+      summaryOf({ ...payable, id: 'purchase-2', supplierName: 'Ink mill' }, '100000'),
+    ],
+    page: 1,
+    pageSize: 50,
+    total: 2,
+  }));
+  api.get = vi.fn(async () => payable);
+  return api;
+}
+
+function summaryOf(detail: PurchaseDetail, amount: string) {
+  return {
+    id: detail.id,
+    supplierName: detail.supplierName,
+    supplierActive: true,
+    purchasedOn: detail.purchasedOn,
+    supplierTotal: amount,
+    actualCost: amount,
+    taxState: 'unconfirmed' as const,
+    recoverableAmount: null,
+    unallocatedAmount: amount,
+  };
+}
+
+function renderPayments(user: CurrentUser, api: PurchaseClient, withLink = false) {
+  return render(
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      <MemoryRouter initialEntries={['/purchasing']}>
+        {withLink ? <Link to="/orders">Orders</Link> : null}
+        <PurchasesPage user={user} client={api} fundingAccounts={fundingClient()} />
+      </MemoryRouter>
+    </ThemeProvider>,
+  );
+}
+
+async function openPayable(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'Board mill' }));
+  await screen.findByRole('option', { name: 'Petty cash (cash)' });
+}
+
+async function submitPayment(user: ReturnType<typeof userEvent.setup>) {
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Funding account' }), cash.id);
+  await user.type(screen.getByRole('textbox', { name: 'Amount' }), '30000');
+  await user.type(screen.getByLabelText('Business date'), '2026-11-18');
+  await user.click(screen.getByRole('button', { name: recordSupplierPaymentLabel }));
+}
 
 function pricesStub(): PurchasingClient {
   const page = async () => ({ items: [], page: 1, pageSize: 50, total: 0 });

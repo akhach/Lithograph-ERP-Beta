@@ -119,6 +119,7 @@ function CostSections({
   const [adding, setAdding] = useState(false);
   const [purchaseDirty, setPurchaseDirty] = useState(false);
   const [opened, setOpened] = useState<PurchaseDetail | null>(null);
+  const [purchaseLock, setPurchaseLock] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -252,7 +253,7 @@ function CostSections({
             ) : null}
           </DialogContent>
         </Dialog>
-        <Dialog open={opened !== null} onClose={() => setOpened(null)} fullWidth maxWidth="sm">
+        <Dialog open={opened !== null} onClose={() => { if (!purchaseLock) { setOpened(null); } }} fullWidth maxWidth="sm">
           <DialogContent>
             {opened ? (
               <PurchaseDetails
@@ -265,9 +266,10 @@ function CostSections({
                 accounts={funding}
                 canSavePrice={user.permissions.includes(manageSupplierPricesPermission)}
                 onDirtyChange={() => undefined}
+                onLockedChange={setPurchaseLock}
                 onClose={() => setOpened(null)}
                 onAllocated={(detail) => {
-                  setOpened(detail);
+                  setOpened((current) => (current?.id === detail.id ? detail : current));
                   setReload((value) => value + 1);
                 }}
               />

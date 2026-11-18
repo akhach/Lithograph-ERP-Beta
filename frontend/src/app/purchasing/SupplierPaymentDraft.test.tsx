@@ -9,7 +9,7 @@ import { theme } from '../../theme/theme';
 import type { PurchaseClient, PurchaseDetail, PurchasePriceClient } from './purchaseClient';
 import { PurchaseDetails } from './PurchasesPage';
 import { SupplierPaymentSection } from './SupplierPaymentDraft';
-import { checkSupplierPaymentLabel, recordSupplierPaymentLabel } from './supplierPaymentRecovery';
+import { checkSupplierPaymentLabel, recordSupplierPaymentLabel, refreshPurchaseDetailsLabel } from './supplierPaymentRecovery';
 
 const detail: PurchaseDetail = {
   id: 'purchase-1',
@@ -138,6 +138,94 @@ describe('Supplier payment', () => {
     expect(resolve).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: recordSupplierPaymentLabel })).toBeDisabled();
     expect(record).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the same payment when the check cannot confirm it or names another purchase', async () => {
+    const user = userEvent.setup();
+    const onPaid = vi.fn();
+    const record = vi.fn(async () => {
+      throw new ApiRequestError(0, 'NETWORK', 'The server could not be reached.');
+    });
+    const resolve = vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(403, 'FORBIDDEN', 'Secret mill owes 90000'))
+      .mockResolvedValueOnce({
+        id: 'payment-2',
+        purchaseId: 'purchase-2',
+        amount: '30000',
+        currency: 'AMD',
+        businessOn: '2026-11-18',
+        accountId: 'account-9',
+        accountName: 'Hidden bank',
+        appliedAmount: '30000',
+        remainingAmount: '70000',
+      });
+    render(
+      <ThemeProvider theme={theme}>
+        <SupplierPaymentSection
+          client={client(record, resolve)}
+          detail={detail}
+          canPay
+          accounts={[cash]}
+          onDirtyChange={() => undefined}
+          onPaid={onPaid}
+        />
+      </ThemeProvider>,
+    );
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Funding account' }), cash.id);
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '30000');
+    await user.type(screen.getByLabelText('Business date'), '2026-11-18');
+    await user.click(screen.getByRole('button', { name: recordSupplierPaymentLabel }));
+    await user.click(screen.getByRole('button', { name: checkSupplierPaymentLabel }));
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be checked with the current permissions');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Secret mill');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('90000');
+    await user.click(screen.getByRole('button', { name: checkSupplierPaymentLabel }));
+    expect(screen.getByRole('alert')).toHaveTextContent('We couldn\'t confirm whether this payment was recorded.');
+    expect(screen.queryByText('Hidden bank')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: recordSupplierPaymentLabel })).toBeDisabled();
+    expect(screen.getByRole('button', { name: checkSupplierPaymentLabel })).toBeEnabled();
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(resolve).toHaveBeenCalledTimes(2);
+    expect(onPaid).not.toHaveBeenCalled();
+  });
+
+  it('offers a read-only refresh when the payment is recorded and the details cannot load', async () => {
+    const user = userEvent.setup();
+    const onPaid = vi.fn();
+    const record = vi.fn(async () => ({
+      id: 'payment-2',
+      purchaseId: detail.id,
+      amount: '30000',
+      currency: 'AMD',
+      businessOn: '2026-11-18',
+      accountId: cash.id,
+      accountName: cash.name,
+      appliedAmount: '60000',
+      remainingAmount: '40000',
+    }));
+    const get = vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(500, 'INTERNAL_ERROR', 'Secret mill 90000'))
+      .mockResolvedValueOnce({ ...detail, appliedAmount: '60000', remainingAmount: '40000' });
+    const api = client(record);
+    api.get = get;
+    render(
+      <ThemeProvider theme={theme}>
+        <SupplierPaymentSection client={api} detail={detail} canPay accounts={[cash]} onDirtyChange={() => undefined} onPaid={onPaid} />
+      </ThemeProvider>,
+    );
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Funding account' }), cash.id);
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '30000');
+    await user.type(screen.getByLabelText('Business date'), '2026-11-18');
+    await user.click(screen.getByRole('button', { name: recordSupplierPaymentLabel }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Payment recorded; purchase details could not be refreshed.');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Secret mill');
+    expect(screen.getByRole('button', { name: recordSupplierPaymentLabel })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: checkSupplierPaymentLabel })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: refreshPurchaseDetailsLabel }));
+    expect(onPaid).toHaveBeenCalledWith(expect.objectContaining({ id: detail.id, remainingAmount: '40000' }));
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(api.resolveSupplierPayment).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledTimes(2);
   });
 
   it('leaves a rejected amount editable and hides the account from a purchase-only reader', async () => {

@@ -22,6 +22,20 @@ export const supplierPaymentDeniedMessage =
 export const reusedSupplierPaymentMessage =
   'This payment key was already used for a different request. Check again. A new payment was not sent.';
 
+export const supplierPaymentUnconfirmedMessage =
+  'We couldn\'t confirm whether this payment was recorded.';
+
+export const paymentRecordedRefreshMessage =
+  'Payment recorded; purchase details could not be refreshed.';
+
+export const refreshPurchaseDetailsLabel = 'Refresh purchase details';
+
+export const supplierPaymentLockedMessage =
+  'This supplier payment is still unresolved. Stay on this purchase until it is confirmed.';
+
+export const supplierPaymentRefreshLockedMessage =
+  'Payment recorded; purchase details could not be refreshed. Stay on this purchase until they refresh.';
+
 export type SupplierPaymentFailureKind = 'rejected' | 'uncertain' | 'reused' | 'recoverable';
 
 export function classifySupplierPaymentFailure(error: unknown): SupplierPaymentFailureKind {
