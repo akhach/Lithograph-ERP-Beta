@@ -16,13 +16,16 @@ import { decimalsDiffer, multiplyDecimals, subtractWhole, sumWhole } from './dec
 import { AllocationSection } from './AllocationDraft';
 import { CorrectionSection } from './CorrectionDraft';
 import { PurchasePriceEditor } from './PurchasePriceDraft';
+import { type Account, type AccountsClient, accountsClient, viewAccountsPermission } from '../finance/accountClient';
 import { manageSupplierPricesPermission } from './purchasingClient';
+import { SupplierPaymentSection } from './SupplierPaymentDraft';
 import { viewWorkPermission } from '../work/workClient';
 import {
   allocatePurchaseCostsPermission,
   purchaseClient,
   purchasePriceClient,
   recordPurchasesPermission,
+  recordSupplierPaymentsPermission,
   taxRecoveryLabel,
   viewActualCostPermission,
   type PurchaseClient,
@@ -47,6 +50,7 @@ type PurchasesPageProps = {
   user: CurrentUser;
   client?: PurchaseClient;
   priceClient?: PurchasePriceClient;
+  fundingAccounts?: AccountsClient;
   focusId?: string | null;
   onDirtyChange?: (dirty: boolean) => void;
 };
@@ -84,12 +88,22 @@ const fieldSx = {
   color: 'text.primary',
 } as const;
 
-export function PurchasesPage({ user, client = purchaseClient, priceClient = purchasePriceClient, focusId = null, onDirtyChange }: PurchasesPageProps) {
+export function PurchasesPage({
+  user,
+  client = purchaseClient,
+  priceClient = purchasePriceClient,
+  fundingAccounts = accountsClient,
+  focusId = null,
+  onDirtyChange,
+}: PurchasesPageProps) {
   const canRead = user.permissions.includes(viewActualCostPermission) || user.permissions.includes(recordPurchasesPermission);
   const canSavePrice = canRead && user.permissions.includes(manageSupplierPricesPermission);
   const canRecord = user.permissions.includes(recordPurchasesPermission);
   const canConfirm = user.roles.includes('Director');
   const canAllocate = user.permissions.includes(allocatePurchaseCostsPermission) && user.permissions.includes(viewWorkPermission);
+  const canPay = user.permissions.includes(recordSupplierPaymentsPermission)
+    && user.permissions.includes(viewAccountsPermission)
+    && canRead;
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<PurchaseSummary[] | null>(null);
@@ -98,12 +112,35 @@ export function PurchasesPage({ user, client = purchaseClient, priceClient = pur
   const [reload, setReload] = useState(0);
   const [creating, setCreating] = useState(false);
   const [opened, setOpened] = useState<PurchaseDetail | null>(null);
+  const [funding, setFunding] = useState<Account[]>([]);
   const [draftDirty, setDraftDirty] = useState(false);
   const [pendingOpen, setPendingOpen] = useState<string | null>(null);
 
   useEffect(() => {
     onDirtyChange?.(draftDirty);
   }, [draftDirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!canPay) {
+      return undefined;
+    }
+    let cancelled = false;
+    void fundingAccounts.list('', 100).then(
+      (list) => {
+        if (!cancelled) {
+          setFunding(list.accounts);
+        }
+      },
+      () => {
+        if (!cancelled) {
+          setFunding([]);
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [canPay, fundingAccounts]);
 
   useEffect(() => {
     if (!canRead || !focusId) {
@@ -226,11 +263,13 @@ export function PurchasesPage({ user, client = purchaseClient, priceClient = pur
           ) : null}
           {!creating && opened ? (
             <PurchaseDetails
-              key={`${opened.id}:${opened.allocationSequence}:${opened.correctionSequence}`}
+              key={`${opened.id}:${opened.allocationSequence}:${opened.correctionSequence}:${opened.appliedAmount}`}
               client={client}
               detail={opened}
               canAllocate={canAllocate}
               canCorrect={canConfirm}
+              canPay={canPay}
+              accounts={funding}
               canSavePrice={canSavePrice}
               priceClient={priceClient}
               onDirtyChange={setDraftDirty}
@@ -642,6 +681,8 @@ export function PurchaseDetails({
   detail,
   canAllocate,
   canCorrect,
+  canPay = false,
+  accounts = [],
   canSavePrice,
   onDirtyChange,
   onClose,
@@ -652,6 +693,8 @@ export function PurchaseDetails({
   detail: PurchaseDetail;
   canAllocate: boolean;
   canCorrect: boolean;
+  canPay?: boolean;
+  accounts?: Account[];
   canSavePrice: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onClose: () => void;
@@ -659,11 +702,12 @@ export function PurchaseDetails({
 }) {
   const [allocationDirty, setAllocationDirty] = useState(false);
   const [correctionDirty, setCorrectionDirty] = useState(false);
+  const [paymentDirty, setPaymentDirty] = useState(false);
   const [priceDirty, setPriceDirty] = useState(false);
   const [priceLineId, setPriceLineId] = useState<string | null>(null);
   useEffect(() => {
-    onDirtyChange(allocationDirty || correctionDirty || priceDirty);
-  }, [allocationDirty, correctionDirty, onDirtyChange, priceDirty]);
+    onDirtyChange(allocationDirty || correctionDirty || paymentDirty || priceDirty);
+  }, [allocationDirty, correctionDirty, onDirtyChange, paymentDirty, priceDirty]);
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
@@ -676,6 +720,21 @@ export function PurchaseDetails({
       <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier total: ${money(detail.supplierTotal)}`}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{taxRecoveryLabel(detail.taxState, detail.recoverableAmount)}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier payable: ${money(detail.payable.amount)}`}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{`Already paid: ${money(detail.appliedAmount)}`}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{`Remaining: ${money(detail.remainingAmount)}`}</Typography>
+      {detail.payments.map((payment) => (
+        <Typography key={payment.id} sx={{ fontSize: tokens.size.body }}>
+          {`${payment.businessOn} · ${money(payment.amount)}${payment.accountName ? ` · ${payment.accountName}` : ''}`}
+        </Typography>
+      ))}
+      <SupplierPaymentSection
+        client={client}
+        detail={detail}
+        canPay={canPay}
+        accounts={accounts}
+        onDirtyChange={setPaymentDirty}
+        onPaid={onAllocated}
+      />
       <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>Original purchase lines</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>These lines are the original purchase facts. A correction does not change them.</Typography>
       {detail.lines.map((line) => (

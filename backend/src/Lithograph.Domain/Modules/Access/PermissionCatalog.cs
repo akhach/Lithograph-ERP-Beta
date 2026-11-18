@@ -92,7 +92,7 @@ public static class PermissionCatalog
         "finance",
         "account_money",
         true,
-        "See cash and bank accounts, their opening amounts, their balances, and their movement history. A customer receipt is shown as Customer receipt, without the payer. This does not create an account or record a receipt.");
+        "See cash and bank accounts, their opening amounts, their balances, and their movement history. A customer receipt is shown as Customer receipt, without the payer. A supplier payment is shown as Supplier payment, without the supplier or the purchase. This does not create an account, record a receipt, or record a supplier payment.");
 
     public const string ManageAccountsCode = "finance.manage_accounts";
 
@@ -123,6 +123,16 @@ public static class PermissionCatalog
         null,
         true,
         "Record money already received from a customer into a cash or bank account. Recording alone leaves the receipt unapplied. This does not allocate it, settle work, transfer between accounts, or correct a receipt.");
+
+    public const string RecordSupplierPaymentsCode = "finance.record_supplier_payments";
+
+    public static readonly PermissionDefinition RecordSupplierPayments = new(
+        RecordSupplierPaymentsCode,
+        "Record supplier payments",
+        "finance",
+        null,
+        true,
+        "Record money already paid to a supplier from one cash or bank account. This does not grant account visibility or purchase reading, correct a payment, send a bank instruction, or record a customer receipt.");
 
     public const string AllocateCustomerReceiptsCode = "finance.allocate_customer_receipts";
 
@@ -418,6 +428,7 @@ public static class PermissionCatalog
         ManageAccounts,
         TransferBetweenAccounts,
         RecordCustomerReceipts,
+        RecordSupplierPayments,
         AllocateCustomerReceipts,
         ViewEmployeeMoney,
         UseCalculator,

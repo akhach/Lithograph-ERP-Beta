@@ -72,7 +72,7 @@ Cancelled and finished work can receive an allocation. The allocation does not c
 
 The correction row is appended. The original purchase and its original lines stay. The payable adjustment equals the new supplier total minus the previous supplier total and links to the correction. A tax-only correction writes the purchase-history row and no payable adjustment, so the confirmed amount is not an invisible edit.
 
-A-PUR-26 and A-PUR-27 govern this checkpoint. B1c is implemented. It is not part of B1a. The design must not scale allocations, delete them, or reduce them because a confirmation or a correction changed actual cost.
+A-PUR-26 and A-PUR-27 govern this checkpoint. B1c is implemented. It is not part of B1a. The design must not scale allocations, delete them, or reduce them because a confirmation or a correction changed actual cost. A correction below payments already applied is rejected (A-FIN-27).
 
 A later confirmation is the same correction history with an unchanged supplier total. It is not a second kind of editable field on the original row.
 

@@ -108,7 +108,7 @@ W1 ─ C1 ─ C2 ─ C3 ─ C4 ─ C5 ─ C6 ─ C7a ─ C7b ─ C7c (needs S1)
 S1, C3 ─ B1 ─ B2
 B1 ─ M1a (accounts only) ─ immediate transfers ─ M3a (immediate-transfer record correction only)
 M1a alone does not authorize M2. Immediate transfers add the movement foundation and fee-free same-day transfers. Fees and in-transit handling remain deferred, so M2 is not complete. Those remaining M2 items are not a prerequisite for M3a.
-M3a does not authorize M4. M4a, M4b, M4c, and M4d are implemented. The remaining sequence, not started, is M5. After an accepted M4, and not before: M5 ─ M6 ─ M7 ─ M8 ─ M9 ─ M10
+M3a does not authorize M4. M4a, M4b, M4c, and M4d are implemented. M5a, one already-made supplier payment from one AMD account, is implemented for test data. The rest of M5 is not started. After an accepted M4, and not before: M5 ─ M6 ─ M7 ─ M8 ─ M9 ─ M10
 M4, C7, B1 ─ R1 ─ R2 ─ R3
 all ─ Z1
 ```
@@ -473,11 +473,18 @@ Approved design in `modules/finance.md` §17. M4a, M4b, M4c, and M4d are impleme
 - **Acceptance:** scenario A belongs to M4c. A receipt before a price stays `not_priced`. One receipt can split across the same customer's obligations. A project receipt is not copied onto children. Agreed 150,000, allocated 120,000, reduced to 100,000 with confirmation releases 20,000 of the newest allocation and leaves the account balance unchanged. The same reduction without confirmation writes nothing. Repeated save creates one receipt. Concurrent allocations cannot over-allocate. A wrong-customer correction does not copy allocations.
 - **Evidence:** integration tests. The near-ceiling case is the opt-in fixture in §17.8: 10,000 maximum transfers leave a gap of 9,999, not a browser loop. Screenshots belong to the checkpoint that adds UI.
 
+### M5a — One payment against an existing payable
+- **Prerequisites:** M4d, B1, and A-FIN-26…A-FIN-29. Q-18 is answered.
+- **Scope:** record one already-made AMD payment from one existing cash or bank account against one existing purchase payable. The command writes the payment, one application, and one outgoing movement. Purchase cost and the payable face amount stay unchanged.
+- **Stop:** Paid now, payment correction, supplier advances, supplier refunds, and the order or project settlement card. Operational use waits for an append-only payment correction (A-FIN-28).
+- **Acceptance:** 100,000 with actual cost 100,000, pay 30,000, 70,000 remains; an unfunded second 30,000 is rejected; a funded second 30,000 leaves 40,000 and the cost stays 100,000. Two payments cannot exceed the payable. A supplier-total reduction below the applied amount writes nothing.
+- **Evidence:** integration tests, including both commit orders, the database backstop, fault injection, and recovery. Browser check of the partial payment, the lost response, and the account-only history.
+
 ### M5 — Supplier settlements and Paid now
-- **Prerequisites:** M4, B1; **Q-18 answered**.
-- **Scope:** pay existing supplier payables (created in B1); supplier advances and their application; supplier refunds; Paid now added as the optional last step of the *Record purchase* workflow; supplier settlement card in order/project details.
-- **Acceptance:** scenario C (100,000 paid 60,000 ⇒ 40,000 unpaid and 100,000 cost); paying twice cannot over-allocate; applying an advance creates no movement; injected failure at the payment step leaves neither purchase, payable nor payment.
-- **Evidence:** tests including fault injection.
+- **Prerequisites:** M5a. Q-18 is answered (A-FIN-26).
+- **Scope still not started:** supplier advances and their application; supplier refunds; an append-only correction of a supplier payment; Paid now added as the optional last step of the *Record purchase* workflow; supplier settlement card in order/project details.
+- **Acceptance:** scenario C remains (100,000 paid 60,000 ⇒ 40,000 unpaid and 100,000 cost). Paying twice cannot over-allocate. Applying an advance creates no movement. Injected failure at a future Paid now step leaves neither purchase, payable nor payment.
+- **Evidence:** tests including fault injection. M5a covers the existing-payable part of scenario C only.
 
 ### M6 — Cancellation and refunds
 - **Prerequisites:** M4; **Q-10 answered**.

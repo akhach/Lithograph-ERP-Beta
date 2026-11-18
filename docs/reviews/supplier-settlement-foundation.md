@@ -1,6 +1,6 @@
 # Supplier settlements and Paid now
 
-Status: **documentation only**. Baseline `0e1b6a9`. Q-18 is open. Nothing in this packet is approved. M5 is not started. No code, permission, migration, or data change belongs to this packet.
+Status: **proposal, now decided**. The owner approved the four recommendations on 18 November 2026 as A-FIN-26, A-FIN-27, A-FIN-28, and A-FIN-29. Where this packet conflicts with those rules, the rules win. The text below is the proposal that was reviewed at `5652072`.
 
 The plan requires Q-18 before M5 (`04` M5). The smallest checkpoint below is one payment from one AMD account against a payable that B1 already created. Paid now, supplier advances, supplier refunds, and the order or project supplier-settlement card stay later M5 work.
 

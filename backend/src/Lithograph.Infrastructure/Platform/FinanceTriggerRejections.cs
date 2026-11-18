@@ -29,6 +29,8 @@ internal static class FinanceTriggerRejections
                 RequestException.Validation("targetReceiptId", ReceiptCorrectionRules.AllocationRemainsMessage),
             "A receivable cannot fall below its allocations or below zero." =>
                 RequestException.Validation("amount", AllocationRules.BelowAllocatedMessage),
+            "Supplier payments exceed the payable." =>
+                RequestException.Validation("amount", SupplierPaymentRules.ExceedsPayableMessage),
             _ => postgres,
         };
 }

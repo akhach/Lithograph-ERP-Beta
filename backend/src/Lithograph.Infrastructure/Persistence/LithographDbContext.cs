@@ -122,6 +122,10 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
 
     public DbSet<ObligationAdjustment> ObligationAdjustments => Set<ObligationAdjustment>();
 
+    public DbSet<SupplierPayment> SupplierPayments => Set<SupplierPayment>();
+
+    public DbSet<SupplierPaymentApplication> SupplierPaymentApplications => Set<SupplierPaymentApplication>();
+
     public DbSet<UnitCode> UnitCodes => Set<UnitCode>();
 
     public DbSet<CalculatorTemplate> CalculatorTemplates => Set<CalculatorTemplate>();

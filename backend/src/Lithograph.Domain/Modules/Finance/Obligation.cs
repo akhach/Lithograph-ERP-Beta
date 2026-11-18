@@ -39,6 +39,9 @@ public sealed class Obligation
     /// <summary>Database serialization token. Writers bump it; the application does not.</summary>
     public long AllocationEpoch { get; set; }
 
+    /// <summary>Database serialization token for supplier payments and supplier-total adjustments.</summary>
+    public long PaymentEpoch { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 }
 

@@ -1,0 +1,291 @@
+using Lithograph.Application.Errors;
+using Lithograph.Application.Modules.Access;
+using Lithograph.Application.Modules.Finance;
+using Lithograph.Application.Platform;
+using Lithograph.Domain.Modules;
+using Lithograph.Domain.Modules.Finance;
+using Lithograph.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace Lithograph.Infrastructure.Modules.Finance;
+
+public sealed class SupplierPaymentAdministration(
+    LithographDbContext db,
+    ICommandRunner runner,
+    TimeProvider clock,
+    ISupplierPaymentFault faults) : ISupplierPayments
+{
+    public async Task<SupplierPaymentResponse> CreateAsync(
+        Caller actor,
+        SupplierPaymentInput input,
+        Guid idempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (idempotencyKey == Guid.Empty)
+        {
+            throw RequestException.Validation("idempotencyKey", "Enter an idempotency key.");
+        }
+
+        RequirePost(actor);
+        var today = AccountValidation.Today(clock.GetUtcNow(), await TimeZoneIdAsync(cancellationToken));
+        var draft = SupplierPaymentValidation.Normalize(input, today);
+        return await runner.RunIdempotentAsync(
+            SupplierPaymentValidation.Scope(actor.UserId, idempotencyKey, draft),
+            (context, token) => PostAsync(actor, draft, idempotencyKey, context, token),
+            (paymentId, token) => ReadForActorAsync(actor, paymentId, token),
+            cancellationToken);
+    }
+
+    public async Task<SupplierPaymentResponse> ResolveAsync(
+        Caller actor,
+        Guid idempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        RequirePost(actor);
+        var committed = await runner.ReadCommittedResourceAsync(
+            actor.UserId,
+            SupplierPaymentRules.Command,
+            idempotencyKey,
+            cancellationToken);
+        if (committed is not CommittedResource resource || resource.ResourceType != SupplierPaymentRules.Resource)
+        {
+            throw NotMatched();
+        }
+
+        return await ReadForActorAsync(actor, resource.ResourceId, cancellationToken);
+    }
+
+    public async Task<SupplierSettlementRead> ReadSettlementAsync(Guid purchaseId, CancellationToken cancellationToken = default)
+    {
+        var obligation = await db.Obligations.AsNoTracking().SingleOrDefaultAsync(
+            row => row.Kind == FinanceRules.SupplierPayable && row.OwnerId == purchaseId,
+            cancellationToken);
+        if (obligation is null)
+        {
+            return new SupplierSettlementRead(0m, 0m, []);
+        }
+
+        var payable = await db.ObligationAdjustments.AsNoTracking()
+            .Where(row => row.ObligationId == obligation.Id)
+            .SumAsync(row => (decimal?)row.Delta, cancellationToken) ?? 0m;
+        var payments = await (
+            from application in db.SupplierPaymentApplications.AsNoTracking()
+            join payment in db.SupplierPayments.AsNoTracking() on application.PaymentId equals payment.Id
+            join account in db.Accounts.AsNoTracking() on payment.AccountId equals account.Id
+            where application.ObligationId == obligation.Id
+            orderby payment.BusinessOn, payment.RecordedAt, payment.Id
+            select new SupplierPaymentLine(payment.Id, payment.Amount, payment.BusinessOn, account.Id, account.Name))
+            .ToListAsync(cancellationToken);
+        return new SupplierSettlementRead(payments.Sum(payment => payment.Amount), payable, payments);
+    }
+
+    private async Task<IdempotencyOutcome> PostAsync(
+        Caller actor,
+        SupplierPaymentDraft draft,
+        Guid idempotencyKey,
+        ICommandContext context,
+        CancellationToken cancellationToken)
+    {
+        RequirePost(actor);
+        await context.AcquireAsync(FinanceAdvisoryLocks.Account(draft.AccountId), cancellationToken);
+        await context.AcquireAsync(FinanceAdvisoryLocks.Payable(draft.PurchaseId), cancellationToken);
+        if (!await HasPostPermissionAsync(actor, cancellationToken))
+        {
+            throw Forbidden();
+        }
+
+        var today = AccountValidation.Today(context.UtcNow, await TimeZoneIdAsync(cancellationToken));
+        if (draft.BusinessOn > today)
+        {
+            throw RequestException.Validation("businessOn", TransferRules.FutureDateMessage);
+        }
+
+        var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(row => row.Id == draft.AccountId, cancellationToken);
+        if (account is null
+            || !string.Equals(account.Currency, AccountRules.Amd, StringComparison.Ordinal)
+            || account.Kind is not (AccountRules.Cash or AccountRules.Bank))
+        {
+            throw RequestException.Validation("accountId", SupplierPaymentRules.AccountMessage);
+        }
+
+        if (draft.BusinessOn < account.OpeningOn)
+        {
+            throw RequestException.Validation("businessOn", ReceiptRules.OpeningDateMessage);
+        }
+
+        var obligation = await db.Obligations.AsNoTracking().SingleOrDefaultAsync(
+            row => row.Kind == FinanceRules.SupplierPayable && row.OwnerId == draft.PurchaseId,
+            cancellationToken);
+        if (obligation is null || !string.Equals(obligation.Currency, AccountRules.Amd, StringComparison.Ordinal))
+        {
+            throw NotMatched();
+        }
+
+        var payable = await db.ObligationAdjustments.AsNoTracking()
+            .Where(row => row.ObligationId == obligation.Id)
+            .SumAsync(row => (decimal?)row.Delta, cancellationToken) ?? 0m;
+        var applied = await db.SupplierPaymentApplications.AsNoTracking()
+            .Where(row => row.ObligationId == obligation.Id)
+            .SumAsync(row => (decimal?)row.Amount, cancellationToken) ?? 0m;
+        if (draft.Amount > payable - applied)
+        {
+            throw RequestException.Validation("amount", SupplierPaymentRules.OverPaymentMessage);
+        }
+
+        var recordedAt = context.UtcNow;
+        var paymentId = Guid.CreateVersion7();
+        var sequence = await NextSequenceAsync(account.Id, cancellationToken);
+        var snapshot = await FinanceLedger.LoadAsync(db, [account.Id], cancellationToken);
+        var prospectiveMovement = new LedgerMovement(
+            Guid.CreateVersion7(),
+            account.Id,
+            null,
+            null,
+            AccountMovementDirection.Out,
+            SupplierPaymentRules.Purpose,
+            null,
+            draft.Amount,
+            draft.BusinessOn,
+            sequence,
+            null,
+            null,
+            paymentId);
+        var entries = EffectiveHistory.ForAccount(
+            account.Id,
+            snapshot.Movements.Append(prospectiveMovement).ToArray(),
+            snapshot.Transfers,
+            snapshot.Corrections,
+            snapshot.Receipts,
+            snapshot.ReceiptCorrections,
+            snapshot.SupplierPayments.Append(new LedgerPayment(paymentId, account.Id, draft.Amount, draft.BusinessOn)).ToArray());
+        var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
+        if (breach is not null)
+        {
+            var message = breach < 0m ? SupplierPaymentRules.BelowZeroMessage : SupplierPaymentRules.AboveCeilingMessage;
+            throw RequestException.Validation("accountId", $"{account.Name}: {message}");
+        }
+
+        await faults.BeforePaymentWriteAsync(cancellationToken);
+        db.SupplierPayments.Add(new SupplierPayment
+        {
+            Id = paymentId,
+            AccountId = account.Id,
+            PurchaseId = draft.PurchaseId,
+            ObligationId = obligation.Id,
+            Amount = draft.Amount,
+            Currency = draft.Currency,
+            BusinessOn = draft.BusinessOn,
+            ActorUserId = actor.UserId,
+            IdempotencyKey = idempotencyKey,
+            RecordedAt = recordedAt,
+        });
+        await context.FlushAsync(ModuleNames.Finance, cancellationToken);
+        faults.AfterPaymentFlush();
+
+        db.SupplierPaymentApplications.Add(new SupplierPaymentApplication
+        {
+            Id = Guid.CreateVersion7(),
+            PaymentId = paymentId,
+            ObligationId = obligation.Id,
+            Amount = draft.Amount,
+            Currency = draft.Currency,
+            ActorUserId = actor.UserId,
+            IdempotencyKey = idempotencyKey,
+            RecordedAt = recordedAt,
+        });
+        await context.FlushAsync(ModuleNames.Finance, cancellationToken);
+        faults.AfterApplicationFlush();
+
+        AccountMovementWriter.AddSupplierPayment(
+            db,
+            account.Id,
+            paymentId,
+            draft.Amount,
+            draft.Currency,
+            draft.BusinessOn,
+            sequence,
+            actor.UserId,
+            recordedAt);
+        await context.FlushAsync(ModuleNames.Finance, cancellationToken);
+        faults.AfterMovementFlush();
+        return new IdempotencyOutcome(SupplierPaymentRules.Resource, paymentId);
+    }
+
+    private async Task<SupplierPaymentResponse> ReadForActorAsync(
+        Caller actor,
+        Guid paymentId,
+        CancellationToken cancellationToken)
+    {
+        if (!await HasPostPermissionAsync(actor, cancellationToken))
+        {
+            throw Forbidden();
+        }
+
+        faults.AfterCommittedRead();
+        var payment = await db.SupplierPayments.AsNoTracking().SingleOrDefaultAsync(row => row.Id == paymentId, cancellationToken);
+        if (payment is null)
+        {
+            throw NotMatched();
+        }
+
+        var accountName = await db.Accounts.AsNoTracking()
+            .Where(row => row.Id == payment.AccountId)
+            .Select(row => row.Name)
+            .SingleAsync(cancellationToken);
+        var settlement = await ReadSettlementAsync(payment.PurchaseId, cancellationToken);
+        return new SupplierPaymentResponse(
+            payment.Id,
+            payment.PurchaseId,
+            AccountValidation.FormatWhole(payment.Amount),
+            payment.Currency,
+            payment.BusinessOn.ToString("yyyy-MM-dd"),
+            payment.AccountId,
+            accountName,
+            AccountValidation.FormatWhole(settlement.Applied),
+            AccountValidation.FormatWhole(settlement.Payable - settlement.Applied));
+    }
+
+    private async Task<bool> HasPostPermissionAsync(Caller actor, CancellationToken cancellationToken)
+    {
+        var active = await db.Users.AsNoTracking().AnyAsync(
+            user => user.Id == actor.UserId && user.IsActive,
+            cancellationToken);
+        if (!active)
+        {
+            return false;
+        }
+
+        var codes = await (
+            from userRole in db.UserRoles.AsNoTracking()
+            join grant in db.RolePermissions.AsNoTracking() on userRole.RoleId equals grant.RoleId
+            join permission in db.Permissions.AsNoTracking() on grant.PermissionId equals permission.Id
+            where userRole.UserId == actor.UserId
+            select permission.Code).ToListAsync(cancellationToken);
+        return SupplierPaymentValidation.CanPost(new Caller(actor.UserId, actor.Username, codes.ToHashSet(StringComparer.Ordinal)));
+    }
+
+    private async Task<int> NextSequenceAsync(Guid accountId, CancellationToken cancellationToken)
+    {
+        var max = await db.Movements
+            .Where(movement => movement.AccountId == accountId)
+            .MaxAsync(movement => (int?)movement.PostingSequence, cancellationToken);
+        return (max ?? 0) + 1;
+    }
+
+    private Task<string?> TimeZoneIdAsync(CancellationToken cancellationToken) =>
+        db.CompanyProfiles.AsNoTracking().Select(profile => profile.TimeZone).SingleOrDefaultAsync(cancellationToken);
+
+    private static void RequirePost(Caller actor)
+    {
+        if (!SupplierPaymentValidation.CanPost(actor))
+        {
+            throw Forbidden();
+        }
+    }
+
+    private static RequestException Forbidden() =>
+        new(ErrorCodes.Forbidden, SupplierPaymentRules.PermissionMessage, 403);
+
+    private static RequestException NotMatched() =>
+        new(ErrorCodes.NotFound, SupplierPaymentRules.NotFoundMessage, 404);
+}

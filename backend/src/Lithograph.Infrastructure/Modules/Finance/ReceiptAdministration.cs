@@ -187,6 +187,7 @@ public sealed partial class ReceiptAdministration(
             snapshot.Corrections,
             receipts,
             snapshot.ReceiptCorrections,
+            snapshot.SupplierPayments,
             "accountId",
             ReceiptRules.BelowZeroMessage,
             ReceiptRules.AboveCeilingMessage);
@@ -332,6 +333,7 @@ public sealed partial class ReceiptAdministration(
             snapshot.Corrections,
             receiptRows,
             correctionRows,
+            snapshot.SupplierPayments,
             "targetReceiptId",
             ReceiptCorrectionRules.BelowZeroMessage,
             ReceiptCorrectionRules.AboveCeilingMessage);
@@ -342,9 +344,10 @@ public sealed partial class ReceiptAdministration(
                 movements,
                 snapshot.Transfers,
                 snapshot.Corrections,
-                receiptRows,
-                correctionRows,
-                "accountId",
+            receiptRows,
+            correctionRows,
+            snapshot.SupplierPayments,
+            "accountId",
                 ReceiptCorrectionRules.BelowZeroMessage,
                 ReceiptCorrectionRules.AboveCeilingMessage);
         }
@@ -881,11 +884,12 @@ public sealed partial class ReceiptAdministration(
         IReadOnlyList<LedgerCorrection> corrections,
         IReadOnlyList<LedgerReceipt> receipts,
         IReadOnlyList<LedgerReceiptCorrection> receiptCorrections,
+        IReadOnlyList<LedgerPayment> payments,
         string field,
         string below,
         string above)
     {
-        var entries = EffectiveHistory.ForAccount(account.Id, movements, transfers, corrections, receipts, receiptCorrections);
+        var entries = EffectiveHistory.ForAccount(account.Id, movements, transfers, corrections, receipts, receiptCorrections, payments);
         var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
         if (breach is null)
         {

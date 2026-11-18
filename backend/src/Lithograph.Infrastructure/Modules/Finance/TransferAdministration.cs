@@ -191,7 +191,8 @@ public sealed class TransferAdministration(
             transfers,
             snapshot.Corrections,
             snapshot.Receipts,
-            snapshot.ReceiptCorrections);
+            snapshot.ReceiptCorrections,
+            snapshot.SupplierPayments);
         var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
         if (breach is null)
         {

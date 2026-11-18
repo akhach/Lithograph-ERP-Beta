@@ -7,6 +7,8 @@ export const recordPurchasesPermission = 'purchasing.record_purchases';
 
 export const allocatePurchaseCostsPermission = 'purchasing.allocate_purchase_costs';
 
+export const recordSupplierPaymentsPermission = 'finance.record_supplier_payments';
+
 export type PurchasePage<T> = {
   items: T[];
   page: number;
@@ -43,6 +45,32 @@ export type PurchasePayable = {
   obligationId: string;
   amount: string;
   currency: string;
+};
+
+export type PurchasePayment = {
+  id: string;
+  amount: string;
+  businessOn: string;
+  accountId: string | null;
+  accountName: string | null;
+};
+
+export type SupplierPaymentInput = {
+  accountId: string;
+  amount: string;
+  businessOn: string;
+};
+
+export type SupplierPaymentResult = {
+  id: string;
+  purchaseId: string;
+  amount: string;
+  currency: string;
+  businessOn: string;
+  accountId: string;
+  accountName: string;
+  appliedAmount: string;
+  remainingAmount: string;
 };
 
 export type PurchaseAllocation = {
@@ -112,6 +140,9 @@ export type PurchaseDetail = {
   lines: PurchaseLine[];
   recordedAt: string;
   payable: PurchasePayable;
+  appliedAmount: string;
+  remainingAmount: string;
+  payments: PurchasePayment[];
   allocationSequence: number;
   allocatedAmount: string;
   allocations: PurchaseAllocation[];
@@ -246,6 +277,8 @@ export type PurchaseClient = {
   resolveAllocation: (idempotencyKey: string) => Promise<PurchaseDetail>;
   correct: (purchaseId: string, body: PurchaseCorrectionInput, idempotencyKey: string) => Promise<PurchaseDetail>;
   resolveCorrection: (idempotencyKey: string) => Promise<PurchaseDetail>;
+  recordSupplierPayment: (purchaseId: string, body: SupplierPaymentInput, idempotencyKey: string) => Promise<SupplierPaymentResult>;
+  resolveSupplierPayment: (idempotencyKey: string) => Promise<SupplierPaymentResult>;
   searchTargets: (kind: 'order' | 'project', search: string, page: number) => Promise<PurchasePage<AllocationTarget>>;
 };
 
@@ -270,6 +303,14 @@ export const purchaseClient: PurchaseClient = {
   resolveAllocation: (idempotencyKey) => apiRequest(`/api/purchasing/purchases/allocation-recoveries/${idempotencyKey}`, 'GET'),
   correct: (purchaseId, body, idempotencyKey) => apiRequest(`/api/purchasing/purchases/${purchaseId}/corrections`, 'POST', { ...body, idempotencyKey }),
   resolveCorrection: (idempotencyKey) => apiRequest(`/api/purchasing/purchases/correction-recoveries/${idempotencyKey}`, 'GET'),
+  recordSupplierPayment: (purchaseId, body, idempotencyKey) => apiRequest('/api/finance/supplier-payments', 'POST', {
+    purchaseId,
+    accountId: body.accountId,
+    amount: body.amount,
+    businessOn: body.businessOn,
+    idempotencyKey,
+  }),
+  resolveSupplierPayment: (idempotencyKey) => apiRequest(`/api/finance/supplier-payments/recoveries/${idempotencyKey}`, 'GET'),
   searchTargets: (kind, search, page) => apiRequest(`/api/purchasing/purchases/allocation-targets?${query({ kind, search, page, pageSize: 50 })}`, 'GET'),
 };
 

@@ -38,6 +38,7 @@ public sealed class RecordPurchaseWorkflow(
     ICommandRunner runner,
     IPurchaseRecords purchases,
     IFinanceAdministration finance,
+    ISupplierPayments payments,
     IDirectorMembership directors,
     IRecordPurchaseFault faults)
 {
@@ -80,7 +81,7 @@ public sealed class RecordPurchaseWorkflow(
     }
 
     public Task<PurchaseDetailResponse> ComposeForCallerAsync(Caller caller, Guid purchaseId, CancellationToken cancellationToken = default) =>
-        ComposeAsync(purchaseId, PurchaseValidation.CanViewWork(caller), cancellationToken);
+        ComposeAsync(caller, purchaseId, PurchaseValidation.CanViewWork(caller), cancellationToken);
 
     public async Task<PurchaseDetailResponse> ResolveAsync(Caller caller, Guid idempotencyKey, CancellationToken cancellationToken = default)
     {
@@ -106,7 +107,7 @@ public sealed class RecordPurchaseWorkflow(
         return detail;
     }
 
-    private Task<PurchaseDetailResponse> ComposeAsync(Guid purchaseId, bool includeWorkLabels, CancellationToken cancellationToken) =>
+    private Task<PurchaseDetailResponse> ComposeAsync(Caller caller, Guid purchaseId, bool includeWorkLabels, CancellationToken cancellationToken) =>
         runner.ReadSnapshotAsync(
             async token =>
             {
@@ -127,6 +128,16 @@ public sealed class RecordPurchaseWorkflow(
                 }
 
                 var deltas = await finance.ReadCorrectionDeltasAsync(purchaseId, token);
+                var settlement = await payments.ReadSettlementAsync(purchaseId, token);
+                var showAccount = AccountValidation.CanView(caller);
+                var paymentRows = settlement.Payments
+                    .Select(payment => new PurchasePaymentResponse(
+                        payment.Id,
+                        PurchaseValidation.FormatWhole(payment.Amount),
+                        payment.BusinessOn.ToString("yyyy-MM-dd"),
+                        showAccount ? payment.AccountId : null,
+                        showAccount ? payment.AccountName : null))
+                    .ToArray();
                 var corrections = record.Corrections
                     .Select(correction => correction with
                     {
@@ -158,7 +169,10 @@ public sealed class RecordPurchaseWorkflow(
                     record.OriginalTaxState,
                     record.OriginalRecoverableAmount,
                     record.OriginalActualCost,
-                    corrections);
+                    corrections,
+                    PurchaseValidation.FormatWhole(settlement.Applied),
+                    PurchaseValidation.FormatWhole(settlement.Payable - settlement.Applied),
+                    paymentRows);
             },
             cancellationToken);
 

@@ -352,6 +352,31 @@ public sealed class EffectiveHistoryTests
     private static LedgerMovement ReceiptOffset(Guid correctionId, Guid accountId, decimal amount, DateOnly date, int sequence) =>
         new(Guid.CreateVersion7(), accountId, null, null, "out", ReceiptCorrectionRules.Purpose, ReceiptCorrectionRules.Offset, amount, date, sequence, null, correctionId);
 
+    [Fact]
+    public void SupplierPayment_CountsAsOutgoing_AndABackdatedOneCanCrossALaterFloor()
+    {
+        var payment = Guid.CreateVersion7();
+        var transfer = Guid.CreateVersion7();
+        var movements = new List<LedgerMovement>
+        {
+            new(Guid.CreateVersion7(), Account, transfer, null, "out", TransferRules.Purpose, null, 80000m, October10, 1),
+            new(Guid.CreateVersion7(), Account, null, null, "out", SupplierPaymentRules.Purpose, null, 30000m, October2, 2, null, null, payment),
+        };
+        var entries = EffectiveHistory.ForAccount(
+            Account,
+            movements,
+            [new LedgerTransfer(transfer, Account, Other)],
+            [],
+            [],
+            [],
+            [new LedgerPayment(payment, Account, 30000m, October2)]);
+
+        Assert.Equal([October2, October10], entries.Select(entry => entry.BusinessOn).ToArray());
+        Assert.Equal(SupplierPaymentRules.Source, entries[0].Source);
+        Assert.Null(entries[0].CounterpartyAccountId);
+        Assert.Equal(-10000m, EffectiveHistory.FirstBreach(100000m, entries));
+    }
+
     private static LedgerMovement Leg(Guid transferId, Guid accountId, string direction, decimal amount, DateOnly date, int sequence) =>
         new(Guid.CreateVersion7(), accountId, transferId, null, direction, TransferRules.Purpose, null, amount, date, sequence);
 

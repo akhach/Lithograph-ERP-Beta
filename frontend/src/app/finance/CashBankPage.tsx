@@ -150,7 +150,7 @@ export function CashBankPage({
         <Tab value="employees" label="Employees" disabled />
       </Tabs>
       <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary', flexShrink: 0 }}>
-        Supplier payments, refunds, fees, and employee settlements are not available. A customer receipt can stay unapplied or be allocated to that customer’s obligations. Allocation does not move account money or mark work paid. A Director can correct an incorrect transfer or receipt. That does not move money again.
+        A supplier payment is recorded on the posted purchase. History shows it as Supplier payment, without the supplier or the purchase. A mistaken payment cannot be corrected here. Refunds, fees, and employee settlements are not available. A customer receipt can stay unapplied or be allocated to that customer’s obligations. Allocation does not move account money or mark work paid. A Director can correct an incorrect transfer or receipt. That does not move money again.
       </Typography>
       {!canView ? <EmptyState title="You do not have permission to view accounts." /> : null}
       {canView ? (

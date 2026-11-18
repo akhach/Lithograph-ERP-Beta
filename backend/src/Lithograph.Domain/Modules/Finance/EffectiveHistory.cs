@@ -12,7 +12,14 @@ public sealed record LedgerMovement(
     DateOnly BusinessOn,
     int PostingSequence,
     Guid? ReceiptId = null,
-    Guid? ReceiptCorrectionId = null);
+    Guid? ReceiptCorrectionId = null,
+    Guid? SupplierPaymentId = null);
+
+public sealed record LedgerPayment(
+    Guid Id,
+    Guid AccountId,
+    decimal Amount,
+    DateOnly BusinessOn);
 
 public sealed record LedgerReceipt(
     Guid Id,
@@ -68,10 +75,12 @@ public static class EffectiveHistory
         IReadOnlyList<LedgerTransfer> transfers,
         IReadOnlyList<LedgerCorrection> corrections,
         IReadOnlyList<LedgerReceipt>? receipts = null,
-        IReadOnlyList<LedgerReceiptCorrection>? receiptCorrections = null)
+        IReadOnlyList<LedgerReceiptCorrection>? receiptCorrections = null,
+        IReadOnlyList<LedgerPayment>? supplierPayments = null)
     {
         receipts ??= [];
         receiptCorrections ??= [];
+        supplierPayments ??= [];
         foreach (var movement in movements)
         {
             if (movement.AccountId != accountId)
@@ -79,7 +88,7 @@ public static class EffectiveHistory
                 continue;
             }
 
-            if (movement.Purpose is not (TransferRules.Purpose or CorrectionRules.Purpose or ReceiptRules.Purpose or ReceiptCorrectionRules.Purpose))
+            if (movement.Purpose is not (TransferRules.Purpose or CorrectionRules.Purpose or ReceiptRules.Purpose or ReceiptCorrectionRules.Purpose or SupplierPaymentRules.Purpose))
             {
                 throw new InvalidOperationException("An account movement has an unsupported purpose.");
             }
@@ -166,6 +175,7 @@ public static class EffectiveHistory
         }
 
         results.AddRange(ReceiptEntries(accountId, movements, receipts, receiptCorrections));
+        results.AddRange(SupplierPaymentEntries(accountId, movements, supplierPayments));
 
         var ordered = results
             .OrderBy(entry => entry.BusinessOn)
@@ -181,6 +191,59 @@ public static class EffectiveHistory
         }
 
         return ordered;
+    }
+
+    private static IReadOnlyList<EconomicEntry> SupplierPaymentEntries(
+        Guid accountId,
+        IReadOnlyList<LedgerMovement> movements,
+        IReadOnlyList<LedgerPayment> payments)
+    {
+        var paymentsById = payments.ToDictionary(payment => payment.Id);
+        var results = new List<EconomicEntry>();
+        foreach (var movement in movements)
+        {
+            if (movement.AccountId != accountId || movement.Purpose != SupplierPaymentRules.Purpose)
+            {
+                continue;
+            }
+
+            if (movement.SupplierPaymentId is not Guid paymentId)
+            {
+                throw new InvalidOperationException("A supplier payment is missing its record.");
+            }
+
+            if (!paymentsById.TryGetValue(paymentId, out var payment))
+            {
+                throw new InvalidOperationException("A supplier payment is missing its record.");
+            }
+
+            var matches = movements.Count(candidate =>
+                candidate.AccountId == accountId
+                && candidate.Purpose == SupplierPaymentRules.Purpose
+                && candidate.SupplierPaymentId == paymentId);
+            if (matches != 1
+                || payment.AccountId != accountId
+                || payment.Amount != movement.Amount
+                || payment.BusinessOn != movement.BusinessOn
+                || movement.Direction != AccountMovementDirection.Out)
+            {
+                throw new InvalidOperationException("A supplier payment does not match its outgoing movement.");
+            }
+
+            results.Add(new EconomicEntry(
+                movement.Id,
+                accountId,
+                SupplierPaymentRules.Source,
+                payment.Id,
+                null,
+                movement.Direction,
+                movement.Amount,
+                movement.BusinessOn,
+                movement.PostingSequence,
+                null));
+        }
+
+        return results;
     }
 
     public static IReadOnlyList<ValuedEntry> WithBalances(decimal opening, IReadOnlyList<EconomicEntry> ordered)

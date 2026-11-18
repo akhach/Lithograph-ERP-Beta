@@ -188,7 +188,8 @@ public sealed class AccountAdministration(
             snapshot.Transfers,
             snapshot.Corrections,
             snapshot.Receipts,
-            snapshot.ReceiptCorrections);
+            snapshot.ReceiptCorrections,
+            snapshot.SupplierPayments);
         var walked = EffectiveHistory.WithBalances(account.OpeningAmount, ordered);
         var signed = EffectiveHistory.SignedTotal(ordered);
         var rows = walked
@@ -209,13 +210,19 @@ public sealed class AccountAdministration(
                 .ToDictionaryAsync(candidate => candidate.Id, candidate => candidate.Name, cancellationToken);
         var entries = rows.Select(row =>
         {
+            var supplierPayment = row.Entry.Source == SupplierPaymentRules.Source;
             var receipt = row.Entry.Source == ReceiptRules.Source;
             var incoming = row.Entry.Direction == AccountMovementDirection.In;
+            var label = supplierPayment
+                ? SupplierPaymentRules.Label
+                : receipt
+                    ? ReceiptRules.Label
+                    : incoming ? "Transfer in" : "Transfer out";
             return new AccountHistoryEntry(
                 row.Entry.MovementId,
-                receipt ? null : row.Entry.RootId,
+                supplierPayment || receipt ? null : row.Entry.RootId,
                 row.Entry.Direction,
-                receipt ? ReceiptRules.Label : incoming ? "Transfer in" : "Transfer out",
+                label,
                 AccountValidation.FormatWhole(row.Entry.Amount),
                 AccountRules.Amd,
                 row.Entry.BusinessOn.ToString("yyyy-MM-dd"),

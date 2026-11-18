@@ -1,8 +1,8 @@
 # Cash & Bank — accounts and opening amounts (M1a)
 
-Status: **M1a, immediate transfers, M3a transfer-record correction, M4a unallocated customer receipts, M4b receipt allocations, M4c per-record settlement, and M4d customer credit implemented**, revision 1.14 — 17 October 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. P-50, P-51, P-52, P-53, and P-54 are confirmed. P-55, P-56, P-57, and P-58 are approved for immediate-transfer corrections only. Q-49 and Q-50 are resolved. P-48 is not approved. `finance.post_account_movements` is not in the catalog. `finance.record_customer_receipts` and `finance.allocate_customer_receipts` are in the catalog. Catalog sync grants each to Director only, and both stay delegable. Fees, in-transit transfers, supplier payments, refunds, employee settlements, opening corrections, and reconciliation are not implemented. M3a does not complete M3. M4a, M4b, M4c, and M4d (§17) record a customer receipt, allocate it, correct an allocated receipt, derive per-record settlement, and, when a Director confirms it, release the excess as unapplied credit for the same customer. M4d adds no migration. A-PRC-20, A-FIN-19…A-FIN-25, A-SET-02, A-CMP-08, and P-31 are approved for the scopes named there. A-SET-02, A-FIN-24, and A-FIN-25 record the settlement-audit decisions. Q-20, Q-25, and Q-32 stay open except for the portions named in the approvals. The rest of Q-10 stays open. B2, including A-CAL-24, is unchanged.
+Status: **M1a, immediate transfers, M3a transfer-record correction, M4a unallocated customer receipts, M4b receipt allocations, M4c per-record settlement, M4d customer credit, and M5a one supplier payment implemented for test data**, revision 1.15 — 18 November 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. P-50, P-51, P-52, P-53, and P-54 are confirmed. P-55, P-56, P-57, and P-58 are approved for immediate-transfer corrections only. Q-49 and Q-50 are resolved. P-48 is not approved. `finance.post_account_movements` is not in the catalog. `finance.record_customer_receipts` and `finance.allocate_customer_receipts` are in the catalog. Catalog sync grants each to Director only, and both stay delegable. Fees, in-transit transfers, supplier-payment correction, supplier advances, supplier refunds, customer refunds, employee settlements, opening corrections, and reconciliation are not implemented. M5a (§18) records one already-made supplier payment and does not correct it (A-FIN-28). M3a does not complete M3. M4a, M4b, M4c, and M4d (§17) record a customer receipt, allocate it, correct an allocated receipt, derive per-record settlement, and, when a Director confirms it, release the excess as unapplied credit for the same customer. M4d adds no migration. A-PRC-20, A-FIN-19…A-FIN-25, A-SET-02, A-CMP-08, and P-31 are approved for the scopes named there. A-SET-02, A-FIN-24, and A-FIN-25 record the settlement-audit decisions. Q-20, Q-25, and Q-32 stay open except for the portions named in the approvals. The rest of Q-10 stays open. B2, including A-CAL-24, is unchanged.
 
-Approved rules cited here keep their homes in the register: A-GEN-07, A-FIN-01…08, A-ACC-08, A-ACC-09, A-PRC-07, A-PRC-12, P-44, P-45, P-46, and P-47. This file is the mechanism.
+Approved rules cited here keep their homes in the register: A-GEN-07, A-FIN-01…08, A-FIN-26…29, A-ACC-08, A-ACC-09, A-PRC-07, A-PRC-12, P-44, P-45, P-46, and P-47. This file is the mechanism.
 
 ## 1. Boundary
 
@@ -83,7 +83,7 @@ A lost response keeps the original request and the original key. The client does
 
 The lock helper and the existing order apply (`02` §5.4). Finance entity order is accounts, then obligations. An account lock uses module rank Finance, entity order Account, namespace `2_000_001`, and a hash of the account id. That namespace is distinct from the obligation namespace `2_000_002`.
 
-M1a locks the new account and no obligation. A transfer locks both accounts through `FinanceAdvisoryLocks.Accounts` before any balance read or write, ordered by advisory key and then account id (§15). It does not add a balance or sequence column to the sealed account and it does not weaken `finance_accounts_seal`. M4 and M5 would lock the account and then the obligation, which already follows the entity order.
+M1a locks the new account and no obligation. A transfer locks both accounts through `FinanceAdvisoryLocks.Accounts` before any balance read or write, ordered by advisory key and then account id (§15). It does not add a balance or sequence column to the sealed account and it does not weaken `finance_accounts_seal`. A supplier payment locks the account and then `FinanceAdvisoryLocks.Payable(purchaseId)` (§18, A-FIN-26).
 
 ## 9. Permissions
 
@@ -106,7 +106,7 @@ M3a correction authority is active Director membership plus `finance.view_accoun
 - **M2** remains the later scope for a fee movement and explicit in-transit handling (A-FIN-05, Q-20). This checkpoint does not implement that scope. A completed fee-free pair does not increase both balances and does not change the AMD total.
 - **M3a** is the correction of one already recorded immediate transfer (§16). It is implemented for that record only. It appends a linked correction and does not edit the original (A-FIN-08). It does not by itself create a customer refund. A mistaken opening is corrected in a separately authorized slice, not by editing the account. Fees and in-transit transfers are not part of M3a. The rest of M3 is not implemented.
 - **M4a, M4b, M4c, and M4d** are implemented in §17. A receipt is one incoming movement. Allocation is a different record and moves no account money (A-FIN-03, A-FIN-09). A price below the allocated sum requires the confirmed release in §17.6 (A-PRC-20). Settlement is derived per record.
-- **M5** uses the same movement plus an allocation to the supplier payable created in B1. Paid now joins the purchase command. A failure leaves neither the purchase nor the movement (A-PUR-07).
+- **M5a** is implemented in §18 (A-FIN-26…A-FIN-29). Paid now still joins the purchase command in a later M5 checkpoint. A failure of that later command leaves neither the purchase nor the movement (A-PUR-07). M5a does not implement Paid now.
 
 The rest of M3 and M5 are not started. M4c and M4d are implemented.
 
@@ -429,4 +429,14 @@ Each checkpoint can stop. No route appears before the invariants it depends on.
 3. **M4c.** Implemented. Per-record settlement at every site in §17.7, and the cancelled-child finish rule. Not a swap of the parameterless reader. No migration was added.
 4. **M4d.** Implemented. A confirmed price reduction below effective allocations releases the newest posted allocations, in part on the last one, and leaves that money unapplied for the same customer (A-PRC-20, A-FIN-19). The price version, the adjustment, and the releases commit together. No migration was added: `price_change` and the allocation floor already existed. Refund due is not part of it.
 
-Supplier payments, real refunds, fees, in-transit transfers, salaries, employee settlements, and foreign currency stay deferred.
+Supplier-payment correction, supplier advances, supplier refunds, customer refunds, fees, in-transit transfers, salaries, employee settlements, and foreign currency stay deferred. M5a is §18.
+
+## 18. One supplier payment — M5a
+
+M5a records money already paid from one existing AMD cash or bank account against one existing purchase payable (A-FIN-26, A-FIN-13, A-FIN-28). The command is `finance.record_supplier_payment`, class `financial`. It writes one immutable payment, one application to that payable, and one outgoing movement through `AccountMovementWriter`. The purchase total, the payable face amount, the actual cost, and the cost allocations stay unchanged. The movement purpose is `supplier_payment`. Effective history includes it in balances, history, and later balance checks (P-44, P-45, P-46).
+
+The payment locks the account, then `FinanceAdvisoryLocks.Payable(purchaseId)`, and rereads the account and the payable. The same payable lock is the one purchase corrections already use. An immediate database trigger serializes payment applications and supplier-total adjustments on that obligation. A deferred constraint requires the payment, the application, and the movement to agree. The rules are A-FIN-26, A-FIN-27, and A-FIN-29. This section does not restate them.
+
+`finance.record_supplier_payments` is the delegable action permission. Catalog synchronization grants it to the Director role only. An account history row for this purpose shows the amount, the date, and "Supplier payment" (A-FIN-29). The purchase screen shows the applied and remaining amounts to a purchase reader and the funding account only to an account viewer.
+
+A mistaken payment stays posted (A-FIN-28). Paid now, payment correction, supplier advances, supplier refunds, and the order or project supplier-settlement card are not part of M5a.

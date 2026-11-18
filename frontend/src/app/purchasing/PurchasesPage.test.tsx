@@ -73,6 +73,9 @@ const posted: PurchaseDetail = {
   ],
   recordedAt: '2026-10-15T12:00:00Z',
   payable: { obligationId: 'payable-1', amount: '120000', currency: 'AMD' },
+  appliedAmount: '0',
+  remainingAmount: '120000',
+  payments: [],
 };
 
 function renderPage(user: CurrentUser, client: PurchaseClient) {
@@ -97,6 +100,8 @@ function client(create: PurchaseClient['create'] = vi.fn(async () => posted)): P
     resolveAllocation: vi.fn(async () => posted),
     correct: vi.fn(async () => posted),
     resolveCorrection: vi.fn(async () => posted),
+    recordSupplierPayment: vi.fn(),
+    resolveSupplierPayment: vi.fn(),
     searchTargets: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
   };
 }

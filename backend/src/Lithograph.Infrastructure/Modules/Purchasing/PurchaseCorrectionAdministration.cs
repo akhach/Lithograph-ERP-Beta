@@ -4,13 +4,15 @@ using Lithograph.Application.Modules.Purchasing;
 using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules;
 using Lithograph.Domain.Modules.Access;
+using Lithograph.Application.Coordination;
+using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Purchasing;
 using Lithograph.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace Lithograph.Infrastructure.Modules.Purchasing;
 
-public sealed class PurchaseCorrectionAdministration(LithographDbContext db) : IPurchaseCorrections
+public sealed class PurchaseCorrectionAdministration(LithographDbContext db, ICorrectPurchaseFault faults) : IPurchaseCorrections
 {
     public async Task<RecordedPurchaseCorrection> CorrectAsync(
         ICommandContext context,
@@ -63,7 +65,25 @@ public sealed class PurchaseCorrectionAdministration(LithographDbContext db) : I
         if (delta != 0)
         {
             await context.AcquireAsync(FinanceAdvisoryLocks.Payable(draft.PurchaseId), cancellationToken);
+            var obligationId = await db.Obligations.AsNoTracking()
+                .Where(row => row.Kind == FinanceRules.SupplierPayable && row.OwnerId == draft.PurchaseId)
+                .Select(row => (Guid?)row.Id)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (obligationId is null)
+            {
+                throw new InvalidOperationException("This purchase has no supplier payable.");
+            }
+
+            var applied = await db.SupplierPaymentApplications.AsNoTracking()
+                .Where(row => row.ObligationId == obligationId)
+                .SumAsync(row => (decimal?)row.Amount, cancellationToken) ?? 0m;
+            if (draft.SupplierTotal < applied)
+            {
+                throw RequestException.Validation("supplierTotal", SupplierPaymentRules.BelowAppliedMessage);
+            }
         }
+
+        await faults.BeforeCorrectionWriteAsync(cancellationToken);
 
         var correction = new PurchaseCorrection
         {

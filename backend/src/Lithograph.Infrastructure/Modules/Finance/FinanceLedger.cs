@@ -9,7 +9,8 @@ public sealed record FinanceSnapshot(
     IReadOnlyList<LedgerTransfer> Transfers,
     IReadOnlyList<LedgerCorrection> Corrections,
     IReadOnlyList<LedgerReceipt> Receipts,
-    IReadOnlyList<LedgerReceiptCorrection> ReceiptCorrections);
+    IReadOnlyList<LedgerReceiptCorrection> ReceiptCorrections,
+    IReadOnlyList<LedgerPayment> SupplierPayments);
 
 public static class FinanceLedger
 {
@@ -60,12 +61,23 @@ public static class FinanceLedger
             : await db.Receipts.AsNoTracking()
                 .Where(receipt => receiptIds.Contains(receipt.Id))
                 .ToListAsync(cancellationToken);
+        var paymentIds = movements
+            .Where(movement => movement.SupplierPaymentId is not null)
+            .Select(movement => movement.SupplierPaymentId!.Value)
+            .Distinct()
+            .ToArray();
+        var supplierPayments = paymentIds.Length == 0
+            ? []
+            : await db.SupplierPayments.AsNoTracking()
+                .Where(payment => paymentIds.Contains(payment.Id))
+                .ToListAsync(cancellationToken);
         return new FinanceSnapshot(
             movements.Select(MapMovement).ToArray(),
             transfers.Select(MapTransfer).ToArray(),
             corrections.Select(MapCorrection).ToArray(),
             receipts.Select(MapReceipt).ToArray(),
-            receiptCorrections.Select(MapReceiptCorrection).ToArray());
+            receiptCorrections.Select(MapReceiptCorrection).ToArray(),
+            supplierPayments.Select(MapSupplierPayment).ToArray());
     }
 
     public static decimal Signed(FinanceSnapshot snapshot, Guid accountId) =>
@@ -75,7 +87,8 @@ public static class FinanceLedger
             snapshot.Transfers,
             snapshot.Corrections,
             snapshot.Receipts,
-            snapshot.ReceiptCorrections));
+            snapshot.ReceiptCorrections,
+            snapshot.SupplierPayments));
 
     private static LedgerMovement MapMovement(AccountMovement movement) =>
         new(
@@ -90,7 +103,11 @@ public static class FinanceLedger
             movement.BusinessOn,
             movement.PostingSequence,
             movement.ReceiptId,
-            movement.ReceiptCorrectionId);
+            movement.ReceiptCorrectionId,
+            movement.SupplierPaymentId);
+
+    private static LedgerPayment MapSupplierPayment(SupplierPayment payment) =>
+        new(payment.Id, payment.AccountId, payment.Amount, payment.BusinessOn);
 
     private static LedgerReceipt MapReceipt(CustomerReceipt receipt) =>
         new(receipt.Id, receipt.AccountId, receipt.Amount, receipt.BusinessOn);

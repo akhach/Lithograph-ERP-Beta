@@ -15,6 +15,8 @@ public interface ICorrectPurchaseFault
     void AfterPayableFlush();
 
     Task AfterCorrectionHeldAsync(CancellationToken cancellationToken);
+
+    Task BeforeCorrectionWriteAsync(CancellationToken cancellationToken);
 }
 
 public sealed class NoCorrectPurchaseFault : ICorrectPurchaseFault
@@ -28,6 +30,8 @@ public sealed class NoCorrectPurchaseFault : ICorrectPurchaseFault
     }
 
     public Task AfterCorrectionHeldAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task BeforeCorrectionWriteAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 /// <summary>

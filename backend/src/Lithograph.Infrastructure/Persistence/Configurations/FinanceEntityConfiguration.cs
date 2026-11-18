@@ -52,6 +52,7 @@ public sealed class ObligationConfiguration : IEntityTypeConfiguration<Obligatio
                 "finance_obligations_customer_ck",
                 "(kind = 'customer_receivable' AND ((customer_company_id IS NOT NULL AND customer_contact_id IS NULL) OR (customer_company_id IS NULL AND customer_contact_id IS NOT NULL))) OR (kind = 'supplier_payable' AND customer_company_id IS NULL AND customer_contact_id IS NULL)");
             table.HasCheckConstraint("finance_obligations_allocation_epoch_ck", "allocation_epoch >= 0");
+            table.HasCheckConstraint("finance_obligations_payment_epoch_ck", "payment_epoch >= 0");
             table.HasTrigger("finance_obligations_customer_seal");
         });
         entity.HasKey(obligation => obligation.Id);
@@ -65,6 +66,10 @@ public sealed class ObligationConfiguration : IEntityTypeConfiguration<Obligatio
         entity.Property(obligation => obligation.CancellationMarkedAt).HasColumnName("cancellation_marked_at");
         entity.Property(obligation => obligation.AllocationEpoch)
             .HasColumnName("allocation_epoch")
+            .HasDefaultValue(0L)
+            .ValueGeneratedOnAddOrUpdate();
+        entity.Property(obligation => obligation.PaymentEpoch)
+            .HasColumnName("payment_epoch")
             .HasDefaultValue(0L)
             .ValueGeneratedOnAddOrUpdate();
         entity.Property(obligation => obligation.CreatedAt).HasColumnName("created_at");
@@ -81,6 +86,7 @@ public sealed class ObligationAdjustmentConfiguration : IEntityTypeConfiguration
         entity.ToTable("obligation_adjustments", LithographSchema.Finance, table =>
         {
             table.HasTrigger("finance_obligation_adjustments_allocation_floor_ck");
+            table.HasTrigger("finance_obligation_adjustments_supplier_payment_floor");
             table.HasCheckConstraint(
                 "finance_obligation_adjustments_delta_ck",
                 "delta <> 0 AND delta = trunc(delta) AND delta BETWEEN -999999999999 AND 999999999999");
@@ -174,16 +180,18 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
             table.HasCheckConstraint("finance_movements_direction_ck", "direction IN ('in', 'out')");
             table.HasTrigger("finance_movements_receipt_shape_ck");
             table.HasTrigger("finance_movements_receipt_correction_shape_ck");
+            table.HasTrigger("finance_movements_supplier_payment_shape_ck");
             table.HasCheckConstraint(
                 "finance_movements_purpose_ck",
-                "purpose IN ('internal_transfer', 'transfer_correction', 'customer_receipt', 'receipt_correction')");
+                "purpose IN ('internal_transfer', 'transfer_correction', 'customer_receipt', 'receipt_correction', 'supplier_payment')");
             table.HasCheckConstraint(
                 "finance_movements_parent_ck",
                 """
-                (transfer_id IS NOT NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND purpose = 'internal_transfer' AND leg_role IS NULL)
-                OR (correction_id IS NOT NULL AND transfer_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND purpose = 'transfer_correction' AND leg_role IN ('offset_source', 'offset_destination', 'replacement_source', 'replacement_destination'))
-                OR (receipt_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_correction_id IS NULL AND purpose = 'customer_receipt' AND leg_role IS NULL AND direction = 'in')
-                OR (receipt_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND purpose = 'receipt_correction' AND leg_role = 'offset' AND direction = 'out')
+                (transfer_id IS NOT NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND purpose = 'internal_transfer' AND leg_role IS NULL)
+                OR (correction_id IS NOT NULL AND transfer_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND purpose = 'transfer_correction' AND leg_role IN ('offset_source', 'offset_destination', 'replacement_source', 'replacement_destination'))
+                OR (receipt_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND purpose = 'customer_receipt' AND leg_role IS NULL AND direction = 'in')
+                OR (receipt_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND supplier_payment_id IS NULL AND purpose = 'receipt_correction' AND leg_role = 'offset' AND direction = 'out')
+                OR (supplier_payment_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND purpose = 'supplier_payment' AND leg_role IS NULL AND direction = 'out')
                 """);
             table.HasCheckConstraint("finance_movements_currency_ck", "currency = 'AMD'");
             table.HasCheckConstraint(
@@ -198,6 +206,7 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
         entity.Property(movement => movement.CorrectionId).HasColumnName("correction_id");
         entity.Property(movement => movement.ReceiptId).HasColumnName("receipt_id");
         entity.Property(movement => movement.ReceiptCorrectionId).HasColumnName("receipt_correction_id");
+        entity.Property(movement => movement.SupplierPaymentId).HasColumnName("supplier_payment_id");
         entity.Property(movement => movement.LegRole).HasColumnName("leg_role").HasMaxLength(40);
         entity.Property(movement => movement.Direction).HasColumnName("direction").HasMaxLength(3).IsRequired();
         entity.Property(movement => movement.Purpose).HasColumnName("purpose").HasMaxLength(40).IsRequired();
@@ -225,6 +234,10 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
             .IsUnique()
             .HasFilter("receipt_correction_id IS NOT NULL")
             .HasDatabaseName("finance_movements_receipt_correction_uq");
+        entity.HasIndex(movement => movement.SupplierPaymentId)
+            .IsUnique()
+            .HasFilter("supplier_payment_id IS NOT NULL")
+            .HasDatabaseName("finance_movements_supplier_payment_uq");
         entity.HasIndex(movement => new { movement.AccountId, movement.BusinessOn, movement.PostingSequence })
             .HasDatabaseName("finance_movements_account_date_seq_idx");
         entity.HasOne<MoneyAccount>()
@@ -252,6 +265,11 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
             .HasForeignKey(movement => movement.ReceiptCorrectionId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("finance_movements_receipt_correction_id_fkey");
+        entity.HasOne<SupplierPayment>()
+            .WithMany()
+            .HasForeignKey(movement => movement.SupplierPaymentId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_movements_supplier_payment_id_fkey");
     }
 }
 
@@ -486,5 +504,90 @@ public sealed class ReceiptAllocationConfiguration : IEntityTypeConfiguration<Re
             .HasForeignKey(row => row.ObligationId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("finance_receipt_allocations_obligation_id_fkey");
+    }
+}
+
+public sealed class SupplierPaymentConfiguration : IEntityTypeConfiguration<SupplierPayment>
+{
+    public void Configure(EntityTypeBuilder<SupplierPayment> entity)
+    {
+        entity.ToTable("supplier_payments", LithographSchema.Finance, table =>
+        {
+            table.HasTrigger("finance_supplier_payments_seal");
+            table.HasTrigger("finance_supplier_payments_shape_ck");
+            table.HasCheckConstraint("finance_supplier_payments_currency_ck", "currency = 'AMD'");
+            table.HasCheckConstraint(
+                "finance_supplier_payments_amount_ck",
+                "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
+        });
+        entity.HasKey(payment => payment.Id);
+        entity.Property(payment => payment.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(payment => payment.AccountId).HasColumnName("account_id");
+        entity.Property(payment => payment.PurchaseId).HasColumnName("purchase_id");
+        entity.Property(payment => payment.ObligationId).HasColumnName("obligation_id");
+        entity.Property(payment => payment.Amount).HasColumnName("amount").HasColumnType("numeric(18,2)");
+        entity.Property(payment => payment.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
+        entity.Property(payment => payment.BusinessOn).HasColumnName("business_on").HasColumnType("date");
+        entity.Property(payment => payment.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(payment => payment.IdempotencyKey).HasColumnName("idempotency_key");
+        entity.Property(payment => payment.RecordedAt).HasColumnName("recorded_at");
+        entity.HasIndex(payment => new { payment.ActorUserId, payment.IdempotencyKey })
+            .IsUnique()
+            .HasDatabaseName("finance_supplier_payments_actor_key_uq");
+        entity.HasIndex(payment => payment.PurchaseId).HasDatabaseName("finance_supplier_payments_purchase_idx");
+        entity.HasOne<MoneyAccount>()
+            .WithMany()
+            .HasForeignKey(payment => payment.AccountId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_supplier_payments_account_id_fkey");
+        entity.HasOne<Obligation>()
+            .WithMany()
+            .HasForeignKey(payment => payment.ObligationId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_supplier_payments_obligation_id_fkey");
+    }
+}
+
+public sealed class SupplierPaymentApplicationConfiguration : IEntityTypeConfiguration<SupplierPaymentApplication>
+{
+    public void Configure(EntityTypeBuilder<SupplierPaymentApplication> entity)
+    {
+        entity.ToTable("supplier_payment_applications", LithographSchema.Finance, table =>
+        {
+            table.HasTrigger("finance_supplier_payment_applications_seal");
+            table.HasTrigger("finance_supplier_payment_applications_shape_ck");
+            table.HasTrigger("finance_supplier_payment_applications_capacity");
+            table.HasCheckConstraint("finance_supplier_payment_applications_currency_ck", "currency = 'AMD'");
+            table.HasCheckConstraint(
+                "finance_supplier_payment_applications_amount_ck",
+                "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
+        });
+        entity.HasKey(application => application.Id);
+        entity.Property(application => application.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(application => application.PaymentId).HasColumnName("payment_id");
+        entity.Property(application => application.ObligationId).HasColumnName("obligation_id");
+        entity.Property(application => application.Amount).HasColumnName("amount").HasColumnType("numeric(18,2)");
+        entity.Property(application => application.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
+        entity.Property(application => application.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(application => application.IdempotencyKey).HasColumnName("idempotency_key");
+        entity.Property(application => application.RecordedAt).HasColumnName("recorded_at");
+        entity.HasIndex(application => application.PaymentId)
+            .IsUnique()
+            .HasDatabaseName("finance_supplier_payment_applications_payment_uq");
+        entity.HasIndex(application => new { application.ActorUserId, application.IdempotencyKey })
+            .IsUnique()
+            .HasDatabaseName("finance_supplier_payment_applications_actor_key_uq");
+        entity.HasIndex(application => application.ObligationId)
+            .HasDatabaseName("finance_supplier_payment_applications_obligation_idx");
+        entity.HasOne<SupplierPayment>()
+            .WithMany()
+            .HasForeignKey(application => application.PaymentId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_supplier_payment_applications_payment_id_fkey");
+        entity.HasOne<Obligation>()
+            .WithMany()
+            .HasForeignKey(application => application.ObligationId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_supplier_payment_applications_obligation_id_fkey");
     }
 }

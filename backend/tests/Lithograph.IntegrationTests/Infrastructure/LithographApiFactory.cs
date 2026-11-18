@@ -57,6 +57,8 @@ public sealed class LithographApiFactory(
 
     public CorrectPurchaseFaultGate CorrectionFault { get; } = new();
 
+    public SupplierPaymentFaultGate SupplierPaymentFault { get; } = new();
+
     public SavePurchasePriceFaultGate PurchasePriceFault { get; } = new();
 
     public CalculationSaveFaultGate CalculationFault { get; } = new();
@@ -136,6 +138,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<IPurchaseAllocationReadFault>(AllocationReadFault));
             services.AddSingleton(CorrectionFault);
             services.Replace(ServiceDescriptor.Singleton<ICorrectPurchaseFault>(CorrectionFault));
+            services.AddSingleton(SupplierPaymentFault);
+            services.Replace(ServiceDescriptor.Singleton<ISupplierPaymentFault>(SupplierPaymentFault));
             services.AddSingleton(PurchasePriceFault);
             services.Replace(ServiceDescriptor.Singleton<ISavePurchasePriceFault>(PurchasePriceFault));
             services.AddSingleton(CalculationFault);
@@ -753,6 +757,10 @@ public sealed class CorrectPurchaseFaultGate : ICorrectPurchaseFault
 
     private Task? release;
 
+    private TaskCompletionSource? pendingBeforeWrite;
+
+    private Task? beforeWriteRelease;
+
     public int AfterCorrection { get; set; }
 
     public int AfterPayable { get; set; }
@@ -768,7 +776,15 @@ public sealed class CorrectPurchaseFaultGate : ICorrectPurchaseFault
         AfterCorrection = 0;
         AfterPayable = 0;
         release = null;
+        beforeWriteRelease = null;
         Interlocked.Exchange(ref pendingEntry, null);
+        Interlocked.Exchange(ref pendingBeforeWrite, null);
+    }
+
+    public void ArmBeforeWrite(TaskCompletionSource entered, Task releaseLock)
+    {
+        beforeWriteRelease = releaseLock;
+        pendingBeforeWrite = entered;
     }
 
     public void AfterCorrectionFlush()
@@ -803,6 +819,18 @@ public sealed class CorrectPurchaseFaultGate : ICorrectPurchaseFault
 
         entered.TrySetResult();
         await release.WaitAsync(cancellationToken);
+    }
+
+    public async Task BeforeCorrectionWriteAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref pendingBeforeWrite, null);
+        if (entered is null || beforeWriteRelease is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await beforeWriteRelease.WaitAsync(cancellationToken);
     }
 }
 
@@ -1014,5 +1042,92 @@ public sealed class SetupFaultGate : IAccessSetupFault
 
         Remaining--;
         throw new InvalidOperationException("Injected setup failure.");
+    }
+}
+
+public sealed class SupplierPaymentFaultGate : ISupplierPaymentFault
+{
+    private TaskCompletionSource? pendingEntry;
+
+    private Task? release;
+
+    public int AfterPayment { get; set; }
+
+    public int AfterApplication { get; set; }
+
+    public int AfterMovement { get; set; }
+
+    public int AfterCommitted { get; set; }
+
+    public void ArmLock(TaskCompletionSource entered, Task releaseLock)
+    {
+        release = releaseLock;
+        pendingEntry = entered;
+    }
+
+    public void Clear()
+    {
+        AfterPayment = 0;
+        AfterApplication = 0;
+        AfterMovement = 0;
+        AfterCommitted = 0;
+        release = null;
+        Interlocked.Exchange(ref pendingEntry, null);
+    }
+
+    public async Task BeforePaymentWriteAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref pendingEntry, null);
+        if (entered is null || release is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await release.WaitAsync(cancellationToken);
+    }
+
+    public void AfterPaymentFlush()
+    {
+        if (AfterPayment <= 0)
+        {
+            return;
+        }
+
+        AfterPayment--;
+        throw new InvalidOperationException("Injected supplier-payment failure.");
+    }
+
+    public void AfterApplicationFlush()
+    {
+        if (AfterApplication <= 0)
+        {
+            return;
+        }
+
+        AfterApplication--;
+        throw new InvalidOperationException("Injected supplier-payment application failure.");
+    }
+
+    public void AfterMovementFlush()
+    {
+        if (AfterMovement <= 0)
+        {
+            return;
+        }
+
+        AfterMovement--;
+        throw new InvalidOperationException("Injected supplier-payment movement failure.");
+    }
+
+    public void AfterCommittedRead()
+    {
+        if (AfterCommitted <= 0)
+        {
+            return;
+        }
+
+        AfterCommitted--;
+        throw new InvalidOperationException("Injected supplier-payment read failure.");
     }
 }

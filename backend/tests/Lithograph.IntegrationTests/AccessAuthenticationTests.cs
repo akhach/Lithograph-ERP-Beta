@@ -67,6 +67,15 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 ALTER TABLE finance.receipt_allocations DISABLE TRIGGER USER;
                 DELETE FROM finance.receipt_allocations;
                 ALTER TABLE finance.receipt_allocations ENABLE TRIGGER USER;
+                ALTER TABLE finance.movements DISABLE TRIGGER USER;
+                ALTER TABLE finance.supplier_payment_applications DISABLE TRIGGER USER;
+                ALTER TABLE finance.supplier_payments DISABLE TRIGGER USER;
+                DELETE FROM finance.movements WHERE supplier_payment_id IS NOT NULL;
+                DELETE FROM finance.supplier_payment_applications;
+                DELETE FROM finance.supplier_payments;
+                ALTER TABLE finance.supplier_payments ENABLE TRIGGER USER;
+                ALTER TABLE finance.supplier_payment_applications ENABLE TRIGGER USER;
+                ALTER TABLE finance.movements ENABLE TRIGGER USER;
             END $$;
             """);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligations");

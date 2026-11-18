@@ -7,12 +7,14 @@ import Typography from '@mui/material/Typography';
 import { failureMessage, type CurrentUser } from '../api/client';
 import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
 import { tokens } from '../../theme/tokens';
+import { type Account, accountsClient, viewAccountsPermission } from '../finance/accountClient';
 import { PurchaseDetails, PurchaseDraftPanel } from '../purchasing/PurchasesPage';
 import {
   allocatePurchaseCostsPermission,
   purchaseClient,
   purchasePriceClient,
   recordPurchasesPermission,
+  recordSupplierPaymentsPermission,
   viewActualCostPermission,
   type PurchaseClient,
   type PurchaseDetail,
@@ -104,6 +106,10 @@ function CostSections({
   const canEstimate = user.permissions.includes(viewEstimatedCostPermission);
   const canActual = user.permissions.includes(viewActualCostPermission);
   const canRecord = user.permissions.includes(recordPurchasesPermission);
+  const canPay = user.permissions.includes(recordSupplierPaymentsPermission)
+    && user.permissions.includes(viewAccountsPermission)
+    && (user.permissions.includes(viewActualCostPermission) || canRecord);
+  const [funding, setFunding] = useState<Account[]>([]);
   const [estimateText, setEstimateText] = useState<string | null>(canEstimate ? null : 'You do not have permission to view estimated costs.');
   const [estimateError, setEstimateError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
@@ -114,6 +120,28 @@ function CostSections({
   const [purchaseDirty, setPurchaseDirty] = useState(false);
   const [opened, setOpened] = useState<PurchaseDetail | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!canPay) {
+      return undefined;
+    }
+    let cancelled = false;
+    void accountsClient.list('', 100).then(
+      (list) => {
+        if (!cancelled) {
+          setFunding(list.accounts);
+        }
+      },
+      () => {
+        if (!cancelled) {
+          setFunding([]);
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [canPay]);
 
   useEffect(() => {
     if (!canEstimate) {
@@ -233,6 +261,8 @@ function CostSections({
                 detail={opened}
                 canAllocate={user.permissions.includes(allocatePurchaseCostsPermission) && user.permissions.includes(viewWorkPermission)}
                 canCorrect={user.roles.includes('Director')}
+                canPay={canPay}
+                accounts={funding}
                 canSavePrice={user.permissions.includes(manageSupplierPricesPermission)}
                 onDirtyChange={() => undefined}
                 onClose={() => setOpened(null)}

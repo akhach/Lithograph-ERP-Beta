@@ -67,6 +67,9 @@ const purchase: PurchaseDetail = {
   lines: [line],
   recordedAt: '2026-10-15T00:00:00Z',
   payable: { obligationId: 'payable-1', amount: '3', currency: 'AMD' },
+  appliedAmount: '0',
+  remainingAmount: '3',
+  payments: [],
   allocationSequence: 1,
   allocatedAmount: '1',
   allocations: [],
@@ -123,6 +126,8 @@ function purchaseApi(detail: PurchaseDetail = purchase): PurchaseClient {
     resolveAllocation: vi.fn(),
     correct: vi.fn(),
     resolveCorrection: vi.fn(),
+    recordSupplierPayment: vi.fn(),
+    resolveSupplierPayment: vi.fn(),
     searchTargets: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
   };
 }

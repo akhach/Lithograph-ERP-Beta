@@ -87,6 +87,8 @@ public sealed class AccountMovement : IImmutablePosting
 
     public Guid? ReceiptCorrectionId { get; set; }
 
+    public Guid? SupplierPaymentId { get; set; }
+
     public string? LegRole { get; set; }
 
     public string Direction { get; set; } = string.Empty;

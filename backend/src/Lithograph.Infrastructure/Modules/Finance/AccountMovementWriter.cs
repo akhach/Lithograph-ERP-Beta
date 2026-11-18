@@ -26,6 +26,7 @@ public static class AccountMovementWriter
             CorrectionId = null,
             ReceiptId = null,
             ReceiptCorrectionId = null,
+            SupplierPaymentId = null,
             LegRole = null,
             Direction = direction,
             Purpose = TransferRules.Purpose,
@@ -61,6 +62,7 @@ public static class AccountMovementWriter
             CorrectionId = correctionId,
             ReceiptId = null,
             ReceiptCorrectionId = null,
+            SupplierPaymentId = null,
             LegRole = legRole,
             Direction = direction,
             Purpose = CorrectionRules.Purpose,
@@ -94,6 +96,7 @@ public static class AccountMovementWriter
             CorrectionId = null,
             ReceiptId = receiptId,
             ReceiptCorrectionId = null,
+            SupplierPaymentId = null,
             LegRole = null,
             Direction = AccountMovementDirection.In,
             Purpose = ReceiptRules.Purpose,
@@ -127,9 +130,44 @@ public static class AccountMovementWriter
             CorrectionId = null,
             ReceiptId = null,
             ReceiptCorrectionId = receiptCorrectionId,
+            SupplierPaymentId = null,
             LegRole = ReceiptCorrectionRules.Offset,
             Direction = AccountMovementDirection.Out,
             Purpose = ReceiptCorrectionRules.Purpose,
+            Amount = amount,
+            Currency = currency,
+            BusinessOn = businessOn,
+            PostingSequence = postingSequence,
+            ActorUserId = actorUserId,
+            RecordedAt = recordedAt,
+        };
+        db.Movements.Add(movement);
+        return movement;
+    }
+
+    public static AccountMovement AddSupplierPayment(
+        LithographDbContext db,
+        Guid accountId,
+        Guid paymentId,
+        decimal amount,
+        string currency,
+        DateOnly businessOn,
+        int postingSequence,
+        Guid actorUserId,
+        DateTimeOffset recordedAt)
+    {
+        var movement = new AccountMovement
+        {
+            Id = Guid.CreateVersion7(),
+            AccountId = accountId,
+            TransferId = null,
+            CorrectionId = null,
+            ReceiptId = null,
+            ReceiptCorrectionId = null,
+            SupplierPaymentId = paymentId,
+            LegRole = null,
+            Direction = AccountMovementDirection.Out,
+            Purpose = SupplierPaymentRules.Purpose,
             Amount = amount,
             Currency = currency,
             BusinessOn = businessOn,

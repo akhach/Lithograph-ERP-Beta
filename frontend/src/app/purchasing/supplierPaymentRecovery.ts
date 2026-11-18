@@ -1,0 +1,41 @@
+import { ApiRequestError } from '../api/client';
+
+export const recordSupplierPaymentLabel = 'Record supplier payment';
+
+export const checkSupplierPaymentLabel = 'Check whether the payment was recorded.';
+
+export const supplierPaymentMeaning =
+  'This records money already paid. It does not instruct a bank to send money.';
+
+export const supplierPaymentCheckpoint =
+  'A mistaken payment stays posted in this checkpoint. It cannot be corrected here.';
+
+export const uncertainSupplierPaymentMessage =
+  'This payment may still be finishing. Check the original payment before changing it. A second payment was not sent.';
+
+export const supplierPaymentNotRecordedMessage =
+  'This payment was not recorded. Check again with the original payment. A new payment was not sent.';
+
+export const supplierPaymentDeniedMessage =
+  'This payment could not be checked with the current permissions. Check again. A new payment was not sent.';
+
+export const reusedSupplierPaymentMessage =
+  'This payment key was already used for a different request. Check again. A new payment was not sent.';
+
+export type SupplierPaymentFailureKind = 'rejected' | 'uncertain' | 'reused' | 'recoverable';
+
+export function classifySupplierPaymentFailure(error: unknown): SupplierPaymentFailureKind {
+  if (!(error instanceof ApiRequestError)) {
+    return 'uncertain';
+  }
+  if (error.code === 'IDEMPOTENCY_IN_PROGRESS' || error.status === 0 || error.status === 408 || error.status >= 500) {
+    return 'uncertain';
+  }
+  if (error.status === 422 && error.code === 'IDEMPOTENCY_KEY_REUSED') {
+    return 'reused';
+  }
+  if (error.status === 403 || error.status === 404) {
+    return 'recoverable';
+  }
+  return 'rejected';
+}

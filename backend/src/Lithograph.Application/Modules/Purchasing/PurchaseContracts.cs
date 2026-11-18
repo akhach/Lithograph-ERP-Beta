@@ -211,6 +211,13 @@ public sealed record PurchaseSummaryResponse(
 
 public sealed record PurchasePayableResponse(Guid ObligationId, string Amount, string Currency);
 
+public sealed record PurchasePaymentResponse(
+    Guid Id,
+    string Amount,
+    string BusinessOn,
+    Guid? AccountId,
+    string? AccountName);
+
 public sealed record PurchaseDetailResponse(
     Guid Id,
     Guid SupplierId,
@@ -234,4 +241,7 @@ public sealed record PurchaseDetailResponse(
     string OriginalTaxState,
     string? OriginalRecoverableAmount,
     string OriginalActualCost,
-    IReadOnlyList<PurchaseCorrectionResponse> Corrections);
+    IReadOnlyList<PurchaseCorrectionResponse> Corrections,
+    string AppliedAmount,
+    string RemainingAmount,
+    IReadOnlyList<PurchasePaymentResponse> Payments);

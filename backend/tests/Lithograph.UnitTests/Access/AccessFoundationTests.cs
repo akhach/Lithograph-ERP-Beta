@@ -129,6 +129,22 @@ public sealed class ConflictMappingTests
     }
 
     [Fact]
+    public void SupplierPaymentTriggerRejection_BecomesTheBusinessMessage()
+    {
+        var postgres = new PostgresException(
+            SupplierPaymentRules.ExceedsPayableMessage,
+            "ERROR",
+            "ERROR",
+            PostgresErrorCodes.RaiseException);
+        var mapped = CommandRunner.MapConflict(postgres);
+
+        var request = Assert.IsType<RequestException>(mapped);
+        Assert.Equal(ErrorCodes.ValidationFailed, request.Code);
+        Assert.Equal(SupplierPaymentRules.ExceedsPayableMessage, request.Errors!["amount"][0]);
+        Assert.DoesNotContain("finance.", request.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TriggerRejection_StaysUnmapped()
     {
         var postgres = new PostgresException(
@@ -193,6 +209,9 @@ public sealed class AccessModelTests
                 $"finance.receipts.{nameof(CustomerReceipt.ActorUserId)}->access.users",
                 $"finance.receipts.{nameof(CustomerReceipt.CustomerCompanyId)}->partners.companies",
                 $"finance.receipts.{nameof(CustomerReceipt.CustomerContactId)}->partners.contacts",
+                $"finance.supplier_payment_applications.{nameof(SupplierPaymentApplication.ActorUserId)}->access.users",
+                $"finance.supplier_payments.{nameof(SupplierPayment.ActorUserId)}->access.users",
+                $"finance.supplier_payments.{nameof(SupplierPayment.PurchaseId)}->purchasing.purchases",
                 $"finance.transfer_corrections.{nameof(TransferCorrection.ActorUserId)}->access.users",
                 $"finance.transfers.{nameof(AccountTransfer.ActorUserId)}->access.users",
                 $"people.employees.{nameof(Employee.UserId)}->access.users",
