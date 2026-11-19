@@ -69,6 +69,8 @@ public interface ISupplierPaymentFault
     void AfterMovementFlush();
 
     void AfterCommittedRead();
+
+    Task AfterPayableTotalAsync(CancellationToken cancellationToken);
 }
 
 public sealed class NoSupplierPaymentFault : ISupplierPaymentFault
@@ -90,6 +92,8 @@ public sealed class NoSupplierPaymentFault : ISupplierPaymentFault
     public void AfterCommittedRead()
     {
     }
+
+    public Task AfterPayableTotalAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 public interface ISupplierPayments

@@ -648,10 +648,20 @@ public sealed class RecordPurchaseFaultGate : IRecordPurchaseFault
 
     public int AfterCommitted { get; set; }
 
+    private TaskCompletionSource? beforeResultEntry;
+
+    private Task? beforeResultRelease;
+
     public void ArmLock(TaskCompletionSource entered, Task releaseLock)
     {
         release = releaseLock;
         pendingEntry = entered;
+    }
+
+    public void ArmBeforeResult(TaskCompletionSource entered, Task releaseLock)
+    {
+        beforeResultRelease = releaseLock;
+        beforeResultEntry = entered;
     }
 
     public void Clear()
@@ -661,7 +671,9 @@ public sealed class RecordPurchaseFaultGate : IRecordPurchaseFault
         AfterPayment = 0;
         AfterCommitted = 0;
         release = null;
+        beforeResultRelease = null;
         Interlocked.Exchange(ref pendingEntry, null);
+        Interlocked.Exchange(ref beforeResultEntry, null);
     }
 
     public void AfterPurchaseFlush()
@@ -706,6 +718,19 @@ public sealed class RecordPurchaseFaultGate : IRecordPurchaseFault
 
         AfterCommitted--;
         throw new InvalidOperationException("Injected committed read failure.");
+    }
+
+    public async Task BeforeResultReadAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref beforeResultEntry, null);
+        var pending = beforeResultRelease;
+        if (entered is null || pending is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await pending.WaitAsync(cancellationToken);
     }
 
     public async Task AfterPurchaseHeldAsync(CancellationToken cancellationToken)
@@ -1091,10 +1116,20 @@ public sealed class SupplierPaymentFaultGate : ISupplierPaymentFault
 
     public int AfterCommitted { get; set; }
 
+    private TaskCompletionSource? payableEntry;
+
+    private Task? payableRelease;
+
     public void ArmLock(TaskCompletionSource entered, Task releaseLock)
     {
         release = releaseLock;
         pendingEntry = entered;
+    }
+
+    public void ArmAfterPayableTotal(TaskCompletionSource entered, Task releaseLock)
+    {
+        payableRelease = releaseLock;
+        payableEntry = entered;
     }
 
     public void Clear()
@@ -1104,7 +1139,9 @@ public sealed class SupplierPaymentFaultGate : ISupplierPaymentFault
         AfterMovement = 0;
         AfterCommitted = 0;
         release = null;
+        payableRelease = null;
         Interlocked.Exchange(ref pendingEntry, null);
+        Interlocked.Exchange(ref payableEntry, null);
     }
 
     public async Task BeforePaymentWriteAsync(CancellationToken cancellationToken)
@@ -1161,6 +1198,19 @@ public sealed class SupplierPaymentFaultGate : ISupplierPaymentFault
 
         AfterCommitted--;
         throw new InvalidOperationException("Injected supplier-payment read failure.");
+    }
+
+    public async Task AfterPayableTotalAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref payableEntry, null);
+        var pending = payableRelease;
+        if (entered is null || pending is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await pending.WaitAsync(cancellationToken);
     }
 }
 

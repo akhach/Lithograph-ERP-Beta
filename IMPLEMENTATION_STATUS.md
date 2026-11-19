@@ -1,6 +1,6 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 19 November 2026 (supplier-payment correction). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The approved correction packet is `docs/reviews/supplier-payment-corrections.md`. The rules are A-FIN-30 through A-FIN-35.
+Last updated: 19 November 2026 (supplier-payment correction, then the recovery follow-up). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The approved correction packet is `docs/reviews/supplier-payment-corrections.md`. The rules are A-FIN-30 through A-FIN-35.
 
 ## Current slice
 
@@ -10,19 +10,23 @@ Posting, replay, and recovery require an active Director, `finance.view_accounts
 
 Migration `20261119025509_AddSupplierPaymentCorrections` was added. `20261118192152_AddSupplierPayments` was not edited. The test host applied the new migration to `lithograph_beta_test` only. This session did not migrate the development database.
 
+A Paid now command can commit and then lose payment authority before its result is read. That response is forbidden and contains no purchase data. The new-purchase form keeps the original request and key, blocks another purchase POST, and offers a read-only check. A forbidden check keeps the key. A check that cannot find the purchase yet does not say the purchase was not recorded. After the authority returns, the same purchase is recovered. A validation failure still clears the key and stays editable. The standalone payment response reads the payable, the payment rows, and the correction chain in one snapshot. Purchase details already had their own snapshot, and this read does not open a second one inside it.
+
 Supplier advances, supplier refunds, and the order or project settlement card were not started. The next authorized slice is that remainder of M5, and it was not started. Recording or correcting a payment does not make the ERP ready for operational use (A-FIN-28).
 
 `FinishProjectAsync` still returns its read outside the command snapshot. The detail page reloads. `DashboardMove` still receives the unused `unavailable` constant and does not use it to hide cards.
 
 ### Checks
 
-- `dotnet test Lithograph.slnx` from `backend` — exit 0. Unit tests: 329 passed, 0 failed. Integration tests: 268 passed, 0 failed. The new facts cover a void of a 60,000 AMD Paid now payment, replay of that purchase command without a second payment, a cash-to-bank replacement, a backdated replacement rejected with nothing written, a rejected change of purchase or supplier, a 100,000 AMD payable with payments of 60,000 and 30,000 where replacing the first with 70,000 is allowed and 80,000 writes nothing, a voided replacement that leaves the applied amount at 0, one correction recovered after a lost response, a rollback before commit, and the Director, account-view, and purchase-read gates. The payment grant alone is rejected. A Director who can view accounts and read the purchase can correct without the payment grant.
+- Before the snapshot fix, `PaymentResponse_KeepsAppliedAndRemainingInOneSnapshot` failed: applied `120000`, remaining `-20000`. The Paid now authority regression passed on the first run: the committed purchase was hidden, and restoring the authority returned that one purchase. After the fix, those two regressions passed. `dotnet test Lithograph.slnx` from `backend` then exited 0. Unit tests: 329 passed, 0 failed, 1 second. Integration tests: 270 passed, 0 failed, 2 minutes 32 seconds. The suite still covers the correction facts: a void of a 60,000 AMD Paid now payment, replay of that purchase command without a second payment, a cash-to-bank replacement, a backdated replacement rejected with nothing written, a rejected change of purchase or supplier, a 100,000 AMD payable with payments of 60,000 and 30,000 where replacing the first with 70,000 is allowed and 80,000 writes nothing, a voided replacement that leaves the applied amount at 0, one correction recovered after a lost response, a rollback before commit, and the Director, account-view, and purchase-read gates.
 
-- Frontend, run after the backend suite: `npm run lint` exit 0 with 0 warnings. `npm run typecheck` exit 0. `npm test` exit 0: 38 files, 262 tests. `npm run build` exit 0. The existing chunk-size warning remains.
+- Before the form fix, the Paid now permission test showed the server text `Secret mill 90000` and did not keep the check. After the fix, frontend checks ran after the backend suite: `npm run lint` exit 0 with 0 warnings. `npm run typecheck` exit 0. `npm test` exit 0: 38 files, 263 tests, 40.63 seconds. `npm run build` exit 0. The chunk is `dist/assets/index-B7ktmD99.js`, 1,084.91 kB, gzip 303.08 kB. The existing chunk-size warning remains.
+
+- `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed after those checks: 1 passed, 0 failed, 214 ms. `lithograph_beta_test` is setup-required with zero users. The development database was not migrated or reset.
 
 ### Browser session
 
-These observations are separate from the automated counts above.
+These observations are the supplier-payment correction check. The recovery follow-up did not open a browser. They are separate from the automated counts above.
 
 `http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only, hosting environment Testing). External Google Chrome used a new temporary profile. The debugger was bound to 127.0.0.1 on port 9333.
 

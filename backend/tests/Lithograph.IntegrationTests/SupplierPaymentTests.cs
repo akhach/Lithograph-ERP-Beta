@@ -364,6 +364,73 @@ public sealed class SupplierPaymentTests(AccessDatabaseFixture fixture)
         }
     }
 
+    [Fact]
+    public async Task PaymentResponse_KeepsAppliedAndRemainingInOneSnapshot()
+    {
+        await fixture.ResetAsync();
+        fixture.Factory.Clock.SetUtc(new DateTimeOffset(2026, 11, 18, 8, 0, 0, TimeSpan.Zero));
+        try
+        {
+            using var director = await DirectorClientAsync();
+            var supplier = await CreateCompanyAsync(director, "Snapshot mill");
+            var cash = await CreateAccountAsync(director, "Snapshot cash", "cash", "400000");
+            var posted = await ReadOneSnapshotAsync(director, supplier.Id, cash.Id, recover: false);
+            AssertSameSnapshot(posted);
+            var recovered = await ReadOneSnapshotAsync(director, supplier.Id, cash.Id, recover: true);
+            AssertSameSnapshot(recovered);
+        }
+        finally
+        {
+            fixture.Factory.SupplierPaymentFault.Clear();
+            fixture.Factory.Clock.Reset();
+        }
+    }
+
+    private async Task<PaymentBody> ReadOneSnapshotAsync(HttpClient director, Guid supplierId, Guid accountId, bool recover)
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var purchase = await CreatePurchaseAsync(director, supplierId, "100000");
+            var firstKey = Guid.NewGuid();
+            if (recover)
+            {
+                var saved = await PayAsync(director, purchase.Id, accountId, "60000", key: firstKey);
+                Assert.Equal("60000", saved.AppliedAmount);
+                Assert.Equal("40000", saved.RemainingAmount);
+            }
+
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            fixture.Factory.SupplierPaymentFault.Clear();
+            fixture.Factory.SupplierPaymentFault.ArmAfterPayableTotal(entered, release.Task);
+            var reading = recover
+                ? director.GetAsync($"/api/finance/supplier-payments/recoveries/{firstKey}", TestContext.Current.CancellationToken)
+                : PostPaymentAsync(director, purchase.Id, accountId, "60000", firstKey);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, (await PostCorrectionAsync(director, purchase.Id, 0, "150000")).StatusCode);
+            var second = await PayAsync(director, purchase.Id, accountId, "60000");
+            Assert.Equal("120000", second.AppliedAmount);
+            Assert.Equal("30000", second.RemainingAmount);
+            release.TrySetResult();
+            var response = await reading;
+            var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            Assert.True(response.StatusCode == HttpStatusCode.OK, json);
+            return (await response.Content.ReadFromJsonAsync<PaymentBody>(TestContext.Current.CancellationToken))!;
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    private static void AssertSameSnapshot(PaymentBody body)
+    {
+        var consistent = (body.AppliedAmount, body.RemainingAmount) is ("60000", "40000") or ("120000", "30000");
+        Assert.True(
+            consistent,
+            $"Applied {body.AppliedAmount} and remaining {body.RemainingAmount} do not belong to one snapshot.");
+    }
+
     private async Task RunCommitOrderAsync(bool payFirst, HttpClient director, HttpClient second, Guid purchaseId, Guid accountId)
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

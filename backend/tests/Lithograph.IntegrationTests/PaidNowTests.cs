@@ -313,6 +313,85 @@ public sealed class PaidNowTests(AccessDatabaseFixture fixture)
         }
     }
 
+    [Fact]
+    public async Task PaidNow_KeepsTheCommittedPurchaseWhenPaymentAuthorityIsRevokedBeforeTheResultIsRead()
+    {
+        await fixture.ResetAsync();
+        fixture.Factory.Clock.SetUtc(new DateTimeOffset(2026, 11, 19, 8, 0, 0, TimeSpan.Zero));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            using var director = await DirectorClientAsync();
+            var supplier = await CreateCompanyAsync(director, "Revoked mill");
+            var cash = await CreateAccountAsync(director, "Revoked cash", "100000");
+            var permissions = (await director.GetFromJsonAsync<PermissionRow[]>("/api/access/permissions", TestContext.Current.CancellationToken))!;
+            Guid Code(string code) => permissions.Single(permission => permission.Code == code).Id;
+            var payerRole = await CreateRoleAsync(director, "Payer", [
+                Code(PermissionCatalog.RecordPurchasesCode),
+                Code(PermissionCatalog.ViewAccountsCode),
+                Code(PermissionCatalog.RecordSupplierPaymentsCode),
+            ]);
+            var withoutPayment = await CreateRoleAsync(director, "Without payment", [
+                Code(PermissionCatalog.RecordPurchasesCode),
+                Code(PermissionCatalog.ViewAccountsCode),
+            ]);
+            await CreateUserAsync(director, "payer", [payerRole]);
+            using var payer = await SignedInAsync("payer");
+            Guid payerId;
+            await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+                payerId = await db.Users.Where(user => user.Username == "payer").Select(user => user.Id).SingleAsync(TestContext.Current.CancellationToken);
+            }
+
+            var key = Guid.NewGuid();
+            fixture.Factory.PurchaseFault.ArmBeforeResult(entered, release.Task);
+            var posting = PostPurchaseAsync(payer, supplier.Id, key, "100000", includePayment: true, payment: Payment(cash.Id, "60000"));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, (await AuthClient.SendAsync(director, HttpMethod.Put, $"/api/access/users/{payerId}", new { username = "payer", isActive = true, roleIds = new[] { withoutPayment } })).StatusCode);
+            release.TrySetResult();
+            var denied = await posting;
+            var deniedBody = await denied.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            await AuthClient.AssertErrorAsync(denied, HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
+            Assert.DoesNotContain(cash.Name, deniedBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("Revoked mill", deniedBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("60000", deniedBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("appliedAmount", deniedBody, StringComparison.Ordinal);
+            Assert.Equal(1, await CountAsync("purchasing.purchases"));
+            Assert.Equal(1, await CountAsync("finance.obligations"));
+            Assert.Equal(1, await CountAsync("finance.supplier_payments"));
+            Assert.Equal(1, await CountAsync("finance.supplier_payment_applications"));
+            Assert.Equal(1, await CountAsync("finance.movements"));
+
+            var deniedRecovery = await payer.GetAsync($"/api/purchasing/purchases/recoveries/{key}", TestContext.Current.CancellationToken);
+            var deniedRecoveryBody = await deniedRecovery.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            await AuthClient.AssertErrorAsync(deniedRecovery, HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
+            Assert.DoesNotContain(cash.Name, deniedRecoveryBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("60000", deniedRecoveryBody, StringComparison.Ordinal);
+
+            Assert.Equal(HttpStatusCode.OK, (await AuthClient.SendAsync(director, HttpMethod.Put, $"/api/access/users/{payerId}", new { username = "payer", isActive = true, roleIds = new[] { payerRole } })).StatusCode);
+            var recovered = await ReadPurchaseAsync(await payer.GetAsync($"/api/purchasing/purchases/recoveries/{key}", TestContext.Current.CancellationToken));
+            Assert.Equal("100000", recovered.Payable.Amount);
+            Assert.Equal("60000", recovered.AppliedAmount);
+            Assert.Equal("40000", recovered.RemainingAmount);
+            Assert.Equal("100000", recovered.ActualCost);
+            Assert.Single(recovered.Payments);
+            var replay = await ReadPurchaseAsync(await PostPurchaseAsync(payer, supplier.Id, key, "100000", includePayment: true, payment: Payment(cash.Id, "60000")));
+            Assert.Equal(recovered.Id, replay.Id);
+            Assert.Equal(1, await CountAsync("finance.obligations"));
+            Assert.Equal(1, await CountAsync("finance.supplier_payments"));
+            Assert.Equal(1, await CountAsync("finance.supplier_payment_applications"));
+            Assert.Equal(1, await CountAsync("finance.movements"));
+        }
+        finally
+        {
+            release.TrySetResult();
+            fixture.Factory.PurchaseFault.Clear();
+            fixture.Factory.Clock.Reset();
+        }
+    }
+
     private void Arm(string stage)
     {
         fixture.Factory.PurchaseFault.Clear();

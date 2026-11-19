@@ -23,7 +23,7 @@ import {
 } from './purchaseClient';
 import { viewWorkPermission } from '../work/workClient';
 import { PurchasesPage } from './PurchasesPage';
-import { checkPurchaseLabel, purchaseLockedMessage, purchaseRecordedRefreshMessage, uncertainPaidPurchaseMessage } from './purchaseRecovery';
+import { checkPurchaseLabel, purchaseLockedMessage, purchaseNotRecordedMessage, purchasePermissionHeldMessage, purchaseRecordedRefreshMessage, purchaseStillUnconfirmedMessage, uncertainPaidPurchaseMessage } from './purchaseRecovery';
 import { checkSupplierPaymentLabel, recordSupplierPaymentLabel, refreshPurchaseDetailsLabel, supplierPaymentMeaning } from './supplierPaymentRecovery';
 
 const director: CurrentUser = {
@@ -967,6 +967,83 @@ describe('Purchases', () => {
     expect(api.resolve).toHaveBeenCalledTimes(1);
     expect(api.recordSupplierPayment).not.toHaveBeenCalled();
     expect(reads).toBe(2);
+  });
+
+  it('keeps the original paid purchase when permission is lost after the save', async () => {
+    const user = userEvent.setup();
+    const paid = {
+      ...payable,
+      appliedAmount: '60000',
+      remainingAmount: '40000',
+      payments: [{ id: 'payment-1', amount: '60000', businessOn: '2026-11-18', accountId: cash.id, accountName: cash.name }],
+    };
+    const createKeys: string[] = [];
+    const resolveKeys: string[] = [];
+    let checks = 0;
+    const api = client(vi.fn(async (_body: PurchaseCreate, key: string) => {
+      createKeys.push(key);
+      throw new ApiRequestError(403, 'FORBIDDEN', 'Secret mill 90000');
+    }));
+    api.resolve = vi.fn(async (key: string) => {
+      resolveKeys.push(key);
+      checks += 1;
+      if (checks === 1) {
+        throw new ApiRequestError(403, 'FORBIDDEN', 'Secret mill 90000');
+      }
+      if (checks === 2) {
+        throw new ApiRequestError(404, 'NOT_FOUND', 'This purchase was not recorded.');
+      }
+      return paid;
+    });
+    api.get = vi.fn(async () => paid);
+    render(
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
+        <MemoryRouter>
+          <Link to="/orders">Orders</Link>
+          <PurchasesPage user={payer} client={api} fundingAccounts={fundingClient()} />
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'New purchase' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Paid now' }));
+    await chooseSupplier(user);
+    await enterBasis(user);
+    await user.type(screen.getByRole('textbox', { name: 'Quantity for line 1' }), '1');
+    await user.type(screen.getByRole('textbox', { name: 'Unit price for line 1' }), '100000');
+    await user.type(screen.getByRole('textbox', { name: 'Supplier line total for line 1' }), '100000');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Funding account' }), cash.id);
+    await user.type(screen.getByRole('textbox', { name: 'Payment amount' }), '60000');
+    await user.type(screen.getByLabelText('Payment date'), '2026-11-18');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const denied = await screen.findByRole('alert');
+    expect(denied).toHaveTextContent(purchasePermissionHeldMessage);
+    expect(denied).not.toHaveTextContent('Secret mill');
+    expect(denied).not.toHaveTextContent(purchaseNotRecordedMessage);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Payment amount' })).toHaveValue('60000');
+    await user.click(screen.getByRole('link', { name: 'Orders' }));
+    const blocked = await screen.findByRole('dialog', { name: 'Stay on this purchase' });
+    expect(blocked).toHaveTextContent(purchaseLockedMessage);
+    expect(within(blocked).queryByRole('button', { name: 'Leave' })).not.toBeInTheDocument();
+    await user.click(within(blocked).getByRole('button', { name: 'Stay' }));
+    await user.click(screen.getByRole('button', { name: checkPurchaseLabel }));
+    await waitFor(() => expect(api.resolve).toHaveBeenCalledTimes(1));
+    const stillDenied = screen.getByRole('alert');
+    expect(stillDenied).toHaveTextContent(purchasePermissionHeldMessage);
+    expect(stillDenied).not.toHaveTextContent(purchaseNotRecordedMessage);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: checkPurchaseLabel }));
+    const missing = await screen.findByText(purchaseStillUnconfirmedMessage);
+    expect(missing).not.toHaveTextContent('This purchase was not recorded.');
+    expect(missing).not.toHaveTextContent(purchaseNotRecordedMessage);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: checkPurchaseLabel }));
+    expect(await screen.findAllByText('Remaining: 40,000 AMD')).not.toHaveLength(0);
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(api.resolve).toHaveBeenCalledTimes(3);
+    expect(resolveKeys.every((key) => key === createKeys[0])).toBe(true);
+    expect(api.recordSupplierPayment).not.toHaveBeenCalled();
   });
 });
 

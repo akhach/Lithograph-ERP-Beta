@@ -42,8 +42,9 @@ import {
   checkPurchaseLabel,
   classifyPurchaseFailure,
   purchaseLockedMessage,
-  purchaseNotRecordedMessage,
+  purchasePermissionHeldMessage,
   purchaseRecordedRefreshMessage,
+  purchaseStillUnconfirmedMessage,
   purchaseRefreshLockedMessage,
   reusedMissingMessage,
   reusedUncheckedMessage,
@@ -413,6 +414,7 @@ export function PurchaseDraftPanel({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  const [permissionHeld, setPermissionHeld] = useState(false);
   const [reused, setReused] = useState(false);
   const [checking, setChecking] = useState(false);
   const [recordedId, setRecordedId] = useState<string | null>(null);
@@ -421,7 +423,7 @@ export function PurchaseDraftPanel({
   const pending = useRef<PurchaseCreate | null>(null);
   const inflight = useRef(false);
   const dirty = JSON.stringify(draft) !== baseline;
-  const locked = submitting || uncertain || reused || checking || recordedId !== null;
+  const locked = submitting || uncertain || permissionHeld || reused || checking || recordedId !== null;
   const holdMessage = recordedId !== null
     ? purchaseRefreshLockedMessage
     : locked
@@ -465,7 +467,7 @@ export function PurchaseDraftPanel({
       : supplierTotal;
 
   async function save() {
-    if (inflight.current || checking || reused || recordedId) {
+    if (inflight.current || checking || reused || permissionHeld || recordedId) {
       return;
     }
     const body = pending.current ?? build();
@@ -480,8 +482,16 @@ export function PurchaseDraftPanel({
       const created = await client.create(body, keyRef.current);
       pending.current = null;
       setUncertain(false);
+      setPermissionHeld(false);
       onPosted(created);
     } catch (caught) {
+      if (body.payment && caught instanceof ApiRequestError && caught.status === 403) {
+        setPermissionHeld(true);
+        setUncertain(false);
+        setReused(false);
+        setError(purchasePermissionHeldMessage);
+        return;
+      }
       const kind = classifyPurchaseFailure(caught);
       if (kind === 'uncertain') {
         setUncertain(true);
@@ -496,6 +506,7 @@ export function PurchaseDraftPanel({
       }
       pending.current = null;
       setUncertain(false);
+      setPermissionHeld(false);
       setReused(false);
       keyRef.current = crypto.randomUUID();
       setError(explain(caught));
@@ -511,16 +522,19 @@ export function PurchaseDraftPanel({
       if (fresh.id !== purchaseId) {
         setRecordedId(purchaseId);
         setUncertain(false);
+        setPermissionHeld(false);
         setError(purchaseRecordedRefreshMessage);
         return;
       }
       pending.current = null;
       setRecordedId(null);
       setUncertain(false);
+      setPermissionHeld(false);
       onPosted(fresh);
     } catch {
       setRecordedId(purchaseId);
       setUncertain(false);
+      setPermissionHeld(false);
       setError(purchaseRecordedRefreshMessage);
     }
   }
@@ -556,8 +570,13 @@ export function PurchaseDraftPanel({
       const found = await client.resolve(keyRef.current);
       await showRecorded(found.id);
     } catch (caught) {
+      if (caught instanceof ApiRequestError && caught.status === 403) {
+        setPermissionHeld(true);
+        setError(purchasePermissionHeldMessage);
+        return;
+      }
       if (caught instanceof ApiRequestError && caught.status === 404) {
-        setError(fromReused ? reusedMissingMessage : purchaseNotRecordedMessage);
+        setError(fromReused ? reusedMissingMessage : purchaseStillUnconfirmedMessage);
         return;
       }
       setError(fromReused ? reusedUncheckedMessage : uncertainUncheckedMessage);
@@ -642,11 +661,11 @@ export function PurchaseDraftPanel({
       </Typography>
       {contextNote ? <Typography sx={{ fontSize: tokens.size.body }}>{contextNote}</Typography> : null}
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-        <Button variant="contained" disabled={checking || reused || recordedId !== null || (submitting && !uncertain)} onClick={() => void save()}>
+        <Button variant="contained" disabled={checking || reused || permissionHeld || recordedId !== null || (submitting && !uncertain)} onClick={() => void save()}>
           {submitting ? savingPurchaseLabel : uncertain ? 'Retry the original save' : 'Save'}
         </Button>
         <Button variant="outlined" disabled={submitting || checking} onClick={requestClose}>Cancel</Button>
-        {recordedId === null && (uncertain || reused) ? (
+        {recordedId === null && (uncertain || permissionHeld || reused) ? (
           <Button variant="outlined" disabled={checking} onClick={() => void lookup(reused)}>{checkPurchaseLabel}</Button>
         ) : null}
         {recordedId !== null ? (

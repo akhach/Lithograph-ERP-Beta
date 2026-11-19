@@ -68,6 +68,7 @@ public sealed class SupplierPaymentAdministration(
         var payable = await db.ObligationAdjustments.AsNoTracking()
             .Where(row => row.ObligationId == obligation.Id)
             .SumAsync(row => (decimal?)row.Delta, cancellationToken) ?? 0m;
+        await faults.AfterPayableTotalAsync(cancellationToken);
         var payments = await db.SupplierPayments.AsNoTracking()
             .Where(payment => payment.ObligationId == obligation.Id)
             .OrderBy(payment => payment.BusinessOn)
@@ -293,6 +294,11 @@ public sealed class SupplierPaymentAdministration(
         }
 
         faults.AfterCommittedRead();
+        return await runner.ReadSnapshotAsync(token => ReadCommittedResponseAsync(paymentId, token), cancellationToken);
+    }
+
+    private async Task<SupplierPaymentResponse> ReadCommittedResponseAsync(Guid paymentId, CancellationToken cancellationToken)
+    {
         var payment = await db.SupplierPayments.AsNoTracking().SingleOrDefaultAsync(row => row.Id == paymentId, cancellationToken);
         if (payment is null)
         {

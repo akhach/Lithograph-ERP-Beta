@@ -19,6 +19,8 @@ public interface IRecordPurchaseFault
 
     void AfterCommittedRead();
 
+    Task BeforeResultReadAsync(CancellationToken cancellationToken);
+
     Task AfterPurchaseHeldAsync(CancellationToken cancellationToken);
 }
 
@@ -39,6 +41,8 @@ public sealed class NoRecordPurchaseFault : IRecordPurchaseFault
     public void AfterCommittedRead()
     {
     }
+
+    public Task BeforeResultReadAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public Task AfterPurchaseHeldAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
@@ -161,6 +165,7 @@ public sealed class RecordPurchaseWorkflow(
     {
         if (originalIncludedPayment)
         {
+            await faults.BeforeResultReadAsync(cancellationToken);
             RequireRecord(caller);
             await payments.EnsureCurrentPostAuthorityAsync(caller, cancellationToken);
         }

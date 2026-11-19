@@ -20,6 +20,12 @@ export const purchaseRefreshLockedMessage =
 export const purchaseNotRecordedMessage =
   'This purchase was not recorded. Retry the original save. A new purchase was not sent.';
 
+export const purchasePermissionHeldMessage =
+  'This purchase could not be checked with the current permissions. Check again. A new purchase was not sent.';
+
+export const purchaseStillUnconfirmedMessage =
+  'The purchase could not be checked. Check again. A new purchase was not sent.';
+
 export const reusedMissingMessage =
   'This purchase key was already used. The purchase was not found. Check again. A new purchase was not sent.';
 
