@@ -2,7 +2,7 @@
 
 Baseline for this profile: `666edec`, after `ab9b6d8`. The provision and restore script was corrected after that commit. The live paired restore below was run on this host from `370e2a1`, with the connection parser included in this change.
 
-This is a synthetic-data rehearsal. It is not a production deployment, not an answer to Q-24, and not the Z1 readiness review. Q-24 stays open. Z1 stays incomplete. Do not start supplier advances, refunds, or settlement cards. The four-computer walkthrough has not been run.
+This is a synthetic-data rehearsal. It is not a production deployment, not an answer to Q-24, and not the Z1 readiness review. Q-24 stays open. Z1 stays incomplete. Do not start supplier advances, refunds, or settlement cards. Four independent users were tested on this one host. Four physical computers were not.
 
 ## What the host can run
 
@@ -105,9 +105,11 @@ The Source host logged `Application is shutting down...` and exited 0. Backup wr
 
 The Restore host logged `Application is shutting down...` and exited 0. Source, Restore, and `D:\LithographBetaFiles\rehearsal-backup` (`source.dump`, `files`, and `orders.count`) were left in place. Nothing was deleted.
 
-## Later four-computer walkthrough
+## Four independent users on one host
 
-The host restore has been shown. Do not run this walkthrough until the LAN items above exist. It has not been run. One fictional job: 200 A5 notebooks, one synthetic cover, agreed price 150,000 AMD, one outsourced printing purchase of 100,000 AMD with recoverable tax left unconfirmed, all 100,000 allocated to the order, 60,000 AMD Paid now from an account opened at exactly 60,000, a customer receipt of 150,000 AMD allocated in full, then Finish work. Expected end: customer remaining 0 AMD, order Completed, supplier remaining 40,000 AMD, job actual cost 100,000 AMD. The 60,000 AMD payment must not make the cost 160,000 AMD.
+No second computer was available. This was a multi-user application test on this Windows host, not a LAN-connectivity test. Four Chrome profiles used separate cookie stores. The host was the existing Rehearsal Source at `https://localhost:5443/`. Nothing was provisioned, migrated, backed up, or restored. Restore, `D:\LithographBetaFiles\rehearsal-restore`, and `D:\LithographBetaFiles\rehearsal-backup` were not opened. LAN hosting was not added.
+
+The new job is `ORD-2026-000002`. `ORD-2026-000001` stayed the restore fixture. The job was 200 A5 notebooks, one new synthetic cover, an agreed price of 150,000 AMD, one outsourced printing purchase of 100,000 AMD with recoverable tax left unconfirmed, all 100,000 allocated to the order, 60,000 AMD paid now from an account opened at exactly 60,000, a customer receipt of 150,000 AMD allocated in full, then Finish work. The 60,000 AMD payment must not make the cost 160,000 AMD.
 
 | Session | Permissions |
 | --- | --- |
@@ -118,15 +120,34 @@ The host restore has been shown. Do not run this walkthrough until the LAN items
 
 P-31: Production can see the work settlement label and no amount. On the order that label is Price not set, Payment outstanding, or Settled. Production does not see financial amounts, payment history, actual costs, supplier totals, or account balances. Actual costs says “You do not have permission to view actual costs.” Cash & Bank and Purchases are not granted. Confirming recoverable tax is a Director action and is not part of this job. Leave the tax control unconfirmed.
 
-Sales creates the customer and the standalone order, title `A5 notebooks`, quantity `200`. Director and Sales then save from the same version. The second save shows “Someone else saved this record. Your changes were not applied.” and does not replace the first title. Director approves 150,000 AMD. Purchasing and finance records the purchase, the 60,000 AMD payment, the allocation, and the customer receipt. Production adds the checklist line, uploads the cover, and clicks Finish work. The order is Completed only when work is finished and the settlement is settled.
+The three additional accounts were Sales, Purchasing/Finance, and Production. Each received only the permissions in the table above. None received the Director role, and `sales.agree_price` was not granted.
+
+| Role | Action | Observed result |
+| --- | --- | --- |
+| Director | Sign in | Pass. The profile said “Signed in as director”. |
+| Sales | Sign in | Pass. The profile said “Signed in as Sales”. |
+| Purchasing/Finance | Sign in | Pass. The profile said “Signed in as Purchasing/Finance”. |
+| Production | Sign in | Pass. The profile said “Signed in as Production”. |
+| Sales | Create the new order | Pass. `ORD-2026-000002`, client Team Workshop, title “Team rehearsal — 200 A5 notebooks”, quantity 200. |
+| Sales, then Director | Save the same version | Pass. Sales saved “Team rehearsal — 200 A5 notebooks, sales title”. Director’s later save of “Team rehearsal — director stale title” was rejected with “Someone else saved this record. Your changes were not applied.” The stored title stayed Sales’s title. Director’s browser kept the rejected title as an unsaved local draft until it was discarded. |
+| Director | Approve 150,000 AMD | Pass. The tax treatment was “Tax status not recorded” (A-PRC-16). The stored title stayed Sales’s title. |
+| Purchasing/Finance | Record the purchase, payment, and allocation | Pass. Supplier Team Print Supplier. The purchase date was 2026-11-19, the supplier total was 100,000 AMD, and recoverable tax was not confirmed. Paid now was 60,000 AMD from Rehearsal cash, opened that day at 60,000 AMD. All 100,000 AMD was allocated to `ORD-2026-000002`. The purchase showed payable 100,000 AMD, already paid 60,000 AMD, remaining 40,000 AMD, and actual cost 100,000 AMD. |
+| Purchasing/Finance | Record and allocate the customer receipt | Pass. 150,000 AMD was received into Rehearsal cash and allocated in full. The receipt showed allocated 150,000 AMD, unapplied 0 AMD, and remaining 0 AMD. The order settlement was Settled. The account balance was 150,000 AMD after the opening, the payment, and the receipt. |
+| Production | Complete the checklist, upload the cover, and finish | Pass. The checklist item “Print the team rehearsal notebooks” was completed. A new synthetic PNG was saved on this order only. Finish work was clicked. The order was Completed, the settlement was Settled, and the image was shown. |
+| Production | Read the finished order | Pass. The page showed Settled, the artwork, “You do not have permission to view actual costs.”, and “Financial information not available yet.” It showed no AMD amount, no supplier cost, and no account balance. |
+| Director | Reload after Production finished | Pass. The same reference showed Completed, Settled, Sales’s title, the checklist item, and the image. |
+| Fixture | Leave `ORD-2026-000001` unchanged | Pass. The title stayed “Restore rehearsal — 200 A5 notebooks”, the quantity stayed 200, and a fresh download of its cover still hashed to `1DD63F6DAB40C9039DB24AF3398505A0799AD4944863E2614403691DCBB35882`. The new cover’s SHA-256 is `C414CD0E204DE974F73753C7E28D7638E7B3691BB8B1A2BAB6B25BB7FED7CE77`. |
+
+The Source host logged `Application is shutting down...` and exited 0. Port 5443 was free afterward. Source data, Restore, and the backup were left in place.
 
 | Check | Expected | Result |
 | --- | --- | --- |
 | Rehearsal guards and startup rejection | Two fixed pairs; dev and test targets rejected; secure cookies | Verified on host. |
-| Provision, source app, and side-by-side restore | Synthetic order and cover survive a paired restore; source hashes stay the same | Shown on this host. `ORD-2026-000001` survived. Source and restore each kept one order, and the source file hash stayed `1DD63F6DAB40C9039DB24AF3398505A0799AD4944863E2614403691DCBB35882`. Not tested on another PC. |
+| Provision, source app, and side-by-side restore | Synthetic order and cover survive a paired restore; source hashes stay the same | Shown on this host. `ORD-2026-000001` survived. At the restore, Source and Restore each kept one order, and the source file hash stayed `1DD63F6DAB40C9039DB24AF3398505A0799AD4944863E2614403691DCBB35882`. Not tested on another PC. |
 | Browser setup, login, authenticated request, and cover download | `https://localhost:5443/` with a trusted certificate and no warning bypass | Shown on this host. Fresh director sign-in on Restore. The original cover download matched that SHA-256. An unauthenticated request returned 401. Not tested on another PC. |
-| Four physical computers | The four roles above | Not tested on another PC. The walkthrough was not started. |
-| Customer remaining, supplier remaining, actual cost | 0 AMD, 40,000 AMD, 100,000 AMD, order Completed | Waiting for operator. |
+| Four physical computers | The four roles above on separate computers | Not tested. No second computer was available. |
+| Four independent users on one host | The four roles above, in separate browser profiles | Pass. The role table above is the evidence. |
+| Customer remaining, supplier remaining, actual cost | 0 AMD, 40,000 AMD, 100,000 AMD, order Completed | Pass on `ORD-2026-000002`. The actual cost stayed 100,000 AMD. |
 | LAN HTTPS | Host name, office-trusted certificate, private-network access to the app port only | Not configured. Not tested on another PC. |
 
-Q-24 is not answered. Z1 is not complete.
+Q-24 is not answered. Z1 is not complete. Remote certificate trust was not changed.

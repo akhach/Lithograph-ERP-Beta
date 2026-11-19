@@ -1,6 +1,6 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 19 November 2026 (host paired restore). Not production-ready. Q-24 is not answered. Z1 is not complete. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The approved correction packet is `docs/reviews/supplier-payment-corrections.md`. The rules are A-FIN-30 through A-FIN-35.
+Last updated: 19 November 2026 (one-host four-user rehearsal). Not production-ready. Q-24 is not answered. Z1 is not complete. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The approved correction packet is `docs/reviews/supplier-payment-corrections.md`. The rules are A-FIN-30 through A-FIN-35.
 
 ## Rehearsal profile
 
@@ -8,7 +8,9 @@ Host-only, on `main` after `ab9b6d8`. The environment name is `Rehearsal`. It ac
 
 The operator's `Provision -Pair Both` created the Source role, database, directory, and secret, then stopped because `dotnet ef` did not launch the restored `dotnet-ef` 10.0.12 tool. The Restore pair was not created by that command. Source was empty: `platform.__ef_migrations` was absent and the catalog had no user-created objects. The 40 pending migrations were applied with `dotnet exec` of that pinned tool and are current through `20261119025509_AddSupplierPaymentCorrections`. Development and Testing were not migrated. Nothing already created was dropped or regenerated. Provision now requires the pinned tool to launch before its first write, and `Migrate -Pair Source` resumes a partial source without creating or replacing objects. `Provision -Pair Both` still refuses every write when either pair is present. The operator then created Restore with `Provision -Pair Restore`.
 
-The live paired restore has been shown on this host. `ORD-2026-000001`, title `Restore rehearsal — 200 A5 notebooks`, quantity 200, client Rehearsal Print Shop, was restored with its cover. The fresh Restore session downloaded the original PNG, and `Get-FileHash -Algorithm SHA256` matched `1DD63F6DAB40C9039DB24AF3398505A0799AD4944863E2614403691DCBB35882`. Source stayed at one order and the same file hash. Source, Restore, and `D:\LithographBetaFiles\rehearsal-backup` were left in place. Start reads the stored database name, login, and password by name; a generic connection builder did not. The four-computer walkthrough was not started. The evidence is `docs/reviews/office-rehearsal.md`.
+The live paired restore has been shown on this host. `ORD-2026-000001`, title `Restore rehearsal — 200 A5 notebooks`, quantity 200, client Rehearsal Print Shop, was restored with its cover. The fresh Restore session downloaded the original PNG, and `Get-FileHash -Algorithm SHA256` matched `1DD63F6DAB40C9039DB24AF3398505A0799AD4944863E2614403691DCBB35882`. At the restore, Source had one order and that same file hash. Source, Restore, and `D:\LithographBetaFiles\rehearsal-backup` were left in place. Start reads the stored database name, login, and password by name; a generic connection builder did not.
+
+Four independent users then ran a second order on this one host, `ORD-2026-000002`. The fixture order, its cover hash, Restore, and the backup were not changed. Four physical computers, LAN HTTPS, remote certificate trust, Q-24, and formal Z1 remain open. The evidence is `docs/reviews/office-rehearsal.md`.
 
 ## Current slice
 
