@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -119,11 +119,10 @@ function CostSections({
   const [actualError, setActualError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const [adding, setAdding] = useState(false);
-  const [purchaseDirty, setPurchaseDirty] = useState(false);
-  const [draftLock, setDraftLock] = useState<string | null>(null);
   const [opened, setOpened] = useState<PurchaseDetail | null>(null);
-  const [purchaseLock, setPurchaseLock] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const draftClose = useRef<{ requestClose: () => void } | null>(null);
+  const detailsClose = useRef<{ requestClose: () => void } | null>(null);
 
   useEffect(() => {
     if (!canPay && !canCorrectPayment) {
@@ -237,7 +236,7 @@ function CostSections({
         )}
         {notice ? <Typography role="status" sx={{ mt: 1, fontSize: tokens.size.body }}>{notice}</Typography> : null}
         {canRecord ? <Button sx={{ mt: 1 }} variant="contained" onClick={() => setAdding(true)}>Add purchase</Button> : null}
-        <Dialog open={adding} onClose={() => { if (!purchaseDirty && !draftLock) { setAdding(false); } }} fullWidth maxWidth="sm">
+        <Dialog open={adding} onClose={() => draftClose.current?.requestClose()} fullWidth maxWidth="sm" transitionDuration={0}>
           <DialogContent>
             {adding ? (
               <PurchaseDraftPanel
@@ -246,12 +245,11 @@ function CostSections({
                 canPay={canPay}
                 accounts={funding}
                 contextNote={contextNote}
-                onDirtyChange={setPurchaseDirty}
-                onLockedChange={setDraftLock}
+                closeRef={draftClose}
+                onDirtyChange={() => undefined}
                 onClose={() => setAdding(false)}
                 onPosted={() => {
                   setAdding(false);
-                  setPurchaseDirty(false);
                   setNotice('The purchase was recorded. Its cost is not allocated to this job.');
                   setReload((value) => value + 1);
                 }}
@@ -259,10 +257,11 @@ function CostSections({
             ) : null}
           </DialogContent>
         </Dialog>
-        <Dialog open={opened !== null} onClose={() => { if (!purchaseLock) { setOpened(null); } }} fullWidth maxWidth="sm">
+        <Dialog open={opened !== null} onClose={() => detailsClose.current?.requestClose()} fullWidth maxWidth="sm" transitionDuration={0}>
           <DialogContent>
             {opened ? (
               <PurchaseDetails
+                key={opened.id}
                 client={purchases}
                 priceClient={prices}
                 detail={opened}
@@ -272,8 +271,8 @@ function CostSections({
                 canPay={canPay}
                 accounts={funding}
                 canSavePrice={user.permissions.includes(manageSupplierPricesPermission)}
+                closeRef={detailsClose}
                 onDirtyChange={() => undefined}
-                onLockedChange={setPurchaseLock}
                 onClose={() => setOpened(null)}
                 onAllocated={(detail) => {
                   setOpened((current) => (current?.id === detail.id ? detail : current));

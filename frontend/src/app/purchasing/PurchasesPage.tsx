@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -395,6 +395,7 @@ export function PurchaseDraftPanel({
   onClose,
   onPosted,
   contextNote = null,
+  closeRef,
 }: {
   client: PurchaseClient;
   canConfirm: boolean;
@@ -405,6 +406,7 @@ export function PurchaseDraftPanel({
   onClose: () => void;
   onPosted: (detail: PurchaseDetail) => void;
   contextNote?: string | null;
+  closeRef?: Ref<PurchaseCloseHandle | null>;
 }) {
   const [draft, setDraft] = useState<Draft>(() => emptyDraft());
   const [baseline] = useState(() => JSON.stringify(emptyDraft()));
@@ -640,13 +642,15 @@ export function PurchaseDraftPanel({
     };
   }
 
-  function requestClose() {
+  const requestClose = useCallback(() => {
     if (holdMessage !== null || dirty) {
       setPendingLeave(true);
       return;
     }
     onClose();
-  }
+  }, [dirty, holdMessage, onClose]);
+
+  useImperativeHandle(closeRef, () => ({ requestClose }), [requestClose]);
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
@@ -888,6 +892,7 @@ export function PurchaseDetails({
   onLockedChange,
   onClose,
   onAllocated,
+  closeRef,
 }: {
   client: PurchaseClient;
   priceClient: PurchasePriceClient;
@@ -902,6 +907,7 @@ export function PurchaseDetails({
   onLockedChange?: (message: string | null) => void;
   onClose: () => void;
   onAllocated: (detail: PurchaseDetail) => void;
+  closeRef?: Ref<PurchaseCloseHandle | null>;
 }) {
   const [allocationDirty, setAllocationDirty] = useState(false);
   const [correctionDirty, setCorrectionDirty] = useState(false);
@@ -923,13 +929,15 @@ export function PurchaseDetails({
     return () => onLockedChange?.(null);
   }, [activeHold, onLockedChange]);
 
-  function requestClose() {
+  const requestClose = useCallback(() => {
     if (activeHold || draftDirty) {
       setCloseAsked(true);
       return;
     }
     onClose();
-  }
+  }, [activeHold, draftDirty, onClose]);
+
+  useImperativeHandle(closeRef, () => ({ requestClose }), [requestClose]);
 
   function stayHere() {
     setCloseAsked(false);
@@ -1058,6 +1066,8 @@ function Field({ label, value, disabled, onChange }: { label: string; value: str
     </Box>
   );
 }
+
+type PurchaseCloseHandle = { requestClose: () => void };
 
 function LeaveDialog({ open, onStay, onLeave }: { open: boolean; onStay: () => void; onLeave: () => void }) {
   return (
