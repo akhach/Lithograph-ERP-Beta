@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('Preflight', 'Provision', 'Start', 'Backup', 'Restore')]
+    [ValidateSet('Preflight', 'Provision', 'Start', 'Backup', 'Restore', 'Check')]
     [string]$Command,
 
     [ValidateSet('Source', 'Restore', 'Both')]
@@ -14,6 +14,7 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $Backend = Join-Path $RepoRoot 'backend'
 $Frontend = Join-Path $RepoRoot 'frontend'
+$ApiProject = Join-Path $Backend 'src\Lithograph.Api\Lithograph.Api.csproj'
 $PgBin = 'C:\Program Files\PostgreSQL\18\bin'
 $Psql = Join-Path $PgBin 'psql.exe'
 $PgDump = Join-Path $PgBin 'pg_dump.exe'
@@ -21,7 +22,36 @@ $PgRestore = Join-Path $PgBin 'pg_restore.exe'
 $SecretsId = 'lithograph-beta-rehearsal'
 $Port = 5443
 $BackupRoot = 'D:\LithographBetaFiles\rehearsal-backup'
+$OrderCountFile = Join-Path $BackupRoot 'orders.count'
+$StoreRoot = 'D:\LithographBetaFiles'
+$DevelopmentDirectory = 'D:\LithographBetaFiles\dev'
+$ProtectedInstallation = 'D:\Lithograph ERP'
 $ForbiddenDatabases = @('lithograph_beta_dev', 'lithograph_beta_test')
+$UserObjectCountSql = @'
+SELECT (
+    (SELECT COUNT(*)
+     FROM pg_class AS c
+     JOIN pg_namespace AS n ON n.oid = c.relnamespace
+     WHERE c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+       AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+       AND n.nspname NOT LIKE 'pg_toast%'
+       AND n.nspname NOT LIKE 'pg_temp%')
+  + (SELECT COUNT(*)
+     FROM pg_proc AS p
+     JOIN pg_namespace AS n ON n.oid = p.pronamespace
+     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+       AND n.nspname NOT LIKE 'pg_toast%'
+       AND n.nspname NOT LIKE 'pg_temp%')
+  + (SELECT COUNT(*)
+     FROM pg_namespace AS n
+     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'public')
+       AND n.nspname NOT LIKE 'pg_toast%'
+       AND n.nspname NOT LIKE 'pg_temp%')
+  + (SELECT COUNT(*)
+     FROM pg_extension AS e
+     WHERE e.extname <> 'plpgsql')
+)::text
+'@
 
 $Pairs = @{
     Source = @{
@@ -41,6 +71,106 @@ $Pairs = @{
         Migration = 'RehearsalRestore'
     }
 }
+
+$RehearsalFinalPathSource = @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class RehearsalFinalPath
+{
+    public static string Resolve(string path)
+    {
+        string full = Path.GetFullPath(path);
+        string existing = full;
+        List<string> missing = new List<string>();
+        while (!Directory.Exists(existing) && !File.Exists(existing))
+        {
+            string parent = Path.GetDirectoryName(existing);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, existing, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            missing.Insert(0, Path.GetFileName(existing));
+            existing = parent;
+        }
+
+        string finalExisting = FinalOfExisting(existing);
+        if (finalExisting == null)
+        {
+            return null;
+        }
+
+        string combined = finalExisting;
+        foreach (string segment in missing)
+        {
+            combined = Path.Combine(combined, segment);
+        }
+
+        return Path.GetFullPath(combined);
+    }
+
+    private static string FinalOfExisting(string existing)
+    {
+        IntPtr handle = CreateFile(existing, 0x80, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
+        if (handle == IntPtr.Zero || handle == new IntPtr(-1))
+        {
+            return null;
+        }
+
+        try
+        {
+            StringBuilder buffer = new StringBuilder(4096);
+            int length = GetFinalPathNameByHandle(handle, buffer, buffer.Capacity, 0);
+            if (length <= 0)
+            {
+                return null;
+            }
+
+            string value = buffer.ToString(0, Math.Min(length, buffer.Length));
+            const string prefix = "\\\\?\\";
+            const string unc = "\\\\?\\UNC\\";
+            if (value.StartsWith(unc, StringComparison.OrdinalIgnoreCase))
+            {
+                value = "\\\\" + value.Substring(unc.Length);
+            }
+            else if (value.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                value = value.Substring(prefix.Length);
+            }
+
+            return value;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateFile(
+        string fileName,
+        uint desiredAccess,
+        uint shareMode,
+        IntPtr securityAttributes,
+        uint creationDisposition,
+        uint flagsAndAttributes,
+        IntPtr templateFile);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int GetFinalPathNameByHandle(
+        IntPtr handle,
+        StringBuilder buffer,
+        int length,
+        int flags);
+}
+'@
 
 function Write-Status([string]$Message) {
     Write-Output $Message
@@ -62,53 +192,129 @@ function Assert-SafeDatabase([string]$Database) {
     }
 }
 
-function Get-SecretFile {
-    Join-Path $env:APPDATA "Microsoft\UserSecrets\$SecretsId\secrets.json"
+function Hide-SecretText([string]$Text) {
+    if ([string]::IsNullOrEmpty($Text)) {
+        return 'The step failed.'
+    }
+    if ($Text -match 'Password=' -or $Text -match 'PGPASSWORD') {
+        return 'The failure details were withheld because they contained a secret.'
+    }
+    return $Text
 }
 
-function Get-SecretValue([string]$Name) {
-    $path = Get-SecretFile
+function Get-SecretsPath([string]$Id) {
+    $folder = Join-Path $env:APPDATA "Microsoft\UserSecrets\$Id"
+    Join-Path $folder 'secrets.json'
+}
+
+function Read-SecretMap([string]$Id) {
+    $path = Get-SecretsPath $Id
+    $map = @{}
     if (-not (Test-Path -LiteralPath $path)) {
+        return $map
+    }
+    $parsed = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($property in $parsed.PSObject.Properties) {
+        $map[$property.Name] = [string]$property.Value
+    }
+    return $map
+}
+
+function Get-SecretValue([string]$Name, [string]$Id = $SecretsId) {
+    $map = Read-SecretMap $Id
+    if (-not $map.ContainsKey($Name)) {
         return $null
     }
-    $parsed = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
-    $property = $parsed.PSObject.Properties[$Name]
-    if ($null -eq $property) {
+    $value = [string]$map[$Name]
+    if ([string]::IsNullOrWhiteSpace($value)) {
         return $null
     }
-    return [string]$property.Value
+    return $value
 }
 
 function Test-SecretPresent([string]$Name) {
-    $value = Get-SecretValue $Name
-    return -not [string]::IsNullOrWhiteSpace($value)
+    return -not [string]::IsNullOrWhiteSpace((Get-SecretValue $Name))
 }
 
-function Save-SecretValue([string]$Name, [string]$Value) {
-    $project = Join-Path $Backend 'src\Lithograph.Api'
-    $output = Join-Path $env:TEMP ("rehearsal-secret-out-" + [guid]::NewGuid().ToString('N'))
-    $errorFile = Join-Path $env:TEMP ("rehearsal-secret-err-" + [guid]::NewGuid().ToString('N'))
+function Save-UserSecret([string]$Id, [string]$Name, [string]$Value) {
+    if ([string]::IsNullOrWhiteSpace($Id) -or [string]::IsNullOrWhiteSpace($Name)) {
+        throw 'The user-secrets id and name are required. The value was not printed.'
+    }
+    $map = Read-SecretMap $Id
+    $map[$Name] = $Value
+    $json = $map | ConvertTo-Json -Compress -Depth 3
+    $temp = Join-Path $env:TEMP ("rehearsal-secret-" + [guid]::NewGuid().ToString('N') + '.json')
+    $argument = '/c dotnet user-secrets set --id "{0}" --project "{1}" < "{2}"' -f $Id, $ApiProject, $temp
+    if ($argument.Contains($Value)) {
+        throw "Refusing to pass the value of '$Name' on a child process command line."
+    }
     try {
-        $process = Start-Process -FilePath 'dotnet' -ArgumentList @(
-            'user-secrets', 'set', $Name, $Value, '--id', $SecretsId, '--project', $project
-        ) -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $output -RedirectStandardError $errorFile
-        if ($process.ExitCode -ne 0) {
-            throw "The rehearsal user-secrets store could not save '$Name'. The value was not printed."
+        [System.IO.File]::WriteAllText($temp, $json, [System.Text.UTF8Encoding]::new($false))
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = 'cmd.exe'
+        $psi.Arguments = $argument
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        $process = [System.Diagnostics.Process]::Start($psi)
+        $stdout = $process.StandardOutput.ReadToEnd()
+        $stderr = $process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0 -or $stdout.Contains($Value) -or $stderr.Contains($Value)) {
+            throw "The user-secrets store could not save '$Name'. The value was not printed."
         }
     }
     finally {
-        Remove-Item -LiteralPath $output, $errorFile -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
     }
 }
 
 function New-RolePassword {
     $bytes = New-Object byte[] 24
-    [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
-    return ([Convert]::ToHexString($bytes)).ToLowerInvariant()
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $rng.GetBytes($bytes)
+    }
+    finally {
+        $rng.Dispose()
+    }
+    $chars = New-Object System.Text.StringBuilder 48
+    foreach ($byte in $bytes) {
+        [void]$chars.Append($byte.ToString('x2'))
+    }
+    return $chars.ToString()
 }
 
 function Get-ConnectionString($PairInfo, [string]$Password) {
     return "Host=localhost;Port=5432;Database=$($PairInfo.Database);Username=$($PairInfo.Username);Password=$Password"
+}
+
+function Invoke-Native {
+    param(
+        [Parameter(Mandatory = $true)][string]$File,
+        [Parameter(Mandatory = $true)][string[]]$ArgumentList
+    )
+
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = @(& $File @ArgumentList 2>&1)
+        $stdout = New-Object System.Collections.Generic.List[string]
+        $stderr = New-Object System.Collections.Generic.List[string]
+        foreach ($item in $output) {
+            if ($item -is [System.Management.Automation.ErrorRecord]) {
+                $stderr.Add([string]$item)
+            }
+            else {
+                $stdout.Add([string]$item)
+            }
+        }
+        return @{ Code = $LASTEXITCODE; Stdout = $stdout; Stderr = $stderr }
+    }
+    finally {
+        $ErrorActionPreference = $previous
+    }
 }
 
 function Invoke-Psql([string]$Database, [string]$Username, [string]$Sql, [string]$Password) {
@@ -121,7 +327,7 @@ function Invoke-Psql([string]$Database, [string]$Username, [string]$Sql, [string
         if (-not [string]::IsNullOrEmpty($Password)) {
             $env:PGPASSWORD = $Password
         }
-        elseif ([string]::IsNullOrEmpty($previous)) {
+        else {
             Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
         }
         $result = Invoke-Native $Psql @('-w', '-h', '127.0.0.1', '-p', '5432', '-U', $Username, '-d', $Database, '-v', 'ON_ERROR_STOP=1', '-f', $file)
@@ -148,18 +354,14 @@ function Invoke-PsqlScalar([string]$Database, [string]$Username, [string]$Sql, [
         if (-not [string]::IsNullOrEmpty($Password)) {
             $env:PGPASSWORD = $Password
         }
-        elseif ([string]::IsNullOrEmpty($previous)) {
+        else {
             Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
         }
         $result = Invoke-Native $Psql @('-w', '-h', '127.0.0.1', '-p', '5432', '-U', $Username, '-d', $Database, '-v', 'ON_ERROR_STOP=1', '-tA', '-c', $Sql)
-        $text = ($result.Output | Out-String)
         if ($result.Code -ne 0) {
-            if ($text -match 'does not exist') {
-                return $null
-            }
             throw "psql failed for database '$Database' as '$Username'."
         }
-        return $text.Trim()
+        return (($result.Stdout -join "`n").Trim())
     }
     finally {
         if ($null -eq $previous) {
@@ -168,23 +370,6 @@ function Invoke-PsqlScalar([string]$Database, [string]$Username, [string]$Sql, [
         else {
             $env:PGPASSWORD = $previous
         }
-    }
-}
-
-function Invoke-Native {
-    param(
-        [Parameter(Mandatory = $true)][string]$File,
-        [Parameter(Mandatory = $true)][string[]]$ArgumentList
-    )
-
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        $output = & $File @ArgumentList 2>&1
-        return @{ Code = $LASTEXITCODE; Output = @($output) }
-    }
-    finally {
-        $ErrorActionPreference = $previous
     }
 }
 
@@ -227,16 +412,11 @@ function Get-PostgresPassword {
     if (-not (Test-CanPrompt)) {
         throw @"
 PostgreSQL superuser access is required before any rehearsal database can be created.
-Run this in a terminal on this computer. It asks for the postgres password and does not print it:
+Run this from the repository root. It asks for the postgres password and does not print it:
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "$PSCommandPath" -Command Provision -Pair Both
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Command Provision -Pair Both
 
-That creates only these objects, and only if each one is absent:
-role $($Pairs.Source.Username), database $($Pairs.Source.Database), directory $($Pairs.Source.Directory)
-role $($Pairs.Restore.Username), database $($Pairs.Restore.Database), directory $($Pairs.Restore.Directory)
-user-secrets id $SecretsId
-
-It does not use lithograph_beta_dev_owner, does not change pg_hba.conf, and does not open port 5432.
+Directory, secret, and path conflicts for every selected pair are reported before that prompt. Role and database conflicts for every selected pair are collected after the password is accepted and before any create. An existing restore target prevents creation of the source. A later failure leaves completed objects in place and does not delete them.
 "@
     }
 
@@ -267,6 +447,67 @@ function Test-Reparse([string]$Path) {
     return (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)
 }
 
+function Normalize-PathText([string]$Path) {
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        return ''
+    }
+    return [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
+}
+
+function Test-PathsEqual([string]$Left, [string]$Right) {
+    return [string]::Equals((Normalize-PathText $Left), (Normalize-PathText $Right), [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Test-InsidePath([string]$Candidate, [string]$Root) {
+    $candidate = Normalize-PathText $Candidate
+    $root = (Normalize-PathText $Root) + '\'
+    return $candidate.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Test-ProtectedResolvedPath([string]$Candidate, [string]$Allowed) {
+    if (Test-PathsEqual $Candidate $Allowed) {
+        return $false
+    }
+    if (Test-PathsEqual $Candidate $StoreRoot) {
+        return $true
+    }
+    if ((Test-PathsEqual $Candidate $DevelopmentDirectory) -or (Test-InsidePath $Candidate $DevelopmentDirectory)) {
+        return $true
+    }
+    if ((Test-PathsEqual $Candidate $ProtectedInstallation) -or (Test-InsidePath $Candidate $ProtectedInstallation)) {
+        return $true
+    }
+    foreach ($item in @($Pairs.Source, $Pairs.Restore)) {
+        if (Test-PathsEqual $item.Directory $Allowed) {
+            continue
+        }
+        if ((Test-PathsEqual $Candidate $item.Directory) -or (Test-InsidePath $Candidate $item.Directory)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Get-PathSafetyFailure([string]$Allowed, [string]$Resolved) {
+    if ([string]::IsNullOrWhiteSpace($Resolved)) {
+        return 'The directory could not be resolved.'
+    }
+    if (Test-ProtectedResolvedPath $Resolved $Allowed) {
+        return 'The directory resolves into a protected path.'
+    }
+    if (-not (Test-PathsEqual $Resolved $Allowed)) {
+        return 'The resolved directory is not the rehearsal directory.'
+    }
+    return $null
+}
+
+function Resolve-RehearsalPath([string]$Path) {
+    if (-not ('RehearsalFinalPath' -as [type])) {
+        Add-Type -TypeDefinition $RehearsalFinalPathSource -Language CSharp | Out-Null
+    }
+    return [RehearsalFinalPath]::Resolve($Path)
+}
+
 function Test-PortListening {
     $listeners = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
     return $null -ne $listeners
@@ -282,6 +523,109 @@ function Get-SelectedPairs {
     return @($Pairs[$Pair])
 }
 
+function Get-FilesystemConflicts($PairInfo, $Facts) {
+    $items = @()
+    if ($Facts.DirectoryExists) {
+        $items += "$($PairInfo.Name) directory already exists."
+    }
+    if ($Facts.IsReparse) {
+        $items += "$($PairInfo.Name) directory is a reparse point."
+    }
+    if ($Facts.SecretStored) {
+        $items += "$($PairInfo.Name) secret is already stored."
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$Facts.SafetyFailure)) {
+        $items += "$($PairInfo.Name) path: $($Facts.SafetyFailure)"
+    }
+    return ,$items
+}
+
+function Get-DatabaseConflicts($PairInfo, $Facts) {
+    $items = @()
+    if ($Facts.RoleExists) {
+        $items += "$($PairInfo.Name) role already exists."
+    }
+    if ($Facts.DatabaseExists) {
+        $items += "$($PairInfo.Name) database already exists."
+    }
+    return ,$items
+}
+
+function Format-ProvisionStop([string[]]$Conflicts) {
+    $lines = @('Provision refused before any write.') + @($Conflicts) + @('No rehearsal object was created.')
+    return ($lines -join [Environment]::NewLine)
+}
+
+function Format-ProvisionFailure($Completed, [string]$Detail) {
+    $names = @($Completed)
+    $list = 'none'
+    if ($names.Count -gt 0) {
+        $list = $names -join ', '
+    }
+    return "Provision failed after a write. Completed steps left in place: $list. Nothing was deleted. $(Hide-SecretText $Detail)"
+}
+
+function Invoke-CheckedProvision {
+    param(
+        [Parameter(Mandatory = $true)]$PairInfos,
+        [Parameter(Mandatory = $true)][scriptblock]$ReadFilesystem,
+        [Parameter(Mandatory = $true)][scriptblock]$ReadDatabase,
+        [Parameter(Mandatory = $true)][scriptblock]$WritePair
+    )
+
+    $conflicts = New-Object System.Collections.Generic.List[string]
+    foreach ($info in @($PairInfos)) {
+        $facts = & $ReadFilesystem $info
+        foreach ($item in @(Get-FilesystemConflicts $info $facts)) {
+            if (-not [string]::IsNullOrWhiteSpace([string]$item)) {
+                $conflicts.Add([string]$item)
+            }
+        }
+    }
+    if ($conflicts.Count -eq 0) {
+        foreach ($info in @($PairInfos)) {
+            $facts = & $ReadDatabase $info
+            foreach ($item in @(Get-DatabaseConflicts $info $facts)) {
+                if (-not [string]::IsNullOrWhiteSpace([string]$item)) {
+                    $conflicts.Add([string]$item)
+                }
+            }
+        }
+    }
+    if ($conflicts.Count -gt 0) {
+        throw (Format-ProvisionStop -Conflicts @($conflicts))
+    }
+
+    $completed = New-Object System.Collections.Generic.List[string]
+    foreach ($info in @($PairInfos)) {
+        try {
+            & $WritePair $info $completed
+        }
+        catch {
+            throw (Format-ProvisionFailure $completed $_.Exception.Message)
+        }
+    }
+}
+
+function Get-LiveFilesystemFacts($PairInfo) {
+    $resolved = Resolve-RehearsalPath $PairInfo.Directory
+    return @{
+        DirectoryExists = [bool](Test-Path -LiteralPath $PairInfo.Directory)
+        IsReparse = [bool](Test-Reparse $PairInfo.Directory)
+        SecretStored = [bool](Test-SecretPresent $PairInfo.Secret)
+        SafetyFailure = (Get-PathSafetyFailure -Allowed $PairInfo.Directory -Resolved $resolved)
+    }
+}
+
+function Get-LiveDatabaseFacts($PairInfo, [string]$SuperPassword) {
+    $role = Invoke-PsqlScalar 'postgres' 'postgres' "SELECT 1 FROM pg_roles WHERE rolname = '$($PairInfo.Username)'" $SuperPassword
+    $database = Invoke-PsqlScalar 'postgres' 'postgres' "SELECT 1 FROM pg_database WHERE datname = '$($PairInfo.Database)'" $SuperPassword
+    return @{
+        RoleExists = ($role -eq '1')
+        DatabaseExists = ($database -eq '1')
+    }
+}
+
 function Show-PairPreflight($PairInfo) {
     $directoryExists = Test-Path -LiteralPath $PairInfo.Directory
     $reparse = Test-Reparse $PairInfo.Directory
@@ -292,45 +636,32 @@ function Show-PairPreflight($PairInfo) {
     }
 }
 
-function Assert-ProvisionIsEmpty($PairInfo, [string]$SuperPassword) {
-    Show-PairPreflight $PairInfo
-    if (Test-Path -LiteralPath $PairInfo.Directory) {
-        throw "Refusing to provision $($PairInfo.Name) because $($PairInfo.Directory) already exists."
-    }
-    $role = Invoke-PsqlScalar 'postgres' 'postgres' "SELECT 1 FROM pg_roles WHERE rolname = '$($PairInfo.Username)'" $SuperPassword
-    if ($role -eq '1') {
-        throw "Refusing to provision $($PairInfo.Name) because role $($PairInfo.Username) already exists."
-    }
-    $database = Invoke-PsqlScalar 'postgres' 'postgres' "SELECT 1 FROM pg_database WHERE datname = '$($PairInfo.Database)'" $SuperPassword
-    if ($database -eq '1') {
-        throw "Refusing to provision $($PairInfo.Name) because database $($PairInfo.Database) already exists."
-    }
-}
-
-function New-RehearsalPair($PairInfo, [string]$SuperPassword, [bool]$Migrate) {
-    Assert-ProvisionIsEmpty $PairInfo $SuperPassword
-    $parent = Split-Path -Parent $PairInfo.Directory
-    if (Test-Reparse $parent) {
-        throw "Refusing to create $($PairInfo.Directory) because its parent is a junction or another reparse point."
-    }
+function Write-RehearsalPair($PairInfo, [string]$SuperPassword, $Completed) {
+    $label = $PairInfo.Name
     $password = New-RolePassword
     $escaped = $password.Replace("'", "''")
-    $sql = @"
-CREATE ROLE $($PairInfo.Username) LOGIN PASSWORD '$escaped';
-CREATE DATABASE $($PairInfo.Database) OWNER $($PairInfo.Username);
+    Invoke-Psql 'postgres' 'postgres' "CREATE ROLE $($PairInfo.Username) LOGIN PASSWORD '$escaped';" $SuperPassword
+    $Completed.Add("$label role")
+    Invoke-Psql 'postgres' 'postgres' "CREATE DATABASE $($PairInfo.Database) OWNER $($PairInfo.Username);" $SuperPassword
+    $Completed.Add("$label database")
+    Invoke-Psql 'postgres' 'postgres' @"
 REVOKE CONNECT ON DATABASE $($PairInfo.Database) FROM PUBLIC;
 GRANT CONNECT ON DATABASE $($PairInfo.Database) TO $($PairInfo.Username);
-"@
-    Invoke-Psql 'postgres' 'postgres' $sql $SuperPassword
+"@ $SuperPassword
     New-Item -ItemType Directory -Path $PairInfo.Directory | Out-Null
-    if (Test-Reparse $PairInfo.Directory) {
-        throw "Created $($PairInfo.Directory) but it is a reparse point. It was not populated."
+    $Completed.Add("$label directory")
+    $resolved = Resolve-RehearsalPath $PairInfo.Directory
+    $safety = Get-PathSafetyFailure -Allowed $PairInfo.Directory -Resolved $resolved
+    if ($safety -or (Test-Reparse $PairInfo.Directory)) {
+        throw "The directory $($PairInfo.Directory) was created but is not a safe rehearsal directory."
     }
-    Save-SecretValue $PairInfo.Secret (Get-ConnectionString $PairInfo $password)
-    if ($Migrate) {
+    Save-UserSecret -Id $SecretsId -Name $PairInfo.Secret -Value (Get-ConnectionString $PairInfo $password)
+    $Completed.Add("$label secret")
+    if ($label -eq 'Source') {
         Invoke-Migration $PairInfo.Migration
+        $Completed.Add("$label migration")
     }
-    Write-Status "Provisioned $($PairInfo.Name). The login password is in user-secrets id $SecretsId and was not printed."
+    Write-Status "Provisioned $label. The login password is in user-secrets id $SecretsId and was not printed."
 }
 
 function Invoke-Migration([string]$Target) {
@@ -338,12 +669,16 @@ function Invoke-Migration([string]$Target) {
     $previous = $env:LITHOGRAPH_MIGRATION_TARGET
     try {
         $env:LITHOGRAPH_MIGRATION_TARGET = $Target
-        & dotnet tool restore
-        if ($LASTEXITCODE -ne 0) {
-            throw 'dotnet tool restore failed.'
+        $restore = Invoke-Native 'dotnet' @('tool', 'restore')
+        Write-SafeLines $restore.Stdout
+        Write-SafeLines $restore.Stderr
+        if ($restore.Code -ne 0) {
+            throw "dotnet tool restore failed for $Target."
         }
-        & dotnet ef database update --project src/Lithograph.Infrastructure --startup-project src/Lithograph.Api
-        if ($LASTEXITCODE -ne 0) {
+        $update = Invoke-Native 'dotnet' @('ef', 'database', 'update', '--project', 'src/Lithograph.Infrastructure', '--startup-project', 'src/Lithograph.Api')
+        Write-SafeLines $update.Stdout
+        Write-SafeLines $update.Stderr
+        if ($update.Code -ne 0) {
             throw "Migration failed for $Target. The development database was not the target."
         }
     }
@@ -355,6 +690,19 @@ function Invoke-Migration([string]$Target) {
             $env:LITHOGRAPH_MIGRATION_TARGET = $previous
         }
         Pop-Location
+    }
+}
+
+function Write-SafeLines($Lines) {
+    foreach ($line in @($Lines)) {
+        $text = [string]$line
+        if ([string]::IsNullOrWhiteSpace($text)) {
+            continue
+        }
+        if ($text -match 'Password=' -or $text -match 'PGPASSWORD') {
+            continue
+        }
+        Write-Status $text
     }
 }
 
@@ -469,6 +817,48 @@ function Invoke-PgTool([string]$Tool, [string[]]$ArgumentList, [string]$Password
     }
 }
 
+function Convert-OrderCount([string]$Text) {
+    $parsed = 0
+    if (-not [int]::TryParse($Text, [ref]$parsed) -or $parsed -lt 0) {
+        throw 'The order count was not a whole number.'
+    }
+    return $parsed
+}
+
+function Assert-RestoredOrderCount([int]$Fixture, [int]$Source, [int]$Restored) {
+    if ($Source -ne $Fixture) {
+        throw "The source order count $Source differs from the backup fixture $Fixture."
+    }
+    if ($Restored -ne $Fixture) {
+        throw "The restored order count $Restored differs from the source fixture $Fixture."
+    }
+}
+
+function Assert-RestoreDatabaseEmpty([string]$CountText) {
+    if ($CountText -ne '0') {
+        throw 'Refusing to restore because the target database is not free of user-created objects.'
+    }
+}
+
+function Get-RestoreDirectoryFailure([string]$Path, [string]$Allowed) {
+    if (-not (Test-Path -LiteralPath $Path)) {
+        return 'The restore directory is missing.'
+    }
+    if (Test-Reparse $Path) {
+        return 'The restore directory is a reparse point.'
+    }
+    $resolved = Resolve-RehearsalPath $Path
+    $safety = Get-PathSafetyFailure -Allowed $Allowed -Resolved $resolved
+    if ($safety) {
+        return $safety
+    }
+    $children = @(Get-ChildItem -LiteralPath $Path -Force)
+    if ($children.Count -gt 0) {
+        return 'The restore directory is not empty.'
+    }
+    return $null
+}
+
 function Backup-Source {
     Assert-Tool $PgDump
     if (Test-PortListening) {
@@ -482,11 +872,12 @@ function Backup-Source {
         throw "Refusing to back up $($source.Directory) because it is a reparse point."
     }
     $password = Get-PairPassword $source
-    $orders = Invoke-PsqlScalar $source.Database $source.Username 'SELECT COUNT(*) FROM work.orders' $password
+    $orders = Convert-OrderCount (Invoke-PsqlScalar $source.Database $source.Username 'SELECT COUNT(*) FROM work.orders' $password)
     New-Item -ItemType Directory -Path $BackupRoot | Out-Null
     $dump = Join-Path $BackupRoot 'source.dump'
     Invoke-PgTool $PgDump @('-U', $source.Username, '-d', $source.Database, '-F', 'c', '-f', $dump) $password
     Copy-RehearsalFiles $source.Directory (Join-Path $BackupRoot 'files')
+    [System.IO.File]::WriteAllText($OrderCountFile, $orders.ToString([Globalization.CultureInfo]::InvariantCulture), [System.Text.UTF8Encoding]::new($false))
     Write-Status "Backup written to $BackupRoot. Source orders: $orders. Source files were copied beside the dump."
 }
 
@@ -497,53 +888,362 @@ function Restore-BesideSource {
     }
     $dump = Join-Path $BackupRoot 'source.dump'
     $files = Join-Path $BackupRoot 'files'
-    if (-not (Test-Path -LiteralPath $dump) -or -not (Test-Path -LiteralPath $files)) {
+    if (-not (Test-Path -LiteralPath $dump) -or -not (Test-Path -LiteralPath $files) -or -not (Test-Path -LiteralPath $OrderCountFile)) {
         throw "The backup at $BackupRoot is incomplete. Take the backup first."
     }
+    $fixture = Convert-OrderCount ((Get-Content -LiteralPath $OrderCountFile -Raw).Trim())
     $restore = $Pairs.Restore
     $source = $Pairs.Source
-    if (-not (Test-Path -LiteralPath $restore.Directory)) {
-        throw "Missing $($restore.Directory). Provision the restore pair first."
-    }
-    $existing = @(Get-ChildItem -LiteralPath $restore.Directory -Force -ErrorAction SilentlyContinue)
-    if ($existing.Count -gt 0) {
-        throw "Refusing to copy files into $($restore.Directory) because it is not empty."
+    $directoryFailure = Get-RestoreDirectoryFailure $restore.Directory $restore.Directory
+    if ($directoryFailure) {
+        throw "Refusing to restore. $directoryFailure"
     }
     $password = Get-PairPassword $restore
-    $orders = Invoke-PsqlScalar $restore.Database $restore.Username 'SELECT COUNT(*) FROM work.orders' $password
-    if ($null -ne $orders -and $orders -ne '0') {
-        throw "Refusing to restore because $($restore.Database) already has $orders orders."
-    }
-    $stored = Invoke-PsqlScalar $restore.Database $restore.Username 'SELECT COUNT(*) FROM files.stored_files' $password
-    if ($null -ne $stored -and $stored -ne '0') {
-        throw "Refusing to restore because $($restore.Database) already has stored files."
-    }
     $sourcePassword = Get-PairPassword $source
-    $sourceOrdersBefore = Invoke-PsqlScalar $source.Database $source.Username 'SELECT COUNT(*) FROM work.orders' $sourcePassword
+    $userObjects = Invoke-PsqlScalar $restore.Database $restore.Username $UserObjectCountSql $password
+    Assert-RestoreDatabaseEmpty $userObjects
+    $sourceOrdersBefore = Convert-OrderCount (Invoke-PsqlScalar $source.Database $source.Username 'SELECT COUNT(*) FROM work.orders' $sourcePassword)
+    if ($sourceOrdersBefore -ne $fixture) {
+        throw "The source order count $sourceOrdersBefore differs from the backup fixture $fixture."
+    }
     $sourceHashesBefore = Get-FileHashes $source.Directory
-    Invoke-PgTool $PgRestore @('-U', $restore.Username, '-d', $restore.Database, '--no-owner', '--no-acl', $dump) $password
-    Copy-RehearsalFiles $files $restore.Directory
-    $sourceOrdersAfter = Invoke-PsqlScalar $source.Database $source.Username 'SELECT COUNT(*) FROM work.orders' $sourcePassword
-    $sourceHashesAfter = Get-FileHashes $source.Directory
-    $restoreOrders = Invoke-PsqlScalar $restore.Database $restore.Username 'SELECT COUNT(*) FROM work.orders' $password
-    if ($sourceOrdersBefore -ne $sourceOrdersAfter) {
-        throw "Source order count changed during restore ($sourceOrdersBefore to $sourceOrdersAfter)."
+    $completed = New-Object System.Collections.Generic.List[string]
+    try {
+        Invoke-PgTool $PgRestore @('-U', $restore.Username, '-d', $restore.Database, '--no-owner', '--no-acl', $dump) $password
+        $completed.Add('Restore database load')
+        $sourceOrdersAfter = Convert-OrderCount (Invoke-PsqlScalar $source.Database $source.Username 'SELECT COUNT(*) FROM work.orders' $sourcePassword)
+        $restoreOrders = Convert-OrderCount (Invoke-PsqlScalar $restore.Database $restore.Username 'SELECT COUNT(*) FROM work.orders' $password)
+        if ($sourceOrdersAfter -ne $sourceOrdersBefore) {
+            throw "Source order count changed during restore ($sourceOrdersBefore to $sourceOrdersAfter)."
+        }
+        Assert-RestoredOrderCount $fixture $sourceOrdersAfter $restoreOrders
+        $completed.Add('Restore order count')
+        Copy-RehearsalFiles $files $restore.Directory
+        $completed.Add('Restore files')
+        $sourceHashesAfter = Get-FileHashes $source.Directory
+        $beforeText = ($sourceHashesBefore | Sort-Object Relative | ForEach-Object { "$($_.Relative)=$($_.Hash)" }) -join "`n"
+        $afterText = ($sourceHashesAfter | Sort-Object Relative | ForEach-Object { "$($_.Relative)=$($_.Hash)" }) -join "`n"
+        if ($beforeText -ne $afterText) {
+            throw 'Source file hashes changed during restore.'
+        }
+        $restoreHashes = Get-FileHashes $restore.Directory
+        $restoreText = ($restoreHashes | Sort-Object Relative | ForEach-Object { "$($_.Relative)=$($_.Hash)" }) -join "`n"
+        if ($restoreText -ne $afterText) {
+            throw 'Restored file hashes do not match the source file hashes.'
+        }
+        Write-Status "Restore finished beside the source. Orders in source: $sourceOrdersAfter. Orders in restore: $restoreOrders."
+        Write-Status 'Source file hashes were unchanged and match the restore directory.'
+        foreach ($row in ($restoreHashes | Sort-Object Relative)) {
+            Write-Status ("SHA256 {0} {1}" -f $row.Relative, $row.Hash)
+        }
+        Write-Status 'This command did not open a browser. After Start -Pair Restore, sign in at https://localhost:5443/, open the restored order, and download its cover. Compare that file with Get-FileHash -Algorithm SHA256. Do not continue past a certificate warning.'
     }
-    $beforeText = ($sourceHashesBefore | Sort-Object Relative | ForEach-Object { "$($_.Relative)=$($_.Hash)" }) -join "`n"
-    $afterText = ($sourceHashesAfter | Sort-Object Relative | ForEach-Object { "$($_.Relative)=$($_.Hash)" }) -join "`n"
-    if ($beforeText -ne $afterText) {
-        throw 'Source file hashes changed during restore.'
+    catch {
+        $names = @($completed)
+        $list = 'none'
+        if ($names.Count -gt 0) {
+            $list = $names -join ', '
+        }
+        throw "Restore failed. Completed steps left in place: $list. Nothing was deleted. $(Hide-SecretText $_.Exception.Message)"
     }
-    $restoreHashes = Get-FileHashes $restore.Directory
-    $restoreText = ($restoreHashes | Sort-Object Relative | ForEach-Object { "$($_.Relative)=$($_.Hash)" }) -join "`n"
-    if ($restoreText -ne $afterText) {
-        throw 'Restored file hashes do not match the source file hashes.'
+}
+
+function Get-SecretFingerprint([string]$Id) {
+    $path = Get-SecretsPath $Id
+    if (-not (Test-Path -LiteralPath $path)) {
+        return 'absent'
     }
-    Write-Status "Restore finished beside the source. Orders in source: $sourceOrdersAfter. Orders in restore: $restoreOrders."
-    Write-Status 'Source file hashes were unchanged and match the restore directory.'
-    foreach ($row in ($restoreHashes | Sort-Object Relative)) {
-        Write-Status ("SHA256 {0} {1}" -f $row.Relative, $row.Hash)
+    return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+}
+
+function Assert-PasswordGeneration {
+    $captured = @(New-RolePassword)
+    if ($captured.Count -ne 1) {
+        throw 'Password generation wrote extra output.'
     }
+    $first = [string]$captured[0]
+    $second = [string](New-RolePassword)
+    if ($first.Length -ne 48 -or $second.Length -ne 48 -or $first -notmatch '^[0-9a-f]{48}$' -or $second -notmatch '^[0-9a-f]{48}$') {
+        throw 'Password generation did not return 48 lowercase hex characters.'
+    }
+    if ($first -eq $second) {
+        throw 'Password generation returned the same value twice.'
+    }
+}
+
+function Assert-DisposableSecretRoundTrip {
+    if (-not $ApiProject.Contains(' ')) {
+        throw 'The repository path used for user-secrets has no space.'
+    }
+    $before = Get-SecretFingerprint $SecretsId
+    $id = 'lithograph-beta-rehearsal-check-' + [guid]::NewGuid().ToString('N')
+    if ($id -eq $SecretsId) {
+        throw 'The disposable secret id collided with the rehearsal id.'
+    }
+    $folder = Split-Path -Parent (Get-SecretsPath $id)
+    $firstValue = 'Host=127.0.0.1;Port=5432;Database=disposable_check;Username=disposable_check;Password=disposable-check-first'
+    $secondValue = 'Host=127.0.0.1;Port=5432;Database=disposable_check;Username=disposable_check;Password=disposable-check-second'
+    try {
+        Save-UserSecret -Id $id -Name 'ConnectionStrings:RehearsalCheckFirst' -Value $firstValue
+        Save-UserSecret -Id $id -Name 'ConnectionStrings:RehearsalCheckSecond' -Value $secondValue
+        $stored = Read-SecretMap $id
+        $fileMatches = $stored['ConnectionStrings:RehearsalCheckFirst'] -eq $firstValue -and $stored['ConnectionStrings:RehearsalCheckSecond'] -eq $secondValue
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $listed = @(& dotnet user-secrets list --id $id --project $ApiProject 2>&1)
+        }
+        finally {
+            $ErrorActionPreference = $previous
+        }
+        $listText = ($listed | Out-String)
+        $listMatches = $LASTEXITCODE -eq 0 -and $listText.Contains('ConnectionStrings:RehearsalCheckFirst') -and $listText.Contains($firstValue) -and $listText.Contains('ConnectionStrings:RehearsalCheckSecond') -and $listText.Contains($secondValue)
+        $listText = $null
+        $listed = $null
+        if (-not $fileMatches -or -not $listMatches) {
+            throw 'The disposable user-secrets round-trip failed.'
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $folder) {
+            Remove-Item -LiteralPath $folder -Recurse -Force
+        }
+        $stored = $null
+    }
+    if (Test-Path -LiteralPath $folder) {
+        throw 'The disposable user-secrets directory was left behind.'
+    }
+    if ((Get-SecretFingerprint $SecretsId) -ne $before) {
+        throw 'The rehearsal secrets changed.'
+    }
+}
+
+function Assert-TwoPairPreflight {
+    $pairs = @($Pairs.Source, $Pairs.Restore)
+    $script:TwoPairDatabaseReads = 0
+    $script:TwoPairWrites = 0
+    $blocked = $false
+    $report = ''
+    try {
+        Invoke-CheckedProvision -PairInfos $pairs -ReadFilesystem {
+            param($info)
+            if ($info.Name -eq 'Restore') {
+                return @{
+                    DirectoryExists = $true
+                    IsReparse = $false
+                    SecretStored = $true
+                    SafetyFailure = (Get-PathSafetyFailure -Allowed $info.Directory -Resolved $DevelopmentDirectory)
+                }
+            }
+            return @{
+                DirectoryExists = $false
+                IsReparse = $false
+                SecretStored = $false
+                SafetyFailure = $null
+            }
+        } -ReadDatabase {
+            param($info)
+            $script:TwoPairDatabaseReads++
+            return @{ RoleExists = $false; DatabaseExists = $false }
+        } -WritePair {
+            param($info, $completed)
+            $script:TwoPairWrites++
+            $completed.Add($info.Name)
+        }
+    }
+    catch {
+        $blocked = $true
+        $report = $_.Exception.Message
+    }
+    if (-not $blocked -or $script:TwoPairWrites -ne 0 -or $script:TwoPairDatabaseReads -ne 0) {
+        throw 'An existing restore target did not stop provisioning before a write.'
+    }
+    foreach ($required in @(
+        'Provision refused before any write.',
+        'Restore directory already exists.',
+        'Restore secret is already stored.',
+        'protected path',
+        'No rehearsal object was created.'
+    )) {
+        if ($report -notmatch [regex]::Escape($required) -and $report -notlike "*$required*") {
+            throw 'The two-pair preflight did not report every restore conflict.'
+        }
+    }
+
+    $script:TwoPairDatabaseReads = 0
+    $script:TwoPairWrites = 0
+    $roleBlocked = $false
+    $roleReport = ''
+    try {
+        Invoke-CheckedProvision -PairInfos $pairs -ReadFilesystem {
+            param($info)
+            return @{
+                DirectoryExists = $false
+                IsReparse = $false
+                SecretStored = $false
+                SafetyFailure = $null
+            }
+        } -ReadDatabase {
+            param($info)
+            $script:TwoPairDatabaseReads++
+            if ($info.Name -eq 'Restore') {
+                return @{ RoleExists = $true; DatabaseExists = $true }
+            }
+            return @{ RoleExists = $false; DatabaseExists = $false }
+        } -WritePair {
+            param($info, $completed)
+            $script:TwoPairWrites++
+        }
+    }
+    catch {
+        $roleBlocked = $true
+        $roleReport = $_.Exception.Message
+    }
+    if (-not $roleBlocked -or $script:TwoPairWrites -ne 0 -or $script:TwoPairDatabaseReads -ne 2) {
+        throw 'Existing restore role and database conflicts did not stop provisioning before a write.'
+    }
+    if ($roleReport -notlike '*Restore role already exists.*' -or $roleReport -notlike '*Restore database already exists.*' -or $roleReport -notlike '*No rehearsal object was created.*') {
+        throw 'The two-pair preflight did not report the restore role and database.'
+    }
+}
+
+function Assert-NonemptyRestoreTarget {
+    $root = Join-Path $env:TEMP ("rehearsal-check-dir-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $root | Out-Null
+    try {
+        $empty = Get-RestoreDirectoryFailure $root $root
+        if ($empty) {
+            throw 'An empty disposable directory was rejected.'
+        }
+        New-Item -ItemType File -Path (Join-Path $root 'cover.bin') | Out-Null
+        $blocked = Get-RestoreDirectoryFailure $root $root
+        if ([string]$blocked -notlike '*not empty*') {
+            throw 'A nonempty restore directory was accepted.'
+        }
+        $missing = Join-Path $root 'not-created'
+        $resolvedMissing = Resolve-RehearsalPath $missing
+        if (-not (Test-PathsEqual $missing $resolvedMissing)) {
+            throw 'A missing directory did not resolve to itself.'
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $root) {
+            Remove-Item -LiteralPath $root -Recurse -Force
+        }
+    }
+    $protected = Get-PathSafetyFailure -Allowed $Pairs.Restore.Directory -Resolved $DevelopmentDirectory
+    if ([string]$protected -notlike '*protected path*') {
+        throw 'A restore path into the development directory was accepted.'
+    }
+}
+
+function Assert-MismatchedRestoredCount {
+    $blocked = $false
+    try {
+        Assert-RestoredOrderCount -Fixture 1 -Source 1 -Restored 0
+    }
+    catch {
+        $blocked = $_.Exception.Message -like '*differs from the source fixture*'
+    }
+    if (-not $blocked) {
+        throw 'A mismatched restored order count was accepted.'
+    }
+    Assert-RestoredOrderCount -Fixture 1 -Source 1 -Restored 1
+}
+
+function Assert-ProvisionFailureReport {
+    $marker = 'Password=' + 'super-secret-value'
+    $report = ''
+    $threw = $false
+    try {
+        Invoke-CheckedProvision -PairInfos @($Pairs.Source, $Pairs.Restore) -ReadFilesystem {
+            param($info)
+            return @{
+                DirectoryExists = $false
+                IsReparse = $false
+                SecretStored = $false
+                SafetyFailure = $null
+            }
+        } -ReadDatabase {
+            param($info)
+            return @{ RoleExists = $false; DatabaseExists = $false }
+        } -WritePair {
+            param($info, $completed)
+            if ($info.Name -eq 'Source') {
+                $completed.Add('Source role')
+                $completed.Add('Source database')
+                throw "failed $marker"
+            }
+            $completed.Add("$($info.Name) role")
+        }
+    }
+    catch {
+        $threw = $true
+        $report = $_.Exception.Message
+    }
+    if (-not $threw -or $report -notlike '*Source role*' -or $report -notlike '*Source database*' -or $report -notlike '*Nothing was deleted*') {
+        throw 'The provision failure report did not keep the completed steps.'
+    }
+    if ($report.Contains($marker) -or $report -match 'Password=' -or $report -match 'PGPASSWORD') {
+        throw 'The provision failure report revealed a secret.'
+    }
+}
+
+function Assert-CatalogEmptinessRule {
+    if ($UserObjectCountSql -match 'work\.orders' -or $UserObjectCountSql -match 'stored_files') {
+        throw 'The empty-database check uses application table counts.'
+    }
+    Assert-RestoreDatabaseEmpty '0'
+    $blocked = $false
+    try {
+        Assert-RestoreDatabaseEmpty '2'
+    }
+    catch {
+        $blocked = $true
+    }
+    if (-not $blocked) {
+        throw 'A database count above zero was accepted as empty.'
+    }
+    try {
+        Assert-RestoreDatabaseEmpty ''
+    }
+    catch {
+        return
+    }
+    throw 'A missing catalog count was accepted as an empty database.'
+}
+
+function Invoke-RehearsalChecks {
+    try {
+        $version = $PSVersionTable.PSVersion
+        $process = [System.Diagnostics.Process]::GetCurrentProcess().ProcessName
+        if ($PSVersionTable.PSEdition -ne 'Desktop' -or $version.Major -ne 5 -or $process -ne 'powershell') {
+            throw "This script must run in Windows PowerShell 5.1. Current process is $process $version $($PSVersionTable.PSEdition)."
+        }
+        Write-Status "Shell: Windows PowerShell $($version.ToString()) Desktop."
+        Assert-PasswordGeneration
+        Write-Status 'Password generation: passed.'
+        Assert-DisposableSecretRoundTrip
+        Write-Status 'Disposable user-secrets round-trip: passed. The repository path contains spaces. Rehearsal secrets were unchanged.'
+        Assert-TwoPairPreflight
+        Write-Status 'Two-pair preflight: an existing restore target blocked every write, including the source.'
+        Assert-NonemptyRestoreTarget
+        Write-Status 'Nonempty restore directory: blocked.'
+        Assert-MismatchedRestoredCount
+        Write-Status 'Mismatched restored order count: blocked. A matching fixture, source, and restore count was accepted.'
+        Assert-ProvisionFailureReport
+        Write-Status 'Provision failure report: completed steps kept, secret text withheld, nothing deleted.'
+        Assert-CatalogEmptinessRule
+        Write-Status 'Empty-database rule: a catalog count is required. Two application table counts are not used.'
+    }
+    finally {
+        Write-Status 'These checks are not a live paired restore.'
+    }
+}
+
+if ($Command -eq 'Check') {
+    Invoke-RehearsalChecks
+    return
 }
 
 Assert-Tool $Psql
@@ -561,10 +1261,15 @@ switch ($Command) {
         }
     }
     'Provision' {
-        $super = Get-PostgresPassword
-        foreach ($item in (Get-SelectedPairs)) {
-            $migrate = $item.Name -eq 'Source'
-            New-RehearsalPair $item $super $migrate
+        Invoke-CheckedProvision -PairInfos @(Get-SelectedPairs) -ReadFilesystem {
+            param($info)
+            Get-LiveFilesystemFacts $info
+        } -ReadDatabase {
+            param($info)
+            Get-LiveDatabaseFacts $info (Get-PostgresPassword)
+        } -WritePair {
+            param($info, $completed)
+            Write-RehearsalPair $info (Get-PostgresPassword) $completed
         }
     }
     'Start' {

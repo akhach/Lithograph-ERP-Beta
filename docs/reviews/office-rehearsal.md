@@ -1,6 +1,6 @@
 # Office rehearsal — host profile and later walkthrough
 
-Baseline for this profile: the commit that adds it, after `ab9b6d8`.
+Baseline for this profile: `666edec`, after `ab9b6d8`. The provision and restore script was corrected after that commit. The live paired restore has not been run.
 
 This is a synthetic-data rehearsal. It is not a production deployment, not an answer to Q-24, and not the Z1 readiness review. Q-24 stays open. Z1 stays not started. Do not start supplier advances, refunds, or settlement cards. Do not start the four-computer walkthrough from this checkpoint.
 
@@ -37,7 +37,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Com
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Command Start -Pair Restore
 ```
 
-Preflight only reads. Provision stops if a role, database, or directory already exists. It does not drop or overwrite. It creates the two logins, the two databases, the two directories, and the user-secrets entries. It migrates the source database only. The restore database stays empty until `Restore`. Backup refuses to run while port 5443 is listening and refuses to overwrite `D:\LithographBetaFiles\rehearsal-backup`. Restore copies the dump and files into the empty restore pair and checks that the source order count and source file hashes did not change. None of these commands use `lithograph_beta_dev_owner` or touch `lithograph_beta_dev`, `lithograph_beta_test`, or `D:\Lithograph ERP`.
+Preflight only reads. It does not ask for a password and it does not create anything.
+
+`Provision -Pair Both` checks both pairs before the first create. It checks the directory, the stored secret, and the resolved path for both pairs before asking for the postgres password. A path that resolves into `D:\LithographBetaFiles\dev`, `D:\Lithograph ERP`, the other pair, or the store root `D:\LithographBetaFiles` is a conflict. After the password is accepted, it checks the role and the database for both pairs. An existing restore target in any of those checks prevents creation of the source. The command lists every conflict and creates nothing. It does not drop or overwrite an existing object.
+
+If a later step fails, the command names the steps that completed — role, database, directory, secret, and source migration — and leaves those objects in place. It does not delete them, and it does not print a password. Role passwords are generated in Windows PowerShell and stored through user-secrets. The secret value is not placed on a child process command line. The source database is migrated. The restore database stays empty until `Restore`.
+
+Backup refuses to run while port 5443 is listening and refuses to overwrite `D:\LithographBetaFiles\rehearsal-backup`. It records the source order count in `orders.count`.
+
+Restore refuses a target database that already contains a user-created object. That decision is a catalog count of relations, routines, extra schemas, and extensions other than `plpgsql`. It is not a count of `work.orders` and `files.stored_files`. The destination directory must exist, must not be a reparse point, must resolve to exactly `D:\LithographBetaFiles\rehearsal-restore`, and must contain no files. After the load, the restored order count must equal the saved fixture, and the source count must still equal that fixture. The comparison happens before files are copied. Source and restored file hashes are still compared. The script does not open a browser. After `Start -Pair Restore`, sign in at `https://localhost:5443/`, open the restored order, and download its cover. Compare that download with `Get-FileHash -Algorithm SHA256`. Do not continue past a certificate warning.
+
+None of these commands use `lithograph_beta_dev_owner` or touch `lithograph_beta_dev`, `lithograph_beta_test`, or `D:\Lithograph ERP`.
 
 The first page at `https://localhost:5443/` creates the director account. Choose the password there. It is not written into the script.
 
@@ -46,8 +56,8 @@ The first page at `https://localhost:5443/` creates the director account. Choose
 - Guard unit tests `DatabaseOptionsValidatorTests`, `FileStorageRulesTests`, and `CookieSecurityTests`: 55 passed, 0 failed.
 - Startup and test-reset tests `StartupConfigurationTests` and `TestDatabaseGuardTests`: 23 passed, 0 failed. A Rehearsal host pointed at `lithograph_beta_dev` does not start, and the failure does not include the password.
 - The local ASP.NET Core HTTPS development certificate is already trusted for `CN=localhost`. No trust change was made.
-- Port 5443 was not listening. Neither rehearsal directory existed. Neither rehearsal secret was stored.
-- `postgres` at `127.0.0.1:5432` answered `fe_sendauth: no password supplied` when no password was available. Provision stopped before creating anything.
+- Script checks, run from this repository with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Command Check`, exited 0 on Windows PowerShell 5.1.19041.6456. These checks are not a live paired restore. Password generation passed and the generated value was not printed. A disposable user-secrets value was written and read back through the project path that contains spaces; the rehearsal secret store stayed absent. An existing restore directory, secret, protected path, role, and database blocked every write, including the source. A nonempty disposable directory was blocked. A restored order count of 0 against a fixture of 1 was blocked, and a matching count of 1 was accepted. A simulated failure after the source role and database were created listed those steps, withheld text containing a password, and did not delete anything. The empty-database rule rejected a non-zero catalog count and does not use the two application tables.
+- Preflight with `-Pair Both` then exited 0. Port 5443 was not listening. Neither rehearsal directory existed, neither was a reparse point, and neither secret was stored. `postgres` at `127.0.0.1:5432` still cannot connect without a password. No rehearsal role, database, directory, or secret was created. The live paired restore did not run.
 
 ## Not tested on another PC
 
@@ -67,7 +77,7 @@ Run Provision in a terminal on this computer and enter the postgres password whe
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Command Provision -Pair Both
 ```
 
-That is the one-time creation listed above. After it finishes, start Source, create one synthetic order, attach one synthetic cover, stop the host, run Backup, run Restore, and start Restore. Sign in at `https://localhost:5443/`, open the same order, and download the cover. Compare that download with `Get-FileHash -Algorithm SHA256` against the original file. The browser must not proceed past a certificate warning.
+That is the one-time creation listed above. The script checks already run are not this step and are not a paired restore. After Provision finishes, start Source, create one synthetic order, attach one synthetic cover, stop the host, run Backup, run Restore, and start Restore. Sign in at `https://localhost:5443/`, open the same order, and download the cover. Compare that download with `Get-FileHash -Algorithm SHA256` against the original file. The browser must not proceed past a certificate warning. The restore script's hash comparison does not replace that download.
 
 ## Later four-computer walkthrough
 
@@ -87,7 +97,7 @@ Sales creates the customer and the standalone order, title `A5 notebooks`, quant
 | Check | Expected | Result |
 | --- | --- | --- |
 | Rehearsal guards and startup rejection | Two fixed pairs; dev and test targets rejected; secure cookies | Verified on host. |
-| Provision, source app, and side-by-side restore | Synthetic order and cover survive a paired restore; source hashes stay the same | Waiting for operator. Postgres superuser password required. Not tested on another PC. |
+| Provision, source app, and side-by-side restore | Synthetic order and cover survive a paired restore; source hashes stay the same | Script checks passed. The live paired restore did not run. Postgres superuser password required. Not tested on another PC. |
 | Browser setup, login, authenticated request, and cover download | `https://localhost:5443/` with a trusted certificate and no warning bypass | Waiting for operator. |
 | Four physical computers | The four roles above | Not tested on another PC. The walkthrough was not started. |
 | Customer remaining, supplier remaining, actual cost | 0 AMD, 40,000 AMD, 100,000 AMD, order Completed | Waiting for operator. |
