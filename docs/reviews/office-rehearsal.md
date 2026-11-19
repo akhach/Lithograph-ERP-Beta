@@ -41,7 +41,9 @@ Preflight only reads. It does not ask for a password and it does not create anyt
 
 `Provision -Pair Both` checks both pairs before the first create. It checks the directory, the stored secret, and the resolved path for both pairs before asking for the postgres password. A path that resolves into `D:\LithographBetaFiles\dev`, `D:\Lithograph ERP`, the other pair, or the store root `D:\LithographBetaFiles` is a conflict. After the password is accepted, it checks the role and the database for both pairs. An existing restore target in any of those checks prevents creation of the source. The command lists every conflict and creates nothing. It does not drop or overwrite an existing object.
 
-If a later step fails, the command names the steps that completed — role, database, directory, secret, and source migration — and leaves those objects in place. It does not delete them, and it does not print a password. Role passwords are generated in Windows PowerShell and stored through user-secrets. The secret value is not placed on a child process command line. The source database is migrated. The restore database stays empty until `Restore`.
+Before the first create, Provision launches the pinned local `dotnet-ef` 10.0.12 tool. `dotnet ef` is not used. After `dotnet tool restore`, both `dotnet ef` and `dotnet tool run dotnet-ef` still say to run `dotnet tool restore`. The migration executes the restored `dotnet-ef.dll` through `dotnet exec`. The startup project is Infrastructure, which already references the EF design package and the guarded `RehearsalSource` target. The manifest stays on 10.0.12.
+
+If a later step fails, the command names the steps that completed — role, database, directory, secret, and source migration — and leaves those objects in place. It does not delete them, and it does not print a password. Role passwords are generated in Windows PowerShell and stored through user-secrets. The secret value is not placed on a child process command line. The source database is migrated. The restore database stays empty until `Restore`. If Source already exists and only its migrations are unfinished, run `Migrate -Pair Source` from the repository root. That command does not create or replace a role, database, directory, or secret. Do not run `Provision -Pair Both` again while either pair is present.
 
 Backup refuses to run while port 5443 is listening and refuses to overwrite `D:\LithographBetaFiles\rehearsal-backup`. It records the source order count in `orders.count`.
 
@@ -56,8 +58,8 @@ The first page at `https://localhost:5443/` creates the director account. Choose
 - Guard unit tests `DatabaseOptionsValidatorTests`, `FileStorageRulesTests`, and `CookieSecurityTests`: 55 passed, 0 failed.
 - Startup and test-reset tests `StartupConfigurationTests` and `TestDatabaseGuardTests`: 23 passed, 0 failed. A Rehearsal host pointed at `lithograph_beta_dev` does not start, and the failure does not include the password.
 - The local ASP.NET Core HTTPS development certificate is already trusted for `CN=localhost`. No trust change was made.
-- Script checks, run from this repository with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Command Check`, exited 0 on Windows PowerShell 5.1.19041.6456. These checks are not a live paired restore. Password generation passed and the generated value was not printed. A disposable user-secrets value was written and read back through the project path that contains spaces; the rehearsal secret store stayed absent. An existing restore directory, secret, protected path, role, and database blocked every write, including the source. A nonempty disposable directory was blocked. A restored order count of 0 against a fixture of 1 was blocked, and a matching count of 1 was accepted. A simulated failure after the source role and database were created listed those steps, withheld text containing a password, and did not delete anything. The empty-database rule rejected a non-zero catalog count and does not use the two application tables.
-- Preflight with `-Pair Both` then exited 0. Port 5443 was not listening. Neither rehearsal directory existed, neither was a reparse point, and neither secret was stored. `postgres` at `127.0.0.1:5432` still cannot connect without a password. No rehearsal role, database, directory, or secret was created. The live paired restore did not run.
+- Script checks, run from this repository with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Command Check`, exited 0 on Windows PowerShell 5.1.19041.6456. These checks are not a live paired restore. Password generation passed and the generated value was not printed. A disposable user-secrets value was written and read back through the project path that contains spaces; the rehearsal secret store was unchanged. An existing restore target blocked every write. A nonempty disposable directory was blocked. A restored order count of 0 against a fixture of 1 was blocked. A simulated failure after a write listed the completed steps and withheld secret text. The empty-database rule does not use two application table counts. The pinned `dotnet-ef` 10.0.12 tool launched. `dotnet ef` is not the invocation that launches it.
+- `Migrate -Pair Source` then exited 0 and reported that no migrations were applied. The Restore directory was still absent.
 
 ## Not tested on another PC
 
@@ -69,15 +71,29 @@ No second computer opened the app. LAN HTTPS was not configured. These three thi
 
 PostgreSQL stays limited to `127.0.0.1/32` and `::1/128` in `pg_hba.conf`. Do not add a host line.
 
-## Prerequisite before the restore can be shown
+## This computer
 
-Run Provision in a terminal on this computer and enter the postgres password when asked:
+`Provision -Pair Both` created the Source role `lithograph_beta_rehearsal_owner`, the database `lithograph_beta_rehearsal`, the directory `D:\LithographBetaFiles\rehearsal`, and the Source user secret. It stopped before the Restore pair. `dotnet tool restore` reported `dotnet-ef` 10.0.12, and the following `dotnet ef database update` reported `Run "dotnet tool restore."`
+
+Under Windows PowerShell 5.1, from `backend`, the selected SDK is 10.0.401. `dotnet tool list` shows the local pin 10.0.12. `dotnet tool run dotnet-ef -- --version` and `dotnet ef --version` both stop with that same message. `dotnet exec` of the restored `dotnet-ef.dll` prints 10.0.12.
+
+Read-only inspection before the migration: the saved Source secret names `lithograph_beta_rehearsal` and `lithograph_beta_rehearsal_owner`. A connection to `127.0.0.1:5432` opened that database as that owner, and that owner owns the database. `platform.__ef_migrations` was absent. The catalog contained no user-created objects. The Source directory was not a reparse point and had no children. The Restore role, database, directory, and secret were absent.
+
+The 40 pending Source migrations were applied with the pinned tool. The history ends at `20261119025509_AddSupplierPaymentCorrections`. A later `Migrate -Pair Source` applied nothing. Development, Testing, and the Restore database were not migrated. No existing object or secret was dropped or regenerated.
+
+Do not run `Provision -Pair Both` again. Source is present, so that command still refuses every write. If Source is present and its migrations are not current, resume from the repository root with:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Command Provision -Pair Both
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Command Migrate -Pair Source
 ```
 
-That is the one-time creation listed above. The script checks already run are not this step and are not a paired restore. After Provision finishes, start Source, create one synthetic order, attach one synthetic cover, stop the host, run Backup, run Restore, and start Restore. Sign in at `https://localhost:5443/`, open the same order, and download the cover. Compare that download with `Get-FileHash -Algorithm SHA256` against the original file. The browser must not proceed past a certificate warning. The restore script's hash comparison does not replace that download.
+The Restore pair is still absent. Continue from the repository root with:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Command Provision -Pair Restore
+```
+
+After that pair exists, start Source, create one synthetic order, attach one synthetic cover, stop the host, run Backup, run Restore, and start Restore. Sign in at `https://localhost:5443/`, open the same order, and download the cover. Compare that download with `Get-FileHash -Algorithm SHA256` against the original file. The browser must not proceed past a certificate warning. The restore script's hash comparison does not replace that download.
 
 ## Later four-computer walkthrough
 
@@ -97,7 +113,7 @@ Sales creates the customer and the standalone order, title `A5 notebooks`, quant
 | Check | Expected | Result |
 | --- | --- | --- |
 | Rehearsal guards and startup rejection | Two fixed pairs; dev and test targets rejected; secure cookies | Verified on host. |
-| Provision, source app, and side-by-side restore | Synthetic order and cover survive a paired restore; source hashes stay the same | Script checks passed. The live paired restore did not run. Postgres superuser password required. Not tested on another PC. |
+| Provision, source app, and side-by-side restore | Synthetic order and cover survive a paired restore; source hashes stay the same | Source migrations are current on this host. The Restore pair is absent. The live paired restore did not run. Not tested on another PC. |
 | Browser setup, login, authenticated request, and cover download | `https://localhost:5443/` with a trusted certificate and no warning bypass | Waiting for operator. |
 | Four physical computers | The four roles above | Not tested on another PC. The walkthrough was not started. |
 | Customer remaining, supplier remaining, actual cost | 0 AMD, 40,000 AMD, 100,000 AMD, order Completed | Waiting for operator. |

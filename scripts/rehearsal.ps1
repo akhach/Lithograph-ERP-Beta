@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('Preflight', 'Provision', 'Start', 'Backup', 'Restore', 'Check')]
+    [ValidateSet('Preflight', 'Provision', 'Start', 'Backup', 'Restore', 'Migrate', 'Check')]
     [string]$Command,
 
     [ValidateSet('Source', 'Restore', 'Both')]
@@ -664,22 +664,98 @@ GRANT CONNECT ON DATABASE $($PairInfo.Database) TO $($PairInfo.Username);
     Write-Status "Provisioned $label. The login password is in user-secrets id $SecretsId and was not printed."
 }
 
+function Test-PinnedEfOutput([string]$PinnedVersion, [string]$Output, [int]$Code) {
+    if ($Code -ne 0) { return $false }
+    if ($Output -match 'dotnet tool restore') { return $false }
+    if ($Output -match '(?m)^11\.') { return $false }
+    $pattern = '(?m)^' + [regex]::Escape($PinnedVersion) + '\s*$'
+    return [bool]($Output -match $pattern)
+}
+
+function Get-PinnedEfVersion {
+    $manifestPath = Join-Path $Backend '.config\dotnet-tools.json'
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $version = [string]$manifest.tools.'dotnet-ef'.version
+    if ($version -ne '10.0.12') {
+        throw "The local dotnet-ef pin is '$version'. Rehearsal stays on 10.0.12."
+    }
+    return $version
+}
+
+function Get-NuGetPackagesRoot {
+    $result = Invoke-Native 'dotnet' @('nuget', 'locals', 'global-packages', '-l')
+    $text = ((@($result.Stdout) + @($result.Stderr)) | Out-String)
+    $match = [regex]::Match($text, 'global-packages:\s*(.+)')
+    if ($result.Code -ne 0 -or -not $match.Success) {
+        throw 'The NuGet global packages folder could not be read.'
+    }
+    return $match.Groups[1].Value.Trim()
+}
+
+function Get-PinnedEfDll {
+    $version = Get-PinnedEfVersion
+    $dll = Get-NuGetPackagesRoot
+    foreach ($part in @('dotnet-ef', $version, 'tools', 'net8.0', 'any', 'dotnet-ef.dll')) {
+        $dll = Join-Path $dll $part
+    }
+    if (-not (Test-Path -LiteralPath $dll)) {
+        Push-Location $Backend
+        try {
+            $restore = Invoke-Native 'dotnet' @('tool', 'restore')
+            Write-SafeLines $restore.Stdout
+            Write-SafeLines $restore.Stderr
+            if ($restore.Code -ne 0) {
+                throw 'dotnet tool restore failed for the pinned dotnet-ef 10.0.12 tool.'
+            }
+        }
+        finally {
+            Pop-Location
+        }
+    }
+    if (-not (Test-Path -LiteralPath $dll)) {
+        throw 'The pinned dotnet-ef 10.0.12 tool is not on disk.'
+    }
+    return $dll
+}
+
+function Assert-PinnedEfLaunches {
+    $version = Get-PinnedEfVersion
+    $dll = Get-PinnedEfDll
+    $result = Invoke-Native 'dotnet' @('exec', $dll, '--version')
+    $text = ((@($result.Stdout) + @($result.Stderr)) | Out-String)
+    if (-not (Test-PinnedEfOutput $version $text $result.Code)) {
+        throw 'The pinned dotnet-ef 10.0.12 tool did not launch. No rehearsal object was written.'
+    }
+    return $dll
+}
+
 function Invoke-Migration([string]$Target) {
+    if ($Target -ne 'RehearsalSource') {
+        throw "Refusing to migrate '$Target'. This script migrates only the existing rehearsal source database."
+    }
+    $dll = Get-PinnedEfDll
     Push-Location $Backend
     $previous = $env:LITHOGRAPH_MIGRATION_TARGET
     try {
-        $env:LITHOGRAPH_MIGRATION_TARGET = $Target
-        $restore = Invoke-Native 'dotnet' @('tool', 'restore')
-        Write-SafeLines $restore.Stdout
-        Write-SafeLines $restore.Stderr
-        if ($restore.Code -ne 0) {
-            throw "dotnet tool restore failed for $Target."
-        }
-        $update = Invoke-Native 'dotnet' @('ef', 'database', 'update', '--project', 'src/Lithograph.Infrastructure', '--startup-project', 'src/Lithograph.Api')
+        $env:LITHOGRAPH_MIGRATION_TARGET = 'RehearsalSource'
+        $update = Invoke-Native 'dotnet' @(
+            'exec', $dll, 'database', 'update',
+            '--project', 'src/Lithograph.Infrastructure',
+            '--startup-project', 'src/Lithograph.Infrastructure')
         Write-SafeLines $update.Stdout
         Write-SafeLines $update.Stderr
         if ($update.Code -ne 0) {
-            throw "Migration failed for $Target. The development database was not the target."
+            throw 'Migration failed for RehearsalSource. Development, test, and the restore database were not the target. Do not run Provision -Pair Both again. Resume with -Command Migrate -Pair Source.'
+        }
+        $list = Invoke-Native 'dotnet' @(
+            'exec', $dll, 'migrations', 'list', '--no-build',
+            '--project', 'src/Lithograph.Infrastructure',
+            '--startup-project', 'src/Lithograph.Infrastructure')
+        $listText = ((@($list.Stdout) + @($list.Stderr)) | Out-String)
+        if ($list.Code -ne 0 -or $listText -match '\(Pending\)') {
+            Write-SafeLines $list.Stdout
+            Write-SafeLines $list.Stderr
+            throw 'Source still has pending migrations. Development, test, and the restore database were not migrated.'
         }
     }
     finally {
@@ -1235,6 +1311,14 @@ function Invoke-RehearsalChecks {
         Write-Status 'Provision failure report: completed steps kept, secret text withheld, nothing deleted.'
         Assert-CatalogEmptinessRule
         Write-Status 'Empty-database rule: a catalog count is required. Two application table counts are not used.'
+        if ((Test-PinnedEfOutput '10.0.12' "10.0.12`r`nRun `"dotnet tool restore`" to make the `"dotnet-ef`" command available." 0) -or (Test-PinnedEfOutput '10.0.12' "11.0.0" 0)) {
+            throw 'A failed or unpinned EF launch was accepted.'
+        }
+        if (-not (Test-PinnedEfOutput '10.0.12' "Entity Framework Core .NET Command-line Tools`r`n10.0.12`r`n" 0)) {
+            throw 'The pinned EF version text was rejected.'
+        }
+        Assert-PinnedEfLaunches | Out-Null
+        Write-Status 'Pinned EF tool: 10.0.12 launched before any rehearsal write.'
     }
     finally {
         Write-Status 'These checks are not a live paired restore.'
@@ -1261,6 +1345,7 @@ switch ($Command) {
         }
     }
     'Provision' {
+        Assert-PinnedEfLaunches | Out-Null
         Invoke-CheckedProvision -PairInfos @(Get-SelectedPairs) -ReadFilesystem {
             param($info)
             Get-LiveFilesystemFacts $info
@@ -1283,5 +1368,19 @@ switch ($Command) {
     }
     'Restore' {
         Restore-BesideSource
+    }
+    'Migrate' {
+        if ($Pair -ne 'Source') {
+            throw 'Migrate only the existing Source pair. It does not create the Restore pair and does not replace Source.'
+        }
+        if (-not (Test-Path -LiteralPath $Pairs.Source.Directory)) {
+            throw 'The Source directory is missing. Migrate does not create it.'
+        }
+        if (-not (Test-SecretPresent $Pairs.Source.Secret)) {
+            throw 'The Source secret is missing. Migrate does not create it.'
+        }
+        Assert-PinnedEfLaunches | Out-Null
+        Invoke-Migration 'RehearsalSource'
+        Write-Status 'Source migrations are current. No rehearsal object was created or replaced.'
     }
 }
