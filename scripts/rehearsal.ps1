@@ -782,17 +782,26 @@ function Write-SafeLines($Lines) {
     }
 }
 
+function Get-ConnectionPart([string]$Connection, [string]$Key) {
+    $match = [regex]::Match($Connection, '(?i)(?:^|;)' + [regex]::Escape($Key) + '=([^;]*)')
+    if (-not $match.Success) {
+        return $null
+    }
+    return $match.Groups[1].Value
+}
+
 function Get-PairPassword($PairInfo) {
     $connection = Get-SecretValue $PairInfo.Secret
     if ([string]::IsNullOrWhiteSpace($connection)) {
         throw "The secret $($PairInfo.Secret) is not stored. Provision $($PairInfo.Name) first."
     }
-    $builder = New-Object System.Data.Common.DbConnectionStringBuilder
-    $builder.ConnectionString = $connection
-    if ([string]$builder['Database'] -ne $PairInfo.Database) {
+    $database = Get-ConnectionPart $connection 'Database'
+    $username = Get-ConnectionPart $connection 'Username'
+    $password = Get-ConnectionPart $connection 'Password'
+    if ($database -ne $PairInfo.Database -or $username -ne $PairInfo.Username -or [string]::IsNullOrWhiteSpace($password)) {
         throw "The stored connection for $($PairInfo.Name) does not name $($PairInfo.Database)."
     }
-    return [string]$builder['Password']
+    return $password
 }
 
 function Assert-StartReady($PairInfo) {
@@ -1319,6 +1328,12 @@ function Invoke-RehearsalChecks {
         }
         Assert-PinnedEfLaunches | Out-Null
         Write-Status 'Pinned EF tool: 10.0.12 launched before any rehearsal write.'
+        $sample = 'Host=localhost;Port=5432;Database=lithograph_beta_rehearsal;Username=lithograph_beta_rehearsal_owner;Password=sample-value'
+        if ((Get-ConnectionPart $sample 'Database') -ne 'lithograph_beta_rehearsal' -or (Get-ConnectionPart $sample 'Username') -ne 'lithograph_beta_rehearsal_owner' -or (Get-ConnectionPart $sample 'Password') -ne 'sample-value') {
+            throw 'The stored connection parser did not read the database name.'
+        }
+        $sample = $null
+        Write-Status 'Stored connection parser: database and login names are read without a generic connection builder.'
     }
     finally {
         Write-Status 'These checks are not a live paired restore.'

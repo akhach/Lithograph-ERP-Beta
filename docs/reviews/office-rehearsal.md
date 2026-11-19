@@ -1,8 +1,8 @@
 # Office rehearsal — host profile and later walkthrough
 
-Baseline for this profile: `666edec`, after `ab9b6d8`. The provision and restore script was corrected after that commit. The live paired restore has not been run.
+Baseline for this profile: `666edec`, after `ab9b6d8`. The provision and restore script was corrected after that commit. The live paired restore below was run on this host from `370e2a1`, with the connection parser included in this change.
 
-This is a synthetic-data rehearsal. It is not a production deployment, not an answer to Q-24, and not the Z1 readiness review. Q-24 stays open. Z1 stays not started. Do not start supplier advances, refunds, or settlement cards. Do not start the four-computer walkthrough from this checkpoint.
+This is a synthetic-data rehearsal. It is not a production deployment, not an answer to Q-24, and not the Z1 readiness review. Q-24 stays open. Z1 stays incomplete. Do not start supplier advances, refunds, or settlement cards. The four-computer walkthrough has not been run.
 
 ## What the host can run
 
@@ -28,6 +28,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Com
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Command Provision -Pair Both
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Command Start -Pair Source
 ```
+
+Start reads `Database`, `Username`, and `Password` from the stored connection by name. It does not print the password. A generic connection builder returned empty values for this stored string, and the first Source start exited before the host listened. The name parser is what the live start used.
 
 Stop the host with Ctrl+C in that window. Then:
 
@@ -58,7 +60,7 @@ The first page at `https://localhost:5443/` creates the director account. Choose
 - Guard unit tests `DatabaseOptionsValidatorTests`, `FileStorageRulesTests`, and `CookieSecurityTests`: 55 passed, 0 failed.
 - Startup and test-reset tests `StartupConfigurationTests` and `TestDatabaseGuardTests`: 23 passed, 0 failed. A Rehearsal host pointed at `lithograph_beta_dev` does not start, and the failure does not include the password.
 - The local ASP.NET Core HTTPS development certificate is already trusted for `CN=localhost`. No trust change was made.
-- Script checks, run from this repository with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Command Check`, exited 0 on Windows PowerShell 5.1.19041.6456. These checks are not a live paired restore. Password generation passed and the generated value was not printed. A disposable user-secrets value was written and read back through the project path that contains spaces; the rehearsal secret store was unchanged. An existing restore target blocked every write. A nonempty disposable directory was blocked. A restored order count of 0 against a fixture of 1 was blocked. A simulated failure after a write listed the completed steps and withheld secret text. The empty-database rule does not use two application table counts. The pinned `dotnet-ef` 10.0.12 tool launched. `dotnet ef` is not the invocation that launches it.
+- Script checks, run from this repository with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Command Check`, exited 0 on Windows PowerShell 5.1.19041.6456. These checks are not a live paired restore. Password generation passed and the generated value was not printed. A disposable user-secrets value was written and read back through the project path that contains spaces; the rehearsal secret store was unchanged. An existing restore target blocked every write. A nonempty disposable directory was blocked. A restored order count of 0 against a fixture of 1 was blocked. A simulated failure after a write listed the completed steps and withheld secret text. The empty-database rule does not use two application table counts. The pinned `dotnet-ef` 10.0.12 tool launched. `dotnet ef` is not the invocation that launches it. The same command, run again after the connection parser was added, also exited 0 and reported that the stored connection parser reads the database and login names without a generic connection builder. That run is not the live restore below.
 - `Migrate -Pair Source` then exited 0 and reported that no migrations were applied. The Restore directory was still absent.
 
 ## Not tested on another PC
@@ -87,17 +89,25 @@ Do not run `Provision -Pair Both` again. Source is present, so that command stil
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Command Migrate -Pair Source
 ```
 
-The Restore pair is still absent. Continue from the repository root with:
+The operator then created the Restore pair with `Provision -Pair Restore`. Do not run Provision again. Both pairs are present.
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\rehearsal.ps1 -Command Provision -Pair Restore
-```
+## Live paired restore on this host
 
-After that pair exists, start Source, create one synthetic order, attach one synthetic cover, stop the host, run Backup, run Restore, and start Restore. Sign in at `https://localhost:5443/`, open the same order, and download the cover. Compare that download with `Get-FileHash -Algorithm SHA256` against the original file. The browser must not proceed past a certificate warning. The restore script's hash comparison does not replace that download.
+Before Source started, the Source secret named `lithograph_beta_rehearsal` and `lithograph_beta_rehearsal_owner`, and the Restore secret named `lithograph_beta_rehearsal_restore` and `lithograph_beta_rehearsal_restore_owner`. Both directories existed, were not reparse points, and had no children. The backup directory did not exist. Port 5443 was free. Source history ended at `20261119025509_AddSupplierPaymentCorrections`. The Restore catalog had no user-created objects. The Restore database was not migrated before the load.
+
+`Start -Pair Source` printed `Starting Source at https://localhost:5443/ (loopback only).` The host listened on `https://127.0.0.1:5443` and `https://[::1]:5443`, with hosting environment `Rehearsal`. The browser opened `https://localhost:5443/` with the existing `localhost` certificate and no warning bypass. The director account was created in that browser. The password was not written down.
+
+No order type is installed with the application. One active type, Notebooks, was created in Settings. From the new-order page, a company client named Rehearsal Print Shop was created at stage Potential. The standalone order is `ORD-2026-000001`, title `Restore rehearsal — 200 A5 notebooks`, quantity `200`, client Rehearsal Print Shop. A synthetic 64 by 40 PNG, 432 bytes, was attached on that order. Its SHA-256 is `1DD63F6DAB40C9039DB24AF3398505A0799AD4944863E2614403691DCBB35882`. The order was reopened from the list before backup, and the cover loaded from `/api/files/01a1f45d-3083-7763-91a9-787ad9199853/content`. No price, payment, or calculation was saved. The order page reported that the published calculator was not found.
+
+The Source host logged `Application is shutting down...` and exited 0. Backup wrote `D:\LithographBetaFiles\rehearsal-backup` and reported one source order. Restore reported one order in Source and one in Restore, and reported that the source file hashes were unchanged and matched the restore directory. The stored file hash was the same SHA-256. Development, Testing, the firewall, certificate trust, and PostgreSQL client rules were not changed.
+
+`Start -Pair Restore` printed the Restore database name `lithograph_beta_rehearsal_restore` and `Starting Restore at https://localhost:5443/ (loopback only).` It listened on the same two loopback addresses, with hosting environment `Rehearsal`. A copied Source session was logged out. A fresh sign-in as director then succeeded. `ORD-2026-000001` was reopened from the orders list. The title was `Restore rehearsal — 200 A5 notebooks`, the quantity was `200`, and the client was Rehearsal Print Shop. The cover loaded. A request for the original file without the session returned 401. The authenticated download returned 200, `image/png`, and 432 bytes. `Get-FileHash -Algorithm SHA256` of those bytes is `1DD63F6DAB40C9039DB24AF3398505A0799AD4944863E2614403691DCBB35882`. That is also the only file in `D:\LithographBetaFiles\rehearsal` and the only file in `D:\LithographBetaFiles\rehearsal-restore`.
+
+The Restore host logged `Application is shutting down...` and exited 0. Source, Restore, and `D:\LithographBetaFiles\rehearsal-backup` (`source.dump`, `files`, and `orders.count`) were left in place. Nothing was deleted.
 
 ## Later four-computer walkthrough
 
-Do not run this until the host restore has been shown and the LAN items above exist. One fictional job: 200 A5 notebooks, one synthetic cover, agreed price 150,000 AMD, one outsourced printing purchase of 100,000 AMD with recoverable tax left unconfirmed, all 100,000 allocated to the order, 60,000 AMD Paid now from an account opened at exactly 60,000, a customer receipt of 150,000 AMD allocated in full, then Finish work. Expected end: customer remaining 0 AMD, order Completed, supplier remaining 40,000 AMD, job actual cost 100,000 AMD. The 60,000 AMD payment must not make the cost 160,000 AMD.
+The host restore has been shown. Do not run this walkthrough until the LAN items above exist. It has not been run. One fictional job: 200 A5 notebooks, one synthetic cover, agreed price 150,000 AMD, one outsourced printing purchase of 100,000 AMD with recoverable tax left unconfirmed, all 100,000 allocated to the order, 60,000 AMD Paid now from an account opened at exactly 60,000, a customer receipt of 150,000 AMD allocated in full, then Finish work. Expected end: customer remaining 0 AMD, order Completed, supplier remaining 40,000 AMD, job actual cost 100,000 AMD. The 60,000 AMD payment must not make the cost 160,000 AMD.
 
 | Session | Permissions |
 | --- | --- |
@@ -113,8 +123,8 @@ Sales creates the customer and the standalone order, title `A5 notebooks`, quant
 | Check | Expected | Result |
 | --- | --- | --- |
 | Rehearsal guards and startup rejection | Two fixed pairs; dev and test targets rejected; secure cookies | Verified on host. |
-| Provision, source app, and side-by-side restore | Synthetic order and cover survive a paired restore; source hashes stay the same | Source migrations are current on this host. The Restore pair is absent. The live paired restore did not run. Not tested on another PC. |
-| Browser setup, login, authenticated request, and cover download | `https://localhost:5443/` with a trusted certificate and no warning bypass | Waiting for operator. |
+| Provision, source app, and side-by-side restore | Synthetic order and cover survive a paired restore; source hashes stay the same | Shown on this host. `ORD-2026-000001` survived. Source and restore each kept one order, and the source file hash stayed `1DD63F6DAB40C9039DB24AF3398505A0799AD4944863E2614403691DCBB35882`. Not tested on another PC. |
+| Browser setup, login, authenticated request, and cover download | `https://localhost:5443/` with a trusted certificate and no warning bypass | Shown on this host. Fresh director sign-in on Restore. The original cover download matched that SHA-256. An unauthenticated request returned 401. Not tested on another PC. |
 | Four physical computers | The four roles above | Not tested on another PC. The walkthrough was not started. |
 | Customer remaining, supplier remaining, actual cost | 0 AMD, 40,000 AMD, 100,000 AMD, order Completed | Waiting for operator. |
 | LAN HTTPS | Host name, office-trusted certificate, private-network access to the app port only | Not configured. Not tested on another PC. |
