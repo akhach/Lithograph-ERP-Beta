@@ -1,6 +1,6 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 19 November 2026 (one-host four-user rehearsal). Not production-ready. Q-24 is not answered. Z1 is not complete. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The approved correction packet is `docs/reviews/supplier-payment-corrections.md`. The rules are A-FIN-30 through A-FIN-35.
+Last updated: 19 November 2026 (one-host four-user rehearsal). Not production-ready. Q-24 is not answered. Z1 is not complete. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The approved correction packet is `docs/reviews/supplier-payment-corrections.md`. The rules are A-FIN-30 through A-FIN-35. The proposed supplier-advance packet is `docs/reviews/supplier-advance-foundation.md`. Its checkpoint name, “M5d — supplier advances”, is not an approved slice.
 
 ## Rehearsal profile
 
@@ -24,7 +24,7 @@ A Paid now command can commit and then lose payment authority before its result 
 
 The purchase dialogs on an order and a project use one close path for Close, Escape, and the backdrop. A clean form dismisses. An ordinary unsaved edit asks once to stay or leave. Staying keeps every field. Leaving discards only the purchase draft, including when the order or project title underneath is unsaved. An unresolved supplier payment does not offer Leave, does not discard the original request, and does not send another POST. The next purchase does not keep the previous draft or lock.
 
-Supplier advances, supplier refunds, and the order or project settlement card were not started. The next authorized slice is that remainder of M5, and it was not started. Recording or correcting a payment does not make the ERP ready for operational use (A-FIN-28).
+Supplier advances, supplier refunds, and the order or project settlement card were not started. The proposed checkpoint “M5d — supplier advances” is `docs/reviews/supplier-advance-foundation.md`. It is not an approved slice. Supplier refunds and the settlement card stay outside it. Recording or correcting a payment does not make the ERP ready for operational use (A-FIN-28).
 
 `FinishProjectAsync` still returns its read outside the command snapshot. The detail page reloads. `DashboardMove` still receives the unused `unavailable` constant and does not use it to hide cards.
 
