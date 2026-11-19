@@ -38,6 +38,9 @@ public sealed class TestDatabaseGuardTests
     [InlineData("lithograph_test")]
     [InlineData("postgres")]
     [InlineData("LITHOGRAPH_BETA_TEST")]
+    [InlineData("lithograph_beta_rehearsal")]
+    [InlineData("lithograph_beta_rehearsal_restore")]
+    [InlineData("LITHOGRAPH_BETA_REHEARSAL")]
     public void AnyDatabaseOtherThanTheExactTestName_IsRefused(string database)
     {
         Assert.Throws<UnsafeTestDatabaseException>(() =>

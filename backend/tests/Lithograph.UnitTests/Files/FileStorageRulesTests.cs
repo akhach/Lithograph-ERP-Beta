@@ -1,5 +1,6 @@
 using Lithograph.Domain.Modules.Files;
 using Lithograph.Infrastructure.Modules.Files;
+using Lithograph.Infrastructure.Rehearsal;
 using Microsoft.Extensions.Options;
 
 namespace Lithograph.UnitTests.Files;
@@ -54,6 +55,82 @@ public sealed class FileStorageRulesTests
         Assert.False(FileStorageRules.CanErase(FileStorageLocations.StoreRoot));
         Assert.Throws<InvalidOperationException>(() => TestErase(FileStorageLocations.DevelopmentDirectory));
     }
+
+    [Fact]
+    public void Rehearsal_AcceptsOnlyTheMatchingPair_AndRejectsProtectedPaths()
+    {
+        var source = Connection(RehearsalPairs.Source);
+        var restore = Connection(RehearsalPairs.Restore);
+
+        Assert.Empty(FileStorageRules.GetFailures(RehearsalPairs.EnvironmentName, RehearsalPairs.Source.Directory, source));
+        Assert.Empty(FileStorageRules.GetFailures(RehearsalPairs.EnvironmentName, RehearsalPairs.Restore.Directory, restore));
+        Assert.Contains(
+            "crossed pair",
+            FileStorageRules.GetFailures(RehearsalPairs.EnvironmentName, RehearsalPairs.Restore.Directory, source).Single(),
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(
+            RehearsalPairs.Source.Directory,
+            FileStorageRules.GetFailures(RehearsalPairs.EnvironmentName, FileStorageLocations.DevelopmentDirectory, source).Single(),
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "protected directory",
+            RehearsalPathGuard.Failures(RehearsalPairs.Source.Directory, _ => FileStorageLocations.DevelopmentDirectory).Single(),
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(
+            "protected directory",
+            RehearsalPathGuard.Failures(RehearsalPairs.Source.Directory, _ => RehearsalPairs.Restore.Directory).Single(),
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(
+            "not the rehearsal directory",
+            RehearsalPathGuard.Failures(RehearsalPairs.Source.Directory, _ => @"D:\RehearsalOutside").Single(),
+            StringComparison.OrdinalIgnoreCase);
+        Assert.False(FileStorageRules.CanErase(RehearsalPairs.Source.Directory));
+        Assert.False(FileStorageRules.CanErase(RehearsalPairs.Restore.Directory));
+        Assert.Contains("Rehearsal", FileStorageRules.GetFailures("Production", RehearsalPairs.Source.Directory).Single(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RehearsalPath_FollowsAJunctionAwayFromTheNamedDirectory()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "lithograph-rehearsal-link-" + Guid.NewGuid().ToString("N"));
+        var target = Path.Combine(root, "target");
+        var link = Path.Combine(root, "link");
+        Directory.CreateDirectory(target);
+        try
+        {
+            var created = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c mklink /J \"{link}\" \"{target}\"",
+                CreateNoWindow = true,
+                UseShellExecute = false,
+            });
+            Assert.NotNull(created);
+            Assert.True(created.WaitForExit(10000));
+            Assert.Equal(0, created.ExitCode);
+            Assert.True((File.GetAttributes(link) & FileAttributes.ReparsePoint) != 0);
+
+            var resolved = WindowsFinalPath.Resolve(link);
+            Assert.NotNull(resolved);
+            Assert.True(FileStorageRules.PathsEqual(resolved, target));
+            Assert.False(FileStorageRules.PathsEqual(resolved, link));
+        }
+        finally
+        {
+            if (Directory.Exists(link))
+            {
+                Directory.Delete(link);
+            }
+
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    private static string Connection(RehearsalPair pair) =>
+        $"Host=localhost;Database={pair.Database};Username={pair.Username};Password=not-a-real-password";
 
     [Fact]
     public void Prepare_CreatesATemporaryDirectory_AndRejectsAFilePath()

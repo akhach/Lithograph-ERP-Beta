@@ -25,7 +25,8 @@ public sealed class LithographApiFactory(
     bool enableSetupFault = false,
     int? loginPermitLimit = null,
     int? loginWindowSeconds = null,
-    string? storagePath = null) : WebApplicationFactory<Program>
+    string? storagePath = null,
+    string? environmentName = null) : WebApplicationFactory<Program>
 {
     /// <summary>A closed local port and no password: lets tests run the host without any database.</summary>
     public const string UnreachableDatabase =
@@ -81,7 +82,9 @@ public sealed class LithographApiFactory(
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment(TestDatabaseGuard.TestingEnvironment);
+        builder.UseEnvironment(string.IsNullOrWhiteSpace(environmentName)
+            ? TestDatabaseGuard.TestingEnvironment
+            : environmentName);
 
         var settings = new Dictionary<string, string?>
         {

@@ -1,3 +1,4 @@
+using Lithograph.Infrastructure.Rehearsal;
 using Npgsql;
 
 namespace Lithograph.IntegrationTests.Infrastructure;
@@ -29,6 +30,11 @@ public static class TestDatabaseGuard
         if (string.Equals(test.Database, DevelopmentDatabase, StringComparison.OrdinalIgnoreCase))
         {
             throw new UnsafeTestDatabaseException("The test connection targets the development database.");
+        }
+
+        if (RehearsalPairs.NamesRehearsalDatabase(test.Database))
+        {
+            throw new UnsafeTestDatabaseException("The test reset cannot target a rehearsal database.");
         }
 
         if (!string.Equals(test.Database, AllowedDatabase, StringComparison.Ordinal))

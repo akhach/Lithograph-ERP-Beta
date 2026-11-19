@@ -1,16 +1,19 @@
 using Lithograph.Api.Authentication;
 using Lithograph.Api.Errors;
 using Lithograph.Api.Health;
+using Lithograph.Api.Hosting;
 using Lithograph.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
+RehearsalHost.Configure(builder);
 builder.Services.AddLithographInfrastructure(builder.Configuration);
 builder.Services.AddLithographApiAuthentication();
 builder.Services.AddControllers().ConfigureLithographValidationErrors();
 
 var app = builder.Build();
 
+RehearsalHost.UseFrontendFiles(app);
 app.UseLithographErrorHandling();
 app.UseRouting();
 app.UseAuthentication();
@@ -19,7 +22,7 @@ app.UseRateLimiter();
 app.UseAuthorization();
 app.MapLithographHealthEndpoints();
 app.MapControllers();
-app.MapFallback(() => Results.StatusCode(StatusCodes.Status404NotFound)).AllowAnonymous();
+RehearsalHost.MapFrontend(app);
 
 app.Run();
 

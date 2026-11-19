@@ -1,3 +1,4 @@
+using Lithograph.Infrastructure.Rehearsal;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -59,13 +60,54 @@ public sealed class DatabaseOptionsValidator(IHostEnvironment environment) : IVa
                 failures.Add($"In the {environmentName} environment '{Key}' must target the database '{required}'.");
             }
         }
+        else if (RehearsalPairs.IsNamedEnvironment(environmentName))
+        {
+            failures.AddRange(RehearsalDatabaseFailures(builder));
+        }
         else if (builder.Database is DevelopmentDatabase or TestDatabase)
         {
             failures.Add($"The beta development and test databases may only be used in the Development and {TestingEnvironment} environments.");
         }
+        else if (RehearsalPairs.NamesRehearsalDatabase(builder.Database))
+        {
+            failures.Add($"The rehearsal databases may only be used in the {RehearsalPairs.EnvironmentName} environment.");
+        }
 
         return failures;
     }
+
+    private static IReadOnlyList<string> RehearsalDatabaseFailures(NpgsqlConnectionStringBuilder builder)
+    {
+        var pair = RehearsalPairs.ByDatabase(builder.Database);
+        if (pair is null)
+        {
+            return [$"In the {RehearsalPairs.EnvironmentName} environment '{Key}' must target the database '{RehearsalPairs.Source.Database}' or '{RehearsalPairs.Restore.Database}'."];
+        }
+
+        var failures = new List<string>();
+        if (!IsLoopbackHost(builder.Host))
+        {
+            failures.Add($"In the {RehearsalPairs.EnvironmentName} environment '{Key}' must use a loopback host.");
+        }
+
+        if (!string.Equals(builder.Username, pair.Username, StringComparison.Ordinal))
+        {
+            failures.Add($"In the {RehearsalPairs.EnvironmentName} environment '{Key}' must use the dedicated login '{pair.Username}'.");
+        }
+
+        if (string.IsNullOrEmpty(builder.Password))
+        {
+            failures.Add($"In the {RehearsalPairs.EnvironmentName} environment '{Key}' must include a password. The password is not reported.");
+        }
+
+        return failures;
+    }
+
+    private static bool IsLoopbackHost(string? host) =>
+        string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(host, "127.0.0.1", StringComparison.Ordinal)
+        || string.Equals(host, "::1", StringComparison.Ordinal)
+        || string.Equals(host, "[::1]", StringComparison.Ordinal);
 
     public static string? RequiredDatabaseFor(string environmentName)
     {

@@ -1,6 +1,12 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 19 November 2026 (supplier-payment correction, the recovery follow-up, then purchase-dialog dismissal). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The approved correction packet is `docs/reviews/supplier-payment-corrections.md`. The rules are A-FIN-30 through A-FIN-35.
+Last updated: 19 November 2026 (host-only Rehearsal profile). Not production-ready. Q-24 is not answered. Z1 is not complete. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The approved correction packet is `docs/reviews/supplier-payment-corrections.md`. The rules are A-FIN-30 through A-FIN-35.
+
+## Rehearsal profile
+
+Host-only, on `main` after `ab9b6d8`. The environment name is `Rehearsal`. It accepts two pairs and no others: database `lithograph_beta_rehearsal` with `D:\LithographBetaFiles\rehearsal`, and database `lithograph_beta_rehearsal_restore` with `D:\LithographBetaFiles\rehearsal-restore`. Each pair has its own login. Development, Testing, the test reset, Vite, PostgreSQL client rules, and the firewall were not changed. The host serves the built frontend and the API on `https://127.0.0.1:5443` and `https://[::1]:5443`. The browser URL is `https://localhost:5443/`. Commands are in `scripts/rehearsal.ps1` and `docs/reviews/office-rehearsal.md`.
+
+Provision did not run. `postgres` on `127.0.0.1:5432` requires a password, and this session could not supply one. No rehearsal role, database, directory, or secret was created. The paired restore is not demonstrated. The four-computer walkthrough was not started.
 
 ## Current slice
 

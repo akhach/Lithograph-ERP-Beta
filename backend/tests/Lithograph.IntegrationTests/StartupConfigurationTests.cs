@@ -30,6 +30,21 @@ public sealed class StartupConfigurationTests
     }
 
     [Fact]
+    public void RehearsalDevelopmentDatabase_PreventsStartup_WithoutEchoingThePassword()
+    {
+        using var factory = new LithographApiFactory(
+            $"Host=127.0.0.1;Port=1;Database=lithograph_beta_dev;Username=lithograph_beta_dev_owner;Password={PasswordSentinel}",
+            storagePath: Path.Combine(Path.GetTempPath(), "lithograph-rehearsal-not-used"),
+            environmentName: "Rehearsal");
+
+        var exception = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+        var messages = AllMessages(exception);
+
+        Assert.Contains("lithograph_beta_rehearsal", messages, StringComparison.Ordinal);
+        Assert.DoesNotContain(PasswordSentinel, messages, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void UnwritableStorage_PreventsStartup()
     {
         var blocked = Path.Combine(Path.GetTempPath(), "lithograph-beta-files", Guid.NewGuid().ToString("N") + ".blocked");

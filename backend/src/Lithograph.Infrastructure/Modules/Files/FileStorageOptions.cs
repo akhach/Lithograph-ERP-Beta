@@ -1,5 +1,9 @@
+using Lithograph.Infrastructure.Persistence;
+using Lithograph.Infrastructure.Rehearsal;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace Lithograph.Infrastructure.Modules.Files;
 
@@ -20,7 +24,7 @@ public static class FileStorageLocations
 
 public static class FileStorageRules
 {
-    public static IReadOnlyList<string> GetFailures(string environmentName, string? storagePath)
+    public static IReadOnlyList<string> GetFailures(string environmentName, string? storagePath, string? connectionString = null)
     {
         if (string.IsNullOrWhiteSpace(storagePath))
         {
@@ -67,7 +71,68 @@ public static class FileStorageRules
                 : ["Testing file storage must be under the system temporary directory, outside the development image directory."];
         }
 
-        return ["File storage is configured only for the Development and Testing environments."];
+        if (RehearsalPairs.IsNamedEnvironment(environmentName))
+        {
+            return RehearsalFailures(full, connectionString);
+        }
+
+        return ["File storage is configured only for the Development, Testing, and Rehearsal environments."];
+    }
+
+    private static IReadOnlyList<string> RehearsalFailures(string full, string? connectionString)
+    {
+        var pair = RehearsalPairs.All.FirstOrDefault(candidate => PathsEqual(full, candidate.Directory));
+        if (pair is null)
+        {
+            return [$"In the {RehearsalPairs.EnvironmentName} environment Files:StoragePath must be '{RehearsalPairs.Source.Directory}' or '{RehearsalPairs.Restore.Directory}'."];
+        }
+
+        if (!TryReadDatabase(connectionString, out var database, out var connectionFailure))
+        {
+            return [connectionFailure!];
+        }
+
+        if (!string.Equals(database, pair.Database, StringComparison.Ordinal))
+        {
+            return ["The rehearsal database and file directory are a crossed pair. Source and restore cannot be mixed."];
+        }
+
+        var resolved = RehearsalPathGuard.Failures(full, WindowsFinalPath.Resolve);
+        if (resolved.Count > 0)
+        {
+            return resolved;
+        }
+
+        return [];
+    }
+
+    private static bool TryReadDatabase(string? connectionString, out string? database, out string? failure)
+    {
+        database = null;
+        failure = null;
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            failure = "Rehearsal file storage must be paired with its rehearsal database.";
+            return false;
+        }
+
+        try
+        {
+            database = new NpgsqlConnectionStringBuilder(connectionString).Database;
+        }
+        catch (Exception exception) when (exception is ArgumentException or FormatException or InvalidCastException)
+        {
+            failure = $"'{DatabaseOptions.ConnectionStringKey}' is not a valid PostgreSQL connection string.";
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(database))
+        {
+            failure = "Rehearsal file storage must be paired with its rehearsal database.";
+            return false;
+        }
+
+        return true;
     }
 
     public static bool CanErase(string storagePath)
@@ -87,7 +152,7 @@ public static class FileStorageRules
             return false;
         }
 
-        if (IsDevelopmentStore(full) || HasWebRootSegment(full))
+        if (IsDevelopmentStore(full) || HasWebRootSegment(full) || IsRehearsalStore(full))
         {
             return false;
         }
@@ -119,6 +184,20 @@ public static class FileStorageRules
         {
             return $"File storage is unavailable or not writable at '{storagePath}'.";
         }
+    }
+
+    public static bool IsRehearsalStore(string fullPath)
+    {
+        foreach (var pair in RehearsalPairs.All)
+        {
+            var root = Path.GetFullPath(pair.Directory);
+            if (PathsEqual(fullPath, root) || IsInside(root, fullPath))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static bool IsDevelopmentStore(string fullPath)
@@ -160,11 +239,14 @@ public static class FileStorageRules
     }
 }
 
-public sealed class FileStorageOptionsValidator(IHostEnvironment environment) : IValidateOptions<FileStorageOptions>
+public sealed class FileStorageOptionsValidator(IHostEnvironment environment, IConfiguration configuration) : IValidateOptions<FileStorageOptions>
 {
     public ValidateOptionsResult Validate(string? name, FileStorageOptions options)
     {
-        var failures = FileStorageRules.GetFailures(environment.EnvironmentName, options.StoragePath).ToList();
+        var failures = FileStorageRules.GetFailures(
+            environment.EnvironmentName,
+            options.StoragePath,
+            configuration[DatabaseOptions.ConnectionStringKey]).ToList();
         if (failures.Count > 0)
         {
             return ValidateOptionsResult.Fail(failures);
