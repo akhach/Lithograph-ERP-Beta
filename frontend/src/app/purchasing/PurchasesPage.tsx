@@ -19,6 +19,8 @@ import { PurchasePriceEditor } from './PurchasePriceDraft';
 import { type Account, type AccountsClient, accountsClient, viewAccountsPermission } from '../finance/accountClient';
 import { manageSupplierPricesPermission } from './purchasingClient';
 import { SupplierPaymentSection, SupplierPaymentStayDialog } from './SupplierPaymentDraft';
+import { SupplierPaymentCorrectionDraft } from './SupplierPaymentCorrectionDraft';
+import { canCorrectSupplierPayment } from './supplierPaymentCorrectionRecovery';
 import { refreshPurchaseDetailsLabel, supplierPaymentCheckpoint, supplierPaymentMeaning } from './supplierPaymentRecovery';
 import { viewWorkPermission } from '../work/workClient';
 import {
@@ -115,6 +117,7 @@ export function PurchasesPage({
   const canPay = user.permissions.includes(recordSupplierPaymentsPermission)
     && user.permissions.includes(viewAccountsPermission)
     && canRead;
+  const canCorrectPayment = canCorrectSupplierPayment(user);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<PurchaseSummary[] | null>(null);
@@ -138,7 +141,7 @@ export function PurchasesPage({
   }, [lockMessage, onLockedChange]);
 
   useEffect(() => {
-    if (!canPay) {
+    if (!canPay && !canCorrectPayment) {
       return undefined;
     }
     let cancelled = false;
@@ -157,7 +160,7 @@ export function PurchasesPage({
     return () => {
       cancelled = true;
     };
-  }, [canPay, fundingAccounts]);
+  }, [canCorrectPayment, canPay, fundingAccounts]);
 
   useEffect(() => {
     if (!canRead || !focusId) {
@@ -288,6 +291,7 @@ export function PurchasesPage({
               detail={opened}
               canAllocate={canAllocate}
               canCorrect={canConfirm}
+              canCorrectPayment={canCorrectPayment}
               canPay={canPay}
               accounts={funding}
               canSavePrice={canSavePrice}
@@ -857,6 +861,7 @@ export function PurchaseDetails({
   detail,
   canAllocate,
   canCorrect,
+  canCorrectPayment = false,
   canPay = false,
   accounts = [],
   canSavePrice,
@@ -870,6 +875,7 @@ export function PurchaseDetails({
   detail: PurchaseDetail;
   canAllocate: boolean;
   canCorrect: boolean;
+  canCorrectPayment?: boolean;
   canPay?: boolean;
   accounts?: Account[];
   canSavePrice: boolean;
@@ -882,21 +888,24 @@ export function PurchaseDetails({
   const [correctionDirty, setCorrectionDirty] = useState(false);
   const [paymentDirty, setPaymentDirty] = useState(false);
   const [paymentHold, setPaymentHold] = useState<string | null>(null);
+  const [paymentCorrectionDirty, setPaymentCorrectionDirty] = useState(false);
+  const [paymentCorrectionHold, setPaymentCorrectionHold] = useState<string | null>(null);
   const [priceDirty, setPriceDirty] = useState(false);
   const [priceLineId, setPriceLineId] = useState<string | null>(null);
   const [closeAsked, setCloseAsked] = useState(false);
-  const draftDirty = allocationDirty || correctionDirty || paymentDirty || priceDirty;
-  const guard = useLeaveGuard(draftDirty || paymentHold !== null);
+  const draftDirty = allocationDirty || correctionDirty || paymentDirty || paymentCorrectionDirty || priceDirty;
+  const activeHold = paymentCorrectionHold ?? paymentHold;
+  const guard = useLeaveGuard(draftDirty || activeHold !== null);
   useEffect(() => {
     onDirtyChange(draftDirty);
   }, [draftDirty, onDirtyChange]);
   useEffect(() => {
-    onLockedChange?.(paymentHold);
+    onLockedChange?.(activeHold);
     return () => onLockedChange?.(null);
-  }, [onLockedChange, paymentHold]);
+  }, [activeHold, onLockedChange]);
 
   function requestClose() {
-    if (paymentHold || draftDirty) {
+    if (activeHold || draftDirty) {
       setCloseAsked(true);
       return;
     }
@@ -921,11 +930,42 @@ export function PurchaseDetails({
       <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier payable: ${money(detail.payable.amount)}`}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Already paid: ${money(detail.appliedAmount)}`}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Remaining: ${money(detail.remainingAmount)}`}</Typography>
-      {detail.payments.map((payment) => (
-        <Typography key={payment.id} sx={{ fontSize: tokens.size.body }}>
-          {`${payment.businessOn} · ${money(payment.amount)}${payment.accountName ? ` · ${payment.accountName}` : ''}`}
-        </Typography>
-      ))}
+      {detail.payments.map((payment) => {
+        const current = (payment.corrections ?? []).find((correction) => correction.current && correction.action === 'replace');
+        const voided = payment.state === 'voided' || (payment.corrections ?? []).some((correction) => correction.current && correction.action === 'void');
+        const targetPaymentId = current || voided ? null : payment.id;
+        const targetCorrectionId = current && !voided ? current.id : null;
+        return (
+          <Box key={payment.id}>
+            <Typography sx={{ fontSize: tokens.size.body }}>
+              {`${payment.businessOn} · ${money(payment.amount)}${payment.accountName ? ` · ${payment.accountName}` : ''}`}
+            </Typography>
+            {(payment.corrections ?? []).map((correction) => (
+              <Typography key={correction.id} sx={{ fontSize: tokens.size.body }}>
+                {correction.action === 'void'
+                  ? `Voided. ${correction.reason}`
+                  : `Replaced with ${correction.businessOn} · ${money(correction.amount ?? '0')}${correction.accountName ? ` · ${correction.accountName}` : ''}. ${correction.reason}`}
+              </Typography>
+            ))}
+            {canCorrectPayment && !voided ? (
+              <SupplierPaymentCorrectionDraft
+                client={client}
+                purchaseId={detail.id}
+                targetPaymentId={targetPaymentId}
+                targetCorrectionId={targetCorrectionId}
+                accounts={accounts}
+                onDirtyChange={setPaymentCorrectionDirty}
+                onHoldChange={setPaymentCorrectionHold}
+                onCorrected={(next) => {
+                  if (next.id === detail.id) {
+                    onAllocated(next);
+                  }
+                }}
+              />
+            ) : null}
+          </Box>
+        );
+      })}
       <SupplierPaymentSection
         client={client}
         detail={detail}
@@ -973,10 +1013,10 @@ export function PurchaseDetails({
         </Box>
       ))}
       <CorrectionSection client={client} detail={detail} canCorrect={canCorrect} onDirtyChange={setCorrectionDirty} onSaved={onAllocated} />
-      <AllocationSection client={client} detail={detail} canEdit={canAllocate} suspendLeaveGuard={paymentHold !== null} onDirtyChange={setAllocationDirty} onSaved={onAllocated} />
-      <SupplierPaymentStayDialog message={paymentHold ?? ''} open={paymentHold !== null && (closeAsked || guard.pendingTo !== null)} onStay={stayHere} />
+      <AllocationSection client={client} detail={detail} canEdit={canAllocate} suspendLeaveGuard={activeHold !== null} onDirtyChange={setAllocationDirty} onSaved={onAllocated} />
+      <SupplierPaymentStayDialog message={activeHold ?? ''} open={activeHold !== null && (closeAsked || guard.pendingTo !== null)} onStay={stayHere} />
       <LeaveDialog
-        open={paymentHold === null && (closeAsked || guard.pendingTo !== null)}
+        open={activeHold === null && (closeAsked || guard.pendingTo !== null)}
         onStay={stayHere}
         onLeave={() => {
           setCloseAsked(false);

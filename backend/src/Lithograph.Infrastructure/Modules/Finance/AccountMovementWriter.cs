@@ -27,6 +27,7 @@ public static class AccountMovementWriter
             ReceiptId = null,
             ReceiptCorrectionId = null,
             SupplierPaymentId = null,
+            SupplierPaymentCorrectionId = null,
             LegRole = null,
             Direction = direction,
             Purpose = TransferRules.Purpose,
@@ -63,6 +64,7 @@ public static class AccountMovementWriter
             ReceiptId = null,
             ReceiptCorrectionId = null,
             SupplierPaymentId = null,
+            SupplierPaymentCorrectionId = null,
             LegRole = legRole,
             Direction = direction,
             Purpose = CorrectionRules.Purpose,
@@ -165,9 +167,47 @@ public static class AccountMovementWriter
             ReceiptId = null,
             ReceiptCorrectionId = null,
             SupplierPaymentId = paymentId,
+            SupplierPaymentCorrectionId = null,
             LegRole = null,
             Direction = AccountMovementDirection.Out,
             Purpose = SupplierPaymentRules.Purpose,
+            Amount = amount,
+            Currency = currency,
+            BusinessOn = businessOn,
+            PostingSequence = postingSequence,
+            ActorUserId = actorUserId,
+            RecordedAt = recordedAt,
+        };
+        db.Movements.Add(movement);
+        return movement;
+    }
+
+    public static AccountMovement AddSupplierPaymentCorrection(
+        LithographDbContext db,
+        Guid accountId,
+        Guid correctionId,
+        string legRole,
+        string direction,
+        decimal amount,
+        string currency,
+        DateOnly businessOn,
+        int postingSequence,
+        Guid actorUserId,
+        DateTimeOffset recordedAt)
+    {
+        var movement = new AccountMovement
+        {
+            Id = Guid.CreateVersion7(),
+            AccountId = accountId,
+            TransferId = null,
+            CorrectionId = null,
+            ReceiptId = null,
+            ReceiptCorrectionId = null,
+            SupplierPaymentId = null,
+            SupplierPaymentCorrectionId = correctionId,
+            LegRole = legRole,
+            Direction = direction,
+            Purpose = SupplierPaymentCorrectionRules.Purpose,
             Amount = amount,
             Currency = currency,
             BusinessOn = businessOn,

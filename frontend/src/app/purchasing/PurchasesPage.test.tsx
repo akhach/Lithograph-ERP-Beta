@@ -106,6 +106,8 @@ function client(create: PurchaseClient['create'] = vi.fn(async () => posted)): P
     resolveCorrection: vi.fn(async () => posted),
     recordSupplierPayment: vi.fn(),
     resolveSupplierPayment: vi.fn(),
+    correctSupplierPayment: vi.fn(),
+    resolveSupplierPaymentCorrection: vi.fn(),
     searchTargets: vi.fn(async () => ({ items: [], page: 1, pageSize: 50, total: 0 })),
   };
 }

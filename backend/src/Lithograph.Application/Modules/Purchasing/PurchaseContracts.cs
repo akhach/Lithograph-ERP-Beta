@@ -219,12 +219,24 @@ public sealed record PurchaseSummaryResponse(
 
 public sealed record PurchasePayableResponse(Guid ObligationId, string Amount, string Currency);
 
+public sealed record PurchasePaymentCorrectionResponse(
+    Guid Id,
+    string Action,
+    string Reason,
+    string? Amount,
+    string? BusinessOn,
+    Guid? AccountId,
+    string? AccountName,
+    bool Current);
+
 public sealed record PurchasePaymentResponse(
     Guid Id,
     string Amount,
     string BusinessOn,
     Guid? AccountId,
-    string? AccountName);
+    string? AccountName,
+    string State,
+    IReadOnlyList<PurchasePaymentCorrectionResponse> Corrections);
 
 public sealed record PurchaseDetailResponse(
     Guid Id,

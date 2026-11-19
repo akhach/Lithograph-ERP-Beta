@@ -33,12 +33,24 @@ public sealed record SupplierPaymentResponse(
     string AppliedAmount,
     string RemainingAmount);
 
+public sealed record SupplierPaymentCorrectionLine(
+    Guid Id,
+    string Action,
+    string Reason,
+    decimal? Amount,
+    DateOnly? BusinessOn,
+    Guid? AccountId,
+    string? AccountName,
+    bool Current);
+
 public sealed record SupplierPaymentLine(
     Guid Id,
     decimal Amount,
     DateOnly BusinessOn,
     Guid AccountId,
-    string AccountName);
+    string AccountName,
+    string State,
+    IReadOnlyList<SupplierPaymentCorrectionLine> Corrections);
 
 public sealed record SupplierSettlementRead(
     decimal Applied,

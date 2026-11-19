@@ -162,6 +162,92 @@ internal static class CorrectionChains
         throw new InvalidOperationException("A transfer correction chain cannot cycle.");
     }
 
+    public static async Task<List<SupplierPaymentCorrection>> SupplierPaymentsTouchingAsync(
+        LithographDbContext db,
+        IReadOnlyCollection<Guid> paymentIds,
+        IReadOnlyCollection<Guid> correctionIds,
+        CancellationToken cancellationToken)
+    {
+        var found = new Dictionary<Guid, SupplierPaymentCorrection>();
+        var exploredPayments = new HashSet<Guid>(paymentIds);
+        var exploredCorrections = new HashSet<Guid>(correctionIds);
+        var paymentFrontier = new HashSet<Guid>(paymentIds);
+        var correctionFrontier = new HashSet<Guid>(correctionIds);
+        for (var depth = 0; depth < MaximumDepth; depth++)
+        {
+            if (paymentFrontier.Count == 0 && correctionFrontier.Count == 0)
+            {
+                return found.Values.ToList();
+            }
+
+            var paymentBatch = paymentFrontier.ToArray();
+            var correctionBatch = correctionFrontier.ToArray();
+            paymentFrontier.Clear();
+            correctionFrontier.Clear();
+            var rows = await LoadSupplierPaymentRowsAsync(db, paymentBatch, correctionBatch, cancellationToken);
+            foreach (var row in rows)
+            {
+                if (!found.TryAdd(row.Id, row))
+                {
+                    continue;
+                }
+
+                if (exploredCorrections.Add(row.Id))
+                {
+                    correctionFrontier.Add(row.Id);
+                }
+
+                if (row.TargetPaymentId is Guid paymentId && exploredPayments.Add(paymentId))
+                {
+                    paymentFrontier.Add(paymentId);
+                }
+
+                if (row.TargetCorrectionId is Guid parentId && exploredCorrections.Add(parentId))
+                {
+                    correctionFrontier.Add(parentId);
+                }
+            }
+        }
+
+        throw new InvalidOperationException("A supplier-payment correction chain cannot cycle.");
+    }
+
+    private static async Task<List<SupplierPaymentCorrection>> LoadSupplierPaymentRowsAsync(
+        LithographDbContext db,
+        Guid[] paymentBatch,
+        Guid[] correctionBatch,
+        CancellationToken cancellationToken)
+    {
+        if (paymentBatch.Length > 0 && correctionBatch.Length > 0)
+        {
+            return await db.SupplierPaymentCorrections.AsNoTracking()
+                .Where(correction =>
+                    correctionBatch.Contains(correction.Id)
+                    || (correction.TargetPaymentId != null && paymentBatch.Contains(correction.TargetPaymentId.Value))
+                    || (correction.TargetCorrectionId != null && correctionBatch.Contains(correction.TargetCorrectionId.Value)))
+                .ToListAsync(cancellationToken);
+        }
+
+        if (paymentBatch.Length > 0)
+        {
+            return await db.SupplierPaymentCorrections.AsNoTracking()
+                .Where(correction =>
+                    correction.TargetPaymentId != null && paymentBatch.Contains(correction.TargetPaymentId.Value))
+                .ToListAsync(cancellationToken);
+        }
+
+        if (correctionBatch.Length == 0)
+        {
+            return [];
+        }
+
+        return await db.SupplierPaymentCorrections.AsNoTracking()
+            .Where(correction =>
+                correctionBatch.Contains(correction.Id)
+                || (correction.TargetCorrectionId != null && correctionBatch.Contains(correction.TargetCorrectionId.Value)))
+            .ToListAsync(cancellationToken);
+    }
+
     private static async Task<List<ReceiptCorrection>> LoadReceiptRowsAsync(
         LithographDbContext db,
         Guid[] receiptBatch,

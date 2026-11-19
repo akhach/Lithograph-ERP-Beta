@@ -1,8 +1,8 @@
 # Cash & Bank — accounts and opening amounts (M1a)
 
-Status: **M1a, immediate transfers, M3a transfer-record correction, M4a unallocated customer receipts, M4b receipt allocations, M4c per-record settlement, M4d customer credit, M5a one supplier payment, and Paid now implemented for test data**, revision 1.16 — 19 November 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. P-50, P-51, P-52, P-53, and P-54 are confirmed. P-55, P-56, P-57, and P-58 are approved for immediate-transfer corrections only. Q-49 and Q-50 are resolved. P-48 is not approved. `finance.post_account_movements` is not in the catalog. `finance.record_customer_receipts` and `finance.allocate_customer_receipts` are in the catalog. Catalog sync grants each to Director only, and both stay delegable. Fees, in-transit transfers, supplier-payment correction, supplier advances, supplier refunds, customer refunds, employee settlements, opening corrections, and reconciliation are not implemented. M5a (§18) records one already-made supplier payment and does not correct it (A-FIN-28). Paid now (§19) is the optional last step of recording a purchase and does not correct a payment either. M3a does not complete M3. M4a, M4b, M4c, and M4d (§17) record a customer receipt, allocate it, correct an allocated receipt, derive per-record settlement, and, when a Director confirms it, release the excess as unapplied credit for the same customer. M4d adds no migration. A-PRC-20, A-FIN-19…A-FIN-25, A-SET-02, A-CMP-08, and P-31 are approved for the scopes named there. A-SET-02, A-FIN-24, and A-FIN-25 record the settlement-audit decisions. Q-20, Q-25, and Q-32 stay open except for the portions named in the approvals. The rest of Q-10 stays open. B2, including A-CAL-24, is unchanged.
+Status: **M1a, immediate transfers, M3a transfer-record correction, M4a unallocated customer receipts, M4b receipt allocations, M4c per-record settlement, M4d customer credit, M5a one supplier payment, Paid now, and supplier-payment correction implemented for test data**, revision 1.17 — 19 November 2026. P-44, P-45, P-46, and the view and management parts of P-47 are confirmed. P-50, P-51, P-52, P-53, and P-54 are confirmed. P-55, P-56, P-57, and P-58 are approved for immediate-transfer corrections only. Q-49 and Q-50 are resolved. P-48 is not approved. `finance.post_account_movements` is not in the catalog. `finance.record_customer_receipts` and `finance.allocate_customer_receipts` are in the catalog. Catalog sync grants each to Director only, and both stay delegable. Fees, in-transit transfers, supplier advances, supplier refunds, customer refunds, employee settlements, opening corrections, and reconciliation are not implemented. M5a (§18) records one already-made supplier payment and does not itself correct it (A-FIN-28). Paid now (§19) is the optional last step of recording a purchase and does not itself correct a payment. A mistaken payment is corrected by §20 (A-FIN-30 through A-FIN-35). That correction does not make the ERP ready for operational use. M3a does not complete M3. M4a, M4b, M4c, and M4d (§17) record a customer receipt, allocate it, correct an allocated receipt, derive per-record settlement, and, when a Director confirms it, release the excess as unapplied credit for the same customer. M4d adds no migration. A-PRC-20, A-FIN-19…A-FIN-25, A-SET-02, A-CMP-08, and P-31 are approved for the scopes named there. A-SET-02, A-FIN-24, and A-FIN-25 record the settlement-audit decisions. Q-20, Q-25, and Q-32 stay open except for the portions named in the approvals. The rest of Q-10 stays open. B2, including A-CAL-24, is unchanged.
 
-Approved rules cited here keep their homes in the register: A-GEN-07, A-FIN-01…08, A-FIN-26…29, A-ACC-08, A-ACC-09, A-PRC-07, A-PRC-12, P-44, P-45, P-46, and P-47. This file is the mechanism.
+Approved rules cited here keep their homes in the register: A-GEN-07, A-FIN-01…08, A-FIN-26…35, A-ACC-08, A-ACC-09, A-PRC-07, A-PRC-12, P-44, P-45, P-46, and P-47. This file is the mechanism.
 
 ## 1. Boundary
 
@@ -429,7 +429,7 @@ Each checkpoint can stop. No route appears before the invariants it depends on.
 3. **M4c.** Implemented. Per-record settlement at every site in §17.7, and the cancelled-child finish rule. Not a swap of the parameterless reader. No migration was added.
 4. **M4d.** Implemented. A confirmed price reduction below effective allocations releases the newest posted allocations, in part on the last one, and leaves that money unapplied for the same customer (A-PRC-20, A-FIN-19). The price version, the adjustment, and the releases commit together. No migration was added: `price_change` and the allocation floor already existed. Refund due is not part of it.
 
-Supplier-payment correction, supplier advances, supplier refunds, customer refunds, fees, in-transit transfers, salaries, employee settlements, and foreign currency stay deferred. M5a is §18.
+Supplier advances, supplier refunds, customer refunds, fees, in-transit transfers, salaries, employee settlements, and foreign currency stay deferred. M5a is §18. Supplier-payment correction is §20.
 
 ## 18. One supplier payment — M5a
 
@@ -439,7 +439,7 @@ The payment locks the account, then `FinanceAdvisoryLocks.Payable(purchaseId)`, 
 
 `finance.record_supplier_payments` is the delegable action permission. Catalog synchronization grants it to the Director role only. An account history row for this purpose shows the amount, the date, and "Supplier payment" (A-FIN-29). The purchase screen shows the applied and remaining amounts to a purchase reader and the funding account only to an account viewer.
 
-A mistaken payment stays posted (A-FIN-28). Payment correction, supplier advances, supplier refunds, and the order or project supplier-settlement card are not part of M5a. Paid now is §19.
+M5a does not itself correct a payment (A-FIN-28). The correction command is §20 (A-FIN-30 through A-FIN-35). Supplier advances, supplier refunds, and the order or project supplier-settlement card are not part of M5a. Paid now is §19.
 
 ## 19. Paid now
 
@@ -447,4 +447,12 @@ Paid now is the optional last step of `purchasing.record_purchase` (A-PUR-07, A-
 
 No payment fields records the purchase and the payable exactly as before, and the stored fingerprint does not gain payment fields. A request that includes a payment also requires purchase-recording authority and the three M5a gates, on the first call, on replay, and on recovery. Confirmed recoverable tax still requires the Director role. The payment amount is applied to the supplier payable, not to actual cost. The original command's resource type says whether that command included a payment. A later payment from §18 does not change it.
 
-The locks for a paid purchase are the new purchase, then the funding account, then the payable, before the purchase, payable, and payment writes. A fault after any of those writes leaves no purchase, payable, payment, application, movement, or completed claim. A mistaken payment still cannot be corrected here (A-FIN-28).
+The locks for a paid purchase are the new purchase, then the funding account, then the payable, before the purchase, payable, and payment writes. A fault after any of those writes leaves no purchase, payable, payment, application, movement, or completed claim. Paid now does not itself correct a payment (A-FIN-28). The correction command is §20.
+
+## 20. Supplier-payment correction
+
+The command is `finance.correct_supplier_payment`. It corrects the current tip of one supplier payment, whether that payment was recorded by §18 or by Paid now. The rules are A-FIN-30 through A-FIN-35. This section does not restate them.
+
+The original purchase, its cost, the sealed payment, and the completed purchase or payment command stay. Replaying the original Paid now request after a void returns that purchase and does not recreate the payment. Changing the target purchase or supplier is rejected. Supplier advances, supplier refunds, and the order or project settlement card are not this command. The correction does not make the ERP ready for operational use (A-FIN-28).
+
+Migration `20261119025509_AddSupplierPaymentCorrections` adds the correction row and replaces the payable capacity check so a voided or superseded application does not count. `20261118192152_AddSupplierPayments` was not edited.

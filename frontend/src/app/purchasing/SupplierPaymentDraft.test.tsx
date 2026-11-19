@@ -65,6 +65,8 @@ function client(record = vi.fn(), resolve = vi.fn(), next: PurchaseDetail = deta
     resolveCorrection: vi.fn(),
     recordSupplierPayment: record,
     resolveSupplierPayment: resolve,
+    correctSupplierPayment: vi.fn(),
+    resolveSupplierPaymentCorrection: vi.fn(),
     searchTargets: vi.fn(),
   };
 }

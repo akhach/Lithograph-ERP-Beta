@@ -1,8 +1,42 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 19 November 2026 (supplier-payment correction packet). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The correction proposal is `docs/reviews/supplier-payment-corrections.md` and is not approved.
+Last updated: 19 November 2026 (supplier-payment correction). Not production-ready. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The approved correction packet is `docs/reviews/supplier-payment-corrections.md`. The rules are A-FIN-30 through A-FIN-35.
 
 ## Current slice
+
+**Supplier-payment correction. Not production-ready.** A mistaken supplier payment can be voided, or its account, amount, and business date can be replaced (A-FIN-30 through A-FIN-35). The command is `finance.correct_supplier_payment`. It applies to a payment recorded on its own and to a payment entered through Paid now. The original purchase, its cost, the sealed payment, and the completed purchase or payment command stay. Replaying the original Paid now request after a void returns that purchase and does not recreate the payment. A later supplier-payment command is a different key. Changing the target purchase or supplier is rejected.
+
+Posting, replay, and recovery require an active Director, `finance.view_accounts`, and purchase-read eligibility. `finance.record_supplier_payments` is neither sufficient nor required. The ordinary payment grant does not have to be held.
+
+Migration `20261119025509_AddSupplierPaymentCorrections` was added. `20261118192152_AddSupplierPayments` was not edited. The test host applied the new migration to `lithograph_beta_test` only. This session did not migrate the development database.
+
+Supplier advances, supplier refunds, and the order or project settlement card were not started. The next authorized slice is that remainder of M5, and it was not started. Recording or correcting a payment does not make the ERP ready for operational use (A-FIN-28).
+
+`FinishProjectAsync` still returns its read outside the command snapshot. The detail page reloads. `DashboardMove` still receives the unused `unavailable` constant and does not use it to hide cards.
+
+### Checks
+
+- `dotnet test Lithograph.slnx` from `backend` — exit 0. Unit tests: 329 passed, 0 failed. Integration tests: 268 passed, 0 failed. The new facts cover a void of a 60,000 AMD Paid now payment, replay of that purchase command without a second payment, a cash-to-bank replacement, a backdated replacement rejected with nothing written, a rejected change of purchase or supplier, a 100,000 AMD payable with payments of 60,000 and 30,000 where replacing the first with 70,000 is allowed and 80,000 writes nothing, a voided replacement that leaves the applied amount at 0, one correction recovered after a lost response, a rollback before commit, and the Director, account-view, and purchase-read gates. The payment grant alone is rejected. A Director who can view accounts and read the purchase can correct without the payment grant.
+
+- Frontend, run after the backend suite: `npm run lint` exit 0 with 0 warnings. `npm run typecheck` exit 0. `npm test` exit 0: 38 files, 262 tests. `npm run build` exit 0. The existing chunk-size warning remains.
+
+### Browser session
+
+These observations are separate from the automated counts above.
+
+`http://127.0.0.1:5174` against the Testing API on `http://127.0.0.1:5181` (`lithograph_beta_test` only, hosting environment Testing). External Google Chrome used a new temporary profile. The debugger was bound to 127.0.0.1 on port 9333.
+
+Chrome mill was the supplier. Chrome cash and Chrome bank each opened at 100,000 AMD on 2026-10-01. A Paid now purchase dated 2026-10-15 for 100,000 AMD took 60,000 AMD from Chrome cash on 2026-11-18. After the void, the purchase remained. Supplier total 100,000 AMD, actual cost 100,000 AMD, supplier payable 100,000 AMD, already paid 0 AMD, remaining 100,000 AMD. The voided line stayed on the purchase. At 390px width the page text still included that voided line, already paid 0 AMD, and remaining 100,000 AMD. Chrome cash then showed balance 100,000 AMD and “No posted movements.” There was no dated Supplier payment line.
+
+A later Paid now payment of 60,000 AMD from the same cash was replaced with Chrome bank for 60,000 AMD on 2026-11-18. The payable stayed 100,000 AMD, already paid stayed 60,000 AMD, and remaining stayed 40,000 AMD. The purchase showed the replacement onto Chrome bank. Chrome cash returned to balance 100,000 AMD and “No posted movements.” Chrome bank showed balance 40,000 AMD and one history line: `2026-11-18 · Supplier payment · 60,000 AMD · sequence 1 · balance 40,000 AMD`. The combined AMD balance was 140,000.
+
+Earlier attempts in the same browser session created extra purchases before those checks completed. Those rows were on the test database only. The session did not retarget a purchase, and it did not open an advance, a refund, or a settlement card.
+
+The temporary Chrome window, Vite on port 5174, and the Testing API on port 5181 were stopped. The parent process did not retain `ConnectionStrings__Lithograph`, `ASPNETCORE_ENVIRONMENT`, or `LITHOGRAPH_API_PROXY`. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed: 1 passed, 0 failed, 309 ms. `lithograph_beta_test` is setup-required with zero users. The development database was not reset and this session did not write to it. `D:\Lithograph ERP` was not changed. Ports 5173 and 5180 were down and were not started. The empty untracked file `backend/CustomerSettlementAuditReproducers.cs` was left untouched.
+
+Operational restriction: A-FIN-28. Recording or correcting a supplier payment does not make the ERP ready for operational use.
+
+## Previous slice — Paid now on Record purchase
 
 **Paid now on Record purchase. Not production-ready.** Paid now is the optional last step of recording a purchase (A-PUR-07, A-FIN-26…A-FIN-29). It starts off. With it off, the purchase and the supplier payable are recorded and no payment is created. A caller who can record purchases but cannot record a supplier payment can still use that path. With it on, the form requires one existing AMD funding account, a positive whole AMD amount no greater than the supplier payable, and an explicit payment business date. Partial and full amounts are allowed. The page says this records money already paid and does not instruct a bank to send money, that a mistaken payment stays posted in this checkpoint, and that the payment applies to the supplier total, not the actual cost.
 
@@ -10,7 +44,7 @@ One purchase command, one permanent idempotency claim, and one commit. The purch
 
 A forged payment from a caller who cannot pay is rejected before the claim. Replay and recovery of a paid command recheck purchase-recording authority and the three M5a payment gates. Confirmed recoverable tax still requires the Director role. If payment validation or posting fails, the command leaves no purchase, payable, payment, application, movement, or completed claim. The form keeps the lines and the entered payment fields editable. The user can turn Paid now off and submit again. After an uncertain response, the original key and request stay on the page. New purchase and in-app navigation that would discard them are blocked, and the page offers a read-only check. If the purchase is stored and its details cannot be refreshed, the page offers refresh only. A payment recorded against an existing purchase keeps the M5a recovery behavior from `6f23499`.
 
-A mistaken payment stays posted. This checkpoint is for test data. An append-only correction is required before operational use. A supplier refund is not that correction (A-FIN-28). The proposal is `docs/reviews/supplier-payment-corrections.md`. It is not approved and was not implemented. Payment correction, supplier advances, supplier refunds, and the order or project settlement card were not started. The next authorized slice is the rest of M5, and it was not started. No migration was added. `20261118192152_AddSupplierPayments` was not edited.
+At this checkpoint a mistaken payment stayed posted. The correction proposal had not been approved. That correction is the current slice above. Supplier advances, supplier refunds, and the order or project settlement card were not started. No migration was added in this checkpoint. `20261118192152_AddSupplierPayments` was not edited.
 
 `FinishProjectAsync` still returns its read outside the command snapshot. The detail page reloads. `DashboardMove` still receives the unused `unavailable` constant and does not use it to hide cards.
 
@@ -38,7 +72,7 @@ A later history read of the same account, after the recovered payment, showed `2
 
 The temporary Chrome window, Vite on port 5174, and the Testing API on port 5181 were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed after the connection overrides were cleared: 1 passed, 0 failed. `lithograph_beta_test` is setup-required with zero users. The development database was not reset and this session did not write to it. `D:\Lithograph ERP` was not changed. Ports 5173 and 5180 were down and were not started. The empty untracked file `backend/CustomerSettlementAuditReproducers.cs` was left untouched.
 
-Operational restriction: A-FIN-28. A mistaken supplier payment stays posted. Paid now is test data until an append-only correction exists.
+Operational restriction at this checkpoint: A-FIN-28. A mistaken supplier payment stayed posted. The correction is the current slice above.
 
 ## Previous slice — M5a one supplier payment
 
@@ -50,7 +84,7 @@ The form is on the posted purchase, and on job costs when the caller has all thr
 
 The original request and key are kept when the response is lost. A second submit stays disabled. “Check whether the payment was recorded” reads that same request back. Replay and recovery recheck the actor and all three permissions. A changed payload is rejected and writes nothing. Another actor’s key is not returned.
 
-A mistaken payment stays posted. This checkpoint is for test data. An append-only correction is required before operational use. A supplier refund is not that correction (A-FIN-28). At this M5a checkpoint, Paid now, payment correction, supplier advances, supplier refunds, the order or project settlement card, and M6 were not implemented. The next authorized slice was the rest of M5. Paid now is the current slice above.
+A mistaken payment stays posted. This checkpoint is for test data. An append-only correction is required before operational use. A supplier refund is not that correction (A-FIN-28). At this M5a checkpoint, Paid now, payment correction, supplier advances, supplier refunds, the order or project settlement card, and M6 were not implemented. The next authorized slice was the rest of M5. Paid now is the previous slice above, and the supplier-payment correction is the current slice.
 
 `FinishProjectAsync` still returns its read outside the command snapshot. The detail page reloads. `DashboardMove` still receives the unused `unavailable` constant and does not use it to hide cards.
 
@@ -80,7 +114,7 @@ Signed in with only `finance.view_accounts`, Petty cash two history showed `2026
 
 The temporary Chrome window, Vite on port 5174, and the Testing API on port 5181 were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` passed after the connection overrides were cleared. `lithograph_beta_test` is setup-required with zero users. The development database was not reset. Migration `20261118192152_AddSupplierPayments` is applied on `lithograph_beta_dev` and on `lithograph_beta_test`, and neither list shows a later pending migration. No sample payment was written to the development database. `D:\Lithograph ERP` was not changed. Ports 5173 and 5180 were not started. The empty untracked file `backend/CustomerSettlementAuditReproducers.cs` was left untouched.
 
-Operational restriction: A-FIN-28. A mistaken supplier payment stays posted. M5a is test data until an append-only correction exists.
+Operational restriction at this checkpoint: A-FIN-28. A mistaken supplier payment stayed posted. The correction is the current slice.
 
 ### Recovery navigation
 

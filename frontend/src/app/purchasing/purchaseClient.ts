@@ -53,12 +53,44 @@ export type PurchasePayment = {
   businessOn: string;
   accountId: string | null;
   accountName: string | null;
+  state?: 'current' | 'superseded' | 'voided';
+  corrections?: PurchasePaymentCorrection[];
+};
+
+export type PurchasePaymentCorrection = {
+  id: string;
+  action: string;
+  reason: string;
+  amount: string | null;
+  businessOn: string | null;
+  accountId: string | null;
+  accountName: string | null;
+  current: boolean;
 };
 
 export type SupplierPaymentInput = {
   accountId: string;
   amount: string;
   businessOn: string;
+};
+
+export type SupplierPaymentCorrectionInput = {
+  targetPaymentId: string | null;
+  targetCorrectionId: string | null;
+  action: 'void' | 'replace';
+  accountId: string | null;
+  amount: string | null;
+  businessOn: string | null;
+  reason: string;
+  correctionDeclared: boolean;
+};
+
+export type SupplierPaymentCorrectionResult = {
+  id: string;
+  action: string;
+  paymentId: string;
+  purchaseId: string;
+  effect: string;
 };
 
 export type SupplierPaymentResult = {
@@ -286,6 +318,8 @@ export type PurchaseClient = {
   resolveCorrection: (idempotencyKey: string) => Promise<PurchaseDetail>;
   recordSupplierPayment: (purchaseId: string, body: SupplierPaymentInput, idempotencyKey: string) => Promise<SupplierPaymentResult>;
   resolveSupplierPayment: (idempotencyKey: string) => Promise<SupplierPaymentResult>;
+  correctSupplierPayment: (body: SupplierPaymentCorrectionInput, idempotencyKey: string) => Promise<SupplierPaymentCorrectionResult>;
+  resolveSupplierPaymentCorrection: (idempotencyKey: string) => Promise<SupplierPaymentCorrectionResult>;
   searchTargets: (kind: 'order' | 'project', search: string, page: number) => Promise<PurchasePage<AllocationTarget>>;
 };
 
@@ -318,6 +352,8 @@ export const purchaseClient: PurchaseClient = {
     idempotencyKey,
   }),
   resolveSupplierPayment: (idempotencyKey) => apiRequest(`/api/finance/supplier-payments/recoveries/${idempotencyKey}`, 'GET'),
+  correctSupplierPayment: (body, idempotencyKey) => apiRequest('/api/finance/supplier-payment-corrections', 'POST', { ...body, idempotencyKey }),
+  resolveSupplierPaymentCorrection: (idempotencyKey) => apiRequest(`/api/finance/supplier-payment-corrections/recoveries/${idempotencyKey}`, 'GET'),
   searchTargets: (kind, search, page) => apiRequest(`/api/purchasing/purchases/allocation-targets?${query({ kind, search, page, pageSize: 50 })}`, 'GET'),
 };
 

@@ -377,6 +377,58 @@ public sealed class EffectiveHistoryTests
         Assert.Equal(-10000m, EffectiveHistory.FirstBreach(100000m, entries));
     }
 
+    [Fact]
+    public void SupplierPaymentCorrection_VoidsTheEntry_AndASameDateReplacementKeepsItsSequence()
+    {
+        var payment = Guid.CreateVersion7();
+        var later = Guid.CreateVersion7();
+        var voided = Guid.CreateVersion7();
+        var replaced = Guid.CreateVersion7();
+        var kept = new LedgerPayment(payment, Account, 30000m, October2);
+        var original = new LedgerMovement(
+            Guid.CreateVersion7(), Account, null, null, "out", SupplierPaymentRules.Purpose, null, 30000m, October2, 2, null, null, payment);
+        var laterMovement = new LedgerMovement(
+            Guid.CreateVersion7(), Account, later, null, "out", TransferRules.Purpose, null, 10000m, October2, 3);
+        var voidCorrection = new LedgerSupplierPaymentCorrection(voided, payment, null, CorrectionRules.Void, null, null, null, "wrong");
+        var voidOffset = new LedgerMovement(
+            Guid.CreateVersion7(), Account, null, null, "in", SupplierPaymentCorrectionRules.Purpose, SupplierPaymentCorrectionRules.Offset, 30000m, October2, 4, null, null, null, voided);
+        var voidedEntries = EffectiveHistory.ForAccount(
+            Account,
+            [original, laterMovement, voidOffset],
+            [new LedgerTransfer(later, Account, Other)],
+            [],
+            [],
+            [],
+            [kept],
+            [voidCorrection]);
+        Assert.Equal([laterMovement.Id], voidedEntries.Select(entry => entry.MovementId).ToArray());
+
+        var replacement = new LedgerSupplierPaymentCorrection(
+            replaced, payment, null, CorrectionRules.Replace, Account, 20000m, October2, "amount");
+        var replacementOffset = new LedgerMovement(
+            Guid.CreateVersion7(), Account, null, null, "in", SupplierPaymentCorrectionRules.Purpose, SupplierPaymentCorrectionRules.Offset, 30000m, October2, 4, null, null, null, replaced);
+        var replacementLeg = new LedgerMovement(
+            Guid.CreateVersion7(), Account, null, null, "out", SupplierPaymentCorrectionRules.Purpose, SupplierPaymentCorrectionRules.Replacement, 20000m, October2, 5, null, null, null, replaced);
+        var replacedEntries = EffectiveHistory.ForAccount(
+            Account,
+            [original, laterMovement, replacementOffset, replacementLeg],
+            [new LedgerTransfer(later, Account, Other)],
+            [],
+            [],
+            [],
+            [kept],
+            [replacement]);
+        Assert.Equal([replacementLeg.Id, laterMovement.Id], replacedEntries.Select(entry => entry.MovementId).ToArray());
+        Assert.Equal([2, 3], replacedEntries.Select(entry => entry.EconomicSequence).ToArray());
+        Assert.Equal(SupplierPaymentRules.Source, replacedEntries[0].Source);
+        Assert.Equal(0m, SupplierPaymentEffect.Applied(
+            [kept],
+            [
+                new LedgerSupplierPaymentCorrection(replaced, payment, null, CorrectionRules.Replace, Other, 50000m, October10, "bank"),
+                new LedgerSupplierPaymentCorrection(voided, null, replaced, CorrectionRules.Void, null, null, null, "undo"),
+            ]));
+    }
+
     private static LedgerMovement Leg(Guid transferId, Guid accountId, string direction, decimal amount, DateOnly date, int sequence) =>
         new(Guid.CreateVersion7(), accountId, transferId, null, direction, TransferRules.Purpose, null, amount, date, sequence);
 

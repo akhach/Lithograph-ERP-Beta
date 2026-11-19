@@ -59,6 +59,8 @@ public sealed class LithographApiFactory(
 
     public SupplierPaymentFaultGate SupplierPaymentFault { get; } = new();
 
+    public SupplierPaymentCorrectionFaultGate SupplierPaymentCorrectionFault { get; } = new();
+
     public SavePurchasePriceFaultGate PurchasePriceFault { get; } = new();
 
     public CalculationSaveFaultGate CalculationFault { get; } = new();
@@ -140,6 +142,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<ICorrectPurchaseFault>(CorrectionFault));
             services.AddSingleton(SupplierPaymentFault);
             services.Replace(ServiceDescriptor.Singleton<ISupplierPaymentFault>(SupplierPaymentFault));
+            services.AddSingleton(SupplierPaymentCorrectionFault);
+            services.Replace(ServiceDescriptor.Singleton<ISupplierPaymentCorrectionFault>(SupplierPaymentCorrectionFault));
             services.AddSingleton(PurchasePriceFault);
             services.Replace(ServiceDescriptor.Singleton<ISavePurchasePriceFault>(PurchasePriceFault));
             services.AddSingleton(CalculationFault);
@@ -1157,5 +1161,40 @@ public sealed class SupplierPaymentFaultGate : ISupplierPaymentFault
 
         AfterCommitted--;
         throw new InvalidOperationException("Injected supplier-payment read failure.");
+    }
+}
+
+public sealed class SupplierPaymentCorrectionFaultGate : ISupplierPaymentCorrectionFault
+{
+    public int AfterOffset { get; set; }
+
+    public int AfterCommitted { get; set; }
+
+    public void Clear()
+    {
+        AfterOffset = 0;
+        AfterCommitted = 0;
+    }
+
+    public void AfterOffsetFlush()
+    {
+        if (AfterOffset <= 0)
+        {
+            return;
+        }
+
+        AfterOffset--;
+        throw new InvalidOperationException("Injected supplier-payment correction failure.");
+    }
+
+    public void AfterCommittedRead()
+    {
+        if (AfterCommitted <= 0)
+        {
+            return;
+        }
+
+        AfterCommitted--;
+        throw new InvalidOperationException("Injected supplier-payment correction read failure.");
     }
 }

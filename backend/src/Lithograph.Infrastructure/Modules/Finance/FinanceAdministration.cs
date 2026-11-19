@@ -239,9 +239,7 @@ public sealed partial class FinanceAdministration(LithographDbContext db, IAgree
             throw new InvalidOperationException("The supplier payable would leave the whole-AMD supplier total.");
         }
 
-        var applied = await db.SupplierPaymentApplications
-            .Where(row => row.ObligationId == obligation.Id)
-            .SumAsync(row => (decimal?)row.Amount, cancellationToken) ?? 0m;
+        var applied = await SupplierPayableBalance.AppliedAsync(db, obligation.Id, cancellationToken);
         if (next < applied)
         {
             throw new InvalidOperationException(SupplierPaymentRules.ExceedsPayableMessage);

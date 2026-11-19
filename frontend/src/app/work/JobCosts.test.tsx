@@ -117,6 +117,8 @@ function purchases(create: PurchaseClient['create'] = vi.fn(async () => ({ id: '
     resolveCorrection: vi.fn(),
     recordSupplierPayment: vi.fn(),
     resolveSupplierPayment: vi.fn(),
+    correctSupplierPayment: vi.fn(),
+    resolveSupplierPaymentCorrection: vi.fn(),
     searchTargets: vi.fn(),
   };
 }

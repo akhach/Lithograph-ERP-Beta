@@ -7,6 +7,7 @@ using Lithograph.Domain.Modules.Access;
 using Lithograph.Application.Coordination;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Purchasing;
+using Lithograph.Infrastructure.Modules.Finance;
 using Lithograph.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -74,9 +75,7 @@ public sealed class PurchaseCorrectionAdministration(LithographDbContext db, ICo
                 throw new InvalidOperationException("This purchase has no supplier payable.");
             }
 
-            var applied = await db.SupplierPaymentApplications.AsNoTracking()
-                .Where(row => row.ObligationId == obligationId)
-                .SumAsync(row => (decimal?)row.Amount, cancellationToken) ?? 0m;
+            var applied = await SupplierPayableBalance.AppliedAsync(db, obligationId.Value, cancellationToken);
             if (draft.SupplierTotal < applied)
             {
                 throw RequestException.Validation("supplierTotal", SupplierPaymentRules.BelowAppliedMessage);

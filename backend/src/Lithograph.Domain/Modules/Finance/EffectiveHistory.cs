@@ -13,7 +13,8 @@ public sealed record LedgerMovement(
     int PostingSequence,
     Guid? ReceiptId = null,
     Guid? ReceiptCorrectionId = null,
-    Guid? SupplierPaymentId = null);
+    Guid? SupplierPaymentId = null,
+    Guid? SupplierPaymentCorrectionId = null);
 
 public sealed record LedgerPayment(
     Guid Id,
@@ -76,11 +77,13 @@ public static class EffectiveHistory
         IReadOnlyList<LedgerCorrection> corrections,
         IReadOnlyList<LedgerReceipt>? receipts = null,
         IReadOnlyList<LedgerReceiptCorrection>? receiptCorrections = null,
-        IReadOnlyList<LedgerPayment>? supplierPayments = null)
+        IReadOnlyList<LedgerPayment>? supplierPayments = null,
+        IReadOnlyList<LedgerSupplierPaymentCorrection>? supplierPaymentCorrections = null)
     {
         receipts ??= [];
         receiptCorrections ??= [];
         supplierPayments ??= [];
+        supplierPaymentCorrections ??= [];
         foreach (var movement in movements)
         {
             if (movement.AccountId != accountId)
@@ -88,7 +91,7 @@ public static class EffectiveHistory
                 continue;
             }
 
-            if (movement.Purpose is not (TransferRules.Purpose or CorrectionRules.Purpose or ReceiptRules.Purpose or ReceiptCorrectionRules.Purpose or SupplierPaymentRules.Purpose))
+            if (movement.Purpose is not (TransferRules.Purpose or CorrectionRules.Purpose or ReceiptRules.Purpose or ReceiptCorrectionRules.Purpose or SupplierPaymentRules.Purpose or SupplierPaymentCorrectionRules.Purpose))
             {
                 throw new InvalidOperationException("An account movement has an unsupported purpose.");
             }
@@ -175,7 +178,7 @@ public static class EffectiveHistory
         }
 
         results.AddRange(ReceiptEntries(accountId, movements, receipts, receiptCorrections));
-        results.AddRange(SupplierPaymentEntries(accountId, movements, supplierPayments));
+        results.AddRange(SupplierPaymentEntries(accountId, movements, supplierPayments, supplierPaymentCorrections));
 
         var ordered = results
             .OrderBy(entry => entry.BusinessOn)
@@ -196,54 +199,171 @@ public static class EffectiveHistory
     private static IReadOnlyList<EconomicEntry> SupplierPaymentEntries(
         Guid accountId,
         IReadOnlyList<LedgerMovement> movements,
-        IReadOnlyList<LedgerPayment> payments)
+        IReadOnlyList<LedgerPayment> payments,
+        IReadOnlyList<LedgerSupplierPaymentCorrection> corrections)
     {
         var paymentsById = payments.ToDictionary(payment => payment.Id);
-        var results = new List<EconomicEntry>();
+        var correctionsById = corrections.ToDictionary(correction => correction.Id);
+        var roots = new HashSet<Guid>();
         foreach (var movement in movements)
         {
-            if (movement.AccountId != accountId || movement.Purpose != SupplierPaymentRules.Purpose)
+            if (movement.AccountId != accountId)
             {
                 continue;
             }
 
-            if (movement.SupplierPaymentId is not Guid paymentId)
+            if (movement.Purpose == SupplierPaymentRules.Purpose)
+            {
+                if (movement.SupplierPaymentId is not Guid paymentId || !paymentsById.ContainsKey(paymentId))
+                {
+                    throw new InvalidOperationException("A supplier payment is missing its record.");
+                }
+
+                roots.Add(paymentId);
+            }
+            else if (movement.Purpose == SupplierPaymentCorrectionRules.Purpose)
+            {
+                if (movement.SupplierPaymentCorrectionId is not Guid correctionId
+                    || !correctionsById.TryGetValue(correctionId, out var correction))
+                {
+                    throw new InvalidOperationException("A supplier-payment correction is missing its record.");
+                }
+
+                roots.Add(SupplierPaymentEffect.RootPaymentId(correction, correctionsById));
+            }
+        }
+
+        var results = new List<EconomicEntry>();
+        foreach (var root in roots)
+        {
+            if (!paymentsById.TryGetValue(root, out var payment))
             {
                 throw new InvalidOperationException("A supplier payment is missing its record.");
             }
 
-            if (!paymentsById.TryGetValue(paymentId, out var payment))
+            var tip = SupplierPaymentEffect.Resolve(payment, corrections);
+            if (tip.Voided || tip.AccountId != accountId)
             {
-                throw new InvalidOperationException("A supplier payment is missing its record.");
+                continue;
             }
 
-            var matches = movements.Count(candidate =>
-                candidate.AccountId == accountId
-                && candidate.Purpose == SupplierPaymentRules.Purpose
-                && candidate.SupplierPaymentId == paymentId);
-            if (matches != 1
-                || payment.AccountId != accountId
-                || payment.Amount != movement.Amount
-                || payment.BusinessOn != movement.BusinessOn
-                || movement.Direction != AccountMovementDirection.Out)
+            LedgerMovement movement;
+            int sequence;
+            if (tip.CorrectionId is null)
             {
-                throw new InvalidOperationException("A supplier payment does not match its outgoing movement.");
+                var matches = movements.Where(candidate =>
+                    candidate.Purpose == SupplierPaymentRules.Purpose
+                    && candidate.SupplierPaymentId == root).ToArray();
+                if (matches.Length != 1
+                    || matches[0].AccountId != payment.AccountId
+                    || matches[0].Amount != payment.Amount
+                    || matches[0].BusinessOn != payment.BusinessOn
+                    || matches[0].Direction != AccountMovementDirection.Out)
+                {
+                    throw new InvalidOperationException("A supplier payment does not match its outgoing movement.");
+                }
+
+                movement = matches[0];
+                sequence = movement.PostingSequence;
+            }
+            else
+            {
+                var matches = movements.Where(candidate =>
+                    candidate.Purpose == SupplierPaymentCorrectionRules.Purpose
+                    && candidate.SupplierPaymentCorrectionId == tip.CorrectionId
+                    && candidate.LegRole == SupplierPaymentCorrectionRules.Replacement).ToArray();
+                if (matches.Length != 1
+                    || matches[0].AccountId != tip.AccountId
+                    || matches[0].Amount != tip.Amount
+                    || matches[0].BusinessOn != tip.BusinessOn
+                    || matches[0].Direction != AccountMovementDirection.Out)
+                {
+                    throw new InvalidOperationException("A supplier-payment replacement does not match its outgoing movement.");
+                }
+
+                movement = matches[0];
+                sequence = PaymentEconomicSequence(movement, movements, paymentsById, correctionsById, []);
             }
 
             results.Add(new EconomicEntry(
                 movement.Id,
                 accountId,
                 SupplierPaymentRules.Source,
-                payment.Id,
-                null,
+                root,
+                tip.CorrectionId,
                 movement.Direction,
                 movement.Amount,
                 movement.BusinessOn,
-                movement.PostingSequence,
+                sequence,
                 null));
         }
 
         return results;
+    }
+
+    private static int PaymentEconomicSequence(
+        LedgerMovement movement,
+        IReadOnlyList<LedgerMovement> movements,
+        IReadOnlyDictionary<Guid, LedgerPayment> paymentsById,
+        IReadOnlyDictionary<Guid, LedgerSupplierPaymentCorrection> correctionsById,
+        HashSet<Guid> seen)
+    {
+        var correction = correctionsById[movement.SupplierPaymentCorrectionId!.Value];
+        if (!seen.Add(correction.Id))
+        {
+            throw new InvalidOperationException("A supplier-payment correction chain cannot cycle.");
+        }
+
+        Guid substitutedAccount;
+        DateOnly substitutedDate;
+        LedgerMovement? substituted;
+        if (correction.TargetPaymentId is Guid paymentId)
+        {
+            if (!paymentsById.TryGetValue(paymentId, out var payment))
+            {
+                throw new InvalidOperationException("A supplier payment is missing its record.");
+            }
+
+            substitutedAccount = payment.AccountId;
+            substitutedDate = payment.BusinessOn;
+            substituted = movements.SingleOrDefault(candidate =>
+                candidate.Purpose == SupplierPaymentRules.Purpose && candidate.SupplierPaymentId == paymentId);
+        }
+        else if (correction.TargetCorrectionId is Guid parentId && correctionsById.TryGetValue(parentId, out var parent))
+        {
+            if (parent.ReplacementAccountId is not Guid parentAccount || parent.ReplacementBusinessOn is not DateOnly parentDate)
+            {
+                throw new InvalidOperationException("A supplier-payment replacement is incomplete.");
+            }
+
+            substitutedAccount = parentAccount;
+            substitutedDate = parentDate;
+            substituted = movements.SingleOrDefault(candidate =>
+                candidate.Purpose == SupplierPaymentCorrectionRules.Purpose
+                && candidate.LegRole == SupplierPaymentCorrectionRules.Replacement
+                && candidate.SupplierPaymentCorrectionId == parentId);
+        }
+        else
+        {
+            throw new InvalidOperationException("A supplier-payment correction is missing its record.");
+        }
+
+        if (substitutedAccount == movement.AccountId && substitutedDate == movement.BusinessOn)
+        {
+            if (substituted is null)
+            {
+                throw new InvalidOperationException("A supplier-payment replacement is missing the movement it replaces.");
+            }
+
+            if (substituted.Purpose == SupplierPaymentRules.Purpose)
+            {
+                return substituted.PostingSequence;
+            }
+
+            return PaymentEconomicSequence(substituted, movements, paymentsById, correctionsById, seen);
+        }
+
+        return movement.PostingSequence;
     }
 
     public static IReadOnlyList<ValuedEntry> WithBalances(decimal opening, IReadOnlyList<EconomicEntry> ordered)

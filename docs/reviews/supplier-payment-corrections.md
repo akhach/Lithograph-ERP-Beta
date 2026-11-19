@@ -1,6 +1,6 @@
 # Correcting a recorded supplier payment
 
-Status: **proposal**. Baseline `bfd880f`. Nothing here is implemented. Approved rules stay in `03_DECISION_REGISTER.md`. A recommendation is not a rule until the owner approves the decision table below.
+Status: **approved** 19 November 2026 from baseline `c3a94dd`. C2 through C6 are approved as written below. C1 is approved only with the amendment in A-FIN-30: posting, replay, and recovery require an active Director, `finance.view_accounts`, and existing purchase-read eligibility. `finance.record_supplier_payments` is neither sufficient nor required. The rule home is A-FIN-30 through A-FIN-35. This packet does not restate those rules. The correction does not make the ERP ready for operational use.
 
 This packet is the append-only correction A-FIN-28 requires before operational use. It does not design supplier advances, supplier refunds, settlement cards, or other screens.
 
@@ -109,7 +109,7 @@ Reply with the decision ids to approve, or with the id and the change. Unmarked 
 
 | ID | Decision to approve |
 |---|---|
-| C1 | Director plus `finance.view_accounts`. The payment grant does not correct. |
+| C1 | Approved only as amended by A-FIN-30. An active Director, `finance.view_accounts`, and purchase-read eligibility. The payment grant is neither sufficient nor required. |
 | C2 | Void, or replace account, amount, and date on the same payable. |
 | C3 | Offset on the original date, not as an economic entry. Replacement date is explicit. Same economic slot only when the account and the date are unchanged. |
 | C4 | Reason of 1 to 500 characters and the unchecked recording-mistake sentence. |

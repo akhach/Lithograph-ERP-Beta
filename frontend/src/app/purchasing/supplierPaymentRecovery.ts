@@ -8,7 +8,7 @@ export const supplierPaymentMeaning =
   'This records money already paid. It does not instruct a bank to send money.';
 
 export const supplierPaymentCheckpoint =
-  'A mistaken payment stays posted in this checkpoint. It cannot be corrected here.';
+  'This records a new payment. It does not change a payment already recorded, and it is not a supplier refund.';
 
 export const uncertainSupplierPaymentMessage =
   'This payment may still be finishing. Check the original payment before changing it. A second payment was not sent.';

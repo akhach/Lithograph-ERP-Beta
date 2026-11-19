@@ -70,9 +70,18 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 ALTER TABLE finance.movements DISABLE TRIGGER USER;
                 ALTER TABLE finance.supplier_payment_applications DISABLE TRIGGER USER;
                 ALTER TABLE finance.supplier_payments DISABLE TRIGGER USER;
-                DELETE FROM finance.movements WHERE supplier_payment_id IS NOT NULL;
+                ALTER TABLE finance.supplier_payment_corrections DISABLE TRIGGER USER;
+                DELETE FROM finance.movements
+                WHERE supplier_payment_id IS NOT NULL OR supplier_payment_correction_id IS NOT NULL;
                 DELETE FROM finance.supplier_payment_applications;
+                WHILE EXISTS (SELECT 1 FROM finance.supplier_payment_corrections) LOOP
+                    DELETE FROM finance.supplier_payment_corrections AS child
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM finance.supplier_payment_corrections AS parent
+                        WHERE parent.target_correction_id = child.id);
+                END LOOP;
                 DELETE FROM finance.supplier_payments;
+                ALTER TABLE finance.supplier_payment_corrections ENABLE TRIGGER USER;
                 ALTER TABLE finance.supplier_payments ENABLE TRIGGER USER;
                 ALTER TABLE finance.supplier_payment_applications ENABLE TRIGGER USER;
                 ALTER TABLE finance.movements ENABLE TRIGGER USER;
@@ -234,6 +243,7 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         Factory.AllocationFault.Clear();
         Factory.AllocationReadFault.Clear();
         Factory.CorrectionFault.Clear();
+        Factory.SupplierPaymentCorrectionFault.Clear();
         Factory.CalculationFault.Clear();
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.changes");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.sessions");

@@ -68,15 +68,58 @@ public sealed class SupplierPaymentAdministration(
         var payable = await db.ObligationAdjustments.AsNoTracking()
             .Where(row => row.ObligationId == obligation.Id)
             .SumAsync(row => (decimal?)row.Delta, cancellationToken) ?? 0m;
-        var payments = await (
-            from application in db.SupplierPaymentApplications.AsNoTracking()
-            join payment in db.SupplierPayments.AsNoTracking() on application.PaymentId equals payment.Id
-            join account in db.Accounts.AsNoTracking() on payment.AccountId equals account.Id
-            where application.ObligationId == obligation.Id
-            orderby payment.BusinessOn, payment.RecordedAt, payment.Id
-            select new SupplierPaymentLine(payment.Id, payment.Amount, payment.BusinessOn, account.Id, account.Name))
+        var payments = await db.SupplierPayments.AsNoTracking()
+            .Where(payment => payment.ObligationId == obligation.Id)
+            .OrderBy(payment => payment.BusinessOn)
+            .ThenBy(payment => payment.RecordedAt)
+            .ThenBy(payment => payment.Id)
             .ToListAsync(cancellationToken);
-        return new SupplierSettlementRead(payments.Sum(payment => payment.Amount), payable, payments);
+        var corrections = payments.Count == 0
+            ? []
+            : await CorrectionChains.SupplierPaymentsTouchingAsync(
+                db,
+                payments.Select(payment => payment.Id).ToArray(),
+                [],
+                cancellationToken);
+        var ledgerPayments = payments
+            .Select(payment => new LedgerPayment(payment.Id, payment.AccountId, payment.Amount, payment.BusinessOn))
+            .ToArray();
+        var ledgerCorrections = corrections.Select(SupplierPayableBalance.Map).ToArray();
+        var accountIds = payments.Select(payment => payment.AccountId)
+            .Concat(corrections.Where(correction => correction.ReplacementAccountId is not null).Select(correction => correction.ReplacementAccountId!.Value))
+            .Distinct()
+            .ToArray();
+        var names = accountIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Accounts.AsNoTracking()
+                .Where(account => accountIds.Contains(account.Id))
+                .ToDictionaryAsync(account => account.Id, account => account.Name, cancellationToken);
+        var lines = payments.Select(payment =>
+        {
+            var ledger = new LedgerPayment(payment.Id, payment.AccountId, payment.Amount, payment.BusinessOn);
+            var tip = SupplierPaymentEffect.Resolve(ledger, ledgerCorrections);
+            var state = tip.Voided ? "voided" : tip.CorrectionId is null ? "current" : "superseded";
+            var chain = SupplierPaymentEffect.Chain(payment.Id, ledgerCorrections)
+                .Select(correction => new SupplierPaymentCorrectionLine(
+                    correction.Id,
+                    correction.Action,
+                    correction.Reason,
+                    correction.ReplacementAmount,
+                    correction.ReplacementBusinessOn,
+                    correction.ReplacementAccountId,
+                    correction.ReplacementAccountId is Guid accountId && names.TryGetValue(accountId, out var accountName) ? accountName : null,
+                    correction.Id == tip.CorrectionId))
+                .ToArray();
+            return new SupplierPaymentLine(
+                payment.Id,
+                payment.Amount,
+                payment.BusinessOn,
+                payment.AccountId,
+                names[payment.AccountId],
+                state,
+                chain);
+        }).ToArray();
+        return new SupplierSettlementRead(SupplierPaymentEffect.Applied(ledgerPayments, ledgerCorrections), payable, lines);
     }
 
     public Task<DateOnly> CompanyTodayAsync(CancellationToken cancellationToken = default) =>
@@ -153,9 +196,7 @@ public sealed class SupplierPaymentAdministration(
         var payable = await db.ObligationAdjustments.AsNoTracking()
             .Where(row => row.ObligationId == obligation.Id)
             .SumAsync(row => (decimal?)row.Delta, cancellationToken) ?? 0m;
-        var applied = await db.SupplierPaymentApplications.AsNoTracking()
-            .Where(row => row.ObligationId == obligation.Id)
-            .SumAsync(row => (decimal?)row.Amount, cancellationToken) ?? 0m;
+        var applied = await SupplierPayableBalance.AppliedAsync(db, obligation.Id, cancellationToken);
         if (draft.Amount > payable - applied)
         {
             throw RequestException.Validation("amount", SupplierPaymentRules.OverPaymentMessage);
@@ -186,7 +227,8 @@ public sealed class SupplierPaymentAdministration(
             snapshot.Corrections,
             snapshot.Receipts,
             snapshot.ReceiptCorrections,
-            snapshot.SupplierPayments.Append(new LedgerPayment(paymentId, account.Id, draft.Amount, draft.BusinessOn)).ToArray());
+            snapshot.SupplierPayments.Append(new LedgerPayment(paymentId, account.Id, draft.Amount, draft.BusinessOn)).ToArray(),
+            snapshot.SupplierPaymentCorrections);
         var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
         if (breach is not null)
         {

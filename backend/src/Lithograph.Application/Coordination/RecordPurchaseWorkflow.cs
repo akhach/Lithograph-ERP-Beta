@@ -208,7 +208,19 @@ public sealed class RecordPurchaseWorkflow(
                         PurchaseValidation.FormatWhole(payment.Amount),
                         payment.BusinessOn.ToString("yyyy-MM-dd"),
                         showAccount ? payment.AccountId : null,
-                        showAccount ? payment.AccountName : null))
+                        showAccount ? payment.AccountName : null,
+                        payment.State,
+                        payment.Corrections
+                            .Select(correction => new PurchasePaymentCorrectionResponse(
+                                correction.Id,
+                                correction.Action,
+                                correction.Reason,
+                                correction.Amount is decimal amount ? PurchaseValidation.FormatWhole(amount) : null,
+                                correction.BusinessOn?.ToString("yyyy-MM-dd"),
+                                showAccount ? correction.AccountId : null,
+                                showAccount ? correction.AccountName : null,
+                                correction.Current))
+                            .ToArray()))
                     .ToArray();
                 var corrections = record.Corrections
                     .Select(correction => correction with

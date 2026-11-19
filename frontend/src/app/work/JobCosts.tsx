@@ -8,6 +8,7 @@ import { failureMessage, type CurrentUser } from '../api/client';
 import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
 import { tokens } from '../../theme/tokens';
 import { type Account, accountsClient, viewAccountsPermission } from '../finance/accountClient';
+import { canCorrectSupplierPayment } from '../purchasing/supplierPaymentCorrectionRecovery';
 import { PurchaseDetails, PurchaseDraftPanel } from '../purchasing/PurchasesPage';
 import {
   allocatePurchaseCostsPermission,
@@ -109,6 +110,7 @@ function CostSections({
   const canPay = user.permissions.includes(recordSupplierPaymentsPermission)
     && user.permissions.includes(viewAccountsPermission)
     && (user.permissions.includes(viewActualCostPermission) || canRecord);
+  const canCorrectPayment = canCorrectSupplierPayment(user);
   const [funding, setFunding] = useState<Account[]>([]);
   const [estimateText, setEstimateText] = useState<string | null>(canEstimate ? null : 'You do not have permission to view estimated costs.');
   const [estimateError, setEstimateError] = useState<string | null>(null);
@@ -124,7 +126,7 @@ function CostSections({
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!canPay) {
+    if (!canPay && !canCorrectPayment) {
       return undefined;
     }
     let cancelled = false;
@@ -143,7 +145,7 @@ function CostSections({
     return () => {
       cancelled = true;
     };
-  }, [canPay]);
+  }, [canCorrectPayment, canPay]);
 
   useEffect(() => {
     if (!canEstimate) {
@@ -266,6 +268,7 @@ function CostSections({
                 detail={opened}
                 canAllocate={user.permissions.includes(allocatePurchaseCostsPermission) && user.permissions.includes(viewWorkPermission)}
                 canCorrect={user.roles.includes('Director')}
+                canCorrectPayment={canCorrectPayment}
                 canPay={canPay}
                 accounts={funding}
                 canSavePrice={user.permissions.includes(manageSupplierPricesPermission)}

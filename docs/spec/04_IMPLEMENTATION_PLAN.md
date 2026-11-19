@@ -108,7 +108,7 @@ W1 ─ C1 ─ C2 ─ C3 ─ C4 ─ C5 ─ C6 ─ C7a ─ C7b ─ C7c (needs S1)
 S1, C3 ─ B1 ─ B2
 B1 ─ M1a (accounts only) ─ immediate transfers ─ M3a (immediate-transfer record correction only)
 M1a alone does not authorize M2. Immediate transfers add the movement foundation and fee-free same-day transfers. Fees and in-transit handling remain deferred, so M2 is not complete. Those remaining M2 items are not a prerequisite for M3a.
-M3a does not authorize M4. M4a, M4b, M4c, and M4d are implemented. M5a, one already-made supplier payment from one AMD account, is implemented for test data. The rest of M5 is not started. After an accepted M4, and not before: M5 ─ M6 ─ M7 ─ M8 ─ M9 ─ M10
+M3a does not authorize M4. M4a, M4b, M4c, and M4d are implemented. M5a, one already-made supplier payment from one AMD account, M5b Paid now, and M5c supplier-payment correction are implemented for test data. Supplier advances, supplier refunds, and the settlement card are not started. After an accepted M4, and not before: M5 ─ M6 ─ M7 ─ M8 ─ M9 ─ M10
 M4, C7, B1 ─ R1 ─ R2 ─ R3
 all ─ Z1
 ```
@@ -481,16 +481,22 @@ Approved design in `modules/finance.md` §17. M4a, M4b, M4c, and M4d are impleme
 - **Evidence:** integration tests, including both commit orders, the database backstop, fault injection, and recovery. Browser check of the partial payment, the lost response, and the account-only history.
 
 ### M5b — Paid now on Record purchase
-Implemented. Prerequisites: M5a. A-PUR-07 and A-FIN-26…A-FIN-29. The rest of this section is the checkpoint that was built. Payment correction, advances, refunds, and the settlement card stay in the following M5 item.
+Implemented. Prerequisites: M5a. A-PUR-07 and A-FIN-26…A-FIN-29. The rest of this section is the checkpoint that was built. Payment correction is M5c. Advances, refunds, and the settlement card stay in the following M5 item.
 - **Scope:** Paid now is the optional last step of *Record purchase*. It starts off. Off records the purchase and the payable and no payment. On names one existing AMD account, a positive whole AMD amount no greater than the supplier payable, and an explicit payment date. Partial and full amounts are allowed. The purchase, the payable, and that payment commit in the purchase command or the command rolls all of them back. The public supplier-payment command is not called.
 - **Stop:** payment correction, supplier advances, supplier refunds, and the order or project settlement card. Operational use still waits for an append-only payment correction (A-FIN-28).
 - **Acceptance:** 100,000 with no confirmed recoverable tax, paid 60,000, leaves payable 100,000, paid 60,000, remaining 40,000, and actual cost 100,000. Confirmed recoverable tax can make actual cost differ from the payable. A failed payment does not leave an unpaid purchase. A lost response recovers one purchase and one payment.
 
-### M5 — Supplier settlements still not started
-- **Prerequisites:** M5a and M5b. Q-18 is answered (A-FIN-26).
-- **Scope still not started:** supplier advances and their application; supplier refunds; an append-only correction of a supplier payment; supplier settlement card in order/project details.
-- **Acceptance:** scenario C remains (100,000 paid 60,000 ⇒ 40,000 unpaid and 100,000 cost). Paying twice cannot over-allocate. Applying an advance creates no movement. Injected failure at the Paid now step leaves neither purchase, payable nor payment.
-- **Evidence:** M5a covers a payment against an existing payable. M5b covers Paid now. The advance, refund, correction, and settlement card are not started.
+### M5c — Supplier-payment correction
+Implemented. Prerequisites: M5a and M5b. A-FIN-30 through A-FIN-35. C2 through C6 are the packet at `c3a94dd`. C1 is the amendment on A-FIN-30. The command corrects the current tip of a standalone payment or a Paid now payment. The original purchase, its cost, the sealed payment, and the completed command stay. Replaying the original Paid now request after a void does not recreate the payment. Changing the purchase or the supplier is rejected. Operational use is not declared (A-FIN-28).
+- **Stop:** supplier advances, supplier refunds, and the order or project settlement card.
+- **Acceptance:** void a 60,000 Paid now payment on a 100,000 payable and the purchase, cost, and payable stay, the applied amount becomes 0, and the funding account returns to its opening balance. Replay of that Paid now key does not create a second payment. Replacing cash with bank for 60,000 leaves the payable unchanged. A backdated replacement that would drive the account below zero is rejected and writes nothing. On a 100,000 payable with 60,000 and 30,000 applied, replacing the 60,000 with 70,000 is allowed when the account history permits it, and 80,000 is rejected with nothing written. A lost response recovers one correction. A voided replacement does not revive its predecessor.
+- **Evidence:** integration tests, and one external Chrome void plus one cash-to-bank replacement on `lithograph_beta_test`.
+
+### M5 — Advances, refunds, and the settlement card still not started
+- **Prerequisites:** M5c. Q-18 is answered (A-FIN-26).
+- **Scope still not started:** supplier advances and their application; supplier refunds; the supplier settlement card in order or project details.
+- **Acceptance:** scenario C remains (100,000 paid 60,000 ⇒ 40,000 unpaid and 100,000 cost). Applying an advance creates no movement. A supplier refund is not the correction command.
+- **Evidence:** not started.
 
 ### M6 — Cancellation and refunds
 - **Prerequisites:** M4; **Q-10 answered**.
