@@ -92,7 +92,7 @@ public static class PermissionCatalog
         "finance",
         "account_money",
         true,
-        "See cash and bank accounts, their opening amounts, their balances, and their movement history. A customer receipt is shown as Customer receipt, without the payer. A supplier payment is shown as Supplier payment, without the supplier or the purchase. This does not create an account, record a receipt, or record a supplier payment.");
+        "See cash and bank accounts, their opening amounts, their balances, and their movement history. A customer receipt is shown as Customer receipt, without the payer. A supplier payment is shown as Supplier payment, without the supplier or the purchase. A supplier advance is shown as Supplier advance, without the supplier. This does not create an account, record a receipt, record a supplier payment, or record a supplier advance.");
 
     public const string ManageAccountsCode = "finance.manage_accounts";
 
@@ -132,7 +132,27 @@ public static class PermissionCatalog
         "finance",
         null,
         true,
-        "Record money already paid to a supplier from one cash or bank account. This does not grant account visibility or purchase reading, correct a payment, send a bank instruction, or record a customer receipt.");
+        "Record money already paid to a supplier from one cash or bank account. This does not grant account visibility or purchase reading, correct a payment, send a bank instruction, record a customer receipt, record a supplier advance, or apply a supplier advance.");
+
+    public const string RecordSupplierAdvancesCode = "finance.record_supplier_advances";
+
+    public static readonly PermissionDefinition RecordSupplierAdvances = new(
+        RecordSupplierAdvancesCode,
+        "Record supplier advances",
+        "finance",
+        null,
+        true,
+        "Record money already paid to one supplier company before a purchase exists. This posts one outgoing movement and does not apply the advance. This does not grant account visibility, purchase reading, applying an advance, recording a supplier payment, correcting the advance, or sending a bank instruction.");
+
+    public const string ApplySupplierAdvancesCode = "finance.apply_supplier_advances";
+
+    public static readonly PermissionDefinition ApplySupplierAdvances = new(
+        ApplySupplierAdvancesCode,
+        "Apply supplier advances",
+        "finance",
+        null,
+        true,
+        "Apply an existing supplier advance to a purchase for that same supplier company. This posts no account movement. This does not grant account visibility, recording an advance, recording a supplier payment, releasing an application, or a supplier refund.");
 
     public const string AllocateCustomerReceiptsCode = "finance.allocate_customer_receipts";
 
@@ -429,6 +449,8 @@ public static class PermissionCatalog
         TransferBetweenAccounts,
         RecordCustomerReceipts,
         RecordSupplierPayments,
+        RecordSupplierAdvances,
+        ApplySupplierAdvances,
         AllocateCustomerReceipts,
         ViewEmployeeMoney,
         UseCalculator,

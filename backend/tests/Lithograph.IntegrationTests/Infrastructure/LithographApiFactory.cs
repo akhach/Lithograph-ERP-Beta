@@ -62,6 +62,8 @@ public sealed class LithographApiFactory(
 
     public SupplierPaymentCorrectionFaultGate SupplierPaymentCorrectionFault { get; } = new();
 
+    public SupplierAdvanceFaultGate SupplierAdvanceFault { get; } = new();
+
     public SavePurchasePriceFaultGate PurchasePriceFault { get; } = new();
 
     public CalculationSaveFaultGate CalculationFault { get; } = new();
@@ -147,6 +149,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<ISupplierPaymentFault>(SupplierPaymentFault));
             services.AddSingleton(SupplierPaymentCorrectionFault);
             services.Replace(ServiceDescriptor.Singleton<ISupplierPaymentCorrectionFault>(SupplierPaymentCorrectionFault));
+            services.AddSingleton(SupplierAdvanceFault);
+            services.Replace(ServiceDescriptor.Singleton<ISupplierAdvanceFault>(SupplierAdvanceFault));
             services.AddSingleton(PurchasePriceFault);
             services.Replace(ServiceDescriptor.Singleton<ISavePurchasePriceFault>(PurchasePriceFault));
             services.AddSingleton(CalculationFault);
@@ -1249,5 +1253,40 @@ public sealed class SupplierPaymentCorrectionFaultGate : ISupplierPaymentCorrect
 
         AfterCommitted--;
         throw new InvalidOperationException("Injected supplier-payment correction read failure.");
+    }
+}
+
+public sealed class SupplierAdvanceFaultGate : ISupplierAdvanceFault
+{
+    public int BeforeAdvance { get; set; }
+
+    public int BeforeApplication { get; set; }
+
+    public void Clear()
+    {
+        BeforeAdvance = 0;
+        BeforeApplication = 0;
+    }
+
+    public Task BeforeAdvanceWriteAsync(CancellationToken cancellationToken)
+    {
+        if (BeforeAdvance <= 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        BeforeAdvance--;
+        throw new InvalidOperationException("Injected supplier-advance failure.");
+    }
+
+    public Task BeforeApplicationWriteAsync(CancellationToken cancellationToken)
+    {
+        if (BeforeApplication <= 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        BeforeApplication--;
+        throw new InvalidOperationException("Injected supplier-advance application failure.");
     }
 }

@@ -15,17 +15,32 @@ internal static class SupplierPayableBalance
             .Where(payment => payment.ObligationId == obligationId)
             .Select(payment => new LedgerPayment(payment.Id, payment.AccountId, payment.Amount, payment.BusinessOn))
             .ToListAsync(cancellationToken);
-        if (payments.Count == 0)
+        var paymentApplied = 0m;
+        if (payments.Count > 0)
         {
-            return 0m;
+            var corrections = await CorrectionChains.SupplierPaymentsTouchingAsync(
+                db,
+                payments.Select(payment => payment.Id).ToArray(),
+                [],
+                cancellationToken);
+            paymentApplied = SupplierPaymentEffect.Applied(payments, corrections.Select(Map).ToArray());
         }
 
-        var corrections = await CorrectionChains.SupplierPaymentsTouchingAsync(
-            db,
-            payments.Select(payment => payment.Id).ToArray(),
-            [],
-            cancellationToken);
-        return SupplierPaymentEffect.Applied(payments, corrections.Select(Map).ToArray());
+        return paymentApplied + await UnreleasedApplicationsAsync(db, obligationId, cancellationToken);
+    }
+
+    public static async Task<decimal> UnreleasedApplicationsAsync(
+        LithographDbContext db,
+        Guid obligationId,
+        CancellationToken cancellationToken)
+    {
+        var applied = await db.SupplierAdvanceApplications.AsNoTracking()
+            .Where(application => application.ObligationId == obligationId)
+            .SumAsync(application => (decimal?)application.Amount, cancellationToken) ?? 0m;
+        var released = await db.SupplierAdvanceReleases.AsNoTracking()
+            .Where(release => release.ObligationId == obligationId)
+            .SumAsync(release => (decimal?)release.Amount, cancellationToken) ?? 0m;
+        return applied - released;
     }
 
     public static LedgerSupplierPaymentCorrection Map(SupplierPaymentCorrection correction) =>

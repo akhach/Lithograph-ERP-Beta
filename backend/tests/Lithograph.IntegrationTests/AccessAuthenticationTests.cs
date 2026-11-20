@@ -71,8 +71,29 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 ALTER TABLE finance.supplier_payment_applications DISABLE TRIGGER USER;
                 ALTER TABLE finance.supplier_payments DISABLE TRIGGER USER;
                 ALTER TABLE finance.supplier_payment_corrections DISABLE TRIGGER USER;
+                ALTER TABLE finance.supplier_advance_releases DISABLE TRIGGER USER;
+                ALTER TABLE finance.supplier_advance_applications DISABLE TRIGGER USER;
+                ALTER TABLE finance.supplier_advance_corrections DISABLE TRIGGER USER;
+                ALTER TABLE finance.supplier_advances DISABLE TRIGGER USER;
                 DELETE FROM finance.movements
-                WHERE supplier_payment_id IS NOT NULL OR supplier_payment_correction_id IS NOT NULL;
+                WHERE supplier_payment_id IS NOT NULL
+                   OR supplier_payment_correction_id IS NOT NULL
+                   OR supplier_advance_id IS NOT NULL
+                   OR supplier_advance_correction_id IS NOT NULL;
+                DELETE FROM finance.supplier_advance_releases;
+                DELETE FROM finance.supplier_advance_applications;
+                WHILE EXISTS (SELECT 1 FROM finance.supplier_advance_corrections) LOOP
+                    DELETE FROM finance.supplier_advance_corrections AS child
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM finance.supplier_advance_corrections AS parent
+                        WHERE parent.target_correction_id = child.id);
+                END LOOP;
+                DELETE FROM finance.supplier_advance_epochs;
+                DELETE FROM finance.supplier_advances;
+                ALTER TABLE finance.supplier_advances ENABLE TRIGGER USER;
+                ALTER TABLE finance.supplier_advance_corrections ENABLE TRIGGER USER;
+                ALTER TABLE finance.supplier_advance_applications ENABLE TRIGGER USER;
+                ALTER TABLE finance.supplier_advance_releases ENABLE TRIGGER USER;
                 DELETE FROM finance.supplier_payment_applications;
                 WHILE EXISTS (SELECT 1 FROM finance.supplier_payment_corrections) LOOP
                     DELETE FROM finance.supplier_payment_corrections AS child
@@ -85,6 +106,22 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 ALTER TABLE finance.supplier_payments ENABLE TRIGGER USER;
                 ALTER TABLE finance.supplier_payment_applications ENABLE TRIGGER USER;
                 ALTER TABLE finance.movements ENABLE TRIGGER USER;
+            EXCEPTION
+                WHEN OTHERS THEN
+                    ALTER TABLE finance.supplier_advances ENABLE TRIGGER USER;
+                    ALTER TABLE finance.supplier_advance_corrections ENABLE TRIGGER USER;
+                    ALTER TABLE finance.supplier_advance_applications ENABLE TRIGGER USER;
+                    ALTER TABLE finance.supplier_advance_releases ENABLE TRIGGER USER;
+                    ALTER TABLE finance.supplier_payment_corrections ENABLE TRIGGER USER;
+                    ALTER TABLE finance.supplier_payments ENABLE TRIGGER USER;
+                    ALTER TABLE finance.supplier_payment_applications ENABLE TRIGGER USER;
+                    ALTER TABLE finance.movements ENABLE TRIGGER USER;
+                    ALTER TABLE finance.receipt_allocations ENABLE TRIGGER USER;
+                    ALTER TABLE finance.obligation_adjustments ENABLE TRIGGER USER;
+                    ALTER TABLE purchasing.purchases ENABLE TRIGGER USER;
+                    ALTER TABLE purchasing.purchase_lines ENABLE TRIGGER USER;
+                    ALTER TABLE purchasing.purchase_corrections ENABLE TRIGGER USER;
+                    RAISE;
             END $$;
             """);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligations");

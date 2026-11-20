@@ -202,6 +202,9 @@ public static class FinanceEntityOrder
 
     public const int Receipt = 2;
 
+    /// <summary>Same lock position as a receipt: after the account and before the obligation.</summary>
+    public const int Advance = 2;
+
     public const int Obligation = 3;
 }
 
@@ -224,6 +227,8 @@ public static class AdvisoryLockKeys
     public const int FinanceObligation = 2_000_002;
 
     public const int FinanceReceipt = 2_000_003;
+
+    public const int FinanceAdvance = 2_000_004;
 
     public const int PurchasingPurchase = 1_900_003;
 
@@ -399,6 +404,12 @@ public static class FinanceAdvisoryLocks
     {
         var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.FinanceObligation, purchaseId);
         return new AdvisoryLock(ModuleRank.Finance, FinanceEntityOrder.Obligation, keys.Key1, keys.Key2);
+    }
+
+    public static AdvisoryLock Advance(Guid advanceId)
+    {
+        var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.FinanceAdvance, advanceId);
+        return new AdvisoryLock(ModuleRank.Finance, FinanceEntityOrder.Advance, keys.Key1, keys.Key2);
     }
 }
 

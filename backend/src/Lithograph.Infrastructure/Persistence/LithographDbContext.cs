@@ -128,6 +128,16 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
 
     public DbSet<SupplierPaymentCorrection> SupplierPaymentCorrections => Set<SupplierPaymentCorrection>();
 
+    public DbSet<SupplierAdvance> SupplierAdvances => Set<SupplierAdvance>();
+
+    public DbSet<SupplierAdvanceEpoch> SupplierAdvanceEpochs => Set<SupplierAdvanceEpoch>();
+
+    public DbSet<SupplierAdvanceApplication> SupplierAdvanceApplications => Set<SupplierAdvanceApplication>();
+
+    public DbSet<SupplierAdvanceRelease> SupplierAdvanceReleases => Set<SupplierAdvanceRelease>();
+
+    public DbSet<SupplierAdvanceCorrection> SupplierAdvanceCorrections => Set<SupplierAdvanceCorrection>();
+
     public DbSet<UnitCode> UnitCodes => Set<UnitCode>();
 
     public DbSet<CalculatorTemplate> CalculatorTemplates => Set<CalculatorTemplate>();

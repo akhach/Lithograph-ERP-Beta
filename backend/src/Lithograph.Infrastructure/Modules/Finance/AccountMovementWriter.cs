@@ -218,4 +218,80 @@ public static class AccountMovementWriter
         db.Movements.Add(movement);
         return movement;
     }
+
+    public static AccountMovement AddSupplierAdvance(
+        LithographDbContext db,
+        Guid accountId,
+        Guid advanceId,
+        decimal amount,
+        string currency,
+        DateOnly businessOn,
+        int postingSequence,
+        Guid actorUserId,
+        DateTimeOffset recordedAt)
+    {
+        var movement = new AccountMovement
+        {
+            Id = Guid.CreateVersion7(),
+            AccountId = accountId,
+            TransferId = null,
+            CorrectionId = null,
+            ReceiptId = null,
+            ReceiptCorrectionId = null,
+            SupplierPaymentId = null,
+            SupplierPaymentCorrectionId = null,
+            SupplierAdvanceId = advanceId,
+            SupplierAdvanceCorrectionId = null,
+            LegRole = null,
+            Direction = AccountMovementDirection.Out,
+            Purpose = SupplierAdvanceRules.Purpose,
+            Amount = amount,
+            Currency = currency,
+            BusinessOn = businessOn,
+            PostingSequence = postingSequence,
+            ActorUserId = actorUserId,
+            RecordedAt = recordedAt,
+        };
+        db.Movements.Add(movement);
+        return movement;
+    }
+
+    public static AccountMovement AddSupplierAdvanceCorrection(
+        LithographDbContext db,
+        Guid accountId,
+        Guid correctionId,
+        string legRole,
+        string direction,
+        decimal amount,
+        string currency,
+        DateOnly businessOn,
+        int postingSequence,
+        Guid actorUserId,
+        DateTimeOffset recordedAt)
+    {
+        var movement = new AccountMovement
+        {
+            Id = Guid.CreateVersion7(),
+            AccountId = accountId,
+            TransferId = null,
+            CorrectionId = null,
+            ReceiptId = null,
+            ReceiptCorrectionId = null,
+            SupplierPaymentId = null,
+            SupplierPaymentCorrectionId = null,
+            SupplierAdvanceId = null,
+            SupplierAdvanceCorrectionId = correctionId,
+            LegRole = legRole,
+            Direction = direction,
+            Purpose = SupplierAdvanceCorrectionRules.Purpose,
+            Amount = amount,
+            Currency = currency,
+            BusinessOn = businessOn,
+            PostingSequence = postingSequence,
+            ActorUserId = actorUserId,
+            RecordedAt = recordedAt,
+        };
+        db.Movements.Add(movement);
+        return movement;
+    }
 }

@@ -190,7 +190,9 @@ public sealed class AccountAdministration(
             snapshot.Receipts,
             snapshot.ReceiptCorrections,
             snapshot.SupplierPayments,
-            snapshot.SupplierPaymentCorrections);
+            snapshot.SupplierPaymentCorrections,
+            snapshot.SupplierAdvances,
+            snapshot.SupplierAdvanceCorrections);
         var walked = EffectiveHistory.WithBalances(account.OpeningAmount, ordered);
         var signed = EffectiveHistory.SignedTotal(ordered);
         var rows = walked
@@ -212,16 +214,19 @@ public sealed class AccountAdministration(
         var entries = rows.Select(row =>
         {
             var supplierPayment = row.Entry.Source == SupplierPaymentRules.Source;
+            var supplierAdvance = row.Entry.Source == SupplierAdvanceRules.Source;
             var receipt = row.Entry.Source == ReceiptRules.Source;
             var incoming = row.Entry.Direction == AccountMovementDirection.In;
-            var label = supplierPayment
-                ? SupplierPaymentRules.Label
-                : receipt
-                    ? ReceiptRules.Label
-                    : incoming ? "Transfer in" : "Transfer out";
+            var label = supplierAdvance
+                ? SupplierAdvanceRules.Label
+                : supplierPayment
+                    ? SupplierPaymentRules.Label
+                    : receipt
+                        ? ReceiptRules.Label
+                        : incoming ? "Transfer in" : "Transfer out";
             return new AccountHistoryEntry(
                 row.Entry.MovementId,
-                supplierPayment || receipt ? null : row.Entry.RootId,
+                supplierPayment || supplierAdvance || receipt ? null : row.Entry.RootId,
                 row.Entry.Direction,
                 label,
                 AccountValidation.FormatWhole(row.Entry.Amount),

@@ -251,7 +251,9 @@ public sealed class SupplierPaymentCorrectionAdministration(
                 snapshot.Receipts,
                 snapshot.ReceiptCorrections,
                 snapshot.SupplierPayments,
-                corrections);
+                corrections,
+                snapshot.SupplierAdvances,
+                snapshot.SupplierAdvanceCorrections);
             var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
             if (breach is null)
             {

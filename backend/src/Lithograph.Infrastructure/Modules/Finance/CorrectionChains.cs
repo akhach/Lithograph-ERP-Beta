@@ -308,4 +308,90 @@ internal static class CorrectionChains
                 || (correction.TargetCorrectionId != null && correctionBatch.Contains(correction.TargetCorrectionId.Value)))
             .ToListAsync(cancellationToken);
     }
+
+    public static async Task<List<SupplierAdvanceCorrection>> SupplierAdvancesTouchingAsync(
+        LithographDbContext db,
+        IReadOnlyCollection<Guid> advanceIds,
+        IReadOnlyCollection<Guid> correctionIds,
+        CancellationToken cancellationToken)
+    {
+        var found = new Dictionary<Guid, SupplierAdvanceCorrection>();
+        var exploredAdvances = new HashSet<Guid>(advanceIds);
+        var exploredCorrections = new HashSet<Guid>(correctionIds);
+        var advanceFrontier = new HashSet<Guid>(advanceIds);
+        var correctionFrontier = new HashSet<Guid>(correctionIds);
+        for (var depth = 0; depth < MaximumDepth; depth++)
+        {
+            if (advanceFrontier.Count == 0 && correctionFrontier.Count == 0)
+            {
+                return found.Values.ToList();
+            }
+
+            var advanceBatch = advanceFrontier.ToArray();
+            var correctionBatch = correctionFrontier.ToArray();
+            advanceFrontier.Clear();
+            correctionFrontier.Clear();
+            var rows = await LoadSupplierAdvanceRowsAsync(db, advanceBatch, correctionBatch, cancellationToken);
+            foreach (var row in rows)
+            {
+                if (!found.TryAdd(row.Id, row))
+                {
+                    continue;
+                }
+
+                if (exploredCorrections.Add(row.Id))
+                {
+                    correctionFrontier.Add(row.Id);
+                }
+
+                if (row.TargetAdvanceId is Guid advanceId && exploredAdvances.Add(advanceId))
+                {
+                    advanceFrontier.Add(advanceId);
+                }
+
+                if (row.TargetCorrectionId is Guid parentId && exploredCorrections.Add(parentId))
+                {
+                    correctionFrontier.Add(parentId);
+                }
+            }
+        }
+
+        throw new InvalidOperationException("A supplier-advance correction chain cannot cycle.");
+    }
+
+    private static async Task<List<SupplierAdvanceCorrection>> LoadSupplierAdvanceRowsAsync(
+        LithographDbContext db,
+        Guid[] advanceBatch,
+        Guid[] correctionBatch,
+        CancellationToken cancellationToken)
+    {
+        if (advanceBatch.Length > 0 && correctionBatch.Length > 0)
+        {
+            return await db.SupplierAdvanceCorrections.AsNoTracking()
+                .Where(correction =>
+                    correctionBatch.Contains(correction.Id)
+                    || (correction.TargetAdvanceId != null && advanceBatch.Contains(correction.TargetAdvanceId.Value))
+                    || (correction.TargetCorrectionId != null && correctionBatch.Contains(correction.TargetCorrectionId.Value)))
+                .ToListAsync(cancellationToken);
+        }
+
+        if (advanceBatch.Length > 0)
+        {
+            return await db.SupplierAdvanceCorrections.AsNoTracking()
+                .Where(correction =>
+                    correction.TargetAdvanceId != null && advanceBatch.Contains(correction.TargetAdvanceId.Value))
+                .ToListAsync(cancellationToken);
+        }
+
+        if (correctionBatch.Length == 0)
+        {
+            return [];
+        }
+
+        return await db.SupplierAdvanceCorrections.AsNoTracking()
+            .Where(correction =>
+                correctionBatch.Contains(correction.Id)
+                || (correction.TargetCorrectionId != null && correctionBatch.Contains(correction.TargetCorrectionId.Value)))
+            .ToListAsync(cancellationToken);
+    }
 }

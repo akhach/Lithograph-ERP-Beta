@@ -14,7 +14,9 @@ public sealed record LedgerMovement(
     Guid? ReceiptId = null,
     Guid? ReceiptCorrectionId = null,
     Guid? SupplierPaymentId = null,
-    Guid? SupplierPaymentCorrectionId = null);
+    Guid? SupplierPaymentCorrectionId = null,
+    Guid? SupplierAdvanceId = null,
+    Guid? SupplierAdvanceCorrectionId = null);
 
 public sealed record LedgerPayment(
     Guid Id,
@@ -78,12 +80,16 @@ public static class EffectiveHistory
         IReadOnlyList<LedgerReceipt>? receipts = null,
         IReadOnlyList<LedgerReceiptCorrection>? receiptCorrections = null,
         IReadOnlyList<LedgerPayment>? supplierPayments = null,
-        IReadOnlyList<LedgerSupplierPaymentCorrection>? supplierPaymentCorrections = null)
+        IReadOnlyList<LedgerSupplierPaymentCorrection>? supplierPaymentCorrections = null,
+        IReadOnlyList<LedgerPayment>? supplierAdvances = null,
+        IReadOnlyList<LedgerSupplierPaymentCorrection>? supplierAdvanceCorrections = null)
     {
         receipts ??= [];
         receiptCorrections ??= [];
         supplierPayments ??= [];
         supplierPaymentCorrections ??= [];
+        supplierAdvances ??= [];
+        supplierAdvanceCorrections ??= [];
         foreach (var movement in movements)
         {
             if (movement.AccountId != accountId)
@@ -91,7 +97,7 @@ public static class EffectiveHistory
                 continue;
             }
 
-            if (movement.Purpose is not (TransferRules.Purpose or CorrectionRules.Purpose or ReceiptRules.Purpose or ReceiptCorrectionRules.Purpose or SupplierPaymentRules.Purpose or SupplierPaymentCorrectionRules.Purpose))
+            if (movement.Purpose is not (TransferRules.Purpose or CorrectionRules.Purpose or ReceiptRules.Purpose or ReceiptCorrectionRules.Purpose or SupplierPaymentRules.Purpose or SupplierPaymentCorrectionRules.Purpose or SupplierAdvanceRules.Purpose or SupplierAdvanceCorrectionRules.Purpose))
             {
                 throw new InvalidOperationException("An account movement has an unsupported purpose.");
             }
@@ -179,6 +185,7 @@ public static class EffectiveHistory
 
         results.AddRange(ReceiptEntries(accountId, movements, receipts, receiptCorrections));
         results.AddRange(SupplierPaymentEntries(accountId, movements, supplierPayments, supplierPaymentCorrections));
+        results.AddRange(SupplierAdvanceEntries(accountId, movements, supplierAdvances, supplierAdvanceCorrections));
 
         var ordered = results
             .OrderBy(entry => entry.BusinessOn)
@@ -361,6 +368,176 @@ public static class EffectiveHistory
             }
 
             return PaymentEconomicSequence(substituted, movements, paymentsById, correctionsById, seen);
+        }
+
+        return movement.PostingSequence;
+    }
+
+    private static IReadOnlyList<EconomicEntry> SupplierAdvanceEntries(
+        Guid accountId,
+        IReadOnlyList<LedgerMovement> movements,
+        IReadOnlyList<LedgerPayment> advances,
+        IReadOnlyList<LedgerSupplierPaymentCorrection> corrections)
+    {
+        var advancesById = advances.ToDictionary(advance => advance.Id);
+        var correctionsById = corrections.ToDictionary(correction => correction.Id);
+        var roots = new HashSet<Guid>();
+        foreach (var movement in movements)
+        {
+            if (movement.AccountId != accountId)
+            {
+                continue;
+            }
+
+            if (movement.Purpose == SupplierAdvanceRules.Purpose)
+            {
+                if (movement.SupplierAdvanceId is not Guid advanceId || !advancesById.ContainsKey(advanceId))
+                {
+                    throw new InvalidOperationException("A supplier advance is missing its record.");
+                }
+
+                roots.Add(advanceId);
+            }
+            else if (movement.Purpose == SupplierAdvanceCorrectionRules.Purpose)
+            {
+                if (movement.SupplierAdvanceCorrectionId is not Guid correctionId
+                    || !correctionsById.TryGetValue(correctionId, out var correction))
+                {
+                    throw new InvalidOperationException("A supplier-advance correction is missing its record.");
+                }
+
+                roots.Add(SupplierPaymentEffect.RootPaymentId(correction, correctionsById));
+            }
+        }
+
+        var results = new List<EconomicEntry>();
+        foreach (var root in roots)
+        {
+            if (!advancesById.TryGetValue(root, out var advance))
+            {
+                throw new InvalidOperationException("A supplier advance is missing its record.");
+            }
+
+            var tip = SupplierPaymentEffect.Resolve(advance, corrections);
+            if (tip.Voided || tip.AccountId != accountId)
+            {
+                continue;
+            }
+
+            LedgerMovement movement;
+            int sequence;
+            if (tip.CorrectionId is null)
+            {
+                var matches = movements.Where(candidate =>
+                    candidate.Purpose == SupplierAdvanceRules.Purpose
+                    && candidate.SupplierAdvanceId == root).ToArray();
+                if (matches.Length != 1
+                    || matches[0].AccountId != advance.AccountId
+                    || matches[0].Amount != advance.Amount
+                    || matches[0].BusinessOn != advance.BusinessOn
+                    || matches[0].Direction != AccountMovementDirection.Out)
+                {
+                    throw new InvalidOperationException("A supplier advance does not match its outgoing movement.");
+                }
+
+                movement = matches[0];
+                sequence = movement.PostingSequence;
+            }
+            else
+            {
+                var matches = movements.Where(candidate =>
+                    candidate.Purpose == SupplierAdvanceCorrectionRules.Purpose
+                    && candidate.SupplierAdvanceCorrectionId == tip.CorrectionId
+                    && candidate.LegRole == SupplierAdvanceCorrectionRules.Replacement).ToArray();
+                if (matches.Length != 1
+                    || matches[0].AccountId != tip.AccountId
+                    || matches[0].Amount != tip.Amount
+                    || matches[0].BusinessOn != tip.BusinessOn
+                    || matches[0].Direction != AccountMovementDirection.Out)
+                {
+                    throw new InvalidOperationException("A supplier-advance replacement does not match its outgoing movement.");
+                }
+
+                movement = matches[0];
+                sequence = AdvanceEconomicSequence(movement, movements, advancesById, correctionsById, []);
+            }
+
+            results.Add(new EconomicEntry(
+                movement.Id,
+                accountId,
+                SupplierAdvanceRules.Source,
+                root,
+                tip.CorrectionId,
+                movement.Direction,
+                movement.Amount,
+                movement.BusinessOn,
+                sequence,
+                null));
+        }
+
+        return results;
+    }
+
+    private static int AdvanceEconomicSequence(
+        LedgerMovement movement,
+        IReadOnlyList<LedgerMovement> movements,
+        IReadOnlyDictionary<Guid, LedgerPayment> advancesById,
+        IReadOnlyDictionary<Guid, LedgerSupplierPaymentCorrection> correctionsById,
+        HashSet<Guid> seen)
+    {
+        var correction = correctionsById[movement.SupplierAdvanceCorrectionId!.Value];
+        if (!seen.Add(correction.Id))
+        {
+            throw new InvalidOperationException("A supplier-advance correction chain cannot cycle.");
+        }
+
+        Guid substitutedAccount;
+        DateOnly substitutedDate;
+        LedgerMovement? substituted;
+        if (correction.TargetPaymentId is Guid advanceId)
+        {
+            if (!advancesById.TryGetValue(advanceId, out var advance))
+            {
+                throw new InvalidOperationException("A supplier advance is missing its record.");
+            }
+
+            substitutedAccount = advance.AccountId;
+            substitutedDate = advance.BusinessOn;
+            substituted = movements.SingleOrDefault(candidate =>
+                candidate.Purpose == SupplierAdvanceRules.Purpose && candidate.SupplierAdvanceId == advanceId);
+        }
+        else if (correction.TargetCorrectionId is Guid parentId && correctionsById.TryGetValue(parentId, out var parent))
+        {
+            if (parent.ReplacementAccountId is not Guid parentAccount || parent.ReplacementBusinessOn is not DateOnly parentDate)
+            {
+                throw new InvalidOperationException("A supplier-advance replacement is incomplete.");
+            }
+
+            substitutedAccount = parentAccount;
+            substitutedDate = parentDate;
+            substituted = movements.SingleOrDefault(candidate =>
+                candidate.Purpose == SupplierAdvanceCorrectionRules.Purpose
+                && candidate.LegRole == SupplierAdvanceCorrectionRules.Replacement
+                && candidate.SupplierAdvanceCorrectionId == parentId);
+        }
+        else
+        {
+            throw new InvalidOperationException("A supplier-advance correction is missing its record.");
+        }
+
+        if (substitutedAccount == movement.AccountId && substitutedDate == movement.BusinessOn)
+        {
+            if (substituted is null)
+            {
+                throw new InvalidOperationException("A supplier-advance replacement is missing the movement it replaces.");
+            }
+
+            if (substituted.Purpose == SupplierAdvanceRules.Purpose)
+            {
+                return substituted.PostingSequence;
+            }
+
+            return AdvanceEconomicSequence(substituted, movements, advancesById, correctionsById, seen);
         }
 
         return movement.PostingSequence;

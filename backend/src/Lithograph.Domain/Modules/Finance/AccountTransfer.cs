@@ -91,6 +91,10 @@ public sealed class AccountMovement : IImmutablePosting
 
     public Guid? SupplierPaymentCorrectionId { get; set; }
 
+    public Guid? SupplierAdvanceId { get; set; }
+
+    public Guid? SupplierAdvanceCorrectionId { get; set; }
+
     public string? LegRole { get; set; }
 
     public string Direction { get; set; } = string.Empty;

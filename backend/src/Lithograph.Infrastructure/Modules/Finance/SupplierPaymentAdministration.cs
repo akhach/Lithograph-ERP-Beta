@@ -120,7 +120,11 @@ public sealed class SupplierPaymentAdministration(
                 state,
                 chain);
         }).ToArray();
-        return new SupplierSettlementRead(SupplierPaymentEffect.Applied(ledgerPayments, ledgerCorrections), payable, lines);
+        var advanceApplied = await SupplierPayableBalance.UnreleasedApplicationsAsync(db, obligation.Id, cancellationToken);
+        return new SupplierSettlementRead(
+            SupplierPaymentEffect.Applied(ledgerPayments, ledgerCorrections) + advanceApplied,
+            payable,
+            lines);
     }
 
     public Task<DateOnly> CompanyTodayAsync(CancellationToken cancellationToken = default) =>
@@ -229,7 +233,9 @@ public sealed class SupplierPaymentAdministration(
             snapshot.Receipts,
             snapshot.ReceiptCorrections,
             snapshot.SupplierPayments.Append(new LedgerPayment(paymentId, account.Id, draft.Amount, draft.BusinessOn)).ToArray(),
-            snapshot.SupplierPaymentCorrections);
+            snapshot.SupplierPaymentCorrections,
+            snapshot.SupplierAdvances,
+            snapshot.SupplierAdvanceCorrections);
         var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
         if (breach is not null)
         {

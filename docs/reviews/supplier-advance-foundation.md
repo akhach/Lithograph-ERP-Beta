@@ -1,6 +1,6 @@
 # Supplier advances
 
-Status: **proposal**. The proposed checkpoint name is **M5d — supplier advances**. Baseline `63530d4`. This file does not approve a slice, a permission, a migration, or operational use (A-FIN-28). Supplier refunds and the order or project settlement card stay outside it.
+Status: **approved and implemented for synthetic testing**. Checkpoint **M5d — supplier advances**. The user's instruction on 20 November 2026 approved D1 through D4 as A-FIN-36 through A-FIN-39. The register is the rule home. Baseline of the proposal was `63530d4`. Catalog synchronization grants `finance.record_supplier_advances` and `finance.apply_supplier_advances` to the Director role only. This checkpoint does not authorize operational use (A-FIN-28). Supplier refunds and the order or project settlement card stay outside it. Verification is in `IMPLEMENTATION_STATUS.md`.
 
 ## Settled, and not reopened
 
@@ -69,9 +69,9 @@ The same rule rejects the other way around. After the main example has applied 3
 
 ## Recommendations
 
-None of these is approved by this file.
+Approved on 20 November 2026 as A-FIN-36 through A-FIN-39. The wording below is the wording that was approved. The register is the rule home.
 
-**Recording the deposit and applying it are different authorities.** The deposit is the one outgoing movement. Applying it names a purchase and moves no money. `finance.record_supplier_payments` records a payment against a payable and is not sufficient for either action (A-FIN-26, A-FIN-29). A-FIN-30 does not cover either action. The recommendation is two new delegable permissions. Recording the deposit also requires `finance.view_accounts` and purchase-read eligibility, on the command, on replay, and on recovery, as A-FIN-29 requires for a payment. Applying an existing advance requires purchase-read eligibility and does not require or grant `finance.view_accounts`. Neither permission grants the other. This packet grants nothing. Catalog synchronization is a later approved slice, not this file.
+**Recording the deposit and applying it are different authorities.** The deposit is the one outgoing movement. Applying it names a purchase and moves no money. `finance.record_supplier_payments` records a payment against a payable and is not sufficient for either action (A-FIN-26, A-FIN-29). A-FIN-30 does not cover either action. The recommendation is two new delegable permissions. Recording the deposit also requires `finance.view_accounts` and purchase-read eligibility, on the command, on replay, and on recovery, as A-FIN-29 requires for a payment. Applying an existing advance requires purchase-read eligibility and does not require or grant `finance.view_accounts`. Neither permission grants the other. Catalog synchronization grants both codes to the Director role only.
 
 **A mistaken application is undone without moving money.** The original application stays sealed and a linked release reverses its effect (A-FIN-08). The advance available and the payable remainder both increase by the released amount. Actual cost and the 50,000 AMD movement stay. The confirmation starts unchecked and stores the A-FIN-33 sentence: “This corrects a recording mistake. It does not mean the money moved again.” The recommended authority is an active Director plus purchase-read eligibility. It does not include `finance.view_accounts`, because no account history changes. That is deliberately narrower than A-FIN-30.
 
@@ -81,9 +81,9 @@ None of these is approved by this file.
 
 ## Paths that must count both
 
-Today the effective applied amount is direct payments only. `SupplierPayableBalance.AppliedAsync` reads `SupplierPayments` and their correction chains. `finance.effective_supplier_applied` and `finance.reject_supplier_payable_overpayment` use that figure and bump `payment_epoch`. An advance application is invisible to all of them. After this checkpoint, the effective applied amount is direct payments and advance applications, and a voided or superseded one still does not count (A-FIN-27, A-FIN-34).
+Before M5d the effective applied amount was direct payments only. M5d counts an unreleased supplier-advance application with those payments. A released application does not count, and a voided or superseded payment application still does not count (A-FIN-27, A-FIN-34, A-FIN-36).
 
-| Path | What it decides today | What both kinds change |
+| Path | What it decided before M5d | What both kinds change |
 |---|---|---|
 | Payable capacity | `SupplierPaymentAdministration` rereads `AppliedAsync` under `FinanceAdvisoryLocks.Payable`. The trigger rejects an applied sum above the payable. | A direct payment and an advance application both consume the remainder. The application also consumes the advance. The trigger has to see both. |
 | Purchase correction | `PurchaseCorrectionAdministration` rejects a supplier total below `AppliedAsync`, then `AdjustSupplierPayableAsync` rejects the same comparison. A-PUR-27 still rejects a cost below allocations. A tax-only correction adds no payable adjustment (A-PUR-29). | An advance application counts as applied. A reduction below the combined effective amount writes nothing and creates no credit (A-FIN-27). Cost allocations are unchanged by the application. |
@@ -94,7 +94,7 @@ An application locks the advance, then the payable, and rereads both remainders.
 
 ## Acceptance cases
 
-These are proposed checks. They are not tests, and this file does not run them.
+These checks are `SupplierAdvanceTests`. The results are in `IMPLEMENTATION_STATUS.md`.
 
 **Two purchases, one advance.** The advance has 50,000 AMD available. Two purchases from that same company each have a 100,000 AMD payable, nothing applied, and actual cost 100,000 AMD. Two commands each apply 30,000 AMD. One commits: that purchase shows 70,000 AMD remaining, the advance shows 20,000 AMD available, both costs stay 100,000 AMD, and the only outgoing movement is still the 50,000 AMD deposit. The other command writes nothing. Retrying it for 30,000 AMD is rejected because 20,000 AMD remains available.
 
@@ -104,7 +104,7 @@ These are proposed checks. They are not tests, and this file does not run them.
 
 ## Decision table
 
-Reply with the decision ids to approve, or with the id and the change. Unmarked rows stay proposals. Approving a row does not implement it and does not approve supplier refunds or the settlement card.
+D1 through D4 were approved on 20 November 2026 and recorded as A-FIN-36 through A-FIN-39. M5d implements them for synthetic testing. That approval does not include supplier refunds or the settlement card.
 
 | ID | Decision to approve |
 |---|---|
