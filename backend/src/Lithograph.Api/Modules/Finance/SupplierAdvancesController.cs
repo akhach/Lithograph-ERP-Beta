@@ -37,6 +37,49 @@ public sealed class SupplierAdvancesController(ISupplierAdvances advances, ICall
             cancellationToken);
     }
 
+    [HttpGet("suppliers")]
+    [Authorize]
+    public async Task<SupplierAdvanceSupplierPage> Suppliers(
+        [FromQuery] string? search,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken cancellationToken = default) =>
+        await advances.ListSuppliersAsync(await RequireCallerAsync(cancellationToken), search, page, pageSize, cancellationToken);
+
+    [HttpGet]
+    [Authorize]
+    public async Task<SupplierAdvanceSelectionPage> List(
+        [FromQuery] Guid? supplierId,
+        [FromQuery] Guid? purchaseId,
+        [FromQuery] bool availableOnly = false,
+        [FromQuery] string? search = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken cancellationToken = default) =>
+        await advances.ListAsync(
+            await RequireCallerAsync(cancellationToken),
+            supplierId,
+            purchaseId,
+            availableOnly,
+            search,
+            page,
+            pageSize,
+            cancellationToken);
+
+    [HttpGet("{advanceId:guid}")]
+    [Authorize]
+    public async Task<SupplierAdvanceDetail> Read(
+        Guid advanceId,
+        [FromQuery] int applicationPage = 1,
+        [FromQuery] int applicationPageSize = 50,
+        CancellationToken cancellationToken = default) =>
+        await advances.ReadAsync(
+            await RequireCallerAsync(cancellationToken),
+            advanceId,
+            applicationPage,
+            applicationPageSize,
+            cancellationToken);
+
     private async Task<Caller> RequireCallerAsync(CancellationToken cancellationToken) =>
         await callers.GetAsync(cancellationToken)
         ?? throw new RequestException(ErrorCodes.Unauthenticated, "Authentication is required.", StatusCodes.Status401Unauthorized);

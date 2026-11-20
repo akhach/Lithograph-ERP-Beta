@@ -47,6 +47,14 @@ export type PurchasePayable = {
   currency: string;
 };
 
+export type PurchaseAdvanceApplication = {
+  id: string;
+  advanceId: string;
+  amount: string;
+  released: string;
+  releasable: string;
+};
+
 export type PurchasePayment = {
   id: string;
   amount: string;
@@ -175,6 +183,7 @@ export type PurchaseDetail = {
   appliedAmount: string;
   remainingAmount: string;
   payments: PurchasePayment[];
+  advanceApplications?: PurchaseAdvanceApplication[];
   allocationSequence: number;
   allocatedAmount: string;
   allocations: PurchaseAllocation[];

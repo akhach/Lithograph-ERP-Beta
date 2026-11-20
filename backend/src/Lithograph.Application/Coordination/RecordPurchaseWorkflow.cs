@@ -235,6 +235,14 @@ public sealed class RecordPurchaseWorkflow(
                             : null,
                     })
                     .ToArray();
+                var advanceRows = settlement.AdvanceApplications
+                    .Select(application => new PurchaseAdvanceApplicationResponse(
+                        application.Id,
+                        application.AdvanceId,
+                        PurchaseValidation.FormatWhole(application.Amount),
+                        PurchaseValidation.FormatWhole(application.Released),
+                        PurchaseValidation.FormatWhole(application.Amount - application.Released)))
+                    .ToArray();
                 return new PurchaseDetailResponse(
                     record.Id,
                     record.SupplierId,
@@ -261,7 +269,8 @@ public sealed class RecordPurchaseWorkflow(
                     corrections,
                     PurchaseValidation.FormatWhole(settlement.Applied),
                     PurchaseValidation.FormatWhole(settlement.Payable - settlement.Applied),
-                    paymentRows);
+                    paymentRows,
+                    advanceRows);
             },
             cancellationToken);
 

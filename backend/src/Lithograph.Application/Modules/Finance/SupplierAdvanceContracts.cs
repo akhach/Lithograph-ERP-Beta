@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Purchasing;
@@ -128,7 +129,98 @@ public interface ISupplierAdvances
         Caller actor,
         Guid idempotencyKey,
         CancellationToken cancellationToken = default);
+
+    Task<SupplierAdvanceSupplierPage> ListSuppliersAsync(
+        Caller actor,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    Task<SupplierAdvanceSelectionPage> ListAsync(
+        Caller actor,
+        Guid? supplierId,
+        Guid? purchaseId,
+        bool availableOnly,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    Task<SupplierAdvanceDetail> ReadAsync(
+        Caller actor,
+        Guid advanceId,
+        int applicationPage,
+        int applicationPageSize,
+        CancellationToken cancellationToken = default);
 }
+
+public sealed record SupplierAdvanceSupplierOption(Guid Id, string Name);
+
+public sealed record SupplierAdvanceSupplierPage(
+    IReadOnlyList<SupplierAdvanceSupplierOption> Items,
+    int Page,
+    int PageSize,
+    int Total);
+
+public sealed record SupplierAdvanceListItem(
+    Guid Id,
+    Guid SupplierId,
+    string SupplierName,
+    bool SupplierActive,
+    string Amount,
+    string BusinessOn,
+    string Available,
+    string Applied,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? AccountId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AccountName);
+
+public sealed record SupplierAdvanceSelectionPage(
+    IReadOnlyList<SupplierAdvanceListItem> Items,
+    int Page,
+    int PageSize,
+    int Total,
+    string? PurchaseApplied,
+    string? PurchaseRemaining,
+    string? PurchaseActualCost);
+
+public sealed record SupplierAdvanceApplicationLine(
+    Guid Id,
+    Guid PurchaseId,
+    string PurchasedOn,
+    string Amount,
+    string Released,
+    string Releasable);
+
+public sealed record SupplierAdvanceHistoryLine(
+    Guid Id,
+    string Action,
+    string Reason,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? AccountId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AccountName,
+    string? Amount,
+    string? BusinessOn,
+    bool Current);
+
+public sealed record SupplierAdvanceDetail(
+    Guid Id,
+    Guid SupplierId,
+    string SupplierName,
+    bool SupplierActive,
+    string Amount,
+    string BusinessOn,
+    string Available,
+    string Applied,
+    bool Voided,
+    Guid? TargetAdvanceId,
+    Guid? TargetCorrectionId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? AccountId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AccountName,
+    IReadOnlyList<SupplierAdvanceApplicationLine> Applications,
+    int ApplicationPage,
+    int ApplicationPageSize,
+    int ApplicationTotal,
+    IReadOnlyList<SupplierAdvanceHistoryLine> Corrections);
 
 /// <summary>A test seam. Production does nothing. A throw before the write leaves the command uncommitted.</summary>
 public interface ISupplierAdvanceFault

@@ -238,6 +238,13 @@ public sealed record PurchasePaymentResponse(
     string State,
     IReadOnlyList<PurchasePaymentCorrectionResponse> Corrections);
 
+public sealed record PurchaseAdvanceApplicationResponse(
+    Guid Id,
+    Guid AdvanceId,
+    string Amount,
+    string Released,
+    string Releasable);
+
 public sealed record PurchaseDetailResponse(
     Guid Id,
     Guid SupplierId,
@@ -264,4 +271,5 @@ public sealed record PurchaseDetailResponse(
     IReadOnlyList<PurchaseCorrectionResponse> Corrections,
     string AppliedAmount,
     string RemainingAmount,
-    IReadOnlyList<PurchasePaymentResponse> Payments);
+    IReadOnlyList<PurchasePaymentResponse> Payments,
+    IReadOnlyList<PurchaseAdvanceApplicationResponse> AdvanceApplications);

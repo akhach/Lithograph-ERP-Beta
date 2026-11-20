@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Lithograph.Application.Errors;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Finance;
@@ -677,6 +678,145 @@ public sealed class SupplierAdvanceTests(AccessDatabaseFixture fixture)
         }
     }
 
+    [Fact]
+    public async Task Reads_PageOnTheServer_HideTheAccountFromAnApplier_AndKeepFormerSuppliers()
+    {
+        await fixture.ResetAsync();
+        fixture.Factory.Clock.SetUtc(new DateTimeOffset(2026, 11, 18, 8, 0, 0, TimeSpan.Zero));
+        try
+        {
+            using var director = await DirectorClientAsync();
+            var supplier = await CreateCompanyAsync(director, "Paper mill");
+            var other = await CreateCompanyAsync(director, "Ink mill");
+            var cash = await CreateAccountAsync(director, "Advance cash", "200000");
+            var permissions = (await director.GetFromJsonAsync<PermissionRow[]>("/api/access/permissions", TestContext.Current.CancellationToken))!;
+            Guid Code(string code) => permissions.Single(permission => permission.Code == code).Id;
+            var applyRole = await CreateRoleAsync(director, "Advance reader", [
+                Code(PermissionCatalog.ApplySupplierAdvancesCode),
+                Code(PermissionCatalog.RecordPurchasesCode),
+            ]);
+            var readerRole = await CreateRoleAsync(director, "Purchase only", [Code(PermissionCatalog.RecordPurchasesCode)]);
+            await CreateUserAsync(director, "advance-reader-only", [applyRole]);
+            await CreateUserAsync(director, "purchase-only", [readerRole]);
+            using var applier = await SignedInAsync("advance-reader-only");
+            using var reader = await SignedInAsync("purchase-only");
+            var deposit = await RecordAdvanceAsync(director, supplier.Id, cash.Id, "50000");
+            var purchase = await CreatePurchaseAsync(director, supplier.Id, "100000");
+            await ApplyAsync(applier, deposit.Id, purchase.Id, "30000");
+            await ReleaseAsync(director, (await ReadPurchaseApplicationsAsync(director, purchase.Id)).Single().Id, "10000");
+
+            var selectionUrl = $"/api/finance/supplier-advances?supplierId={supplier.Id}&purchaseId={purchase.Id}&availableOnly=true&page=1&pageSize=50";
+            var applierJson = await applier.GetStringAsync(selectionUrl, TestContext.Current.CancellationToken);
+            Assert.DoesNotContain(cash.Id.ToString(), applierJson, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(cash.Name, applierJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("150000", applierJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"balance\"", applierJson, StringComparison.OrdinalIgnoreCase);
+            using (var applierDocument = JsonDocument.Parse(applierJson))
+            {
+                var root = applierDocument.RootElement;
+                var item = root.GetProperty("items")[0];
+                Assert.False(item.TryGetProperty("accountId", out _));
+                Assert.False(item.TryGetProperty("accountName", out _));
+                Assert.False(item.TryGetProperty("balance", out _));
+                Assert.Equal("30000", item.GetProperty("available").GetString());
+                Assert.Equal("20000", item.GetProperty("applied").GetString());
+                Assert.Equal("20000", root.GetProperty("purchaseApplied").GetString());
+                Assert.Equal("80000", root.GetProperty("purchaseRemaining").GetString());
+                Assert.Equal("100000", root.GetProperty("purchaseActualCost").GetString());
+                Assert.Equal(1, root.GetProperty("total").GetInt32());
+            }
+
+            var directorJson = await director.GetStringAsync(selectionUrl, TestContext.Current.CancellationToken);
+            using (var directorDocument = JsonDocument.Parse(directorJson))
+            {
+                var item = directorDocument.RootElement.GetProperty("items")[0];
+                Assert.Equal(cash.Id, item.GetProperty("accountId").GetGuid());
+                Assert.Equal(cash.Name, item.GetProperty("accountName").GetString());
+                Assert.False(item.TryGetProperty("balance", out _));
+            }
+
+            var detailJson = await applier.GetStringAsync($"/api/finance/supplier-advances/{deposit.Id}?applicationPage=1&applicationPageSize=50", TestContext.Current.CancellationToken);
+            Assert.DoesNotContain(cash.Id.ToString(), detailJson, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(cash.Name, detailJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"balance\"", detailJson, StringComparison.OrdinalIgnoreCase);
+            using (var detail = JsonDocument.Parse(detailJson))
+            {
+                var root = detail.RootElement;
+                Assert.False(root.TryGetProperty("accountId", out _));
+                Assert.Equal("30000", root.GetProperty("available").GetString());
+                Assert.Equal("20000", root.GetProperty("applied").GetString());
+                var line = root.GetProperty("applications")[0];
+                Assert.Equal("30000", line.GetProperty("amount").GetString());
+                Assert.Equal("10000", line.GetProperty("released").GetString());
+                Assert.Equal("20000", line.GetProperty("releasable").GetString());
+                Assert.False(line.TryGetProperty("accountId", out _));
+            }
+
+            var purchaseJson = await applier.GetStringAsync($"/api/purchasing/purchases/{purchase.Id}", TestContext.Current.CancellationToken);
+            Assert.DoesNotContain(cash.Id.ToString(), purchaseJson, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(cash.Name, purchaseJson, StringComparison.Ordinal);
+            using (var purchaseDocument = JsonDocument.Parse(purchaseJson))
+            {
+                var root = purchaseDocument.RootElement;
+                Assert.Equal("20000", root.GetProperty("appliedAmount").GetString());
+                Assert.Equal("80000", root.GetProperty("remainingAmount").GetString());
+                Assert.Equal("100000", root.GetProperty("actualCost").GetString());
+                Assert.Equal(0, root.GetProperty("payments").GetArrayLength());
+                var line = root.GetProperty("advanceApplications")[0];
+                Assert.Equal("20000", line.GetProperty("releasable").GetString());
+                Assert.False(line.TryGetProperty("accountId", out _));
+                Assert.False(line.TryGetProperty("accountName", out _));
+            }
+
+            Assert.Equal(1, await CountPurposeAsync(cash.Id, SupplierAdvanceRules.Purpose));
+            Assert.Equal(50000m, await PurposeAmountAsync(cash.Id, SupplierAdvanceRules.Purpose));
+            Assert.Equal(0, await CountPurposeAsync(cash.Id, SupplierPaymentRules.Purpose));
+            await RecordAdvanceAsync(director, other.Id, cash.Id, "10000");
+            await AuthClient.AssertErrorAsync(
+                await applier.GetAsync("/api/finance/supplier-advances/suppliers?page=1&pageSize=50", TestContext.Current.CancellationToken),
+                HttpStatusCode.Forbidden,
+                ErrorCodes.Forbidden);
+            await AuthClient.AssertErrorAsync(
+                await reader.GetAsync(selectionUrl, TestContext.Current.CancellationToken),
+                HttpStatusCode.Forbidden,
+                ErrorCodes.Forbidden);
+            await AuthClient.AssertErrorAsync(
+                await applier.GetAsync($"/api/finance/supplier-advances?supplierId={supplier.Id}&page=1&pageSize=10", TestContext.Current.CancellationToken),
+                HttpStatusCode.BadRequest,
+                ErrorCodes.ValidationFailed);
+
+            var searched = await director.GetFromJsonAsync<SelectionPage>(
+                "/api/finance/supplier-advances?search=Paper%20mill&page=1&pageSize=50",
+                TestContext.Current.CancellationToken);
+            Assert.Equal(1, searched!.Total);
+            Assert.Equal(supplier.Name, searched.Items[0].SupplierName);
+
+            await DeactivateSupplierAsync(director, supplier);
+            var options = await director.GetFromJsonAsync<SelectionPage>(
+                "/api/finance/supplier-advances/suppliers?search=Paper%20mill&page=1&pageSize=50",
+                TestContext.Current.CancellationToken);
+            Assert.Equal(0, options!.Total);
+            var history = await director.GetFromJsonAsync<DepositHistory>(
+                $"/api/finance/supplier-advances/{deposit.Id}?applicationPage=1&applicationPageSize=50",
+                TestContext.Current.CancellationToken);
+            Assert.Equal(supplier.Name, history!.SupplierName);
+            Assert.False(history.SupplierActive);
+            Assert.Equal(cash.Name, history.AccountName);
+            var blocked = await PostAdvanceAsync(director, supplier.Id, cash.Id, "1000", Guid.NewGuid());
+            await AssertRejectedSupplierAsync(blocked);
+        }
+        finally
+        {
+            fixture.Factory.Clock.Reset();
+        }
+    }
+
+    private static async Task<PurchaseApplicationLine[]> ReadPurchaseApplicationsAsync(HttpClient client, Guid purchaseId)
+    {
+        var json = await client.GetStringAsync($"/api/purchasing/purchases/{purchaseId}", TestContext.Current.CancellationToken);
+        return JsonSerializer.Deserialize<PurchaseApplicationsBody>(json, JsonSerializerOptions.Web)!.AdvanceApplications;
+    }
+
     private async Task<List<Grant>> RemoveDirectorGrantsAsync(string code)
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
@@ -1101,6 +1241,16 @@ public sealed class SupplierAdvanceTests(AccessDatabaseFixture fixture)
     private sealed record ContactBody(Guid Id, string Name);
 
     private sealed record AccountBody(Guid Id, string Name, string Balance);
+
+    private sealed record DepositHistory(string SupplierName, bool SupplierActive, string? AccountName);
+
+    private sealed record SelectionPage(SelectionItem[] Items, int Total);
+
+    private sealed record SelectionItem(string SupplierName);
+
+    private sealed record PurchaseApplicationsBody(PurchaseApplicationLine[] AdvanceApplications);
+
+    private sealed record PurchaseApplicationLine(Guid Id, string Releasable);
 
     private sealed record PurchaseBody(
         Guid Id,

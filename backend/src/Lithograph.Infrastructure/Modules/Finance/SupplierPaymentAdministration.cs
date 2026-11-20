@@ -62,7 +62,7 @@ public sealed class SupplierPaymentAdministration(
             cancellationToken);
         if (obligation is null)
         {
-            return new SupplierSettlementRead(0m, 0m, []);
+            return new SupplierSettlementRead(0m, 0m, [], []);
         }
 
         var payable = await db.ObligationAdjustments.AsNoTracking()
@@ -120,11 +120,34 @@ public sealed class SupplierPaymentAdministration(
                 state,
                 chain);
         }).ToArray();
-        var advanceApplied = await SupplierPayableBalance.UnreleasedApplicationsAsync(db, obligation.Id, cancellationToken);
+        var applications = await db.SupplierAdvanceApplications.AsNoTracking()
+            .Where(application => application.ObligationId == obligation.Id)
+            .OrderBy(application => application.RecordedAt)
+            .ThenBy(application => application.Id)
+            .ToListAsync(cancellationToken);
+        var applicationIds = applications.Select(application => application.Id).ToArray();
+        var releasedRows = applicationIds.Length == 0
+            ? []
+            : await db.SupplierAdvanceReleases.AsNoTracking()
+                .Where(release => applicationIds.Contains(release.ApplicationId))
+                .Select(release => new { release.ApplicationId, release.Amount })
+                .ToListAsync(cancellationToken);
+        var releasedByApplication = releasedRows
+            .GroupBy(release => release.ApplicationId)
+            .ToDictionary(group => group.Key, group => group.Sum(release => release.Amount));
+        var advanceApplications = applications
+            .Select(application => new SupplierAdvanceApplicationRead(
+                application.Id,
+                application.AdvanceId,
+                application.Amount,
+                releasedByApplication.GetValueOrDefault(application.Id)))
+            .ToArray();
+        var advanceApplied = advanceApplications.Sum(application => application.Amount - application.Released);
         return new SupplierSettlementRead(
             SupplierPaymentEffect.Applied(ledgerPayments, ledgerCorrections) + advanceApplied,
             payable,
-            lines);
+            lines,
+            advanceApplications);
     }
 
     public Task<DateOnly> CompanyTodayAsync(CancellationToken cancellationToken = default) =>

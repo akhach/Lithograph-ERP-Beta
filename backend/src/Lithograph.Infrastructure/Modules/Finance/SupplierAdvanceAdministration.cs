@@ -10,7 +10,7 @@ using Npgsql;
 
 namespace Lithograph.Infrastructure.Modules.Finance;
 
-public sealed class SupplierAdvanceAdministration(
+public sealed partial class SupplierAdvanceAdministration(
     LithographDbContext db,
     ICommandRunner runner,
     IDirectorMembership directors,

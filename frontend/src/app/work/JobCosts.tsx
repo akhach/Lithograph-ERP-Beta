@@ -8,6 +8,7 @@ import { failureMessage, type CurrentUser } from '../api/client';
 import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
 import { tokens } from '../../theme/tokens';
 import { type Account, accountsClient, viewAccountsPermission } from '../finance/accountClient';
+import { canApplySupplierAdvance, canReleaseSupplierAdvance, supplierAdvanceClient } from '../finance/supplierAdvanceClient';
 import { canCorrectSupplierPayment } from '../purchasing/supplierPaymentCorrectionRecovery';
 import { PurchaseDetails, PurchaseDraftPanel } from '../purchasing/PurchasesPage';
 import {
@@ -111,6 +112,8 @@ function CostSections({
     && user.permissions.includes(viewAccountsPermission)
     && (user.permissions.includes(viewActualCostPermission) || canRecord);
   const canCorrectPayment = canCorrectSupplierPayment(user);
+  const canApplyAdvance = canApplySupplierAdvance(user);
+  const canReleaseAdvance = canReleaseSupplierAdvance(user);
   const [funding, setFunding] = useState<Account[]>([]);
   const [estimateText, setEstimateText] = useState<string | null>(canEstimate ? null : 'You do not have permission to view estimated costs.');
   const [estimateError, setEstimateError] = useState<string | null>(null);
@@ -269,6 +272,9 @@ function CostSections({
                 canCorrect={user.roles.includes('Director')}
                 canCorrectPayment={canCorrectPayment}
                 canPay={canPay}
+                canApplyAdvance={canApplyAdvance}
+                canReleaseAdvance={canReleaseAdvance}
+                advances={supplierAdvanceClient}
                 accounts={funding}
                 canSavePrice={user.permissions.includes(manageSupplierPricesPermission)}
                 closeRef={detailsClose}

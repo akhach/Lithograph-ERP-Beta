@@ -52,10 +52,17 @@ public sealed record SupplierPaymentLine(
     string State,
     IReadOnlyList<SupplierPaymentCorrectionLine> Corrections);
 
+public sealed record SupplierAdvanceApplicationRead(
+    Guid Id,
+    Guid AdvanceId,
+    decimal Amount,
+    decimal Released);
+
 public sealed record SupplierSettlementRead(
     decimal Applied,
     decimal Payable,
-    IReadOnlyList<SupplierPaymentLine> Payments);
+    IReadOnlyList<SupplierPaymentLine> Payments,
+    IReadOnlyList<SupplierAdvanceApplicationRead> AdvanceApplications);
 
 /// <summary>A test seam. Production does nothing. A throw before commit leaves the payment uncommitted.</summary>
 public interface ISupplierPaymentFault

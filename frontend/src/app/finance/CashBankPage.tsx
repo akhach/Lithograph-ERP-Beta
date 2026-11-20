@@ -32,6 +32,13 @@ import { allocateCustomerReceiptsPermission, receiptsClient, recordCustomerRecei
 import { correctionsClient, type CorrectionsClient } from './correctionClient';
 import { transferBetweenAccountsPermission, transfersClient, type TransfersClient } from './transferClient';
 import {
+  canCorrectSupplierAdvance,
+  canRecordSupplierAdvance,
+  supplierAdvanceClient,
+  type SupplierAdvanceClient,
+} from './supplierAdvanceClient';
+import { SupplierDepositDetail, SupplierDepositForm, SupplierDepositList, type DepositClose } from './SupplierAdvanceDeposit';
+import {
   accountNotRecordedMessage,
   checkAccountLabel,
   classifyAccountFailure,
@@ -51,6 +58,7 @@ type CashBankPageProps = {
   transferClient?: TransfersClient;
   correctionClient?: CorrectionsClient;
   receiptClient?: ReceiptsClient;
+  advances?: SupplierAdvanceClient;
   loadEmployees?: () => Promise<Employee[]>;
 };
 
@@ -64,6 +72,7 @@ export function CashBankPage({
   transferClient = transfersClient,
   correctionClient = correctionsClient,
   receiptClient = receiptsClient,
+  advances = supplierAdvanceClient,
   loadEmployees = loadAllEmployees,
 }: CashBankPageProps) {
   const canView = user.permissions.includes(viewAccountsPermission);
@@ -75,6 +84,8 @@ export function CashBankPage({
   const canCorrect = canView && user.roles.includes('Director');
   const canCorrectReceipt = canCorrect && canSeeCustomerMoney;
   const canNameEmployee = user.permissions.includes(viewEmployeesPermission);
+  const canRecordAdvance = canRecordSupplierAdvance(user);
+  const canCorrectAdvance = canCorrectSupplierAdvance(user);
   const [section, setSection] = useState<'accounts' | 'transactions'>(user.permissions.includes(viewAccountsPermission) ? 'accounts' : 'transactions');
   const [historyVersion, setHistoryVersion] = useState(0);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -84,6 +95,32 @@ export function CashBankPage({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Account | null>(null);
   const [creating, setCreating] = useState(false);
+  const [depositing, setDepositing] = useState(false);
+  const [openedDeposit, setOpenedDeposit] = useState<string | null>(null);
+  const [depositVersion, setDepositVersion] = useState(0);
+  const depositClose = useRef<DepositClose | null>(null);
+  const pendingPanel = useRef<(() => void) | null>(null);
+
+  function requestPanel(next: () => void) {
+    if ((depositing || openedDeposit) && depositClose.current) {
+      pendingPanel.current = next;
+      depositClose.current.requestClose();
+      return;
+    }
+    next();
+  }
+
+  function finishDepositPanel() {
+    setDepositing(false);
+    setOpenedDeposit(null);
+    const next = pendingPanel.current;
+    pendingPanel.current = null;
+    next?.();
+  }
+
+  function stayOnDeposit() {
+    pendingPanel.current = null;
+  }
 
   async function load(term = search) {
     if (!canView) {
@@ -152,6 +189,11 @@ export function CashBankPage({
       <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary', flexShrink: 0 }}>
         A supplier payment is recorded on the posted purchase. History shows it as Supplier payment, without the supplier or the purchase. A mistaken payment cannot be corrected here. Refunds, fees, and employee settlements are not available. A customer receipt can stay unapplied or be allocated to that customer’s obligations. Allocation does not move account money or mark work paid. A Director can correct an incorrect transfer or receipt. That does not move money again.
       </Typography>
+      {canRecordAdvance || canCorrectAdvance ? (
+        <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary', flexShrink: 0 }}>
+          A supplier deposit records money already paid to a supplier. Recording it does not create a purchase and does not instruct a bank to send money. Applying or releasing that deposit does not send a payment.
+        </Typography>
+      ) : null}
       {!canView ? <EmptyState title="You do not have permission to view accounts." /> : null}
       {canView ? (
         <Box sx={{ flex: '1 1 auto', minHeight: 0, display: section === 'accounts' ? 'grid' : 'none', gap: 2, gridTemplateColumns: { md: 'minmax(0, 1fr) 400px' }, gridTemplateRows: 'minmax(0, 1fr)', alignItems: 'stretch' }}>
@@ -165,7 +207,8 @@ export function CashBankPage({
                 sx={{ minWidth: 220 }}
               />
               <Button variant="outlined" onClick={() => void load(search)}>Search</Button>
-              {canManage ? <Button variant="contained" onClick={() => { setSelected(null); setCreating(true); }}>Add account</Button> : null}
+              {canManage ? <Button variant="contained" onClick={() => requestPanel(() => { setSelected(null); setOpenedDeposit(null); setDepositing(false); setCreating(true); })}>Add account</Button> : null}
+              {canRecordAdvance ? <Button variant="contained" onClick={() => requestPanel(() => { setSelected(null); setCreating(false); setOpenedDeposit(null); setDepositing(true); })}>Record supplier deposit</Button> : null}
             </Box>
             <Typography sx={{ fontSize: tokens.size.body }}>AMD balance {formatStoredDecimal(total)}</Typography>
             {loading ? <LoadingState label="Loading accounts" /> : null}
@@ -182,13 +225,51 @@ export function CashBankPage({
                   { id: 'balance', header: 'Balance', render: (account) => `${formatStoredDecimal(account.balance)} AMD` },
                   { id: 'opening', header: 'Opening', render: (account) => `${account.openingOn} · ${formatStoredDecimal(account.openingAmount)} AMD` },
                   ...(canNameEmployee ? [{ id: 'employee', header: 'Responsible', render: (account: Account) => account.responsibleEmployee?.fullName ?? 'None' }] : []),
-                  { id: 'open', header: 'Details', render: (account) => <Button size="small" onClick={() => { setCreating(false); setSelected(account); }}>Open</Button> },
+                  { id: 'open', header: 'Details', render: (account) => <Button size="small" onClick={() => requestPanel(() => { setCreating(false); setDepositing(false); setOpenedDeposit(null); setSelected(account); })}>Open</Button> },
                 ]}
+              />
+            ) : null}
+            {canRecordAdvance || canCorrectAdvance ? (
+              <SupplierDepositList
+                client={advances}
+                version={depositVersion}
+                onOpen={(advanceId) => requestPanel(() => { setCreating(false); setSelected(null); setDepositing(false); setOpenedDeposit(advanceId); })}
               />
             ) : null}
           </Box>
           <Box data-testid="account-panel" sx={{ minWidth: 0, minHeight: 0, overflow: 'auto' }}>
-            {creating && canManage ? (
+            {depositing && canRecordAdvance ? (
+              <SupplierDepositForm
+                client={advances}
+                accounts={accounts}
+                closeRef={depositClose}
+                onStay={stayOnDeposit}
+                onClose={finishDepositPanel}
+                onRecorded={() => {
+                  setDepositVersion((version) => version + 1);
+                  setHistoryVersion((version) => version + 1);
+                  void load(search);
+                  finishDepositPanel();
+                }}
+              />
+            ) : null}
+            {openedDeposit && !depositing ? (
+              <SupplierDepositDetail
+                client={advances}
+                advanceId={openedDeposit}
+                accounts={accounts}
+                canCorrect={canCorrectAdvance}
+                closeRef={depositClose}
+                onStay={stayOnDeposit}
+                onClose={finishDepositPanel}
+                onChanged={() => {
+                  setDepositVersion((version) => version + 1);
+                  setHistoryVersion((version) => version + 1);
+                  void load(search);
+                }}
+              />
+            ) : null}
+            {creating && canManage && !depositing && !openedDeposit ? (
               <AccountDraftPanel
                 canNameEmployee={canNameEmployee}
                 loadEmployees={loadEmployees}
@@ -201,7 +282,7 @@ export function CashBankPage({
                 }}
               />
             ) : null}
-            {selected && !creating ? (
+            {selected && !creating && !depositing && !openedDeposit ? (
               <AccountDetails
                 account={selected}
                 canNameEmployee={canNameEmployee}

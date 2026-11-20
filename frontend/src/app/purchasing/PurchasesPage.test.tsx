@@ -212,7 +212,7 @@ describe('Purchases', () => {
     expect(bodies[0]?.recoverableAmount).toBe('20000');
     expect(screen.getByText('Recoverable tax confirmed: 20,000 AMD')).toBeInTheDocument();
     expect(screen.getByText('Supplier payable: 120,000 AMD')).toBeInTheDocument();
-    expect(screen.getByText('Actual cost: 100,000 AMD')).toBeInTheDocument();
+    expect(screen.getAllByText('Actual cost: 100,000 AMD').length).toBeGreaterThan(0);
   });
 
   it('keeps recoverable-tax confirmation on the Director role', async () => {
@@ -450,7 +450,7 @@ describe('Purchases', () => {
     });
     renderPage({ ...director, permissions: [...director.permissions, allocatePurchaseCostsPermission, viewWorkPermission] }, api);
     await user.click(await screen.findByRole('button', { name: 'Board mill' }));
-    expect(await screen.findByText('Actual cost: 120,000 AMD')).toBeInTheDocument();
+    expect(await screen.findAllByText('Actual cost: 120,000 AMD')).not.toHaveLength(0);
     expect(screen.getByText('Allocated: 0 AMD')).toBeInTheDocument();
     expect(screen.getByText('Unallocated remainder: 120,000 AMD')).toBeInTheDocument();
     expect(screen.getByText(/does not limit the amount/)).toBeInTheDocument();

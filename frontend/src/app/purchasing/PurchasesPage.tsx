@@ -18,6 +18,8 @@ import { CorrectionSection } from './CorrectionDraft';
 import { PurchasePriceEditor } from './PurchasePriceDraft';
 import { type Account, type AccountsClient, accountsClient, viewAccountsPermission } from '../finance/accountClient';
 import { manageSupplierPricesPermission } from './purchasingClient';
+import { supplierAdvanceClient, canApplySupplierAdvance, canReleaseSupplierAdvance, type SupplierAdvanceClient } from '../finance/supplierAdvanceClient';
+import { SupplierAdvanceSection } from './SupplierAdvanceDraft';
 import { SupplierPaymentSection, SupplierPaymentStayDialog } from './SupplierPaymentDraft';
 import { SupplierPaymentCorrectionDraft } from './SupplierPaymentCorrectionDraft';
 import { canCorrectSupplierPayment } from './supplierPaymentCorrectionRecovery';
@@ -59,6 +61,7 @@ type PurchasesPageProps = {
   client?: PurchaseClient;
   priceClient?: PurchasePriceClient;
   fundingAccounts?: AccountsClient;
+  advances?: SupplierAdvanceClient;
   focusId?: string | null;
   onDirtyChange?: (dirty: boolean) => void;
   onLockedChange?: (message: string | null) => void;
@@ -106,6 +109,7 @@ export function PurchasesPage({
   client = purchaseClient,
   priceClient = purchasePriceClient,
   fundingAccounts = accountsClient,
+  advances = supplierAdvanceClient,
   focusId = null,
   onDirtyChange,
   onLockedChange,
@@ -119,6 +123,8 @@ export function PurchasesPage({
     && user.permissions.includes(viewAccountsPermission)
     && canRead;
   const canCorrectPayment = canCorrectSupplierPayment(user);
+  const canApplyAdvance = canApplySupplierAdvance(user);
+  const canReleaseAdvance = canReleaseSupplierAdvance(user);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<PurchaseSummary[] | null>(null);
@@ -294,6 +300,9 @@ export function PurchasesPage({
               canCorrect={canConfirm}
               canCorrectPayment={canCorrectPayment}
               canPay={canPay}
+              canApplyAdvance={canApplyAdvance}
+              canReleaseAdvance={canReleaseAdvance}
+              advances={advances}
               accounts={funding}
               canSavePrice={canSavePrice}
               priceClient={priceClient}
@@ -886,6 +895,9 @@ export function PurchaseDetails({
   canCorrect,
   canCorrectPayment = false,
   canPay = false,
+  canApplyAdvance = false,
+  canReleaseAdvance = false,
+  advances = supplierAdvanceClient,
   accounts = [],
   canSavePrice,
   onDirtyChange,
@@ -901,6 +913,9 @@ export function PurchaseDetails({
   canCorrect: boolean;
   canCorrectPayment?: boolean;
   canPay?: boolean;
+  canApplyAdvance?: boolean;
+  canReleaseAdvance?: boolean;
+  advances?: SupplierAdvanceClient;
   accounts?: Account[];
   canSavePrice: boolean;
   onDirtyChange: (dirty: boolean) => void;
@@ -915,11 +930,13 @@ export function PurchaseDetails({
   const [paymentHold, setPaymentHold] = useState<string | null>(null);
   const [paymentCorrectionDirty, setPaymentCorrectionDirty] = useState(false);
   const [paymentCorrectionHold, setPaymentCorrectionHold] = useState<string | null>(null);
+  const [advanceDirty, setAdvanceDirty] = useState(false);
+  const [advanceHold, setAdvanceHold] = useState<string | null>(null);
   const [priceDirty, setPriceDirty] = useState(false);
   const [priceLineId, setPriceLineId] = useState<string | null>(null);
   const [closeAsked, setCloseAsked] = useState(false);
-  const draftDirty = allocationDirty || correctionDirty || paymentDirty || paymentCorrectionDirty || priceDirty;
-  const activeHold = paymentCorrectionHold ?? paymentHold;
+  const draftDirty = allocationDirty || correctionDirty || paymentDirty || paymentCorrectionDirty || advanceDirty || priceDirty;
+  const activeHold = advanceHold ?? paymentCorrectionHold ?? paymentHold;
   const guard = useLeaveGuard(draftDirty || activeHold !== null);
   useEffect(() => {
     onDirtyChange(draftDirty);
@@ -953,10 +970,14 @@ export function PurchaseDetails({
       <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier: ${detail.supplierActive ? detail.supplierName : `${detail.supplierName} (inactive)`}`}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Purchase date: ${detail.purchasedOn}`}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier total: ${money(detail.supplierTotal)}`}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{`Actual cost: ${money(detail.actualCost)}`}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{taxRecoveryLabel(detail.taxState, detail.recoverableAmount)}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier payable: ${money(detail.payable.amount)}`}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Already paid: ${money(detail.appliedAmount)}`}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Remaining: ${money(detail.remainingAmount)}`}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>Direct payments</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>A direct payment is cash that left an account.</Typography>
+      {detail.payments.length === 0 ? <Typography sx={{ fontSize: tokens.size.body }}>No direct payment is recorded.</Typography> : null}
       {detail.payments.map((payment) => {
         const current = (payment.corrections ?? []).find((correction) => correction.current && correction.action === 'replace');
         const voided = payment.state === 'voided' || (payment.corrections ?? []).some((correction) => correction.current && correction.action === 'void');
@@ -965,7 +986,7 @@ export function PurchaseDetails({
         return (
           <Box key={payment.id}>
             <Typography sx={{ fontSize: tokens.size.body }}>
-              {`${payment.businessOn} · ${money(payment.amount)}${payment.accountName ? ` · ${payment.accountName}` : ''}`}
+              {`Direct payment · ${payment.businessOn} · ${money(payment.amount)}${payment.accountName ? ` · ${payment.accountName}` : ''}`}
             </Typography>
             {(payment.corrections ?? []).map((correction) => (
               <Typography key={correction.id} sx={{ fontSize: tokens.size.body }}>
@@ -993,6 +1014,20 @@ export function PurchaseDetails({
           </Box>
         );
       })}
+      <SupplierAdvanceSection
+        client={advances}
+        purchases={client}
+        detail={detail}
+        canApply={canApplyAdvance}
+        canRelease={canReleaseAdvance}
+        onDirtyChange={setAdvanceDirty}
+        onHoldChange={setAdvanceHold}
+        onChanged={(next) => {
+          if (next.id === detail.id) {
+            onAllocated(next);
+          }
+        }}
+      />
       <SupplierPaymentSection
         client={client}
         detail={detail}
