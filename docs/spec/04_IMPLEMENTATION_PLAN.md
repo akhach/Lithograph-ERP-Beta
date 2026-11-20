@@ -108,7 +108,7 @@ W1 ─ C1 ─ C2 ─ C3 ─ C4 ─ C5 ─ C6 ─ C7a ─ C7b ─ C7c (needs S1)
 S1, C3 ─ B1 ─ B2
 B1 ─ M1a (accounts only) ─ immediate transfers ─ M3a (immediate-transfer record correction only)
 M1a alone does not authorize M2. Immediate transfers add the movement foundation and fee-free same-day transfers. Fees and in-transit handling remain deferred, so M2 is not complete. Those remaining M2 items are not a prerequisite for M3a.
-M3a does not authorize M4. M4a, M4b, M4c, and M4d are implemented. M5a, one already-made supplier payment from one AMD account, M5b Paid now, M5c supplier-payment correction, and M5d supplier advances are implemented for test data. Supplier refunds and the supplier-settlement card are not started. After an accepted M4, and not before: M5 ─ M6 ─ M7 ─ M8 ─ M9 ─ M10
+M3a does not authorize M4. M4a, M4b, M4c, and M4d are implemented. M5a, one already-made supplier payment from one AMD account, M5b Paid now, M5c supplier-payment correction, and M5d supplier advances are implemented for test data. M5e — supplier refunds is proposed in `docs/reviews/supplier-refund-foundation.md` and is not approved. The supplier-settlement card is not started. After an accepted M4, and not before: M5 ─ M6 ─ M7 ─ M8 ─ M9 ─ M10
 M4, C7, B1 ─ R1 ─ R2 ─ R3
 all ─ Z1
 ```
@@ -498,11 +498,11 @@ Implemented for synthetic testing. Prerequisites: M5c. A-FIN-13 and A-FIN-36 thr
 - **Acceptance:** after a 50,000 AMD deposit and before a purchase, the advance available is 50,000 AMD and the only outgoing movement is that 50,000 AMD. After a 100,000 AMD purchase with Paid now off, the advance stays 50,000 AMD, the payable and the actual cost are 100,000 AMD, and the movement is still the one deposit. Applying 30,000 AMD leaves 20,000 AMD available, 30,000 AMD applied, 70,000 AMD remaining, cost 100,000 AMD, and still one outgoing movement of 50,000 AMD. Releasing 10,000 AMD of that application leaves 20,000 AMD applied, 30,000 AMD available, 80,000 AMD remaining, and the same movement. A further release cannot exceed the remainder of that application. Applying 50,000 AMD when a direct payment of 60,000 AMD is already applied is rejected and writes nothing. Scenario C remains (100,000 paid 60,000 ⇒ 40,000 unpaid and 100,000 cost).
 - **Evidence:** `SupplierAdvanceTests` on `lithograph_beta_test`, including the paged read that hides the funding account from an application-only caller. The staff-interface browser walkthrough is in `IMPLEMENTATION_STATUS.md`.
 
-### M5 — Supplier refunds and the settlement card still not started
-- **Prerequisites:** M5d. Q-18 is answered (A-FIN-26).
-- **Scope still not started:** supplier refunds; the supplier settlement card in order or project details.
-- **Acceptance:** scenario C remains (100,000 paid 60,000 ⇒ 40,000 unpaid and 100,000 cost). A supplier refund is an incoming movement. It is not the payment correction and it is not the advance correction.
-- **Evidence:** not started.
+### M5e — Supplier refunds
+Proposed, not approved. Prerequisites: M5d. The packet is `docs/reviews/supplier-refund-foundation.md`. It recommends a refund of available money from one existing supplier advance. No separate supplier-credit record exists, and the proposal does not add one. E1 through E4 are unapproved. No refund is implemented.
+- **Stop:** implementation, the order or project supplier-settlement card, and M6 customer refunds.
+- **Acceptance:** the matrix in the packet. A 15,000 AMD refund of the M5d advance leaves 15,000 AMD available, 20,000 AMD applied, 80,000 AMD owed, cost 100,000 AMD, the original outgoing movement, and one incoming movement. A request above the available amount writes nothing. Scenario C remains (100,000 paid 60,000 ⇒ 40,000 unpaid and 100,000 cost).
+- **Evidence:** not started. The packet is not a test result.
 
 ### M6 — Cancellation and refunds
 - **Prerequisites:** M4; **Q-10 answered**.
