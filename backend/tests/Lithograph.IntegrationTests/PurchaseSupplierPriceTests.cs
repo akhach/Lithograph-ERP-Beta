@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Lithograph.Application.Errors;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Purchasing;
@@ -304,7 +306,7 @@ public sealed class PurchaseSupplierPriceTests(AccessDatabaseFixture fixture)
             Assert.DoesNotContain("mill-secret-paper", body, StringComparison.Ordinal);
             Assert.DoesNotContain("77.654321", body, StringComparison.Ordinal);
             Assert.DoesNotContain("2026-10-15", body, StringComparison.Ordinal);
-            Assert.DoesNotContain("155", body, StringComparison.Ordinal);
+            AssertPurchaseDigitsStayInsideTimestampsAndIds(body);
         }
 
         var missed = await viewer.GetFromJsonAsync<PricePage>($"/api/purchasing/purchase-prices?search={Uri.EscapeDataString("mill-secret-paper")}&pageSize=50", TestContext.Current.CancellationToken);
@@ -373,26 +375,72 @@ public sealed class PurchaseSupplierPriceTests(AccessDatabaseFixture fixture)
         Assert.Contains("\"purchaseHadCorrection\"", body, StringComparison.Ordinal);
     }
 
+    private static readonly string[] RestrictedPurchaseProperties =
+    [
+        "purchaseId",
+        "purchaseLineId",
+        "purchasedOn",
+        "sourceLineSortOrder",
+        "sourceQuantity",
+        "sourceQuantityUnit",
+        "sourcePriceBasis",
+        "sourceUnitPrice",
+        "sourceLineTotal",
+        "sourceSpecifications",
+        "purchaseHadCorrection",
+    ];
+
     private static void AssertRestrictedFactsAbsent(string body)
     {
-        foreach (var name in new[]
-        {
-            "purchaseId",
-            "purchaseLineId",
-            "purchasedOn",
-            "sourceLineSortOrder",
-            "sourceQuantity",
-            "sourceQuantityUnit",
-            "sourcePriceBasis",
-            "sourceUnitPrice",
-            "sourceLineTotal",
-            "sourceSpecifications",
-            "purchaseHadCorrection",
-        })
+        foreach (var name in RestrictedPurchaseProperties)
         {
             Assert.DoesNotContain($"\"{name}\"", body, StringComparison.Ordinal);
         }
     }
+
+    private static void AssertPurchaseDigitsStayInsideTimestampsAndIds(string body)
+    {
+        using var document = JsonDocument.Parse(body);
+        AssertPurchaseDigitsStayInsideTimestampsAndIds(document.RootElement);
+    }
+
+    private static void AssertPurchaseDigitsStayInsideTimestampsAndIds(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var property in element.EnumerateObject())
+                {
+                    Assert.DoesNotContain(property.Name, RestrictedPurchaseProperties, StringComparer.Ordinal);
+                    AssertPurchaseDigitsStayInsideTimestampsAndIds(property.Value);
+                }
+
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in element.EnumerateArray())
+                {
+                    AssertPurchaseDigitsStayInsideTimestampsAndIds(item);
+                }
+
+                break;
+            case JsonValueKind.String:
+                var text = element.GetString() ?? string.Empty;
+                if (!IsPermittedTimestampOrId(text))
+                {
+                    Assert.DoesNotContain("155", text, StringComparison.Ordinal);
+                }
+
+                break;
+            case JsonValueKind.Number:
+                Assert.DoesNotContain("155", element.GetRawText(), StringComparison.Ordinal);
+                break;
+        }
+    }
+
+    private static bool IsPermittedTimestampOrId(string text) =>
+        Guid.TryParseExact(text, "D", out _)
+        || (text.Contains('T', StringComparison.Ordinal)
+            && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _));
 
     private async Task<HttpClient> DirectorClientAsync()
     {
