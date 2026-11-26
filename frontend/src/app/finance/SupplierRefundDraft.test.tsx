@@ -27,10 +27,14 @@ import {
   type SupplierRefundResult,
 } from './supplierAdvanceClient';
 import {
+  checkSupplierRefundCorrectionLabel,
   checkSupplierRefundLabel,
+  postSupplierRefundCorrectionLabel,
   recordSupplierRefundLabel,
+  supplierRefundCorrectionNotSavedMessage,
   supplierRefundLockedMessage,
   supplierRefundMeaning,
+  supplierRefundNotRecordedMessage,
   supplierRefundRefreshMessage,
 } from './supplierAdvanceRecovery';
 
@@ -275,6 +279,7 @@ describe('supplier refund recording', () => {
     const buttons = await screen.findAllByRole('button', { name: 'Correct this refund' });
     expect(screen.queryByText('Amount still in effect: 15,000 AMD')).not.toBeInTheDocument();
     await user.click(buttons[0]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText('Amount still in effect: 15,000 AMD')).toBeInTheDocument();
     const confirmation = screen.getByRole('checkbox', { name: supplierPaymentCorrectionDeclaration });
     expect(confirmation).not.toBeChecked();
@@ -284,6 +289,211 @@ describe('supplier refund recording', () => {
     await user.click(screen.getByRole('button', { name: 'Post this refund correction' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Confirm that this corrects a recording mistake');
     expect(correct).not.toHaveBeenCalled();
+  });
+
+  it('keeps a dirty refund draft until the user leaves it for a correction', async () => {
+    const user = userEvent.setup();
+    const withRefund: SupplierAdvanceDetail = {
+      ...detail,
+      available: '15000',
+      refunds: [{
+        id: 'refund-1',
+        amount: '15000',
+        effective: '15000',
+        businessOn: '2026-11-18',
+        voided: false,
+        targetRefundId: 'refund-1',
+        accountName: bank.name,
+      }],
+    };
+    renderDetail(advances({ read: vi.fn(async () => withRefund) }), refunds(), true);
+    expect(await screen.findByRole('button', { name: 'Correct this refund' })).toBeEnabled();
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: 'Correct this refund' }));
+    expect(await screen.findByRole('dialog', { name: 'You have unsaved changes' })).toHaveTextContent('Leave');
+    await user.click(screen.getByRole('button', { name: 'Stay' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText('Amount still in effect: 15,000 AMD')).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Receiving account' })).toHaveValue(bank.id);
+    expect(screen.getByRole('textbox', { name: 'Refund amount' })).toHaveValue('15000');
+    expect(screen.getByLabelText('Refund date')).toHaveValue('2026-11-18');
+    await user.click(screen.getByRole('button', { name: 'Correct this refund' }));
+    await user.click(await screen.findByRole('button', { name: 'Leave' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText('Amount still in effect: 15,000 AMD')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Refund amount' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Refund date')).not.toBeInTheDocument();
+  });
+
+  it('keeps an unresolved refund on its original key when recovery is not found yet', async () => {
+    const user = userEvent.setup();
+    const record = vi.fn(async (
+      _body: { advanceId: string; accountId: string; amount: string; businessOn: string },
+      _key: string,
+    ) => {
+      void _body;
+      void _key;
+      throw new ApiRequestError(0, 'UNAVAILABLE', 'The server could not be reached.');
+    });
+    const resolve = vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(404, 'NOT_FOUND', 'No matching request was found.'))
+      .mockResolvedValueOnce(recordedRefund);
+    const withRefund: SupplierAdvanceDetail = {
+      ...detail,
+      refunds: [{
+        id: 'refund-1',
+        amount: '15000',
+        effective: '15000',
+        businessOn: '2026-11-18',
+        voided: false,
+        targetRefundId: 'refund-1',
+        accountName: bank.name,
+      }],
+    };
+    renderDetail(advances({ read: vi.fn(async () => withRefund) }), refunds({ record, resolve }), true);
+    expect(await screen.findByText(supplierRefundMeaning)).toBeInTheDocument();
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: recordSupplierRefundLabel }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('A second refund was not sent.');
+    expect(screen.getByRole('button', { name: 'Correct this refund' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: checkSupplierRefundLabel }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('could not yet be confirmed'));
+    const missing = screen.getByRole('alert');
+    expect(missing).toHaveTextContent(supplierRefundNotRecordedMessage);
+    expect(missing).toHaveTextContent('could not yet be confirmed');
+    expect(missing).not.toHaveTextContent('was not recorded');
+    expect(screen.getByRole('button', { name: checkSupplierRefundLabel })).toBeEnabled();
+    expect(screen.getByRole('button', { name: recordSupplierRefundLabel })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Correct this refund' })).toBeDisabled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: checkSupplierRefundLabel }));
+    await waitFor(() => expect(resolve).toHaveBeenCalledTimes(2));
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(resolve.mock.calls[0][0]).toBe(record.mock.calls[0][1]);
+    expect(resolve.mock.calls[1][0]).toBe(record.mock.calls[0][1]);
+  });
+
+  it('leaves a rejected refund editable on the same key', async () => {
+    const user = userEvent.setup();
+    const record = vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(400, 'VALIDATION_FAILED', 'The request is invalid.', {
+        amount: ['This refund is more than the advance still available.'],
+      }))
+      .mockResolvedValueOnce(recordedRefund);
+    renderDetail(advances(), refunds({ record }));
+    expect(await screen.findByText(supplierRefundMeaning)).toBeInTheDocument();
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: recordSupplierRefundLabel }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This refund is more than the advance still available.');
+    const amount = screen.getByRole('textbox', { name: 'Refund amount' });
+    expect(amount).toBeEnabled();
+    expect(screen.getByRole('button', { name: recordSupplierRefundLabel })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: checkSupplierRefundLabel })).not.toBeInTheDocument();
+    await user.clear(amount);
+    await user.type(amount, '10000');
+    await user.click(screen.getByRole('button', { name: recordSupplierRefundLabel }));
+    await waitFor(() => expect(record).toHaveBeenCalledTimes(2));
+    expect(record.mock.calls[0][1]).toBe(record.mock.calls[1][1]);
+    expect(record.mock.calls[1][0].amount).toBe('10000');
+  });
+
+  it('keeps an unresolved refund correction on its original key when recovery is not found yet', async () => {
+    const user = userEvent.setup();
+    const correct = vi.fn(async (
+      _body: { reason: string },
+      _key: string,
+    ) => {
+      void _body;
+      void _key;
+      throw new ApiRequestError(0, 'UNAVAILABLE', 'The server could not be reached.');
+    });
+    const saved = {
+      id: 'correction-1',
+      action: 'void',
+      advanceId: detail.id,
+      available: '30000',
+      applied: '20000',
+      declaration: supplierPaymentCorrectionDeclaration,
+    };
+    const resolveCorrection = vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(404, 'NOT_FOUND', 'No matching request was found.'))
+      .mockResolvedValueOnce(saved);
+    const withRefund: SupplierAdvanceDetail = {
+      ...detail,
+      refunds: [{
+        id: 'refund-1',
+        amount: '15000',
+        effective: '15000',
+        businessOn: '2026-11-18',
+        voided: false,
+        targetRefundId: 'refund-1',
+        accountName: bank.name,
+      }],
+    };
+    renderDetail(advances({ read: vi.fn(async () => withRefund) }), refunds({ correct, resolveCorrection }), true);
+    await user.click(await screen.findByRole('button', { name: 'Correct this refund' }));
+    await user.click(screen.getByRole('radio', { name: 'Void this incorrect record' }));
+    await user.type(screen.getByRole('textbox', { name: 'Supplier refund correction reason' }), 'Wrong amount');
+    await user.click(screen.getByRole('checkbox', { name: supplierPaymentCorrectionDeclaration }));
+    await user.click(screen.getByRole('button', { name: postSupplierRefundCorrectionLabel }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('A second correction was not sent.');
+    await user.click(screen.getByRole('button', { name: checkSupplierRefundCorrectionLabel }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('could not yet be confirmed'));
+    const missing = screen.getByRole('alert');
+    expect(missing).toHaveTextContent(supplierRefundCorrectionNotSavedMessage);
+    expect(missing).toHaveTextContent('could not yet be confirmed');
+    expect(missing).not.toHaveTextContent('was not saved');
+    expect(screen.getByRole('button', { name: checkSupplierRefundCorrectionLabel })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: checkSupplierRefundCorrectionLabel }));
+    await waitFor(() => expect(resolveCorrection).toHaveBeenCalledTimes(2));
+    expect(correct).toHaveBeenCalledTimes(1);
+    expect(resolveCorrection.mock.calls[0][0]).toBe(correct.mock.calls[0][1]);
+    expect(resolveCorrection.mock.calls[1][0]).toBe(correct.mock.calls[0][1]);
+  });
+
+  it('leaves a rejected refund correction editable on the same key', async () => {
+    const user = userEvent.setup();
+    const correct = vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(400, 'VALIDATION_FAILED', 'The request is invalid.', {
+        reason: ['Enter the reason for this correction.'],
+      }))
+      .mockResolvedValueOnce({
+        id: 'correction-1',
+        action: 'void',
+        advanceId: detail.id,
+        available: '30000',
+        applied: '20000',
+        declaration: supplierPaymentCorrectionDeclaration,
+      });
+    const withRefund: SupplierAdvanceDetail = {
+      ...detail,
+      refunds: [{
+        id: 'refund-1',
+        amount: '15000',
+        effective: '15000',
+        businessOn: '2026-11-18',
+        voided: false,
+        targetRefundId: 'refund-1',
+        accountName: bank.name,
+      }],
+    };
+    renderDetail(advances({ read: vi.fn(async () => withRefund) }), refunds({ correct }), true);
+    await user.click(await screen.findByRole('button', { name: 'Correct this refund' }));
+    await user.click(screen.getByRole('radio', { name: 'Void this incorrect record' }));
+    await user.type(screen.getByRole('textbox', { name: 'Supplier refund correction reason' }), 'Wrong amount');
+    await user.click(screen.getByRole('checkbox', { name: supplierPaymentCorrectionDeclaration }));
+    await user.click(screen.getByRole('button', { name: postSupplierRefundCorrectionLabel }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter the reason for this correction.');
+    const reason = screen.getByRole('textbox', { name: 'Supplier refund correction reason' });
+    expect(reason).toBeEnabled();
+    expect(screen.getByRole('button', { name: postSupplierRefundCorrectionLabel })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: checkSupplierRefundCorrectionLabel })).not.toBeInTheDocument();
+    await user.clear(reason);
+    await user.type(reason, 'Recorded on the wrong date');
+    await user.click(screen.getByRole('button', { name: postSupplierRefundCorrectionLabel }));
+    await waitFor(() => expect(correct).toHaveBeenCalledTimes(2));
+    expect(correct.mock.calls[0][1]).toBe(correct.mock.calls[1][1]);
+    expect(correct.mock.calls[1][0].reason).toBe('Recorded on the wrong date');
   });
 });
 

@@ -420,6 +420,7 @@ export function SupplierDepositDetail({
   const [refundHold, setRefundHold] = useState<string | null>(null);
   const [refundCorrectionHold, setRefundCorrectionHold] = useState<string | null>(null);
   const [correctingRefundId, setCorrectingRefundId] = useState<string | null>(null);
+  const [pendingCorrectionId, setPendingCorrectionId] = useState<string | null>(null);
   const dirty = depositDirty || refundDirty || refundCorrectionDirty;
   const hold = depositHold ?? refundHold ?? refundCorrectionHold;
   const [cancelAsked, setCancelAsked] = useState(false);
@@ -455,14 +456,33 @@ export function SupplierDepositDetail({
     },
   }), [dirty, hold, onClose]);
 
+  function requestRefundCorrection(refundId: string) {
+    if (refundHold) {
+      return;
+    }
+    if (refundDirty) {
+      setPendingCorrectionId(refundId);
+      setCancelAsked(true);
+      return;
+    }
+    setCorrectingRefundId(refundId);
+  }
+
   function stay() {
     setCancelAsked(false);
+    setPendingCorrectionId(null);
     guard.stay();
     onStay();
   }
 
   function leave() {
+    const nextCorrection = pendingCorrectionId;
     setCancelAsked(false);
+    setPendingCorrectionId(null);
+    if (nextCorrection) {
+      setCorrectingRefundId(nextCorrection);
+      return;
+    }
     if (guard.pendingTo) {
       guard.leave();
       return;
@@ -511,7 +531,7 @@ export function SupplierDepositDetail({
                 <Button
                   variant="outlined"
                   disabled={correctingRefundId !== null || refundHold !== null}
-                  onClick={() => setCorrectingRefundId(refund.id)}
+                  onClick={() => requestRefundCorrection(refund.id)}
                 >
                   Correct this refund
                 </Button>

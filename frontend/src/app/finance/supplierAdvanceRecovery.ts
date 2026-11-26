@@ -101,7 +101,7 @@ export const uncertainSupplierRefundMessage =
   'This refund may still be finishing. Check the original refund before changing it. A second refund was not sent.';
 
 export const supplierRefundNotRecordedMessage =
-  'This refund was not recorded. Check again with the original refund. A new refund was not sent.';
+  'This refund could not yet be confirmed. Check again with the original refund. A new refund was not sent.';
 
 export const reusedSupplierRefundMessage =
   'This refund key was already used for a different request. Check again. A new refund was not sent.';
@@ -120,7 +120,7 @@ export const uncertainSupplierRefundCorrectionMessage =
   'This refund correction may still be saving. Check the original correction before changing it. A second correction was not sent.';
 
 export const supplierRefundCorrectionNotSavedMessage =
-  'This refund correction was not saved. Check again with the original correction. A new correction was not sent.';
+  'This refund correction could not yet be confirmed. Check again with the original correction. A new correction was not sent.';
 
 export const reusedSupplierRefundCorrectionMessage =
   'This refund correction key was already used for a different request. Check again. A new correction was not sent.';
