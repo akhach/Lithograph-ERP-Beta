@@ -220,7 +220,19 @@ public sealed record SupplierAdvanceDetail(
     int ApplicationPage,
     int ApplicationPageSize,
     int ApplicationTotal,
-    IReadOnlyList<SupplierAdvanceHistoryLine> Corrections);
+    IReadOnlyList<SupplierAdvanceHistoryLine> Corrections,
+    IReadOnlyList<SupplierRefundLine> Refunds);
+
+public sealed record SupplierRefundLine(
+    Guid Id,
+    string Amount,
+    string Effective,
+    string BusinessOn,
+    bool Voided,
+    Guid? TargetRefundId,
+    Guid? TargetCorrectionId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? AccountId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AccountName);
 
 /// <summary>A test seam. Production does nothing. A throw before the write leaves the command uncommitted.</summary>
 public interface ISupplierAdvanceFault

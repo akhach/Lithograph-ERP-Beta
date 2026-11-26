@@ -192,7 +192,9 @@ public sealed class AccountAdministration(
             snapshot.SupplierPayments,
             snapshot.SupplierPaymentCorrections,
             snapshot.SupplierAdvances,
-            snapshot.SupplierAdvanceCorrections);
+            snapshot.SupplierAdvanceCorrections,
+            snapshot.SupplierRefunds,
+            snapshot.SupplierRefundCorrections);
         var walked = EffectiveHistory.WithBalances(account.OpeningAmount, ordered);
         var signed = EffectiveHistory.SignedTotal(ordered);
         var rows = walked
@@ -215,18 +217,21 @@ public sealed class AccountAdministration(
         {
             var supplierPayment = row.Entry.Source == SupplierPaymentRules.Source;
             var supplierAdvance = row.Entry.Source == SupplierAdvanceRules.Source;
+            var supplierRefund = row.Entry.Source == SupplierRefundRules.Source;
             var receipt = row.Entry.Source == ReceiptRules.Source;
             var incoming = row.Entry.Direction == AccountMovementDirection.In;
-            var label = supplierAdvance
-                ? SupplierAdvanceRules.Label
-                : supplierPayment
-                    ? SupplierPaymentRules.Label
-                    : receipt
-                        ? ReceiptRules.Label
-                        : incoming ? "Transfer in" : "Transfer out";
+            var label = supplierRefund
+                ? SupplierRefundRules.Label
+                : supplierAdvance
+                    ? SupplierAdvanceRules.Label
+                    : supplierPayment
+                        ? SupplierPaymentRules.Label
+                        : receipt
+                            ? ReceiptRules.Label
+                            : incoming ? "Transfer in" : "Transfer out";
             return new AccountHistoryEntry(
                 row.Entry.MovementId,
-                supplierPayment || supplierAdvance || receipt ? null : row.Entry.RootId,
+                supplierPayment || supplierAdvance || supplierRefund || receipt ? null : row.Entry.RootId,
                 row.Entry.Direction,
                 label,
                 AccountValidation.FormatWhole(row.Entry.Amount),

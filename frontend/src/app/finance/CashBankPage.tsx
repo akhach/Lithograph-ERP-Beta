@@ -33,9 +33,13 @@ import { correctionsClient, type CorrectionsClient } from './correctionClient';
 import { transferBetweenAccountsPermission, transfersClient, type TransfersClient } from './transferClient';
 import {
   canCorrectSupplierAdvance,
+  canCorrectSupplierRefund,
   canRecordSupplierAdvance,
+  canRecordSupplierRefund,
   supplierAdvanceClient,
+  supplierRefundClient,
   type SupplierAdvanceClient,
+  type SupplierRefundClient,
 } from './supplierAdvanceClient';
 import { SupplierDepositDetail, SupplierDepositForm, SupplierDepositList, type DepositClose } from './SupplierAdvanceDeposit';
 import {
@@ -59,6 +63,7 @@ type CashBankPageProps = {
   correctionClient?: CorrectionsClient;
   receiptClient?: ReceiptsClient;
   advances?: SupplierAdvanceClient;
+  refunds?: SupplierRefundClient;
   loadEmployees?: () => Promise<Employee[]>;
 };
 
@@ -73,6 +78,7 @@ export function CashBankPage({
   correctionClient = correctionsClient,
   receiptClient = receiptsClient,
   advances = supplierAdvanceClient,
+  refunds = supplierRefundClient,
   loadEmployees = loadAllEmployees,
 }: CashBankPageProps) {
   const canView = user.permissions.includes(viewAccountsPermission);
@@ -86,6 +92,9 @@ export function CashBankPage({
   const canNameEmployee = user.permissions.includes(viewEmployeesPermission);
   const canRecordAdvance = canRecordSupplierAdvance(user);
   const canCorrectAdvance = canCorrectSupplierAdvance(user);
+  const canRecordRefund = canRecordSupplierRefund(user);
+  const canCorrectRefund = canCorrectSupplierRefund(user);
+  const canOpenAdvance = canRecordAdvance || canCorrectAdvance || canRecordRefund;
   const [section, setSection] = useState<'accounts' | 'transactions'>(user.permissions.includes(viewAccountsPermission) ? 'accounts' : 'transactions');
   const [historyVersion, setHistoryVersion] = useState(0);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -194,6 +203,11 @@ export function CashBankPage({
           A supplier deposit records money already paid to a supplier. Recording it does not create a purchase and does not instruct a bank to send money. Applying or releasing that deposit does not send a payment.
         </Typography>
       ) : null}
+      {canRecordRefund ? (
+        <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary', flexShrink: 0 }}>
+          A supplier refund records money a supplier has already sent back against one existing advance. It does not change what the purchase still owes and does not instruct a bank to send money.
+        </Typography>
+      ) : null}
       {!canView ? <EmptyState title="You do not have permission to view accounts." /> : null}
       {canView ? (
         <Box sx={{ flex: '1 1 auto', minHeight: 0, display: section === 'accounts' ? 'grid' : 'none', gap: 2, gridTemplateColumns: { md: 'minmax(0, 1fr) 400px' }, gridTemplateRows: 'minmax(0, 1fr)', alignItems: 'stretch' }}>
@@ -229,7 +243,7 @@ export function CashBankPage({
                 ]}
               />
             ) : null}
-            {canRecordAdvance || canCorrectAdvance ? (
+            {canOpenAdvance ? (
               <SupplierDepositList
                 client={advances}
                 version={depositVersion}
@@ -259,6 +273,9 @@ export function CashBankPage({
                 advanceId={openedDeposit}
                 accounts={accounts}
                 canCorrect={canCorrectAdvance}
+                canRecordRefund={canRecordRefund}
+                canCorrectRefund={canCorrectRefund}
+                refunds={refunds}
                 closeRef={depositClose}
                 onStay={stayOnDeposit}
                 onClose={finishDepositPanel}

@@ -13,7 +13,9 @@ public sealed record FinanceSnapshot(
     IReadOnlyList<LedgerPayment> SupplierPayments,
     IReadOnlyList<LedgerSupplierPaymentCorrection> SupplierPaymentCorrections,
     IReadOnlyList<LedgerPayment> SupplierAdvances,
-    IReadOnlyList<LedgerSupplierPaymentCorrection> SupplierAdvanceCorrections);
+    IReadOnlyList<LedgerSupplierPaymentCorrection> SupplierAdvanceCorrections,
+    IReadOnlyList<LedgerPayment> SupplierRefunds,
+    IReadOnlyList<LedgerSupplierPaymentCorrection> SupplierRefundCorrections);
 
 public static class FinanceLedger
 {
@@ -112,6 +114,30 @@ public static class FinanceLedger
             : await db.SupplierAdvances.AsNoTracking()
                 .Where(advance => advanceIds.Contains(advance.Id))
                 .ToListAsync(cancellationToken);
+        var refundSeeds = movements
+            .Where(movement => movement.SupplierRefundId is not null)
+            .Select(movement => movement.SupplierRefundId!.Value)
+            .Distinct()
+            .ToArray();
+        var refundCorrectionSeeds = movements
+            .Where(movement => movement.SupplierRefundCorrectionId is not null)
+            .Select(movement => movement.SupplierRefundCorrectionId!.Value)
+            .Distinct()
+            .ToArray();
+        var supplierRefundCorrections = await CorrectionChains.SupplierRefundsTouchingAsync(
+            db,
+            refundSeeds,
+            refundCorrectionSeeds,
+            cancellationToken);
+        var refundIds = refundSeeds
+            .Concat(supplierRefundCorrections.Where(correction => correction.TargetRefundId is not null).Select(correction => correction.TargetRefundId!.Value))
+            .Distinct()
+            .ToArray();
+        var supplierRefunds = refundIds.Length == 0
+            ? []
+            : await db.SupplierRefunds.AsNoTracking()
+                .Where(refund => refundIds.Contains(refund.Id))
+                .ToListAsync(cancellationToken);
         return new FinanceSnapshot(
             movements.Select(MapMovement).ToArray(),
             transfers.Select(MapTransfer).ToArray(),
@@ -121,7 +147,9 @@ public static class FinanceLedger
             supplierPayments.Select(MapSupplierPayment).ToArray(),
             supplierPaymentCorrections.Select(MapSupplierPaymentCorrection).ToArray(),
             supplierAdvances.Select(MapSupplierAdvance).ToArray(),
-            supplierAdvanceCorrections.Select(MapSupplierAdvanceCorrection).ToArray());
+            supplierAdvanceCorrections.Select(MapSupplierAdvanceCorrection).ToArray(),
+            supplierRefunds.Select(MapSupplierRefund).ToArray(),
+            supplierRefundCorrections.Select(MapSupplierRefundCorrection).ToArray());
     }
 
     public static decimal Signed(FinanceSnapshot snapshot, Guid accountId) =>
@@ -135,7 +163,9 @@ public static class FinanceLedger
             snapshot.SupplierPayments,
             snapshot.SupplierPaymentCorrections,
             snapshot.SupplierAdvances,
-            snapshot.SupplierAdvanceCorrections));
+            snapshot.SupplierAdvanceCorrections,
+            snapshot.SupplierRefunds,
+            snapshot.SupplierRefundCorrections));
 
     private static LedgerMovement MapMovement(AccountMovement movement) =>
         new(
@@ -154,13 +184,29 @@ public static class FinanceLedger
             movement.SupplierPaymentId,
             movement.SupplierPaymentCorrectionId,
             movement.SupplierAdvanceId,
-            movement.SupplierAdvanceCorrectionId);
+            movement.SupplierAdvanceCorrectionId,
+            movement.SupplierRefundId,
+            movement.SupplierRefundCorrectionId);
 
     private static LedgerPayment MapSupplierPayment(SupplierPayment payment) =>
         new(payment.Id, payment.AccountId, payment.Amount, payment.BusinessOn);
 
     private static LedgerPayment MapSupplierAdvance(SupplierAdvance advance) =>
         new(advance.Id, advance.AccountId, advance.Amount, advance.BusinessOn);
+
+    private static LedgerPayment MapSupplierRefund(SupplierRefund refund) =>
+        new(refund.Id, refund.AccountId, refund.Amount, refund.BusinessOn);
+
+    private static LedgerSupplierPaymentCorrection MapSupplierRefundCorrection(SupplierRefundCorrection correction) =>
+        new(
+            correction.Id,
+            correction.TargetRefundId,
+            correction.TargetCorrectionId,
+            correction.Action,
+            correction.ReplacementAccountId,
+            correction.ReplacementAmount,
+            correction.ReplacementBusinessOn,
+            correction.Reason);
 
     private static LedgerSupplierPaymentCorrection MapSupplierAdvanceCorrection(SupplierAdvanceCorrection correction) =>
         new(

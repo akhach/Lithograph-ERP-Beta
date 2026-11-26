@@ -108,7 +108,7 @@ W1 ─ C1 ─ C2 ─ C3 ─ C4 ─ C5 ─ C6 ─ C7a ─ C7b ─ C7c (needs S1)
 S1, C3 ─ B1 ─ B2
 B1 ─ M1a (accounts only) ─ immediate transfers ─ M3a (immediate-transfer record correction only)
 M1a alone does not authorize M2. Immediate transfers add the movement foundation and fee-free same-day transfers. Fees and in-transit handling remain deferred, so M2 is not complete. Those remaining M2 items are not a prerequisite for M3a.
-M3a does not authorize M4. M4a, M4b, M4c, and M4d are implemented. M5a, one already-made supplier payment from one AMD account, M5b Paid now, M5c supplier-payment correction, and M5d supplier advances are implemented for test data. M5e — supplier refunds is proposed in `docs/reviews/supplier-refund-foundation.md` and is not approved. The supplier-settlement card is not started. After an accepted M4, and not before: M5 ─ M6 ─ M7 ─ M8 ─ M9 ─ M10
+M3a does not authorize M4. M4a, M4b, M4c, and M4d are implemented. M5a, one already-made supplier payment from one AMD account, M5b Paid now, M5c supplier-payment correction, M5d supplier advances, and M5e supplier refunds are implemented for synthetic testing. The supplier-settlement card is not started. After an accepted M4, and not before: M5 ─ M6 ─ M7 ─ M8 ─ M9 ─ M10
 M4, C7, B1 ─ R1 ─ R2 ─ R3
 all ─ Z1
 ```
@@ -499,10 +499,10 @@ Implemented for synthetic testing. Prerequisites: M5c. A-FIN-13 and A-FIN-36 thr
 - **Evidence:** `SupplierAdvanceTests` on `lithograph_beta_test`, including the paged read that hides the funding account from an application-only caller. The staff-interface browser walkthrough is in `IMPLEMENTATION_STATUS.md`.
 
 ### M5e — Supplier refunds
-Proposed, not approved. Prerequisites: M5d. The packet is `docs/reviews/supplier-refund-foundation.md`. It recommends a refund of available money from one existing supplier advance. No separate supplier-credit record exists, and the proposal does not add one. E1 through E4 are unapproved. No refund is implemented.
-- **Stop:** implementation, the order or project supplier-settlement card, and M6 customer refunds.
-- **Acceptance:** the matrix in the packet. A 15,000 AMD refund of the M5d advance leaves 15,000 AMD available, 20,000 AMD applied, 80,000 AMD owed, cost 100,000 AMD, the original outgoing movement, and one incoming movement. A request above the available amount writes nothing. Scenario C remains (100,000 paid 60,000 ⇒ 40,000 unpaid and 100,000 cost).
-- **Evidence:** not started. The packet is not a test result.
+Implemented for synthetic testing. Prerequisites: M5d. A-FIN-13 and A-FIN-40 through A-FIN-43. The packet is `docs/reviews/supplier-refund-foundation.md` at `6d11457`. E1 through E4 were approved on 27 November 2026. A refund records money already returned against one existing advance. It posts one incoming movement. The advance still available is the effective deposit minus the unreleased applications minus the refunds still in effect. A mistaken refund is voided or replaced. The original stays sealed. Operational use is not declared (A-FIN-28). The staff action is on the existing advance detail.
+- **Stop:** the order or project supplier-settlement card, refunds of direct supplier payments, and M6 customer refunds.
+- **Acceptance:** from a 50,000 AMD deposit with 20,000 AMD still applied to a 100,000 AMD purchase, a 15,000 AMD refund leaves 15,000 AMD available, 20,000 AMD applied, 80,000 AMD owed, and 100,000 AMD actual cost. There is one original outgoing movement and one incoming movement. A new 20,000 AMD refund from that state writes nothing. Replacing the 15,000 AMD refund with 20,000 AMD leaves 10,000 AMD available. Reducing the deposit to 35,000 AMD is valid. 34,999 AMD is rejected. A refund racing an application, two competing refunds, or a refund racing a deposit correction cannot consume the same money twice. Scenario C remains (100,000 paid 60,000 ⇒ 40,000 unpaid and 100,000 cost).
+- **Evidence:** `SupplierRefundTests` on `lithograph_beta_test`. The balance walk above the legal opening maximum is the unit fixture in `EffectiveHistoryTests`, not an account opened at that amount. The staff-interface browser walkthrough is in `IMPLEMENTATION_STATUS.md`.
 
 ### M6 — Cancellation and refunds
 - **Prerequisites:** M4; **Q-10 answered**.

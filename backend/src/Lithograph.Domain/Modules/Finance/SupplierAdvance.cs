@@ -26,6 +26,9 @@ public static class SupplierAdvanceRules
     public const string BelowAppliedMessage =
         "This correction would reduce the advance below the amount still applied.";
 
+    public const string BelowClaimsMessage =
+        "This correction would reduce the advance below the amount still applied and already refunded.";
+
     public const string ExceedsAdvanceMessage = "Supplier advance applications exceed the advance.";
 }
 

@@ -75,11 +75,24 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 ALTER TABLE finance.supplier_advance_applications DISABLE TRIGGER USER;
                 ALTER TABLE finance.supplier_advance_corrections DISABLE TRIGGER USER;
                 ALTER TABLE finance.supplier_advances DISABLE TRIGGER USER;
+                ALTER TABLE finance.supplier_refund_corrections DISABLE TRIGGER USER;
+                ALTER TABLE finance.supplier_refunds DISABLE TRIGGER USER;
                 DELETE FROM finance.movements
                 WHERE supplier_payment_id IS NOT NULL
                    OR supplier_payment_correction_id IS NOT NULL
                    OR supplier_advance_id IS NOT NULL
-                   OR supplier_advance_correction_id IS NOT NULL;
+                   OR supplier_advance_correction_id IS NOT NULL
+                   OR supplier_refund_id IS NOT NULL
+                   OR supplier_refund_correction_id IS NOT NULL;
+                WHILE EXISTS (SELECT 1 FROM finance.supplier_refund_corrections) LOOP
+                    DELETE FROM finance.supplier_refund_corrections AS child
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM finance.supplier_refund_corrections AS parent
+                        WHERE parent.target_correction_id = child.id);
+                END LOOP;
+                DELETE FROM finance.supplier_refunds;
+                ALTER TABLE finance.supplier_refunds ENABLE TRIGGER USER;
+                ALTER TABLE finance.supplier_refund_corrections ENABLE TRIGGER USER;
                 DELETE FROM finance.supplier_advance_releases;
                 DELETE FROM finance.supplier_advance_applications;
                 WHILE EXISTS (SELECT 1 FROM finance.supplier_advance_corrections) LOOP
@@ -108,6 +121,8 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 ALTER TABLE finance.movements ENABLE TRIGGER USER;
             EXCEPTION
                 WHEN OTHERS THEN
+                    ALTER TABLE finance.supplier_refunds ENABLE TRIGGER USER;
+                    ALTER TABLE finance.supplier_refund_corrections ENABLE TRIGGER USER;
                     ALTER TABLE finance.supplier_advances ENABLE TRIGGER USER;
                     ALTER TABLE finance.supplier_advance_corrections ENABLE TRIGGER USER;
                     ALTER TABLE finance.supplier_advance_applications ENABLE TRIGGER USER;

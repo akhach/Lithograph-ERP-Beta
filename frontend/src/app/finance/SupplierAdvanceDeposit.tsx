@@ -15,20 +15,29 @@ import { supplierPaymentCorrectionDeclaration } from '../purchasing/supplierPaym
 import { useLeaveGuard } from '../work/useLeaveGuard';
 import type { Account } from './accountClient';
 import {
+  supplierRefundClient,
   type SupplierAdvanceClient,
   type SupplierAdvanceDetail,
   type SupplierAdvanceListItem,
   type SupplierAdvanceSupplier,
+  type SupplierRefundClient,
+  type SupplierRefundLine,
 } from './supplierAdvanceClient';
 import {
   checkSupplierAdvanceCorrectionLabel,
   checkSupplierDepositLabel,
+  checkSupplierRefundCorrectionLabel,
+  checkSupplierRefundLabel,
   classifySupplierAdvanceFailure,
   postSupplierAdvanceCorrectionLabel,
+  postSupplierRefundCorrectionLabel,
   recordSupplierDepositLabel,
+  recordSupplierRefundLabel,
   refreshSupplierDepositLabel,
   reusedSupplierAdvanceCorrectionMessage,
   reusedSupplierDepositMessage,
+  reusedSupplierRefundCorrectionMessage,
+  reusedSupplierRefundMessage,
   supplierAdvanceCorrectionLockedMessage,
   supplierAdvanceCorrectionMeaning,
   supplierAdvanceCorrectionNotSavedMessage,
@@ -37,8 +46,17 @@ import {
   supplierDepositMeaning,
   supplierDepositNotRecordedMessage,
   supplierDepositRefreshMessage,
+  supplierRefundCorrectionLockedMessage,
+  supplierRefundCorrectionNotSavedMessage,
+  supplierRefundCorrectionRefreshMessage,
+  supplierRefundLockedMessage,
+  supplierRefundMeaning,
+  supplierRefundNotRecordedMessage,
+  supplierRefundRefreshMessage,
   uncertainSupplierAdvanceCorrectionMessage,
   uncertainSupplierDepositMessage,
+  uncertainSupplierRefundCorrectionMessage,
+  uncertainSupplierRefundMessage,
 } from './supplierAdvanceRecovery';
 
 export type DepositClose = { requestClose: () => void };
@@ -372,6 +390,9 @@ export function SupplierDepositDetail({
   advanceId,
   accounts,
   canCorrect,
+  canRecordRefund = false,
+  canCorrectRefund = false,
+  refunds = supplierRefundClient,
   closeRef,
   onClose,
   onStay,
@@ -381,6 +402,9 @@ export function SupplierDepositDetail({
   advanceId: string;
   accounts: Account[];
   canCorrect: boolean;
+  canRecordRefund?: boolean;
+  canCorrectRefund?: boolean;
+  refunds?: SupplierRefundClient;
   closeRef?: Ref<DepositClose | null>;
   onClose: () => void;
   onStay: () => void;
@@ -389,8 +413,15 @@ export function SupplierDepositDetail({
   const [detail, setDetail] = useState<SupplierAdvanceDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
-  const [dirty, setDirty] = useState(false);
-  const [hold, setHold] = useState<string | null>(null);
+  const [depositDirty, setDepositDirty] = useState(false);
+  const [refundDirty, setRefundDirty] = useState(false);
+  const [refundCorrectionDirty, setRefundCorrectionDirty] = useState(false);
+  const [depositHold, setDepositHold] = useState<string | null>(null);
+  const [refundHold, setRefundHold] = useState<string | null>(null);
+  const [refundCorrectionHold, setRefundCorrectionHold] = useState<string | null>(null);
+  const [correctingRefundId, setCorrectingRefundId] = useState<string | null>(null);
+  const dirty = depositDirty || refundDirty || refundCorrectionDirty;
+  const hold = depositHold ?? refundHold ?? refundCorrectionHold;
   const [cancelAsked, setCancelAsked] = useState(false);
   const guard = useLeaveGuard(dirty || hold !== null);
 
@@ -467,6 +498,58 @@ export function SupplierDepositDetail({
               {`${application.purchasedOn} · advance application · ${money(application.amount)} · released ${money(application.released)} · still releasable ${money(application.releasable)}`}
             </Typography>
           ))}
+          <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>Supplier refunds</Typography>
+          {(detail.refunds ?? []).length === 0 ? <Typography sx={{ fontSize: tokens.size.body }}>No refund is recorded.</Typography> : null}
+          {(detail.refunds ?? []).map((refund) => (
+            <Box key={refund.id} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+              <Typography sx={{ fontSize: tokens.size.body }}>
+                {refund.voided
+                  ? `Voided refund · recorded ${money(refund.amount)} · still in effect ${money(refund.effective)}`
+                  : `${refund.businessOn} · Supplier refund · recorded ${money(refund.amount)} · still in effect ${money(refund.effective)}${refund.accountName ? ` · ${refund.accountName}` : ''}`}
+              </Typography>
+              {canCorrectRefund && !refund.voided && refund.effective !== '0' && correctingRefundId !== refund.id ? (
+                <Button
+                  variant="outlined"
+                  disabled={correctingRefundId !== null || refundHold !== null}
+                  onClick={() => setCorrectingRefundId(refund.id)}
+                >
+                  Correct this refund
+                </Button>
+              ) : null}
+              {correctingRefundId === refund.id ? (
+                <SupplierRefundCorrection
+                  client={refunds}
+                  line={refund}
+                  accounts={accounts}
+                  onDirtyChange={setRefundCorrectionDirty}
+                  onHoldChange={setRefundCorrectionHold}
+                  onClose={() => setCorrectingRefundId(null)}
+                  onCorrected={async () => {
+                    const result = await client.read(advanceId);
+                    setDetail(result);
+                    setLoadError(null);
+                    setCorrectingRefundId(null);
+                    onChanged();
+                  }}
+                />
+              ) : null}
+            </Box>
+          ))}
+          {canRecordRefund && !detail.voided && correctingRefundId === null ? (
+            <SupplierRefundForm
+              client={refunds}
+              detail={detail}
+              accounts={accounts}
+              onDirtyChange={setRefundDirty}
+              onHoldChange={setRefundHold}
+              onRecorded={async () => {
+                const result = await client.read(advanceId);
+                setDetail(result);
+                setLoadError(null);
+                onChanged();
+              }}
+            />
+          ) : null}
           {detail.corrections.length > 0 ? <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>Corrections</Typography> : null}
           {detail.corrections.map((correction) => (
             <Typography key={correction.id} sx={{ fontSize: tokens.size.body }}>
@@ -480,8 +563,8 @@ export function SupplierDepositDetail({
               client={client}
               detail={detail}
               accounts={accounts}
-              onDirtyChange={setDirty}
-              onHoldChange={setHold}
+              onDirtyChange={setDepositDirty}
+              onHoldChange={setDepositHold}
               onCorrected={() => {
                 setReload((value) => value + 1);
                 onChanged();
@@ -694,6 +777,346 @@ function SupplierDepositCorrection({
       <Button variant="contained" disabled={submitting} onClick={() => void save()}>
         {refreshOnly ? refreshSupplierDepositLabel : uncertain ? checkSupplierAdvanceCorrectionLabel : postSupplierAdvanceCorrectionLabel}
       </Button>
+    </Box>
+  );
+}
+
+function SupplierRefundForm({
+  client,
+  detail,
+  accounts,
+  onDirtyChange,
+  onHoldChange,
+  onRecorded,
+}: {
+  client: SupplierRefundClient;
+  detail: SupplierAdvanceDetail;
+  accounts: Account[];
+  onDirtyChange: (dirty: boolean) => void;
+  onHoldChange: (message: string | null) => void;
+  onRecorded: () => void | Promise<void>;
+}) {
+  const keyRef = useRef(crypto.randomUUID());
+  const requestRef = useRef<{ accountId: string; amount: string; businessOn: string } | null>(null);
+  const inflight = useRef(false);
+  const [accountId, setAccountId] = useState('');
+  const [amount, setAmount] = useState('');
+  const [businessOn, setBusinessOn] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const [refreshOnly, setRefreshOnly] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const funding = accounts.filter((account) => account.currency === 'AMD');
+  const locked = submitting || uncertain || refreshOnly;
+  const dirty = accountId !== '' || amount.trim() !== '' || businessOn !== '';
+  const holdMessage = refreshOnly ? supplierRefundRefreshMessage : locked ? supplierRefundLockedMessage : null;
+
+  useEffect(() => {
+    onDirtyChange(!locked && dirty);
+    return () => onDirtyChange(false);
+  }, [dirty, locked, onDirtyChange]);
+
+  useEffect(() => {
+    onHoldChange(holdMessage);
+    return () => onHoldChange(null);
+  }, [holdMessage, onHoldChange]);
+
+  async function reloadDetails() {
+    try {
+      await onRecorded();
+      setUncertain(false);
+      setRefreshOnly(false);
+      setError(null);
+      keyRef.current = crypto.randomUUID();
+      requestRef.current = null;
+      setAccountId('');
+      setAmount('');
+      setBusinessOn('');
+    } catch {
+      setRefreshOnly(true);
+      setUncertain(false);
+      setError(supplierRefundRefreshMessage);
+    }
+  }
+
+  async function submit() {
+    if (inflight.current) {
+      return;
+    }
+    if (refreshOnly) {
+      await reloadDetails();
+      return;
+    }
+    if (uncertain) {
+      return;
+    }
+    const request = requestRef.current ?? { accountId, amount: amount.trim(), businessOn };
+    if (request.accountId === '' || !isWholeAmd(request.amount, false) || !/^\d{4}-\d{2}-\d{2}$/.test(request.businessOn)) {
+      setError('Choose the receiving account, enter a whole AMD amount, and enter the business date.');
+      return;
+    }
+    requestRef.current = request;
+    inflight.current = true;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await client.record({ advanceId: detail.id, ...request }, keyRef.current);
+      await reloadDetails();
+    } catch (caught) {
+      const kind = classifySupplierAdvanceFailure(caught);
+      if (kind === 'rejected') {
+        requestRef.current = null;
+        setError(firstError(caught));
+        return;
+      }
+      setUncertain(true);
+      setError(kind === 'reused' ? reusedSupplierRefundMessage : uncertainSupplierRefundMessage);
+    } finally {
+      inflight.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  async function check() {
+    if (inflight.current || refreshOnly) {
+      return;
+    }
+    inflight.current = true;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await client.resolve(keyRef.current);
+      await reloadDetails();
+    } catch (caught) {
+      if (caught instanceof ApiRequestError && caught.status === 404) {
+        setUncertain(true);
+        setError(supplierRefundNotRecordedMessage);
+        return;
+      }
+      setUncertain(true);
+      setError(uncertainSupplierRefundMessage);
+    } finally {
+      inflight.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+      <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>{recordSupplierRefundLabel}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{supplierRefundMeaning}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier: ${detail.supplierName}`}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{`Available: ${money(detail.available)}`}</Typography>
+      <Box component="label" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: tokens.size.body }}>
+        Receiving account
+        <Box component="select" aria-label="Receiving account" value={accountId} disabled={locked} onChange={(event) => setAccountId(event.target.value)} sx={fieldSx}>
+          <option value="">Choose an account</option>
+          {funding.map((account) => <option key={account.id} value={account.id}>{`${account.name} (${account.kind})`}</option>)}
+        </Box>
+      </Box>
+      <Field label="Refund amount" value={amount} disabled={locked} onChange={setAmount} />
+      <Box component="label" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: tokens.size.body }}>
+        Refund date
+        <Box component="input" type="date" aria-label="Refund date" value={businessOn} disabled={locked} onChange={(event) => setBusinessOn(event.target.value)} sx={fieldSx} />
+      </Box>
+      {error ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{error}</Typography> : null}
+      <Button variant="contained" disabled={submitting || uncertain || refreshOnly} onClick={() => void submit()}>
+        {recordSupplierRefundLabel}
+      </Button>
+      {uncertain ? <Button variant="outlined" disabled={submitting} onClick={() => void check()}>{checkSupplierRefundLabel}</Button> : null}
+      {refreshOnly ? <Button variant="outlined" disabled={submitting} onClick={() => void reloadDetails()}>Refresh supplier refund</Button> : null}
+    </Box>
+  );
+}
+
+function SupplierRefundCorrection({
+  client,
+  line,
+  accounts,
+  onDirtyChange,
+  onHoldChange,
+  onClose,
+  onCorrected,
+}: {
+  client: SupplierRefundClient;
+  line: SupplierRefundLine;
+  accounts: Account[];
+  onDirtyChange: (dirty: boolean) => void;
+  onHoldChange: (message: string | null) => void;
+  onClose: () => void;
+  onCorrected: () => void | Promise<void>;
+}) {
+  const keyRef = useRef(crypto.randomUUID());
+  const inflight = useRef(false);
+  const [action, setAction] = useState<Action | ''>('');
+  const [accountId, setAccountId] = useState('');
+  const [amount, setAmount] = useState('');
+  const [businessOn, setBusinessOn] = useState('');
+  const [reason, setReason] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const [refreshOnly, setRefreshOnly] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const funding = accounts.filter((account) => account.currency === 'AMD');
+  const locked = submitting || uncertain || refreshOnly;
+  const dirty = action !== '' || accountId !== '' || amount.trim() !== '' || businessOn !== '' || reason.trim() !== '' || confirmed;
+  const holdMessage = refreshOnly ? supplierRefundCorrectionRefreshMessage : locked ? supplierRefundCorrectionLockedMessage : null;
+
+  useEffect(() => {
+    onDirtyChange(!locked && dirty);
+    return () => onDirtyChange(false);
+  }, [dirty, locked, onDirtyChange]);
+
+  useEffect(() => {
+    onHoldChange(holdMessage);
+    return () => onHoldChange(null);
+  }, [holdMessage, onHoldChange]);
+
+  async function reloadCorrection() {
+    try {
+      await onCorrected();
+      setUncertain(false);
+      setRefreshOnly(false);
+      setError(null);
+      keyRef.current = crypto.randomUUID();
+    } catch {
+      setRefreshOnly(true);
+      setUncertain(false);
+      setError(supplierRefundCorrectionRefreshMessage);
+    }
+  }
+
+  async function refresh() {
+    try {
+      await client.resolveCorrection(keyRef.current);
+      await reloadCorrection();
+    } catch {
+      setRefreshOnly(true);
+      setUncertain(false);
+      setError(supplierRefundCorrectionRefreshMessage);
+    }
+  }
+
+  async function save() {
+    if (inflight.current) {
+      return;
+    }
+    if (refreshOnly) {
+      await refresh();
+      return;
+    }
+    if (uncertain) {
+      await check();
+      return;
+    }
+    if (action !== 'void' && action !== 'replace') {
+      setError('Choose void or replace.');
+      return;
+    }
+    if (reason.trim().length < 1 || reason.trim().length > 500) {
+      setError('Enter the reason for this correction.');
+      return;
+    }
+    if (!confirmed) {
+      setError('Confirm that this corrects a recording mistake and does not mean the money moved again.');
+      return;
+    }
+    if (action === 'replace' && (accountId === '' || !isWholeAmd(amount, false) || !/^\d{4}-\d{2}-\d{2}$/.test(businessOn))) {
+      setError('Enter the replacement account, a whole AMD amount, and the business date.');
+      return;
+    }
+    inflight.current = true;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await client.correct({
+        targetRefundId: line.targetRefundId ?? null,
+        targetCorrectionId: line.targetCorrectionId ?? null,
+        action,
+        accountId: action === 'replace' ? accountId : null,
+        amount: action === 'replace' ? amount.trim() : null,
+        businessOn: action === 'replace' ? businessOn : null,
+        reason: reason.trim(),
+        correctionDeclared: true,
+      }, keyRef.current);
+      await reloadCorrection();
+    } catch (caught) {
+      const kind = classifySupplierAdvanceFailure(caught);
+      if (kind === 'rejected') {
+        setError(firstError(caught));
+        return;
+      }
+      setUncertain(true);
+      setError(kind === 'reused' ? reusedSupplierRefundCorrectionMessage : uncertainSupplierRefundCorrectionMessage);
+    } finally {
+      inflight.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  async function check() {
+    if (inflight.current) {
+      return;
+    }
+    inflight.current = true;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await client.resolveCorrection(keyRef.current);
+      await reloadCorrection();
+    } catch (caught) {
+      if (caught instanceof ApiRequestError && caught.status === 404) {
+        setUncertain(true);
+        setError(supplierRefundCorrectionNotSavedMessage);
+        return;
+      }
+      setUncertain(true);
+      setError(uncertainSupplierRefundCorrectionMessage);
+    } finally {
+      inflight.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+      <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>Void or replace this refund</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{`Amount still in effect: ${money(line.effective)}`}</Typography>
+      <Box component="label" sx={{ fontSize: tokens.size.body }}>
+        <input type="radio" name={`refund-correction-${line.id}`} checked={action === 'void'} disabled={locked} onChange={() => setAction('void')} />
+        {' '}Void this incorrect record
+      </Box>
+      <Box component="label" sx={{ fontSize: tokens.size.body }}>
+        <input type="radio" name={`refund-correction-${line.id}`} checked={action === 'replace'} disabled={locked} onChange={() => setAction('replace')} />
+        {' '}Replace the account, amount, and date
+      </Box>
+      {action === 'replace' ? (
+        <>
+          <Box component="label" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: tokens.size.body }}>
+            Replacement account
+            <Box component="select" aria-label="Refund replacement account" value={accountId} disabled={locked} onChange={(event) => setAccountId(event.target.value)} sx={fieldSx}>
+              <option value="">Choose an account</option>
+              {funding.map((account) => <option key={account.id} value={account.id}>{`${account.name} (${account.kind})`}</option>)}
+            </Box>
+          </Box>
+          <Field label="Refund replacement amount" value={amount} disabled={locked} onChange={setAmount} />
+          <Box component="label" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: tokens.size.body }}>
+            Refund replacement date
+            <Box component="input" type="date" aria-label="Refund replacement date" value={businessOn} disabled={locked} onChange={(event) => setBusinessOn(event.target.value)} sx={fieldSx} />
+          </Box>
+        </>
+      ) : null}
+      <Field label="Supplier refund correction reason" value={reason} disabled={locked} onChange={setReason} />
+      <Box component="label" sx={{ fontSize: tokens.size.body }}>
+        <input type="checkbox" aria-label={supplierPaymentCorrectionDeclaration} checked={confirmed} disabled={locked} onChange={(event) => setConfirmed(event.target.checked)} />
+        {` ${supplierPaymentCorrectionDeclaration}`}
+      </Box>
+      {error ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{error}</Typography> : null}
+      <Button variant="contained" disabled={submitting} onClick={() => void save()}>
+        {refreshOnly ? 'Refresh supplier refund' : uncertain ? checkSupplierRefundCorrectionLabel : postSupplierRefundCorrectionLabel}
+      </Button>
+      {!locked ? <Button variant="outlined" onClick={onClose}>Close this correction</Button> : null}
     </Box>
   );
 }

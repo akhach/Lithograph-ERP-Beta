@@ -258,7 +258,9 @@ public sealed class SupplierPaymentAdministration(
             snapshot.SupplierPayments.Append(new LedgerPayment(paymentId, account.Id, draft.Amount, draft.BusinessOn)).ToArray(),
             snapshot.SupplierPaymentCorrections,
             snapshot.SupplierAdvances,
-            snapshot.SupplierAdvanceCorrections);
+            snapshot.SupplierAdvanceCorrections,
+            snapshot.SupplierRefunds,
+            snapshot.SupplierRefundCorrections);
         var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
         if (breach is not null)
         {

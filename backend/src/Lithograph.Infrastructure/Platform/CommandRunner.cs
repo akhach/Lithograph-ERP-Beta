@@ -285,7 +285,8 @@ public sealed partial class CommandRunner(
                     StatusCodes.Status409Conflict);
             }
 
-            if (current is PostgresException raised && raised.SqlState == PostgresErrorCodes.RaiseException)
+            if (current is PostgresException raised
+                && raised.SqlState is PostgresErrorCodes.RaiseException or PostgresErrorCodes.CheckViolation)
             {
                 var translated = FinanceTriggerRejections.Translate(raised);
                 if (!ReferenceEquals(translated, raised))

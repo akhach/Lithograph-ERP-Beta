@@ -1,6 +1,6 @@
 # Supplier refunds
 
-Status: **proposed, not approved**. Checkpoint name **M5e — supplier refunds**. Baseline `80a6139`. This packet does not implement a refund, add a migration, change a permission, or add a screen. The register stays the rule home. Nothing below is approved. The order or project supplier-settlement card is outside this proposal. This proposal does not authorize operational use (A-FIN-28).
+Status: **approved and implemented for synthetic testing**. Checkpoint **M5e — supplier refunds**. The user's instruction on 27 November 2026 approved E1 through E4 as A-FIN-40 through A-FIN-43, using this packet at `6d11457`. The register is the rule home. Baseline of the proposal was `80a6139`. Catalog synchronization grants `finance.record_supplier_refunds` to the Director role only. This checkpoint does not authorize operational use (A-FIN-28). The order or project supplier-settlement card, a refund of a direct supplier payment, and M6 stay outside it. Verification is in `IMPLEMENTATION_STATUS.md`.
 
 ## Settled, and not reopened
 
@@ -50,11 +50,11 @@ A-FIN-38 currently rejects a deposit correction that would leave the effective a
 
 Once a refund is in effect, the deposit has two claims: money still applied, and money already refunded. In the example those claims are 20,000 AMD and 15,000 AMD. A replacement must leave the effective deposit at least 35,000 AMD. A replacement of 35,000 AMD leaves the advance available at 0 and keeps both the application and the refund. A replacement of 34,999 AMD writes nothing. A void writes nothing while either claim remains. Releasing more of the application lowers only the applied claim. Correcting the refund lowers only the refund claim. One command does not release an application, refund the advance, and correct the deposit together.
 
-This floor is part of recommendation E4. Until that recommendation is approved, A-FIN-38 remains unchanged.
+This floor is E4, recorded as A-FIN-43. A-FIN-38 remains the floor when no refund is in effect.
 
 ## Recommendations
 
-These four choices are the unresolved owner decisions. Each recommendation is unapproved.
+E1 through E4 below were approved as written at `6d11457`. The register rows are the rule home.
 
 **E1. Recording and correcting are different authorities.** Recording posts one incoming movement, so the recommendation is a new delegable permission, `finance.record_supplier_refunds`. Catalog synchronization would grant it to the Director role only. Posting, replay, and recovery would require that permission, `finance.view_accounts`, and purchase-read eligibility. The permission would not grant recording a deposit, applying an advance, recording a supplier payment, or releasing an application. Those existing permissions would not record a refund. Correcting a mistaken refund would follow the deposit-correction shape: an active Director, `finance.view_accounts`, and purchase-read eligibility. The new record permission would be neither sufficient nor required for the correction. Neither action would be a new use of A-FIN-30 or A-FIN-36.
 
@@ -66,7 +66,7 @@ These four choices are the unresolved owner decisions. Each recommendation is un
 
 ## Acceptance matrix
 
-These are the checks an implementation would have to show. They have not been run. The starting row of each case is the before-refund example unless the case says otherwise.
+The starting row of each case is the before-refund example unless the case says otherwise. The ceiling row names an opening above the legal opening maximum of 999,999,999,999 AMD. That opening was not created. The same arithmetic is the balance-walk unit fixture, and a void that would make later history negative is proved on a legal account.
 
 | Case | What commits | What writes nothing |
 |---|---|---|
@@ -89,7 +89,7 @@ Recovery would stay in the financial idempotency class. The same actor, command,
 
 ## Decision table
 
-E1 through E4 are unapproved. M5e is not authorized. The settlement card and M6 stay outside this packet.
+E1 through E4 are approved as A-FIN-40 through A-FIN-43. The settlement card and M6 stay outside this packet.
 
 | ID | Decision to approve |
 |---|---|

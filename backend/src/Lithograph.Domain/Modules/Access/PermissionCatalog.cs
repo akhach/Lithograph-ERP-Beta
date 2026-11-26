@@ -142,7 +142,17 @@ public static class PermissionCatalog
         "finance",
         null,
         true,
-        "Record money already paid to one supplier company before a purchase exists. This posts one outgoing movement and does not apply the advance. This does not grant account visibility, purchase reading, applying an advance, recording a supplier payment, correcting the advance, or sending a bank instruction.");
+        "Record money already paid to one supplier company before a purchase exists. This posts one outgoing movement and does not apply the advance. This does not grant account visibility, purchase reading, applying an advance, recording a supplier payment, recording a supplier refund, correcting the advance, or sending a bank instruction.");
+
+    public const string RecordSupplierRefundsCode = "finance.record_supplier_refunds";
+
+    public static readonly PermissionDefinition RecordSupplierRefunds = new(
+        RecordSupplierRefundsCode,
+        "Record supplier refunds",
+        "finance",
+        null,
+        true,
+        "Record money a supplier has already sent back against one existing supplier advance. This posts one incoming movement. This does not grant account visibility or purchase reading, record a deposit, apply an advance, record a supplier payment, correct the refund, send a bank instruction, or refund a customer.");
 
     public const string ApplySupplierAdvancesCode = "finance.apply_supplier_advances";
 
@@ -450,6 +460,7 @@ public static class PermissionCatalog
         RecordCustomerReceipts,
         RecordSupplierPayments,
         RecordSupplierAdvances,
+        RecordSupplierRefunds,
         ApplySupplierAdvances,
         AllocateCustomerReceipts,
         ViewEmployeeMoney,

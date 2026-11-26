@@ -145,6 +145,34 @@ public sealed class ConflictMappingTests
     }
 
     [Fact]
+    public void CheckViolation_RecognizedRefund_BecomesTheBusinessMessage()
+    {
+        var postgres = new PostgresException(
+            SupplierRefundRules.OverAvailableMessage,
+            "ERROR",
+            "ERROR",
+            PostgresErrorCodes.CheckViolation);
+        var mapped = CommandRunner.MapConflict(postgres);
+
+        var request = Assert.IsType<RequestException>(mapped);
+        Assert.Equal(SupplierRefundRules.OverAvailableMessage, request.Errors!["amount"][0]);
+        Assert.DoesNotContain("finance.", request.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CheckViolation_Unrecognized_StaysUnmapped()
+    {
+        var postgres = new PostgresException(
+            "new row violates check constraint",
+            "ERROR",
+            "ERROR",
+            PostgresErrorCodes.CheckViolation);
+        var mapped = CommandRunner.MapConflict(postgres);
+
+        Assert.Same(postgres, mapped);
+    }
+
+    [Fact]
     public void TriggerRejection_StaysUnmapped()
     {
         var postgres = new PostgresException(

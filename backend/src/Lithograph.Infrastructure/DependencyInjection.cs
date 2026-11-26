@@ -100,6 +100,8 @@ public static class DependencyInjection
         services.AddScoped<ISupplierPaymentCorrections, SupplierPaymentCorrectionAdministration>();
         services.AddSingleton<ISupplierAdvanceFault, NoSupplierAdvanceFault>();
         services.AddScoped<ISupplierAdvances, SupplierAdvanceAdministration>();
+        services.AddSingleton<ISupplierRefundFault, NoSupplierRefundFault>();
+        services.AddScoped<ISupplierRefunds, SupplierRefundAdministration>();
         services.AddScoped<IFinishedWorkLookup, FinishedWorkLookup>();
         services.AddSingleton<IAgreedPriceFault, NoAgreedPriceFault>();
         services.AddSingleton<IRecordPurchaseFault, NoRecordPurchaseFault>();

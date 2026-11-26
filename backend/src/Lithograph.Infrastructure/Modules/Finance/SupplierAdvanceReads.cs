@@ -303,12 +303,15 @@ public sealed partial class SupplierAdvanceAdministration
             page,
             pageSize,
             applicationTotal,
-            history);
+            history,
+            await RefundLinesAsync(advance.Id, showAccount, cancellationToken));
     }
 
     private async Task<Caller> RequireReaderAsync(Caller actor, CancellationToken cancellationToken)
     {
-        if (SupplierAdvanceValidation.CanApply(actor) || SupplierAdvanceValidation.CanRecord(actor))
+        if (SupplierAdvanceValidation.CanApply(actor)
+            || SupplierAdvanceValidation.CanRecord(actor)
+            || SupplierRefundValidation.CanRecord(actor))
         {
             return actor;
         }
@@ -348,6 +351,7 @@ public sealed partial class SupplierAdvanceAdministration
         var releasedByAdvance = releaseRows
             .GroupBy(row => row.AdvanceId)
             .ToDictionary(group => group.Key, group => group.Sum(row => row.Amount));
+        var refundedByAdvance = await SupplierRefundBalance.EffectiveByAdvanceAsync(db, ids, cancellationToken);
         foreach (var advance in advances)
         {
             var tip = SupplierPaymentEffect.Resolve(
@@ -358,7 +362,7 @@ public sealed partial class SupplierAdvanceAdministration
             result[advance.Id] = new AdvanceMath(
                 effective,
                 applied,
-                effective - applied,
+                effective - applied - refundedByAdvance.GetValueOrDefault(advance.Id),
                 tip.Voided,
                 tip.AccountId,
                 tip.BusinessOn,
@@ -366,6 +370,53 @@ public sealed partial class SupplierAdvanceAdministration
         }
 
         return result;
+    }
+
+    private async Task<IReadOnlyList<SupplierRefundLine>> RefundLinesAsync(
+        Guid advanceId,
+        bool showAccount,
+        CancellationToken cancellationToken)
+    {
+        var refunds = await db.SupplierRefunds.AsNoTracking()
+            .Where(refund => refund.AdvanceId == advanceId)
+            .OrderBy(refund => refund.BusinessOn)
+            .ThenBy(refund => refund.Id)
+            .ToListAsync(cancellationToken);
+        if (refunds.Count == 0)
+        {
+            return [];
+        }
+
+        var corrections = await CorrectionChains.SupplierRefundsTouchingAsync(
+            db,
+            refunds.Select(refund => refund.Id).ToArray(),
+            [],
+            cancellationToken);
+        var ledger = corrections.Select(SupplierRefundBalance.Map).ToArray();
+        var names = showAccount
+            ? await AccountNamesAsync(
+                refunds.Select(refund => refund.AccountId).Concat(
+                    corrections.Where(correction => correction.ReplacementAccountId is not null)
+                        .Select(correction => correction.ReplacementAccountId!.Value)),
+                cancellationToken)
+            : new Dictionary<Guid, string>();
+        return refunds.Select(refund =>
+        {
+            var tip = SupplierPaymentEffect.Resolve(
+                new LedgerPayment(refund.Id, refund.AccountId, refund.Amount, refund.BusinessOn),
+                ledger);
+            var accountId = tip.Voided ? refund.AccountId : tip.AccountId;
+            return new SupplierRefundLine(
+                refund.Id,
+                AccountValidation.FormatWhole(refund.Amount),
+                AccountValidation.FormatWhole(tip.Voided ? 0m : tip.Amount),
+                (tip.Voided ? refund.BusinessOn : tip.BusinessOn).ToString("yyyy-MM-dd"),
+                tip.Voided,
+                tip.Voided || tip.CorrectionId is not null ? null : refund.Id,
+                tip.Voided ? null : tip.CorrectionId,
+                showAccount ? accountId : null,
+                showAccount ? names[accountId] : null);
+        }).ToArray();
     }
 
     private async Task<Dictionary<Guid, string>> AccountNamesAsync(

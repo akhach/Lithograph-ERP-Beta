@@ -64,6 +64,8 @@ public sealed class LithographApiFactory(
 
     public SupplierAdvanceFaultGate SupplierAdvanceFault { get; } = new();
 
+    public SupplierRefundFaultGate SupplierRefundFault { get; } = new();
+
     public SavePurchasePriceFaultGate PurchasePriceFault { get; } = new();
 
     public CalculationSaveFaultGate CalculationFault { get; } = new();
@@ -151,6 +153,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<ISupplierPaymentCorrectionFault>(SupplierPaymentCorrectionFault));
             services.AddSingleton(SupplierAdvanceFault);
             services.Replace(ServiceDescriptor.Singleton<ISupplierAdvanceFault>(SupplierAdvanceFault));
+            services.AddSingleton(SupplierRefundFault);
+            services.Replace(ServiceDescriptor.Singleton<ISupplierRefundFault>(SupplierRefundFault));
             services.AddSingleton(PurchasePriceFault);
             services.Replace(ServiceDescriptor.Singleton<ISavePurchasePriceFault>(PurchasePriceFault));
             services.AddSingleton(CalculationFault);
@@ -1253,6 +1257,46 @@ public sealed class SupplierPaymentCorrectionFaultGate : ISupplierPaymentCorrect
 
         AfterCommitted--;
         throw new InvalidOperationException("Injected supplier-payment correction read failure.");
+    }
+}
+
+public sealed class SupplierRefundFaultGate : ISupplierRefundFault
+{
+    private TaskCompletionSource? pendingEntry;
+
+    private Task? release;
+
+    public int BeforeRefund { get; set; }
+
+    public void ArmLock(TaskCompletionSource entered, Task releaseLock)
+    {
+        release = releaseLock;
+        pendingEntry = entered;
+    }
+
+    public void Clear()
+    {
+        BeforeRefund = 0;
+        release = null;
+        Interlocked.Exchange(ref pendingEntry, null);
+    }
+
+    public async Task BeforeRefundWriteAsync(CancellationToken cancellationToken)
+    {
+        if (BeforeRefund > 0)
+        {
+            BeforeRefund--;
+            throw new InvalidOperationException("Injected supplier-refund failure.");
+        }
+
+        var entered = Interlocked.Exchange(ref pendingEntry, null);
+        if (entered is null || release is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await release.WaitAsync(cancellationToken);
     }
 }
 

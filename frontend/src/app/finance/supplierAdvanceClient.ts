@@ -4,6 +4,8 @@ import { recordPurchasesPermission, viewActualCostPermission } from '../purchasi
 
 export const recordSupplierAdvancesPermission = 'finance.record_supplier_advances';
 
+export const recordSupplierRefundsPermission = 'finance.record_supplier_refunds';
+
 export const applySupplierAdvancesPermission = 'finance.apply_supplier_advances';
 
 export type SupplierAdvancePage<T> = {
@@ -76,6 +78,60 @@ export type SupplierAdvanceDetail = {
   applicationPageSize: number;
   applicationTotal: number;
   corrections: SupplierAdvanceHistoryLine[];
+  refunds?: SupplierRefundLine[];
+};
+
+export type SupplierRefundLine = {
+  id: string;
+  amount: string;
+  effective: string;
+  businessOn: string;
+  voided: boolean;
+  targetRefundId?: string | null;
+  targetCorrectionId?: string | null;
+  accountId?: string | null;
+  accountName?: string | null;
+};
+
+export type SupplierRefundResult = {
+  id: string;
+  advanceId: string;
+  amount: string;
+  businessOn: string;
+  available: string;
+  applied: string;
+  accountId?: string | null;
+  accountName?: string | null;
+};
+
+export type SupplierRefundCorrectionInput = {
+  targetRefundId: string | null;
+  targetCorrectionId: string | null;
+  action: 'void' | 'replace';
+  accountId: string | null;
+  amount: string | null;
+  businessOn: string | null;
+  reason: string;
+  correctionDeclared: boolean;
+};
+
+export type SupplierRefundCorrectionResult = {
+  id: string;
+  action: string;
+  advanceId: string;
+  available: string;
+  applied: string;
+  declaration: string;
+};
+
+export type SupplierRefundClient = {
+  record: (
+    body: { advanceId: string; accountId: string; amount: string; businessOn: string },
+    idempotencyKey: string,
+  ) => Promise<SupplierRefundResult>;
+  resolve: (idempotencyKey: string) => Promise<SupplierRefundResult>;
+  correct: (body: SupplierRefundCorrectionInput, idempotencyKey: string) => Promise<SupplierRefundCorrectionResult>;
+  resolveCorrection: (idempotencyKey: string) => Promise<SupplierRefundCorrectionResult>;
 };
 
 export type SupplierAdvanceRecord = {
@@ -179,6 +235,18 @@ export function canCorrectSupplierAdvance(user: CurrentUser): boolean {
     && canReadPurchases(user);
 }
 
+export function canRecordSupplierRefund(user: CurrentUser): boolean {
+  return user.permissions.includes(recordSupplierRefundsPermission)
+    && user.permissions.includes(viewAccountsPermission)
+    && canReadPurchases(user);
+}
+
+export function canCorrectSupplierRefund(user: CurrentUser): boolean {
+  return user.roles.includes('Director')
+    && user.permissions.includes(viewAccountsPermission)
+    && canReadPurchases(user);
+}
+
 function query(values: Record<string, string | number | boolean | undefined>): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(values)) {
@@ -212,4 +280,11 @@ export const supplierAdvanceClient: SupplierAdvanceClient = {
   resolveRelease: (idempotencyKey) => apiRequest(`/api/finance/supplier-advance-releases/recoveries/${idempotencyKey}`, 'GET'),
   correct: (body, idempotencyKey) => apiRequest('/api/finance/supplier-advance-corrections', 'POST', { ...body, idempotencyKey }),
   resolveCorrection: (idempotencyKey) => apiRequest(`/api/finance/supplier-advance-corrections/recoveries/${idempotencyKey}`, 'GET'),
+};
+
+export const supplierRefundClient: SupplierRefundClient = {
+  record: (body, idempotencyKey) => apiRequest('/api/finance/supplier-refunds', 'POST', { ...body, idempotencyKey }),
+  resolve: (idempotencyKey) => apiRequest(`/api/finance/supplier-refunds/recoveries/${idempotencyKey}`, 'GET'),
+  correct: (body, idempotencyKey) => apiRequest('/api/finance/supplier-refund-corrections', 'POST', { ...body, idempotencyKey }),
+  resolveCorrection: (idempotencyKey) => apiRequest(`/api/finance/supplier-refund-corrections/recoveries/${idempotencyKey}`, 'GET'),
 };

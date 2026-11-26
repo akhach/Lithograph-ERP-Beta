@@ -394,4 +394,90 @@ internal static class CorrectionChains
                 || (correction.TargetCorrectionId != null && correctionBatch.Contains(correction.TargetCorrectionId.Value)))
             .ToListAsync(cancellationToken);
     }
+
+    public static async Task<List<SupplierRefundCorrection>> SupplierRefundsTouchingAsync(
+        LithographDbContext db,
+        IReadOnlyCollection<Guid> refundIds,
+        IReadOnlyCollection<Guid> correctionIds,
+        CancellationToken cancellationToken)
+    {
+        var found = new Dictionary<Guid, SupplierRefundCorrection>();
+        var exploredRefunds = new HashSet<Guid>(refundIds);
+        var exploredCorrections = new HashSet<Guid>(correctionIds);
+        var refundFrontier = new HashSet<Guid>(refundIds);
+        var correctionFrontier = new HashSet<Guid>(correctionIds);
+        for (var depth = 0; depth < MaximumDepth; depth++)
+        {
+            if (refundFrontier.Count == 0 && correctionFrontier.Count == 0)
+            {
+                return found.Values.ToList();
+            }
+
+            var refundBatch = refundFrontier.ToArray();
+            var correctionBatch = correctionFrontier.ToArray();
+            refundFrontier.Clear();
+            correctionFrontier.Clear();
+            var rows = await LoadSupplierRefundRowsAsync(db, refundBatch, correctionBatch, cancellationToken);
+            foreach (var row in rows)
+            {
+                if (!found.TryAdd(row.Id, row))
+                {
+                    continue;
+                }
+
+                if (exploredCorrections.Add(row.Id))
+                {
+                    correctionFrontier.Add(row.Id);
+                }
+
+                if (row.TargetRefundId is Guid refundId && exploredRefunds.Add(refundId))
+                {
+                    refundFrontier.Add(refundId);
+                }
+
+                if (row.TargetCorrectionId is Guid parentId && exploredCorrections.Add(parentId))
+                {
+                    correctionFrontier.Add(parentId);
+                }
+            }
+        }
+
+        throw new InvalidOperationException("A supplier-refund correction chain cannot cycle.");
+    }
+
+    private static async Task<List<SupplierRefundCorrection>> LoadSupplierRefundRowsAsync(
+        LithographDbContext db,
+        Guid[] refundBatch,
+        Guid[] correctionBatch,
+        CancellationToken cancellationToken)
+    {
+        if (refundBatch.Length > 0 && correctionBatch.Length > 0)
+        {
+            return await db.SupplierRefundCorrections.AsNoTracking()
+                .Where(correction =>
+                    correctionBatch.Contains(correction.Id)
+                    || (correction.TargetRefundId != null && refundBatch.Contains(correction.TargetRefundId.Value))
+                    || (correction.TargetCorrectionId != null && correctionBatch.Contains(correction.TargetCorrectionId.Value)))
+                .ToListAsync(cancellationToken);
+        }
+
+        if (refundBatch.Length > 0)
+        {
+            return await db.SupplierRefundCorrections.AsNoTracking()
+                .Where(correction =>
+                    correction.TargetRefundId != null && refundBatch.Contains(correction.TargetRefundId.Value))
+                .ToListAsync(cancellationToken);
+        }
+
+        if (correctionBatch.Length == 0)
+        {
+            return [];
+        }
+
+        return await db.SupplierRefundCorrections.AsNoTracking()
+            .Where(correction =>
+                correctionBatch.Contains(correction.Id)
+                || (correction.TargetCorrectionId != null && correctionBatch.Contains(correction.TargetCorrectionId.Value)))
+            .ToListAsync(cancellationToken);
+    }
 }

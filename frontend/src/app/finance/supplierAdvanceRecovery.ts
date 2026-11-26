@@ -90,6 +90,47 @@ export const supplierAdvanceCorrectionLockedMessage =
 
 export const refreshSupplierDepositLabel = 'Refresh supplier deposit';
 
+export const supplierRefundMeaning =
+  'This records money the supplier has already sent back. It does not change what the purchase still owes, does not create a purchase, and does not instruct a bank to send money.';
+
+export const recordSupplierRefundLabel = 'Record supplier refund';
+
+export const checkSupplierRefundLabel = 'Check whether the refund was recorded.';
+
+export const uncertainSupplierRefundMessage =
+  'This refund may still be finishing. Check the original refund before changing it. A second refund was not sent.';
+
+export const supplierRefundNotRecordedMessage =
+  'This refund was not recorded. Check again with the original refund. A new refund was not sent.';
+
+export const reusedSupplierRefundMessage =
+  'This refund key was already used for a different request. Check again. A new refund was not sent.';
+
+export const supplierRefundRefreshMessage =
+  'Refund recorded; its details could not be refreshed.';
+
+export const supplierRefundLockedMessage =
+  'This supplier refund is still unresolved. Stay here until it is confirmed.';
+
+export const postSupplierRefundCorrectionLabel = 'Post this refund correction';
+
+export const checkSupplierRefundCorrectionLabel = 'Check the original refund correction';
+
+export const uncertainSupplierRefundCorrectionMessage =
+  'This refund correction may still be saving. Check the original correction before changing it. A second correction was not sent.';
+
+export const supplierRefundCorrectionNotSavedMessage =
+  'This refund correction was not saved. Check again with the original correction. A new correction was not sent.';
+
+export const reusedSupplierRefundCorrectionMessage =
+  'This refund correction key was already used for a different request. Check again. A new correction was not sent.';
+
+export const supplierRefundCorrectionRefreshMessage =
+  'Refund correction recorded; the deposit details could not be refreshed.';
+
+export const supplierRefundCorrectionLockedMessage =
+  'This supplier-refund correction is still unresolved. Stay here until it is confirmed.';
+
 export type SupplierAdvanceFailureKind = 'rejected' | 'uncertain' | 'reused' | 'recoverable';
 
 export function classifySupplierAdvanceFailure(error: unknown): SupplierAdvanceFailureKind {

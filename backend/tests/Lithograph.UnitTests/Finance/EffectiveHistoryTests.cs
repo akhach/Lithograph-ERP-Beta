@@ -353,6 +353,53 @@ public sealed class EffectiveHistoryTests
         new(Guid.CreateVersion7(), accountId, null, null, "out", ReceiptCorrectionRules.Purpose, ReceiptCorrectionRules.Offset, amount, date, sequence, null, correctionId);
 
     [Fact]
+    public void BackdatedSupplierRefund_BreachesTheLaterCeiling()
+    {
+        var opening = AccountRules.MaximumBalance - 40_000m;
+        var receipt = Guid.CreateVersion7();
+        var refund = Guid.CreateVersion7();
+        var november18 = new DateOnly(2026, 11, 18);
+        var november19 = new DateOnly(2026, 11, 19);
+        var movements = new List<LedgerMovement>
+        {
+            new(Guid.CreateVersion7(), Account, null, null, "in", ReceiptRules.Purpose, null, 30_000m, november19, 1, receipt),
+            new(
+                Guid.CreateVersion7(),
+                Account,
+                null,
+                null,
+                "in",
+                SupplierRefundRules.Purpose,
+                null,
+                15_000m,
+                november18,
+                2,
+                SupplierRefundId: refund),
+        };
+        var entries = EffectiveHistory.ForAccount(
+            Account,
+            movements,
+            [],
+            [],
+            [new LedgerReceipt(receipt, Account, 30_000m, november19)],
+            [],
+            [],
+            [],
+            [],
+            [],
+            [new LedgerPayment(refund, Account, 15_000m, november18)]);
+
+        Assert.Equal([november18, november19], entries.Select(entry => entry.BusinessOn).ToArray());
+        Assert.Equal(SupplierRefundRules.Source, entries[0].Source);
+        Assert.Null(entries[0].CounterpartyAccountId);
+        var balances = EffectiveHistory.WithBalances(opening, entries);
+        Assert.Equal(9_999_999_999_974_999m, balances[0].BalanceAfter);
+        Assert.Equal(10_000_000_000_004_999m, balances[1].BalanceAfter);
+        Assert.Equal(10_000_000_000_004_999m, EffectiveHistory.FirstBreach(opening, entries));
+        Assert.Null(EffectiveHistory.FirstBreach(opening, [entries[1]]));
+    }
+
+    [Fact]
     public void SupplierPayment_CountsAsOutgoing_AndABackdatedOneCanCrossALaterFloor()
     {
         var payment = Guid.CreateVersion7();

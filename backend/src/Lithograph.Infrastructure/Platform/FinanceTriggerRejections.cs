@@ -35,6 +35,12 @@ internal static class FinanceTriggerRejections
                 RequestException.Validation("amount", SupplierAdvanceRules.ExceedsAdvanceMessage),
             "This correction would reduce the advance below the amount still applied." =>
                 RequestException.Validation("amount", SupplierAdvanceRules.BelowAppliedMessage),
+            "This correction would reduce the advance below the amount still applied and already refunded." =>
+                RequestException.Validation("amount", SupplierAdvanceRules.BelowClaimsMessage),
+            "This refund is more than the advance still available." =>
+                RequestException.Validation("amount", SupplierRefundRules.OverAvailableMessage),
+            "This replacement is more than the advance still available." =>
+                RequestException.Validation("amount", SupplierRefundCorrectionRules.OverAvailableMessage),
             "This release is more than the amount still applied from this application." =>
                 RequestException.Validation("amount", SupplierAdvanceReleaseRules.OverApplicationMessage),
             _ => postgres,

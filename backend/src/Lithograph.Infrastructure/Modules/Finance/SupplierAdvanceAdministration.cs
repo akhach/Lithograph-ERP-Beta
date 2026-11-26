@@ -211,7 +211,9 @@ public sealed partial class SupplierAdvanceAdministration(
             snapshot.SupplierPayments,
             snapshot.SupplierPaymentCorrections,
             snapshot.SupplierAdvances.Append(new LedgerPayment(advanceId, account.Id, draft.Amount, draft.BusinessOn)).ToArray(),
-            snapshot.SupplierAdvanceCorrections);
+            snapshot.SupplierAdvanceCorrections,
+            snapshot.SupplierRefunds,
+            snapshot.SupplierRefundCorrections);
         RejectBreach(account, entries, "accountId");
 
         await faults.BeforeAdvanceWriteAsync(cancellationToken);
@@ -413,10 +415,13 @@ public sealed partial class SupplierAdvanceAdministration(
         }
 
         var stillApplied = await AppliedToAdvanceAsync(target.AdvanceId, cancellationToken);
+        var refunded = await SupplierRefundBalance.EffectiveAsync(db, target.AdvanceId, cancellationToken);
         var nextAmount = draft.Action == CorrectionRules.Void ? 0m : draft.Amount!.Value;
-        if (nextAmount < stillApplied)
+        if (nextAmount < stillApplied + refunded)
         {
-            throw RequestException.Validation("amount", SupplierAdvanceRules.BelowAppliedMessage);
+            throw RequestException.Validation(
+                "amount",
+                refunded > 0m ? SupplierAdvanceRules.BelowClaimsMessage : SupplierAdvanceRules.BelowAppliedMessage);
         }
 
         var sequences = await NextSequencesAsync(accounts.Select(account => account.Id).ToArray(), cancellationToken);
@@ -536,7 +541,9 @@ public sealed partial class SupplierAdvanceAdministration(
                 snapshot.SupplierPayments,
                 snapshot.SupplierPaymentCorrections,
                 snapshot.SupplierAdvances,
-                corrections);
+                corrections,
+                snapshot.SupplierRefunds,
+                snapshot.SupplierRefundCorrections);
             RejectBreach(account, entries, AccountField(draft, account.Id));
         }
     }
@@ -765,7 +772,8 @@ public sealed partial class SupplierAdvanceAdministration(
             [new LedgerPayment(advance.Id, advance.AccountId, advance.Amount, advance.BusinessOn)],
             corrections.Select(MapCorrection).ToArray());
         var used = await AppliedToAdvanceAsync(advanceId, cancellationToken);
-        return effective - used;
+        var refunded = await SupplierRefundBalance.EffectiveAsync(db, advanceId, cancellationToken);
+        return effective - used - refunded;
     }
 
     private async Task<decimal> AppliedToAdvanceAsync(Guid advanceId, CancellationToken cancellationToken)

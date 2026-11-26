@@ -191,6 +191,8 @@ public sealed partial class ReceiptAdministration(
             snapshot.SupplierPaymentCorrections,
             snapshot.SupplierAdvances,
             snapshot.SupplierAdvanceCorrections,
+            snapshot.SupplierRefunds,
+            snapshot.SupplierRefundCorrections,
             "accountId",
             ReceiptRules.BelowZeroMessage,
             ReceiptRules.AboveCeilingMessage);
@@ -340,6 +342,8 @@ public sealed partial class ReceiptAdministration(
             snapshot.SupplierPaymentCorrections,
             snapshot.SupplierAdvances,
             snapshot.SupplierAdvanceCorrections,
+            snapshot.SupplierRefunds,
+            snapshot.SupplierRefundCorrections,
             "targetReceiptId",
             ReceiptCorrectionRules.BelowZeroMessage,
             ReceiptCorrectionRules.AboveCeilingMessage);
@@ -356,8 +360,10 @@ public sealed partial class ReceiptAdministration(
             snapshot.SupplierPaymentCorrections,
             snapshot.SupplierAdvances,
             snapshot.SupplierAdvanceCorrections,
+            snapshot.SupplierRefunds,
+            snapshot.SupplierRefundCorrections,
             "accountId",
-                ReceiptCorrectionRules.BelowZeroMessage,
+            ReceiptCorrectionRules.BelowZeroMessage,
                 ReceiptCorrectionRules.AboveCeilingMessage);
         }
 
@@ -897,6 +903,8 @@ public sealed partial class ReceiptAdministration(
         IReadOnlyList<LedgerSupplierPaymentCorrection> supplierPaymentCorrections,
         IReadOnlyList<LedgerPayment> supplierAdvances,
         IReadOnlyList<LedgerSupplierPaymentCorrection> supplierAdvanceCorrections,
+        IReadOnlyList<LedgerPayment> supplierRefunds,
+        IReadOnlyList<LedgerSupplierPaymentCorrection> supplierRefundCorrections,
         string field,
         string below,
         string above)
@@ -911,7 +919,9 @@ public sealed partial class ReceiptAdministration(
             payments,
             supplierPaymentCorrections,
             supplierAdvances,
-            supplierAdvanceCorrections);
+            supplierAdvanceCorrections,
+            supplierRefunds,
+            supplierRefundCorrections);
         var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
         if (breach is null)
         {

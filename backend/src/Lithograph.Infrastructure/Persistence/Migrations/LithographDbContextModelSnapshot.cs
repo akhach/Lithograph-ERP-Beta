@@ -1748,6 +1748,14 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("supplier_payment_id");
 
+                    b.Property<Guid?>("SupplierRefundCorrectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_refund_correction_id");
+
+                    b.Property<Guid?>("SupplierRefundId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_refund_id");
+
                     b.Property<Guid?>("TransferId")
                         .HasColumnType("uuid")
                         .HasColumnName("transfer_id");
@@ -1776,6 +1784,11 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("finance_movements_supplier_payment_uq")
                         .HasFilter("supplier_payment_id IS NOT NULL");
 
+                    b.HasIndex("SupplierRefundId")
+                        .IsUnique()
+                        .HasDatabaseName("finance_movements_supplier_refund_uq")
+                        .HasFilter("supplier_refund_id IS NOT NULL");
+
                     b.HasIndex("AccountId", "PostingSequence")
                         .IsUnique()
                         .HasDatabaseName("finance_movements_account_sequence_uq");
@@ -1794,6 +1807,11 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("finance_movements_supplier_payment_correction_role_uq")
                         .HasFilter("supplier_payment_correction_id IS NOT NULL");
+
+                    b.HasIndex("SupplierRefundCorrectionId", "LegRole")
+                        .IsUnique()
+                        .HasDatabaseName("finance_movements_supplier_refund_correction_role_uq")
+                        .HasFilter("supplier_refund_correction_id IS NOT NULL");
 
                     b.HasIndex("TransferId", "Direction")
                         .IsUnique()
@@ -1820,15 +1838,19 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                             t.HasTrigger("finance_movements_supplier_payment_shape_ck");
 
+                            t.HasTrigger("finance_movements_supplier_refund_correction_shape_ck");
+
+                            t.HasTrigger("finance_movements_supplier_refund_shape_ck");
+
                             t.HasCheckConstraint("finance_movements_amount_ck", "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
 
                             t.HasCheckConstraint("finance_movements_currency_ck", "currency = 'AMD'");
 
                             t.HasCheckConstraint("finance_movements_direction_ck", "direction IN ('in', 'out')");
 
-                            t.HasCheckConstraint("finance_movements_parent_ck", "(transfer_id IS NOT NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND purpose = 'internal_transfer' AND leg_role IS NULL)\nOR (correction_id IS NOT NULL AND transfer_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND purpose = 'transfer_correction' AND leg_role IN ('offset_source', 'offset_destination', 'replacement_source', 'replacement_destination'))\nOR (receipt_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND purpose = 'customer_receipt' AND leg_role IS NULL AND direction = 'in')\nOR (receipt_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND purpose = 'receipt_correction' AND leg_role = 'offset' AND direction = 'out')\nOR (supplier_payment_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND purpose = 'supplier_payment' AND leg_role IS NULL AND direction = 'out')\nOR (supplier_payment_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND purpose = 'supplier_payment_correction' AND ((leg_role = 'offset' AND direction = 'in') OR (leg_role = 'replacement' AND direction = 'out')))\nOR (supplier_advance_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_correction_id IS NULL AND purpose = 'supplier_advance' AND leg_role IS NULL AND direction = 'out')\nOR (supplier_advance_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND purpose = 'supplier_advance_correction' AND ((leg_role = 'offset' AND direction = 'in') OR (leg_role = 'replacement' AND direction = 'out')))");
+                            t.HasCheckConstraint("finance_movements_parent_ck", "(transfer_id IS NOT NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND purpose = 'internal_transfer' AND leg_role IS NULL)\nOR (correction_id IS NOT NULL AND transfer_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND purpose = 'transfer_correction' AND leg_role IN ('offset_source', 'offset_destination', 'replacement_source', 'replacement_destination'))\nOR (receipt_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND purpose = 'customer_receipt' AND leg_role IS NULL AND direction = 'in')\nOR (receipt_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND purpose = 'receipt_correction' AND leg_role = 'offset' AND direction = 'out')\nOR (supplier_payment_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND purpose = 'supplier_payment' AND leg_role IS NULL AND direction = 'out')\nOR (supplier_payment_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND purpose = 'supplier_payment_correction' AND ((leg_role = 'offset' AND direction = 'in') OR (leg_role = 'replacement' AND direction = 'out')))\nOR (supplier_advance_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND purpose = 'supplier_advance' AND leg_role IS NULL AND direction = 'out')\nOR (supplier_advance_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND purpose = 'supplier_advance_correction' AND ((leg_role = 'offset' AND direction = 'in') OR (leg_role = 'replacement' AND direction = 'out')))\nOR (supplier_refund_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_correction_id IS NULL AND purpose = 'supplier_refund' AND leg_role IS NULL AND direction = 'in')\nOR (supplier_refund_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND purpose = 'supplier_refund_correction' AND ((leg_role = 'offset' AND direction = 'out') OR (leg_role = 'replacement' AND direction = 'in')))");
 
-                            t.HasCheckConstraint("finance_movements_purpose_ck", "purpose IN ('internal_transfer', 'transfer_correction', 'customer_receipt', 'receipt_correction', 'supplier_payment', 'supplier_payment_correction', 'supplier_advance', 'supplier_advance_correction')");
+                            t.HasCheckConstraint("finance_movements_purpose_ck", "purpose IN ('internal_transfer', 'transfer_correction', 'customer_receipt', 'receipt_correction', 'supplier_payment', 'supplier_payment_correction', 'supplier_advance', 'supplier_advance_correction', 'supplier_refund', 'supplier_refund_correction')");
 
                             t.HasCheckConstraint("finance_movements_sequence_ck", "posting_sequence >= 1");
                         });
@@ -2970,6 +2992,170 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("finance_supplier_payment_corrections_reason_ck", "char_length(reason) BETWEEN 1 AND 500");
 
                             t.HasCheckConstraint("finance_supplier_payment_corrections_target_ck", "(target_payment_id IS NOT NULL AND target_correction_id IS NULL) OR (target_payment_id IS NULL AND target_correction_id IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.SupplierRefund", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<Guid>("AdvanceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("advance_id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateOnly>("BusinessOn")
+                        .HasColumnType("date")
+                        .HasColumnName("business_on");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId");
+
+                    b.HasIndex("AdvanceId")
+                        .HasDatabaseName("finance_supplier_refunds_advance_idx");
+
+                    b.HasIndex("ActorUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("finance_supplier_refunds_actor_key_uq");
+
+                    b.ToTable("supplier_refunds", "finance", t =>
+                        {
+                            t.HasTrigger("finance_supplier_refunds_capacity");
+
+                            t.HasTrigger("finance_supplier_refunds_seal");
+
+                            t.HasTrigger("finance_supplier_refunds_shape_ck");
+
+                            t.HasCheckConstraint("finance_supplier_refunds_amount_ck", "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
+
+                            t.HasCheckConstraint("finance_supplier_refunds_currency_ck", "currency = 'AMD'");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.SupplierRefundCorrection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<string>("Declaration")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("declaration");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid?>("ReplacementAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("replacement_account_id");
+
+                    b.Property<decimal?>("ReplacementAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("replacement_amount");
+
+                    b.Property<DateOnly?>("ReplacementBusinessOn")
+                        .HasColumnType("date")
+                        .HasColumnName("replacement_business_on");
+
+                    b.Property<string>("ReplacementCurrency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("replacement_currency");
+
+                    b.Property<Guid?>("TargetCorrectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_correction_id");
+
+                    b.Property<Guid?>("TargetRefundId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_refund_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReplacementAccountId");
+
+                    b.HasIndex("TargetCorrectionId")
+                        .IsUnique()
+                        .HasDatabaseName("finance_supplier_refund_corrections_target_correction_uq")
+                        .HasFilter("target_correction_id IS NOT NULL");
+
+                    b.HasIndex("TargetRefundId")
+                        .IsUnique()
+                        .HasDatabaseName("finance_supplier_refund_corrections_target_refund_uq")
+                        .HasFilter("target_refund_id IS NOT NULL");
+
+                    b.HasIndex("ActorUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("finance_supplier_refund_corrections_actor_key_uq");
+
+                    b.ToTable("supplier_refund_corrections", "finance", t =>
+                        {
+                            t.HasTrigger("finance_supplier_refund_corrections_capacity");
+
+                            t.HasTrigger("finance_supplier_refund_corrections_seal");
+
+                            t.HasTrigger("finance_supplier_refund_corrections_shape_ck");
+
+                            t.HasCheckConstraint("finance_supplier_refund_corrections_action_ck", "action IN ('void', 'replace')");
+
+                            t.HasCheckConstraint("finance_supplier_refund_corrections_declaration_ck", "declaration = 'This corrects a recording mistake. It does not mean the money moved again.'");
+
+                            t.HasCheckConstraint("finance_supplier_refund_corrections_reason_ck", "char_length(reason) BETWEEN 1 AND 500");
+
+                            t.HasCheckConstraint("finance_supplier_refund_corrections_replacement_ck", "(action = 'void' AND replacement_account_id IS NULL AND replacement_amount IS NULL AND replacement_currency IS NULL AND replacement_business_on IS NULL)\nOR (action = 'replace' AND replacement_account_id IS NOT NULL AND replacement_currency = 'AMD' AND replacement_business_on IS NOT NULL AND replacement_amount = trunc(replacement_amount) AND replacement_amount BETWEEN 1 AND 999999999999)");
+
+                            t.HasCheckConstraint("finance_supplier_refund_corrections_target_ck", "(target_refund_id IS NOT NULL AND target_correction_id IS NULL) OR (target_refund_id IS NULL AND target_correction_id IS NOT NULL)");
                         });
                 });
 
@@ -5279,6 +5465,18 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("finance_movements_supplier_payment_id_fkey");
 
+                    b.HasOne("Lithograph.Domain.Modules.Finance.SupplierRefundCorrection", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierRefundCorrectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("finance_movements_supplier_refund_correction_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.SupplierRefund", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierRefundId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("finance_movements_supplier_refund_id_fkey");
+
                     b.HasOne("Lithograph.Domain.Modules.Finance.AccountTransfer", null)
                         .WithMany()
                         .HasForeignKey("TransferId")
@@ -5627,6 +5825,44 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasForeignKey("TargetPaymentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("finance_supplier_payment_corrections_target_payment_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.SupplierRefund", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Finance.MoneyAccount", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_supplier_refunds_account_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.SupplierAdvance", null)
+                        .WithMany()
+                        .HasForeignKey("AdvanceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_supplier_refunds_advance_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.SupplierRefundCorrection", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Finance.MoneyAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacementAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("finance_supplier_refund_corrections_replacement_account_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.SupplierRefundCorrection", null)
+                        .WithMany()
+                        .HasForeignKey("TargetCorrectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("finance_supplier_refund_corrections_target_correction_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.SupplierRefund", null)
+                        .WithMany()
+                        .HasForeignKey("TargetRefundId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("finance_supplier_refund_corrections_target_refund_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.TransferCorrection", b =>
