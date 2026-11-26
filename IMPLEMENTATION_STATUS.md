@@ -1,6 +1,6 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 27 November 2026 (M5e supplier refunds, synthetic testing). Not production-ready. Q-24 is not answered. Z1 is not complete. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The approved correction packet is `docs/reviews/supplier-payment-corrections.md`. The rules are A-FIN-30 through A-FIN-35. The supplier-advance packet is `docs/reviews/supplier-advance-foundation.md`. D1 through D4 are approved as A-FIN-36 through A-FIN-39. M5d, including its staff interface, is implemented for synthetic testing. The supplier-refund packet is `docs/reviews/supplier-refund-foundation.md` at `6d11457`. E1 through E4 are approved as A-FIN-40 through A-FIN-43. M5e, including its staff workflow, is implemented for synthetic testing. The supplier-settlement card is not started. Refunds of direct supplier payments and M6 customer refunds are not started.
+Last updated: 27 November 2026 (M5e supplier refunds, synthetic testing). Not production-ready. Q-24 is not answered. Z1 is not complete. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The approved correction packet is `docs/reviews/supplier-payment-corrections.md`. The rules are A-FIN-30 through A-FIN-35. The supplier-advance packet is `docs/reviews/supplier-advance-foundation.md`. D1 through D4 are approved as A-FIN-36 through A-FIN-39. M5d, including its staff interface, is implemented for synthetic testing. The supplier-refund packet is `docs/reviews/supplier-refund-foundation.md` at `6d11457`. E1 through E4 are approved as A-FIN-40 through A-FIN-43. M5e, including its staff workflow, is implemented for synthetic testing. The supplier-settlement card is proposed in `docs/reviews/supplier-settlement-card.md` and is not approved or started. Refunds of direct supplier payments and M6 customer refunds are not started.
 
 ## Rehearsal profile
 
@@ -26,7 +26,7 @@ Opening “Correct this refund” while that new-refund form is dirty asks befor
 
 Migration `20261120101405_AddSupplierRefunds` was added. The earlier finance migrations were not edited. The test host applied it to `lithograph_beta_test` only. This session did not migrate `lithograph_beta_dev`, `lithograph_beta_rehearsal`, or `lithograph_beta_rehearsal_restore`. The rehearsal fixtures `ORD-2026-000001` and `ORD-2026-000002` were not changed. `D:\Lithograph ERP` was not changed.
 
-The order or project supplier-settlement card, a refund of a direct supplier payment, and M6 customer refunds were not started. Recording a refund does not make the ERP ready for operational use (A-FIN-28). Q-24 is not answered. Formal Z1 is not complete.
+The order or project supplier-settlement card is proposed in `docs/reviews/supplier-settlement-card.md` and was not approved or started. A refund of a direct supplier payment and M6 customer refunds were not started. Recording a refund does not make the ERP ready for operational use (A-FIN-28). Q-24 is not answered. Formal Z1 is not complete.
 
 `FinishProjectAsync` still returns its read outside the command snapshot. The detail page reloads. `DashboardMove` still receives the unused `unavailable` constant and does not use it to hide cards.
 
@@ -50,7 +50,7 @@ The development database, Rehearsal Source, Restore, `D:\LithographBetaFiles\reh
 
 The browser did not itself replace the 15,000 AMD refund with 20,000 AMD, race a deposit correction, or sign in as an application-only user. Those cases are in `SupplierRefundTests`. The impossible opening was not posted to an account.
 
-The next unauthorized work is the order or project supplier-settlement card, a refund of a direct supplier payment, and M6 customer refunds. None of them is started.
+The next unauthorized work is the order or project supplier-settlement card, a refund of a direct supplier payment, and M6 customer refunds. The card has a proposal at `docs/reviews/supplier-settlement-card.md`. That proposal is not approved. None of this work is started.
 
 ## Previous slice — Supplier advances
 
