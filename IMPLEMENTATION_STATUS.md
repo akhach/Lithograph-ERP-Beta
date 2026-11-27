@@ -1,6 +1,6 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 27 November 2026 (supplier-settlement card, synthetic testing). Not production-ready. Q-24 is not answered. Z1 is not complete. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The approved correction packet is `docs/reviews/supplier-payment-corrections.md`. The rules are A-FIN-30 through A-FIN-35. The supplier-advance packet is `docs/reviews/supplier-advance-foundation.md`. D1 through D4 are approved as A-FIN-36 through A-FIN-39. M5d, including its staff interface, is implemented for synthetic testing. The supplier-refund packet is `docs/reviews/supplier-refund-foundation.md` at `6d11457`. E1 through E4 are approved as A-FIN-40 through A-FIN-43. M5e, including its staff workflow, is implemented for synthetic testing. Decisions 1 through 4 in `docs/reviews/supplier-settlement-card.md` at `e36a5f5` are A-FIN-44 through A-FIN-47. The read-only supplier-settlement card is implemented for synthetic testing. Refunds of direct supplier payments and M6 customer refunds are not started.
+Last updated: 27 November 2026 (M6 cancellation and refund packet, not approved). Not production-ready. Q-24 is not answered. Z1 is not complete. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The approved correction packet is `docs/reviews/supplier-payment-corrections.md`. The rules are A-FIN-30 through A-FIN-35. The supplier-advance packet is `docs/reviews/supplier-advance-foundation.md`. D1 through D4 are approved as A-FIN-36 through A-FIN-39. M5d, including its staff interface, is implemented for synthetic testing. The supplier-refund packet is `docs/reviews/supplier-refund-foundation.md` at `6d11457`. E1 through E4 are approved as A-FIN-40 through A-FIN-43. M5e, including its staff workflow, is implemented for synthetic testing. Decisions 1 through 4 in `docs/reviews/supplier-settlement-card.md` at `e36a5f5` are A-FIN-44 through A-FIN-47. The read-only supplier-settlement card is implemented for synthetic testing. Refunds of direct supplier payments are not started. The M6 decision packet is `docs/reviews/customer-cancellation-refunds.md`. Its recommendations are not approved. M6 is not started. M7 is not started.
 
 ## Rehearsal profile
 
@@ -16,7 +16,7 @@ Four independent users then ran a second order on this one host, `ORD-2026-00000
 
 **Supplier-settlement card. Synthetic testing only. Not production-ready.** The card is a read on the existing order and project financial column (A-FIN-44 through A-FIN-47). “Cost allocated to this order” or “Cost allocated to this project” is this work’s effective allocation. “Remaining on the whole purchase” is the purchase remainder. Neither figure assigns a share of supplier debt to the work. A project lists each linked purchase once. A caller who can view the work and record purchases, and who lacks `costs.view_actual`, sees the purchase figures and does not receive the allocated-cost amount. A work-only caller receives neither the card nor the figures. No linked purchase is the sentence “No purchase is allocated to this work.” A remainder of 0 AMD is shown only when that purchase has nothing remaining. The read omits outside work, overhead, unallocated cost, and account names and balances. Opening it writes nothing and does not change customer settlement or work completion.
 
-M5e, including its staff screen, stays implemented. A refund of a direct supplier payment and M6 customer refunds were not started. The card does not make the ERP ready for operational use (A-FIN-28). Q-24 is not answered. Formal Z1 is not complete.
+M5e, including its staff screen, stays implemented. A refund of a direct supplier payment is not started. M6 customer refunds are proposed in `docs/reviews/customer-cancellation-refunds.md` and are not approved or started. The card does not make the ERP ready for operational use (A-FIN-28). Q-24 is not answered. Formal Z1 is not complete.
 
 ### Checks
 
@@ -66,7 +66,7 @@ The development database, Rehearsal Source, Restore, `D:\LithographBetaFiles\reh
 
 The browser did not itself replace the 15,000 AMD refund with 20,000 AMD, race a deposit correction, or sign in as an application-only user. Those cases are in `SupplierRefundTests`. The impossible opening was not posted to an account.
 
-The next unauthorized work is a refund of a direct supplier payment and M6 customer refunds. Neither is started. The supplier-settlement card is the current slice above.
+The next unauthorized work is a refund of a direct supplier payment and M6 customer refunds. Neither is started. M6 has a proposal at `docs/reviews/customer-cancellation-refunds.md`. That proposal is not approved. The supplier-settlement card is the current slice above.
 
 ## Previous slice — Supplier advances
 
