@@ -24,6 +24,10 @@ import { AgreedPriceCard } from './AgreedPriceCard';
 import { CancellationDecisionPanel } from './CancellationDecisionPanel';
 import { canUseCancellationDecision, type CancellationDecisionClient } from './cancellationDecisionClient';
 import { decisionLockedMessage } from './cancellationDecisionRecovery';
+import { CustomerRefundPanel } from './CustomerRefundPanel';
+import { accountsClient as defaultAccountsClient, type AccountsClient } from '../finance/accountClient';
+import { canRecordCustomerRefund, customerRefundClient, type CustomerRefundClient } from '../finance/customerRefundClient';
+import { customerRefundLockedMessage } from '../finance/customerRefundRecovery';
 import { canRecordWorkReceipt } from './workReceiptAccess';
 import { WorkReceiptPanel } from './WorkReceiptPanel';
 import { ProjectCostSections } from './JobCosts';
@@ -83,9 +87,11 @@ type ProjectDetailsPageProps = {
   user: CurrentUser;
   client?: ProjectClient;
   decisionClient?: CancellationDecisionClient;
+  refundClient?: CustomerRefundClient;
+  accountsClient?: AccountsClient;
 };
 
-export function ProjectDetailsPage({ user, client = workClient, decisionClient }: ProjectDetailsPageProps) {
+export function ProjectDetailsPage({ user, client = workClient, decisionClient, refundClient = customerRefundClient, accountsClient: accountApi = defaultAccountsClient }: ProjectDetailsPageProps) {
   const projectId = useParams().projectId ?? '';
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -114,6 +120,9 @@ export function ProjectDetailsPage({ user, client = workClient, decisionClient }
   const [receiptActivity, setReceiptActivity] = useState({ dirty: false, locked: false });
   const [priceUnresolved, setPriceUnresolved] = useState(false);
   const [decisionUnresolved, setDecisionUnresolved] = useState(false);
+  const [payoutDirty, setPayoutDirty] = useState(false);
+  const [payoutUnresolved, setPayoutUnresolved] = useState(false);
+  const [payoutSummaryVersion, setPayoutSummaryVersion] = useState(0);
   const projectRef = useRef(project);
   const draftRef = useRef(draft);
   useEffect(() => {
@@ -123,7 +132,8 @@ export function ProjectDetailsPage({ user, client = workClient, decisionClient }
   const clean = project && draft ? draftFromProject(project) : null;
   const dirty = Boolean(project && draft && clean && (!sameProjectDraft(draft, clean) || baseVersion !== project.version));
   const priceChangesPending = dirty || conflict || saveUnconfirmed;
-  const guard = useLeaveGuard(dirty || receiptActivity.dirty || receiptActivity.locked || priceUnresolved || decisionUnresolved);
+  const guard = useLeaveGuard(dirty || receiptActivity.dirty || receiptActivity.locked || priceUnresolved || decisionUnresolved || payoutDirty || payoutUnresolved);
+  const stayForRecovery = decisionUnresolved || payoutUnresolved;
   const canView = user.permissions.includes(viewWorkPermission);
   const canEdit = user.permissions.includes(editWorkPermission);
   const open = Boolean(project && !project.workFinishedAt && !project.cancelledAt);
@@ -527,7 +537,7 @@ export function ProjectDetailsPage({ user, client = workClient, decisionClient }
         upload={client.uploadImage}
         onChange={setDraft}
         settlementState={project.settlementState}
-        pricing={project.agreedPrice || project.canApprovePrice || canRecordWorkReceipt(user, project.customer, project.receivable) ? (
+        pricing={project.agreedPrice || project.canApprovePrice || canRecordWorkReceipt(user, project.customer, project.receivable) || (project.cancelledAt && canRecordCustomerRefund(user)) ? (
           <>
             {project.agreedPrice || project.canApprovePrice ? (
               <AgreedPriceCard
@@ -547,6 +557,7 @@ export function ProjectDetailsPage({ user, client = workClient, decisionClient }
                 ownerKind="project"
                 ownerId={project.id}
                 client={decisionClient}
+                summaryVersion={payoutSummaryVersion}
                 onUnresolved={setDecisionUnresolved}
                 onDecided={() => {
                   setProject((current) => current?.receivable ? {
@@ -555,6 +566,19 @@ export function ProjectDetailsPage({ user, client = workClient, decisionClient }
                     receivable: { ...current.receivable, cancellationTreatment: 'resolved' },
                   } : current);
                 }}
+              />
+            ) : null}
+            {project.cancelledAt ? (
+              <CustomerRefundPanel
+                key={project.id}
+                user={user}
+                ownerKind="project"
+                ownerId={project.id}
+                client={refundClient}
+                accounts={accountApi}
+                onDirtyChange={setPayoutDirty}
+                onUnresolved={setPayoutUnresolved}
+                onRecorded={() => setPayoutSummaryVersion((version) => version + 1)}
               />
             ) : null}
             <WorkReceiptPanel
@@ -650,17 +674,19 @@ export function ProjectDetailsPage({ user, client = workClient, decisionClient }
         </DialogActions>
       </Dialog>
       <Dialog open={guard.pendingTo !== null} onClose={guard.stay}>
-        <DialogTitle>{decisionUnresolved ? 'Stay on this project' : 'You have unsaved changes'}</DialogTitle>
+        <DialogTitle>{stayForRecovery ? 'Stay on this project' : 'You have unsaved changes'}</DialogTitle>
         <DialogContent>
           <Typography sx={{ fontSize: tokens.size.body }}>
-            {decisionUnresolved
-              ? decisionLockedMessage
-              : 'Leave this project? Unsaved changes stay in this browser until you save or discard them.'}
+            {payoutUnresolved
+              ? customerRefundLockedMessage
+              : decisionUnresolved
+                ? decisionLockedMessage
+                : 'Leave this project? Unsaved changes stay in this browser until you save or discard them.'}
           </Typography>
         </DialogContent>
         <DialogActions>
           <Button variant="outlined" onClick={guard.stay}>Stay</Button>
-          {decisionUnresolved ? null : <Button onClick={guard.leave}>Leave</Button>}
+          {stayForRecovery ? null : <Button onClick={guard.leave}>Leave</Button>}
         </DialogActions>
       </Dialog>
     </Box>

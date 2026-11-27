@@ -47,12 +47,14 @@ export function CancellationDecisionPanel({
   client = cancellationDecisionClient,
   onUnresolved,
   onDecided,
+  summaryVersion = 0,
 }: {
   ownerKind: CancellationOwnerKind;
   ownerId: string;
   client?: CancellationDecisionClient;
   onUnresolved?: (unresolved: boolean) => void;
   onDecided?: () => void;
+  summaryVersion?: number;
 }) {
   const [record, setRecord] = useState<CancellationDecisionRecord | null>(null);
   const [ready, setReady] = useState(false);
@@ -70,6 +72,7 @@ export function CancellationDecisionPanel({
   const inflight = useRef(false);
   const key = useRef(crypto.randomUUID());
   const pending = useRef<CancellationDecisionRequest | null>(null);
+  const recordRef = useRef<CancellationDecisionRecord | null>(null);
   const previewMatches = preview !== null && preview.retainedAmount === charge && preview.ownerId === ownerId;
   const frozen = submitting || uncertain || checking;
 
@@ -103,6 +106,32 @@ export function CancellationDecisionPanel({
       live = false;
     };
   }, [client, ownerId, ownerKind]);
+
+  useEffect(() => {
+    recordRef.current = record;
+  }, [record]);
+
+  useEffect(() => {
+    if (summaryVersion === 0 || !recordRef.current || pending.current) {
+      return undefined;
+    }
+    let live = true;
+    void client.read(ownerKind, ownerId).then(
+      (saved) => {
+        if (!live || pending.current) {
+          return;
+        }
+        setRecord(saved);
+        setFiguresStale(false);
+        setDebtNote(null);
+        setError(null);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, ownerId, ownerKind, summaryVersion]);
 
   function showSaved(saved: CancellationDecisionRecord, note: string | null = null) {
     pending.current = null;
