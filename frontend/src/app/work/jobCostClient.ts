@@ -46,11 +46,29 @@ export type ProjectActualCost = {
   lines: JobCostLine[];
 };
 
+export type WorkPurchaseSettlement = {
+  purchaseId: string;
+  supplierName: string;
+  purchasedOn: string;
+  payable: string;
+  directPayments: string;
+  advanceApplied: string;
+  remaining: string;
+  allocatedToThisWork?: string;
+};
+
+export type WorkSupplierSettlement = {
+  currency: string;
+  purchases: WorkPurchaseSettlement[];
+};
+
 export type JobCostClient = {
   orderEstimate: (orderId: string) => Promise<OrderEstimate>;
   projectEstimate: (projectId: string) => Promise<ProjectEstimate>;
   orderActual: (orderId: string, page: number) => Promise<OrderActualCost>;
   projectActual: (projectId: string, page: number) => Promise<ProjectActualCost>;
+  orderSettlement: (orderId: string) => Promise<WorkSupplierSettlement>;
+  projectSettlement: (projectId: string) => Promise<WorkSupplierSettlement>;
 };
 
 const pageSize = 50;
@@ -60,4 +78,6 @@ export const jobCostClient: JobCostClient = {
   projectEstimate: (projectId) => apiRequest(`/api/calculation/projects/${projectId}/estimated-cost`, 'GET'),
   orderActual: (orderId, page) => apiRequest(`/api/purchasing/orders/${orderId}/actual-cost?page=${page}&pageSize=${pageSize}`, 'GET'),
   projectActual: (projectId, page) => apiRequest(`/api/purchasing/projects/${projectId}/actual-cost?page=${page}&pageSize=${pageSize}`, 'GET'),
+  orderSettlement: (orderId) => apiRequest(`/api/purchasing/orders/${orderId}/supplier-settlement`, 'GET'),
+  projectSettlement: (projectId) => apiRequest(`/api/purchasing/projects/${projectId}/supplier-settlement`, 'GET'),
 };

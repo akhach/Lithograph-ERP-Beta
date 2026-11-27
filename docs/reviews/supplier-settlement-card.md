@@ -1,6 +1,6 @@
 # Supplier-settlement card
 
-Status: **proposal, not approved**. Baseline `ae9c689`. M5e, including its staff screen, is already delivered. This packet does not approve a rule, assign a slice, add a permission, or start M6. It does not authorize operational use (A-FIN-28). The register stays the home of approved rules. Where this packet conflicts with an approved rule, the rule wins.
+Status: **approved for synthetic testing**. The owner's instruction on 27 November 2026 approved decisions 1 through 4 as A-FIN-44 through A-FIN-47. The register is the rule home. Baseline of the proposal was `ae9c689`. M5e, including its staff screen, stays delivered. This card adds no permission and does not start M6. It does not authorize operational use (A-FIN-28). Where this packet conflicts with an approved rule, the rule wins.
 
 The question is how an order or a project shows a purchase payable when the purchase cost is shared. No approved rule allocates payments, advance applications, or the purchase remainder to orders in proportion to cost. This packet does not invent that rule.
 
@@ -38,23 +38,23 @@ One purchase has a supplier total, a supplier payable, and an actual cost of 100
 
 The 60,000 AMD and 40,000 AMD belong to the work. The payable, the direct payments, the advance still applied, and the 30,000 AMD remainder belong to the whole purchase.
 
-**Recommendation, not approved.** The project lists that purchase once. The child amounts stay in the cost breakdown. They are not a second and third copy of the purchase debt.
+**Approved.** The project lists that purchase once. The child amounts stay in the cost breakdown. They are not a second and third copy of the purchase debt.
 
 ## Open decisions
 
-These choices are not approved. Until the owner accepts one, the card stays unbuilt.
+Approved on 27 November 2026 as A-FIN-44 through A-FIN-47. The register is the home of those rules. The recommendations below are the wording that was approved.
 
 ### Whether an order may show the whole purchase remainder
 
 The order’s own figure is its allocated cost. The purchase remainder is one figure for the payable.
 
-**Recommendation, not approved.** Show the order’s allocated cost, then the purchase’s payable, effective direct payments, net advance still applied, and remainder, with the sentences in the example. Do not label the order as owing 30,000 AMD. Do not multiply 30,000 AMD by 60 percent or by 40 percent.
+**Approved.** Show the order’s allocated cost, then the purchase’s payable, effective direct payments, net advance still applied, and remainder, with the sentences in the example. Do not label the order as owing 30,000 AMD. Do not multiply 30,000 AMD by 60 percent or by 40 percent.
 
 ### Whether the project lists the purchase once
 
 The project actual-cost read already returns two allocation rows for this purchase. Adding the remainder to each row would show 60,000 AMD of debt.
 
-**Recommendation, not approved.** List the purchase once on the project. Keep the 60,000 AMD and 40,000 AMD as cost lines. Show 30,000 AMD once, as the purchase remainder.
+**Approved.** List the purchase once on the project. Keep the 60,000 AMD and 40,000 AMD as cost lines. Show 30,000 AMD once, as the purchase remainder.
 
 ### What this project may show when cost sits outside it
 
@@ -62,13 +62,13 @@ A purchase may also be allocated to another project’s order, or partly to over
 
 Showing the purchase actual cost beside this project’s smaller allocation would let the reader infer an outside amount. The payable can differ from actual cost when recoverable tax is confirmed (A-PUR-22, A-PUR-26), so the payable alone does not reveal that outside amount.
 
-**Recommendation, not approved.** On this project, show only the allocations the project actual-cost read already returns. When the caller may read the purchase, also show that purchase’s payable, effective direct payments, net advance still applied, and remainder, labeled as the whole purchase. Do not name the other work, do not show its amount, and do not add an “allocated elsewhere” line. Do not copy the purchase’s full allocation list onto the card.
+**Approved.** On this project, show only the allocations the project actual-cost read already returns. When the caller may read the purchase, also show that purchase’s payable, effective direct payments, net advance still applied, and remainder, labeled as the whole purchase. Do not name the other work, do not show its amount, and do not add an “allocated elsewhere” line. Do not copy the purchase’s full allocation list onto the card.
 
 ### Who may see the settlement figures
 
 There is no approved permission that shows actual cost and hides the purchase. `costs.view_actual` already allows the purchase read.
 
-**Recommendation, not approved.** Add no permission. Show the purchase settlement figures on this card only when the caller may view the work and already has purchase-read eligibility. Omit the card for a caller who can view the work and cannot read a purchase. Do not show 0 AMD in that case. A reader who can see the figures, and this work has no purchase allocation, sees “No purchase is allocated to this work.” That is not a remainder of 0 AMD. A purchase whose applied amount equals its payable shows a genuine remainder of 0 AMD, labeled as the purchase remainder. Do not show account names or balances. The card does not need `finance.view_accounts`.
+**Approved.** Add no permission. Show the purchase settlement figures on this card only when the caller may view the work and already has purchase-read eligibility. Omit the card for a caller who can view the work and cannot read a purchase. Do not show 0 AMD in that case. A reader who can see the figures, and this work has no purchase allocation, sees “No purchase is allocated to this work.” That is not a remainder of 0 AMD. A purchase whose applied amount equals its payable shows a genuine remainder of 0 AMD, labeled as the purchase remainder. Do not show account names or balances. The card does not need `finance.view_accounts`.
 
 ### What a later money correction changes
 

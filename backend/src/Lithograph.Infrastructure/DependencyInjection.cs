@@ -10,6 +10,7 @@ using Lithograph.Application.Modules.Purchasing;
 using Lithograph.Application.Modules.People;
 using Lithograph.Application.Modules.Work;
 using Lithograph.Application.Platform;
+using Lithograph.Infrastructure.Coordination;
 using Lithograph.Infrastructure.Health;
 using Lithograph.Infrastructure.Modules.Access;
 using Lithograph.Infrastructure.Modules.Catalog;
@@ -118,6 +119,7 @@ public static class DependencyInjection
         services.AddScoped<IPurchasePrices, PurchasePriceAdministration>();
         services.AddScoped<ICostAllocations, CostAllocationAdministration>();
         services.AddScoped<IJobCosts, JobCostAdministration>();
+        services.AddScoped<IWorkSupplierSettlements, WorkSupplierSettlementAdministration>();
         services.AddScoped<ICalculationAdministration, CalculationAdministration>();
         services.AddScoped<IOrderCalculation, OrderCalculation>();
         services.AddScoped<IWorkAdministration, WorkAdministration>();

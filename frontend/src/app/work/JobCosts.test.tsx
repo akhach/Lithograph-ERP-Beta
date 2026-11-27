@@ -11,7 +11,7 @@ import { recordPurchasesPermission, recordSupplierPaymentsPermission, viewActual
 import { checkSupplierPaymentLabel, supplierPaymentLockedMessage, uncertainSupplierPaymentMessage } from '../purchasing/supplierPaymentRecovery';
 import { theme } from '../../theme/theme';
 import { OrderCostSections, ProjectCostSections } from './JobCosts';
-import { viewEstimatedCostPermission, type JobCostClient, type JobCostLine, type OrderActualCost, type ProjectActualCost } from './jobCostClient';
+import { viewEstimatedCostPermission, type JobCostClient, type JobCostLine, type OrderActualCost, type ProjectActualCost, type WorkSupplierSettlement } from './jobCostClient';
 import { viewWorkPermission } from './workClient';
 
 vi.mock('../finance/accountClient', async () => {
@@ -120,6 +120,8 @@ const projectCost: ProjectActualCost = {
   ],
 };
 
+const emptySettlement: WorkSupplierSettlement = { currency: 'AMD', purchases: [] };
+
 const orderCost: OrderActualCost = {
   currency: 'AMD',
   total: '140000',
@@ -135,6 +137,8 @@ function costs(): JobCostClient {
     projectEstimate: vi.fn(async () => ({ status: 'not_derived' as const })),
     orderActual: vi.fn(async () => orderCost),
     projectActual: vi.fn(async () => projectCost),
+    orderSettlement: vi.fn(async () => emptySettlement),
+    projectSettlement: vi.fn(async () => emptySettlement),
   };
 }
 
@@ -461,6 +465,124 @@ describe('Job cost sections', () => {
     expect(screen.getByRole('textbox', { name: 'Amount' })).toHaveValue('60000');
     expect(screen.getByRole('button', { name: checkSupplierPaymentLabel })).toBeEnabled();
     expect(title).toHaveValue('Unsaved banner');
+  });
+
+  it('shows one purchase remainder on the project and does not assign it to an order', async () => {
+    const shared: WorkSupplierSettlement = {
+      currency: 'AMD',
+      purchases: [{
+        purchaseId: 'purchase-shared',
+        supplierName: 'Paper mill',
+        purchasedOn: '2026-10-15',
+        payable: '100000',
+        directPayments: '50000',
+        advanceApplied: '20000',
+        remaining: '30000',
+        allocatedToThisWork: '100000',
+      }],
+    };
+    const client = costs();
+    client.projectSettlement = vi.fn(async () => shared);
+    render(
+      <ThemeProvider theme={theme}>
+        <ProjectCostSections user={costReader} projectId={projectId} costs={client} purchases={purchases()} prices={prices} />
+      </ThemeProvider>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Supplier settlement' })).toBeInTheDocument();
+    expect(screen.getByText('Cost allocated to this project: 100,000 AMD.')).toBeInTheDocument();
+    expect(screen.getAllByText('Remaining on the whole purchase: 30,000 AMD.')).toHaveLength(1);
+    expect(screen.getByText('This remainder belongs to the whole purchase. It is not assigned to this project.')).toBeInTheDocument();
+    expect(screen.getByText('Supplier payable: 100,000 AMD.')).toBeInTheDocument();
+    expect(screen.getByText('Direct payments still in effect: 50,000 AMD.')).toBeInTheDocument();
+    expect(screen.getByText('Advance still applied: 20,000 AMD.')).toBeInTheDocument();
+    expect(screen.queryByText(/owes 30,000|18,000|12,000/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the order cost and the purchase remainder as different figures', async () => {
+    const client = costs();
+    client.orderSettlement = vi.fn(async () => ({
+      currency: 'AMD',
+      purchases: [{
+        purchaseId: 'purchase-shared',
+        supplierName: 'Paper mill',
+        purchasedOn: '2026-10-15',
+        payable: '100000',
+        directPayments: '50000',
+        advanceApplied: '20000',
+        remaining: '30000',
+        allocatedToThisWork: '60000',
+      }],
+    }));
+    renderOrder(costReader, client);
+
+    expect(await screen.findByText('Cost allocated to this order: 60,000 AMD.')).toBeInTheDocument();
+    expect(screen.getByText('Remaining on the whole purchase: 30,000 AMD.')).toBeInTheDocument();
+    expect(screen.getByText('This remainder belongs to the whole purchase. It is not assigned to this order.')).toBeInTheDocument();
+    expect(screen.getByText('Allocated cost: 140,000 AMD.')).toBeInTheDocument();
+  });
+
+  it('shows purchase figures without a work-cost amount when actual cost is hidden', async () => {
+    const client = costs();
+    client.orderSettlement = vi.fn(async () => ({
+      currency: 'AMD',
+      purchases: [{
+        purchaseId: 'purchase-shared',
+        supplierName: 'Paper mill',
+        purchasedOn: '2026-10-15',
+        payable: '100000',
+        directPayments: '50000',
+        advanceApplied: '20000',
+        remaining: '30000',
+      }],
+    }));
+    renderOrder(recorder, client);
+
+    expect(await screen.findByText('Remaining on the whole purchase: 30,000 AMD.')).toBeInTheDocument();
+    expect(screen.queryByText(/Cost allocated to this order/)).not.toBeInTheDocument();
+    expect(screen.getByText('You do not have permission to view actual costs.')).toBeInTheDocument();
+    expect(client.orderActual).not.toHaveBeenCalled();
+    expect(client.orderSettlement).toHaveBeenCalledWith(orderId);
+  });
+
+  it('hides the settlement card from a work viewer who cannot read a purchase', () => {
+    const client = costs();
+    renderOrder(restricted, client);
+
+    expect(screen.queryByRole('heading', { name: 'Supplier settlement' })).not.toBeInTheDocument();
+    expect(screen.queryByText('No purchase is allocated to this work.')).not.toBeInTheDocument();
+    expect(client.orderSettlement).not.toHaveBeenCalled();
+  });
+
+  it('does not treat a job with no purchase as a zero remainder', async () => {
+    const client = costs();
+    renderOrder(recorder, client);
+
+    expect(await screen.findByText('No purchase is allocated to this work.')).toBeInTheDocument();
+    expect(screen.queryByText(/Remaining on the whole purchase/)).not.toBeInTheDocument();
+    expect(screen.queryByText('0 AMD')).not.toBeInTheDocument();
+  });
+
+  it('shows zero only when the purchase itself has nothing remaining', async () => {
+    const client = costs();
+    client.orderSettlement = vi.fn(async () => ({
+      currency: 'AMD',
+      purchases: [{
+        purchaseId: 'purchase-paid',
+        supplierName: 'Paper mill',
+        purchasedOn: '2026-10-15',
+        payable: '100000',
+        directPayments: '100000',
+        advanceApplied: '0',
+        remaining: '0',
+        allocatedToThisWork: '60000',
+      }],
+    }));
+    renderOrder(costReader, client);
+
+    expect(await screen.findByText('Remaining on the whole purchase: 0 AMD.')).toBeInTheDocument();
+    expect(screen.getByText('Advance still applied: 0 AMD.')).toBeInTheDocument();
+    expect(screen.queryByText('No purchase is allocated to this work.')).not.toBeInTheDocument();
   });
 });
 

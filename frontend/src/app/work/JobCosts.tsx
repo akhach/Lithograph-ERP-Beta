@@ -32,6 +32,7 @@ import {
   type OrderEstimate,
   type OrderActualCost,
   type ProjectActualCost,
+  type WorkSupplierSettlement,
 } from './jobCostClient';
 
 const sectionSx = { mb: 1, p: 1, border: 1, borderColor: 'divider', borderRadius: 1 } as const;
@@ -108,6 +109,7 @@ function CostSections({
   const canEstimate = user.permissions.includes(viewEstimatedCostPermission);
   const canActual = user.permissions.includes(viewActualCostPermission);
   const canRecord = user.permissions.includes(recordPurchasesPermission);
+  const canSettle = user.permissions.includes(viewWorkPermission) && (canActual || canRecord);
   const canPay = user.permissions.includes(recordSupplierPaymentsPermission)
     && user.permissions.includes(viewAccountsPermission)
     && (user.permissions.includes(viewActualCostPermission) || canRecord);
@@ -120,6 +122,8 @@ function CostSections({
   const [page, setPage] = useState(1);
   const [actual, setActual] = useState<OrderActualCost | ProjectActualCost | null>(null);
   const [actualError, setActualError] = useState<string | null>(null);
+  const [settlement, setSettlement] = useState<WorkSupplierSettlement | null>(null);
+  const [settlementError, setSettlementError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const [adding, setAdding] = useState(false);
   const [opened, setOpened] = useState<PurchaseDetail | null>(null);
@@ -199,7 +203,35 @@ function CostSections({
     };
   }, [canActual, costs, kind, page, reload, subjectId]);
 
+  useEffect(() => {
+    if (!canSettle) {
+      return undefined;
+    }
+    let cancelled = false;
+    const request = kind === 'order' ? costs.orderSettlement(subjectId) : costs.projectSettlement(subjectId);
+    void request.then(
+      (value) => {
+        if (!cancelled) {
+          setSettlement(value);
+          setSettlementError(null);
+        }
+      },
+      (caught: unknown) => {
+        if (!cancelled) {
+          setSettlementError(failureMessage(caught));
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [canSettle, costs, kind, reload, subjectId]);
+
   const lines = actual?.lines ?? [];
+  const allocatedLabel = kind === 'order' ? 'Cost allocated to this order' : 'Cost allocated to this project';
+  const notAssigned = kind === 'order'
+    ? 'This remainder belongs to the whole purchase. It is not assigned to this order.'
+    : 'This remainder belongs to the whole purchase. It is not assigned to this project.';
 
   return (
     <>
@@ -289,6 +321,29 @@ function CostSections({
           </DialogContent>
         </Dialog>
       </Box>
+      {canSettle ? (
+        <Box component="section" aria-label="Supplier settlement" sx={sectionSx}>
+          <Typography component="h2" sx={{ fontSize: tokens.size.body, fontWeight: 700, m: 0 }}>Supplier settlement</Typography>
+          {settlementError ? <Typography role="alert" sx={{ mt: 1, fontSize: tokens.size.body }}>{settlementError}</Typography> : null}
+          {settlement && settlement.purchases.length === 0 ? (
+            <Typography sx={{ mt: 1, fontSize: tokens.size.body }}>No purchase is allocated to this work.</Typography>
+          ) : null}
+          {settlement?.purchases.map((purchase) => (
+            <Box key={purchase.purchaseId} sx={{ mt: 1 }}>
+              <Typography sx={{ fontSize: tokens.size.body }}>{`${purchase.supplierName}. Purchased ${purchase.purchasedOn}.`}</Typography>
+              {purchase.allocatedToThisWork ? (
+                <Typography sx={{ fontSize: tokens.size.body }}>{`${allocatedLabel}: ${money(purchase.allocatedToThisWork)}.`}</Typography>
+              ) : null}
+              <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier payable: ${money(purchase.payable)}.`}</Typography>
+              <Typography sx={{ fontSize: tokens.size.body }}>{`Direct payments still in effect: ${money(purchase.directPayments)}.`}</Typography>
+              <Typography sx={{ fontSize: tokens.size.body }}>{`Advance still applied: ${money(purchase.advanceApplied)}.`}</Typography>
+              <Typography sx={{ fontSize: tokens.size.body }}>{`Remaining on the whole purchase: ${money(purchase.remaining)}.`}</Typography>
+              <Typography sx={{ fontSize: tokens.size.body }}>{notAssigned}</Typography>
+            </Box>
+          ))}
+          {!settlement && !settlementError ? <Typography sx={{ mt: 1, fontSize: tokens.size.body }}>Loading supplier settlement</Typography> : null}
+        </Box>
+      ) : null}
     </>
   );
 

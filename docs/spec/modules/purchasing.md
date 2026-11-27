@@ -64,6 +64,8 @@ B2 exposes that total on the order and the project. `GET /api/purchasing/orders/
 
 An allocation cannot name both a project and one of its child orders as the meaning of one row. Splitting a purchase is two rows whose amounts are separate parts of the actual cost.
 
+The supplier-settlement card is a read on the same order and project, not a new payment. `GET /api/purchasing/orders/{orderId}/supplier-settlement` and `GET /api/purchasing/projects/{projectId}/supplier-settlement` require `work.view_work` and purchase-read eligibility, and the service checks both again (A-FIN-44 through A-FIN-47). One repeatable-read snapshot groups the effective allocations for this work by purchase. The payable, the effective direct payments, and the net advance still applied are the existing purchase calculations. The response does not include the purchase’s full allocation list. The amount allocated to this work is omitted unless the caller has `costs.view_actual`.
+
 Cancelled and finished work can receive an allocation. The allocation does not change the agreed customer price, the customer receivable, or the work state.
 
 ## 5. Corrections (B1c)

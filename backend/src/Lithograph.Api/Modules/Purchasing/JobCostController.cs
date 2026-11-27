@@ -1,3 +1,5 @@
+using Lithograph.Api.Authentication;
+using Lithograph.Application.Coordination;
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Purchasing;
@@ -9,7 +11,7 @@ namespace Lithograph.Api.Modules.Purchasing;
 
 [ApiController]
 [Route("api/purchasing")]
-public sealed class JobCostController(IJobCosts costs, ICallerAccess callers) : ControllerBase
+public sealed class JobCostController(IJobCosts costs, IWorkSupplierSettlements settlements, ICallerAccess callers) : ControllerBase
 {
     [HttpGet("orders/{orderId:guid}/actual-cost")]
     [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
@@ -30,6 +32,18 @@ public sealed class JobCostController(IJobCosts costs, ICallerAccess callers) : 
         [FromQuery] int pageSize = 50,
         CancellationToken cancellationToken = default) =>
         await costs.ReadProjectAsync(await RequireCallerAsync(cancellationToken), projectId, page, pageSize, cancellationToken);
+
+    [HttpGet("orders/{orderId:guid}/supplier-settlement")]
+    [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
+    [Authorize(Policy = PurchasingPolicies.ReadPurchases)]
+    public async Task<WorkSupplierSettlementResponse> OrderSettlement(Guid orderId, CancellationToken cancellationToken) =>
+        await settlements.ReadOrderAsync(await RequireCallerAsync(cancellationToken), orderId, cancellationToken);
+
+    [HttpGet("projects/{projectId:guid}/supplier-settlement")]
+    [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
+    [Authorize(Policy = PurchasingPolicies.ReadPurchases)]
+    public async Task<WorkSupplierSettlementResponse> ProjectSettlement(Guid projectId, CancellationToken cancellationToken) =>
+        await settlements.ReadProjectAsync(await RequireCallerAsync(cancellationToken), projectId, cancellationToken);
 
     private async Task<Caller> RequireCallerAsync(CancellationToken cancellationToken) =>
         await callers.GetAsync(cancellationToken)

@@ -1,6 +1,6 @@
 # Implementation status — Lithograph ERP beta
 
-Last updated: 27 November 2026 (M5e supplier refunds, synthetic testing). Not production-ready. Q-24 is not answered. Z1 is not complete. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The approved correction packet is `docs/reviews/supplier-payment-corrections.md`. The rules are A-FIN-30 through A-FIN-35. The supplier-advance packet is `docs/reviews/supplier-advance-foundation.md`. D1 through D4 are approved as A-FIN-36 through A-FIN-39. M5d, including its staff interface, is implemented for synthetic testing. The supplier-refund packet is `docs/reviews/supplier-refund-foundation.md` at `6d11457`. E1 through E4 are approved as A-FIN-40 through A-FIN-43. M5e, including its staff workflow, is implemented for synthetic testing. The supplier-settlement card is proposed in `docs/reviews/supplier-settlement-card.md` and is not approved or started. Refunds of direct supplier payments and M6 customer refunds are not started.
+Last updated: 27 November 2026 (supplier-settlement card, synthetic testing). Not production-ready. Q-24 is not answered. Z1 is not complete. Project handoff: `docs/reviews/project-handoff.md`. The review and its dispositions are `docs/reviews/customer-settlement-implementation-review.md`. The supplier-payment review is `docs/reviews/supplier-settlement-foundation-review.md` at `98cfeab`. The approved correction packet is `docs/reviews/supplier-payment-corrections.md`. The rules are A-FIN-30 through A-FIN-35. The supplier-advance packet is `docs/reviews/supplier-advance-foundation.md`. D1 through D4 are approved as A-FIN-36 through A-FIN-39. M5d, including its staff interface, is implemented for synthetic testing. The supplier-refund packet is `docs/reviews/supplier-refund-foundation.md` at `6d11457`. E1 through E4 are approved as A-FIN-40 through A-FIN-43. M5e, including its staff workflow, is implemented for synthetic testing. Decisions 1 through 4 in `docs/reviews/supplier-settlement-card.md` at `e36a5f5` are A-FIN-44 through A-FIN-47. The read-only supplier-settlement card is implemented for synthetic testing. Refunds of direct supplier payments and M6 customer refunds are not started.
 
 ## Rehearsal profile
 
@@ -13,6 +13,22 @@ The live paired restore has been shown on this host. `ORD-2026-000001`, title `R
 Four independent users then ran a second order on this one host, `ORD-2026-000002`. The fixture order, its cover hash, Restore, and the backup were not changed. Four physical computers, LAN HTTPS, remote certificate trust, Q-24, and formal Z1 remain open. The evidence is `docs/reviews/office-rehearsal.md`.
 
 ## Current slice
+
+**Supplier-settlement card. Synthetic testing only. Not production-ready.** The card is a read on the existing order and project financial column (A-FIN-44 through A-FIN-47). “Cost allocated to this order” or “Cost allocated to this project” is this work’s effective allocation. “Remaining on the whole purchase” is the purchase remainder. Neither figure assigns a share of supplier debt to the work. A project lists each linked purchase once. A caller who can view the work and record purchases, and who lacks `costs.view_actual`, sees the purchase figures and does not receive the allocated-cost amount. A work-only caller receives neither the card nor the figures. No linked purchase is the sentence “No purchase is allocated to this work.” A remainder of 0 AMD is shown only when that purchase has nothing remaining. The read omits outside work, overhead, unallocated cost, and account names and balances. Opening it writes nothing and does not change customer settlement or work completion.
+
+M5e, including its staff screen, stays implemented. A refund of a direct supplier payment and M6 customer refunds were not started. The card does not make the ERP ready for operational use (A-FIN-28). Q-24 is not answered. Formal Z1 is not complete.
+
+### Checks
+
+`dotnet test Lithograph.slnx --nologo` from `backend`, after clearing `ConnectionStrings__Lithograph` and `ConnectionStrings__LithographTest`, exited 0. Unit tests: 356 passed, 0 failed, 1 second. Integration tests: 294 passed, 0 failed, 2 minutes 41 seconds.
+
+From `frontend`, in order: `npx eslint . --max-warnings 0` exited 0; `npx tsc -b --pretty false` exited 0; `npx vitest run` passed 292 tests in 41 files, 0 failed; `npm run build` exited 0. The production bundle warning about chunk size was the existing Vite notice.
+
+External Google Chrome 158 used a temporary profile, with the debugger on `127.0.0.1:9335`, Vite on `http://127.0.0.1:5174`, and the Testing API on `http://127.0.0.1:5181` against `lithograph_beta_test` only. Ports 5173 and 5180 were not started. The full suite had left that database past setup, so `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` was run before the browser check: 1 passed, 0 failed, 203 ms. The hosts were then started again. Signed in as director, the project Shared job showed one supplier-settlement section: Paper mill, purchased 2026-10-15, cost allocated to this project 100,000 AMD, supplier payable 100,000 AMD, direct payments still in effect 50,000 AMD, advance still applied 20,000 AMD, and remaining on the whole purchase 30,000 AMD once, with the sentence that the remainder belongs to the whole purchase and is not assigned to this project. The page did not show the account name. After logout, cardviewer, who can view work and cannot read a purchase, opened the same project. The supplier-settlement section was absent. The account name was still absent.
+
+The temporary Chrome, Vite on 5174, and the Testing API on 5181 were stopped. `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` then passed: 1 passed, 0 failed, 205 ms. `lithograph_beta_test` is setup-required with zero users. Development, both rehearsal pairs, `D:\LithographBetaFiles\rehearsal-backup`, and `D:\Lithograph ERP` were not changed. The untracked file `backend/CustomerSettlementAuditReproducers.cs` was left untouched.
+
+## Previous slice — Supplier refunds
 
 **M5e supplier refunds. Synthetic testing only. Not production-ready.** A supplier refund records money the supplier has already returned against one existing advance (A-FIN-13, A-FIN-40 through A-FIN-43). It posts one incoming movement to one existing AMD cash or bank account. That account may differ from the funding account. The advance still available is the effective deposit minus the unreleased applications minus the refunds still in effect. The purchase applied amount, the payable remainder, and the actual cost stay. A refund does not create a supplier credit, release an application, or change the payable.
 
@@ -50,7 +66,7 @@ The development database, Rehearsal Source, Restore, `D:\LithographBetaFiles\reh
 
 The browser did not itself replace the 15,000 AMD refund with 20,000 AMD, race a deposit correction, or sign in as an application-only user. Those cases are in `SupplierRefundTests`. The impossible opening was not posted to an account.
 
-The next unauthorized work is the order or project supplier-settlement card, a refund of a direct supplier payment, and M6 customer refunds. The card has a proposal at `docs/reviews/supplier-settlement-card.md`. That proposal is not approved. None of this work is started.
+The next unauthorized work is a refund of a direct supplier payment and M6 customer refunds. Neither is started. The supplier-settlement card is the current slice above.
 
 ## Previous slice — Supplier advances
 
