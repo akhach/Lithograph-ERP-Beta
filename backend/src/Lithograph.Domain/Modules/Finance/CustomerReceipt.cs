@@ -16,6 +16,8 @@ public static class ReceiptRules
 
     public const string Unapplied = "Unapplied";
 
+    public const string RefundCommitment = "Refund commitment";
+
     public const string Declaration = "The money was received into this account on this date.";
 
     public const int NoteMax = 500;

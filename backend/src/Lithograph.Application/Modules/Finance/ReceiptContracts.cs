@@ -149,7 +149,8 @@ public sealed record ReceiptResponse(
     IReadOnlyList<ReceiptChainEntry>? Chain,
     string? AllocatedAmount = null,
     long? AllocationVersion = null,
-    IReadOnlyList<ReceiptAllocationItem>? Allocations = null);
+    IReadOnlyList<ReceiptAllocationItem>? Allocations = null,
+    string? CommitmentAmount = null);
 
 public sealed record ReceiptAllocationItem(Guid ObligationId, string Amount, string? Kind);
 

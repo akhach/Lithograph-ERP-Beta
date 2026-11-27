@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Lithograph.Application.Errors;
+using Npgsql;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Work;
@@ -129,7 +130,7 @@ public sealed partial class WorkTests
             var receipt = await ReadReceiptAsync(await director.GetAsync($"/api/finance/receipts/{arranged.Receipt.Id}", TestContext.Current.CancellationToken));
             Assert.Equal("50000", receipt.AllocatedAmount);
             Assert.Equal("0", receipt.UnappliedAmount);
-            Assert.Equal("Allocated", receipt.Effect);
+            Assert.Equal(ReceiptRules.RefundCommitment, receipt.Effect);
             Assert.Equal(before, await MovementCountAsync());
             Assert.Equal(balance, await AccountBalanceAsync(director, "City bank"));
 
@@ -417,6 +418,242 @@ public sealed partial class WorkTests
         }
     }
 
+    [Fact]
+    public async Task CancellationDecision_SealsTheAuthorization_AndRollsBackAnInconsistentReserve()
+    {
+        await fixture.ResetAsync();
+        fixture.Factory.Clock.SetUtc(new DateTimeOffset(2026, 10, 16, 19, 0, 0, TimeSpan.Zero));
+        try
+        {
+            using var director = await DirectorClientAsync();
+            var decided = await ArrangeCancelledOrderAsync(director, "150000");
+            var pending = await ArrangeCancelledOrderAsync(director, "150000");
+            var movements = await MovementCountAsync();
+            await DecideAsync(director, "order", decided.Order.Id, "50000");
+            var stored = await ReadStoredAsync(decided.Order.Id);
+            Assert.Equal(100_000m, stored.RefundDue);
+            Assert.Equal(100_000m, stored.Commitment);
+            Assert.Equal(movements, await MovementCountAsync());
+
+            Guid actorId;
+            Guid decisionKey;
+            await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+                actorId = await db.Users.Where(user => user.Username == "director").Select(user => user.Id).SingleAsync(TestContext.Current.CancellationToken);
+                decisionKey = await db.CancellationDecisions.Where(row => row.ObligationId == decided.ObligationId).Select(row => row.IdempotencyKey).SingleAsync(TestContext.Current.CancellationToken);
+            }
+
+            var changed = await RejectSqlAsync(
+                $"UPDATE finance.cancellation_decisions SET refund_due = 0 WHERE obligation_id = {decided.ObligationId}");
+            Assert.Contains("cannot be changed", changed, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(100_000m, (await ReadStoredAsync(decided.Order.Id)).RefundDue);
+
+            var appended = await RejectSqlAsync($"""
+                INSERT INTO finance.receipt_allocations
+                    (id, receipt_id, obligation_id, kind, delta, actor_user_id, idempotency_key, recorded_at)
+                VALUES
+                    ({Guid.CreateVersion7()}, {decided.Receipt.Id}, {decided.ObligationId}, {"refund_commitment"}, {-1000m}, {actorId}, {decisionKey}, {DateTimeOffset.UnixEpoch})
+                """);
+            Assert.Contains("reserve exactly its refund due", appended, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(100_000m, (await ReadStoredAsync(decided.Order.Id)).Commitment);
+
+            var orphan = await RejectSqlAsync($"""
+                INSERT INTO finance.receipt_allocations
+                    (id, receipt_id, obligation_id, kind, delta, actor_user_id, idempotency_key, recorded_at)
+                VALUES
+                    ({Guid.CreateVersion7()}, {pending.Receipt.Id}, {pending.ObligationId}, {"refund_commitment"}, {-1000m}, {actorId}, {Guid.CreateVersion7()}, {DateTimeOffset.UnixEpoch})
+                """);
+            Assert.Contains("must belong to a cancellation decision", orphan, StringComparison.OrdinalIgnoreCase);
+
+            var attached = await RejectSqlAsync($"""
+                INSERT INTO finance.receipt_allocations
+                    (id, receipt_id, obligation_id, kind, delta, actor_user_id, idempotency_key, recorded_at)
+                VALUES
+                    ({Guid.CreateVersion7()}, {pending.Receipt.Id}, {pending.ObligationId}, {"refund_commitment"}, {-1000m}, {actorId}, {decisionKey}, {DateTimeOffset.UnixEpoch})
+                """);
+            Assert.Contains("cannot belong to another cancellation decision", attached, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(0m, (await ReadStoredAsync(pending.Order.Id)).Commitment);
+            Assert.Equal(FinanceRules.CancellationPending, (await ReadStoredAsync(pending.Order.Id)).Treatment);
+
+            await RejectInconsistentDecisionAsync(pending, actorId, includeShortCommitment: false);
+            await RejectInconsistentDecisionAsync(pending, actorId, includeShortCommitment: true);
+            Assert.Equal(0, await DecisionCountAsync(pending.ObligationId));
+            Assert.Equal(150_000m, (await ReadStoredAsync(pending.Order.Id)).Allocated);
+            Assert.Equal(100_000m, (await ReadStoredAsync(decided.Order.Id)).Commitment);
+            Assert.Equal(movements, await MovementCountAsync());
+        }
+        finally
+        {
+            fixture.Factory.Clock.Reset();
+        }
+    }
+
+    [Fact]
+    public async Task CancellationDecision_ShowsCommittedAndUnappliedMoneySeparately()
+    {
+        await fixture.ResetAsync();
+        fixture.Factory.Clock.SetUtc(new DateTimeOffset(2026, 10, 16, 19, 0, 0, TimeSpan.Zero));
+        try
+        {
+            using var director = await DirectorClientAsync();
+            var company = await CreateCompanyAsync(director, "North Press", clientRole: true);
+            var orderType = await CreateOrderTypeAsync(director, "Brochure", true);
+            var order = await CreateOrderAsync(director, StandaloneOrder(company.Id, "company", orderType.Id, "Split poster"));
+            var priced = await AgreeAsync(director, order.Id, 0, order.Version, 150_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, null);
+            var obligation = await ObligationIdAsync(director, $"/api/work/orders/{order.Id}");
+            var bank = await OpenAccountAsync(director, "City bank", "bank");
+            var olderKey = Guid.NewGuid();
+            var newerKey = Guid.NewGuid();
+            var older = await ReadReceiptAsync(await PostAllocatedReceiptAsync(director, bank, company.Id, "60000", obligation, "60000", olderKey));
+            var newer = await ReadReceiptAsync(await PostAllocatedReceiptAsync(director, bank, company.Id, "90000", obligation, "90000", newerKey));
+            await CancelOrderAsync(director, order.Id, priced.Version, "The job was withdrawn.");
+            await DecideAsync(director, "order", order.Id, "50000");
+
+            var listed = await director.GetFromJsonAsync<ShownReceiptPage>("/api/finance/receipts?pageSize=50", TestContext.Current.CancellationToken);
+            var listedOlder = listed!.Receipts.Single(receipt => receipt.Id == older.Id);
+            var listedNewer = listed.Receipts.Single(receipt => receipt.Id == newer.Id);
+            AssertReceiptSplit(listedOlder, "50000", "10000", "0");
+            AssertReceiptSplit(listedNewer, "0", "90000", "0");
+
+            var olderDetail = await director.GetFromJsonAsync<ShownReceipt>($"/api/finance/receipts/{older.Id}", TestContext.Current.CancellationToken);
+            var newerDetail = await director.GetFromJsonAsync<ShownReceipt>($"/api/finance/receipts/{newer.Id}", TestContext.Current.CancellationToken);
+            AssertReceiptSplit(olderDetail!, "50000", "10000", "0");
+            AssertReceiptSplit(newerDetail!, "0", "90000", "0");
+            var olderRecovery = await director.GetFromJsonAsync<ShownReceipt>($"/api/finance/receipts/recoveries/{olderKey}", TestContext.Current.CancellationToken);
+            var newerRecovery = await director.GetFromJsonAsync<ShownReceipt>($"/api/finance/receipts/recoveries/{newerKey}", TestContext.Current.CancellationToken);
+            AssertReceiptSplit(olderRecovery!, "50000", "10000", "0");
+            AssertReceiptSplit(newerRecovery!, "0", "90000", "0");
+
+            var view = await PermissionIdAsync(director, PermissionCatalog.ViewAccountsCode);
+            await CreateUserAsync(director, "viewer", [await CreateRoleAsync(director, "Account viewer", [view])]);
+            using var viewer = await SignedInAsync("viewer");
+            var hidden = await viewer.GetStringAsync($"/api/finance/receipts/{newer.Id}", TestContext.Current.CancellationToken);
+            Assert.Contains("\"effect\":\"Customer receipt\"", hidden, StringComparison.Ordinal);
+            Assert.Contains("\"commitmentAmount\":null", hidden, StringComparison.Ordinal);
+            Assert.Contains("\"allocatedAmount\":null", hidden, StringComparison.Ordinal);
+            Assert.Contains("\"unappliedAmount\":null", hidden, StringComparison.Ordinal);
+            Assert.DoesNotContain("North Press", hidden, StringComparison.Ordinal);
+            Assert.DoesNotContain("10000", hidden, StringComparison.Ordinal);
+            Assert.DoesNotContain(ReceiptRules.RefundCommitment, hidden, StringComparison.Ordinal);
+            var hiddenList = await viewer.GetStringAsync("/api/finance/receipts?pageSize=50", TestContext.Current.CancellationToken);
+            Assert.DoesNotContain("North Press", hiddenList, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"commitmentAmount\":\"", hiddenList, StringComparison.Ordinal);
+            Assert.DoesNotContain("10000", hiddenList, StringComparison.Ordinal);
+            var hiddenRecovery = await viewer.GetAsync($"/api/finance/receipts/recoveries/{newerKey}", TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.Forbidden, hiddenRecovery.StatusCode);
+            Assert.DoesNotContain("North Press", await hiddenRecovery.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        }
+        finally
+        {
+            fixture.Factory.Clock.Reset();
+        }
+    }
+
+    [Fact]
+    public async Task CancellationDecision_OverlappingConfirmsLeaveOneDecision()
+    {
+        await fixture.ResetAsync();
+        fixture.Factory.Clock.SetUtc(new DateTimeOffset(2026, 10, 16, 19, 0, 0, TimeSpan.Zero));
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            using var director = await DirectorClientAsync();
+            using var second = await SignedInDirectorAsync();
+            var arranged = await ArrangeCancelledOrderAsync(director, "150000");
+            var preview = await PreviewAsync(director, "order", arranged.Order.Id, "50000");
+            var movements = await MovementCountAsync();
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            fixture.Factory.CancellationFault.ArmLock(entered, release.Task);
+            var first = PostDecisionAsync(director, "order", arranged.Order.Id, "50000", preview.Confirmation, Guid.NewGuid());
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+            var other = PostDecisionAsync(second, "order", arranged.Order.Id, "50000", preview.Confirmation, Guid.NewGuid());
+            await Task.Delay(300, TestContext.Current.CancellationToken);
+            release.TrySetResult();
+            var winner = await ReadDecisionAsync(await first);
+            var loser = await AuthClient.AssertErrorAsync(await other, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
+            Assert.Equal(AllocationRules.AlreadyDecidedMessage, loser.Errors!["ownerId"][0]);
+            Assert.Equal("100000", winner.RefundDue);
+            Assert.Equal(1, await DecisionCountAsync(arranged.ObligationId));
+            await using var scope = fixture.Factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+            Assert.Equal(1, await db.ObligationAdjustments.CountAsync(
+                row => row.ObligationId == arranged.ObligationId && row.Reason == FinanceRules.CancellationDecisionReason,
+                TestContext.Current.CancellationToken));
+            var commitments = await db.ReceiptAllocations.AsNoTracking()
+                .Where(row => row.ObligationId == arranged.ObligationId && row.Kind == AllocationRules.RefundCommitment)
+                .ToListAsync(TestContext.Current.CancellationToken);
+            Assert.Single(commitments);
+            Assert.Equal(-100_000m, commitments[0].Delta);
+            Assert.Equal(movements, await MovementCountAsync());
+        }
+        finally
+        {
+            release.TrySetResult();
+            fixture.Factory.CancellationFault.Clear();
+            fixture.Factory.Clock.Reset();
+        }
+    }
+
+    private async Task<string> RejectSqlAsync(FormattableString sql)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlInterpolatedAsync(sql, TestContext.Current.CancellationToken));
+        return FailureText(failure);
+    }
+
+    private async Task RejectInconsistentDecisionAsync(ArrangedCancellation pending, Guid actorId, bool includeShortCommitment)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        var key = Guid.CreateVersion7();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO finance.cancellation_decisions (
+                id, obligation_id, retained_amount, receivable_before, allocated_before, refund_due, actor_user_id, idempotency_key, decided_at)
+            VALUES (
+                {Guid.CreateVersion7()}, {pending.ObligationId}, {50000m}, {150000m}, {150000m}, {100000m}, {actorId}, {key}, {DateTimeOffset.UnixEpoch})
+            """,
+            TestContext.Current.CancellationToken);
+        if (includeShortCommitment)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO finance.receipt_allocations
+                    (id, receipt_id, obligation_id, kind, delta, actor_user_id, idempotency_key, recorded_at)
+                VALUES
+                    ({Guid.CreateVersion7()}, {pending.Receipt.Id}, {pending.ObligationId}, {"refund_commitment"}, {-50000m}, {actorId}, {key}, {DateTimeOffset.UnixEpoch})
+                """,
+                TestContext.Current.CancellationToken);
+        }
+
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => transaction.CommitAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("reserve exactly its refund due", FailureText(failure), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void AssertReceiptSplit(ShownReceipt receipt, string allocated, string committed, string unapplied)
+    {
+        Assert.Equal(allocated, receipt.AllocatedAmount);
+        Assert.Equal(committed, receipt.CommitmentAmount);
+        Assert.Equal(unapplied, receipt.UnappliedAmount);
+        Assert.Equal(ReceiptRules.RefundCommitment, receipt.Effect);
+    }
+
+    private static string FailureText(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException postgres)
+            {
+                return postgres.MessageText;
+            }
+        }
+
+        return exception.ToString();
+    }
+
     private async Task<ArrangedCancellation> ArrangeCancelledOrderAsync(HttpClient director, string allocated)
     {
         var company = await CreateCompanyAsync(director, "North Press", clientRole: true);
@@ -550,4 +787,13 @@ public sealed partial class WorkTests
         DecisionLine[] Lines);
 
     private sealed record DecisionLine(Guid ReceiptId, string Amount);
+
+    private sealed record ShownReceiptPage(ShownReceipt[] Receipts);
+
+    private sealed record ShownReceipt(
+        Guid Id,
+        string? Effect,
+        string? AllocatedAmount,
+        string? CommitmentAmount,
+        string? UnappliedAmount);
 }

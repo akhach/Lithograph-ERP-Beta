@@ -1988,6 +1988,10 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                     b.ToTable("cancellation_decisions", "finance", t =>
                         {
+                            t.HasTrigger("finance_cancellation_decisions_commitment_ck");
+
+                            t.HasTrigger("finance_cancellation_decisions_seal");
+
                             t.HasCheckConstraint("finance_cancellation_decisions_amounts_ck", "retained_amount = trunc(retained_amount) AND retained_amount BETWEEN 0 AND 999999999999\nAND receivable_before = trunc(receivable_before) AND receivable_before BETWEEN 0 AND 999999999999\nAND allocated_before = trunc(allocated_before) AND allocated_before BETWEEN 0 AND 999999999999\nAND refund_due = trunc(refund_due) AND refund_due BETWEEN 0 AND 999999999999\nAND retained_amount <= receivable_before\nAND refund_due = CASE WHEN allocated_before > retained_amount THEN allocated_before - retained_amount ELSE 0 END");
                         });
                 });
@@ -2366,6 +2370,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                     b.ToTable("receipt_allocations", "finance", t =>
                         {
                             t.HasTrigger("finance_receipt_allocations_capacity_ck");
+
+                            t.HasTrigger("finance_receipt_allocations_commitment_ck");
 
                             t.HasTrigger("finance_receipt_allocations_seal");
 

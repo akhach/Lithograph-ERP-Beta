@@ -812,7 +812,9 @@ public sealed partial class ReceiptAdministration(
         else
         {
             unappliedAmount = AccountValidation.FormatWhole(unapplied);
-            effect = unapplied == 0 && (allocated > 0 || commitment > 0) ? "Allocated" : ReceiptRules.Unapplied;
+            effect = commitment > 0
+                ? ReceiptRules.RefundCommitment
+                : unapplied == 0 && allocated > 0 ? "Allocated" : ReceiptRules.Unapplied;
         }
 
         return new ReceiptResponse(
@@ -837,7 +839,8 @@ public sealed partial class ReceiptAdministration(
             chain,
             customer ? AccountValidation.FormatWhole(allocated) : null,
             customer ? allocation?.Version ?? 0 : null,
-            customer ? allocation?.History : null);
+            customer ? allocation?.History : null,
+            customer ? AccountValidation.FormatWhole(commitment) : null);
     }
 
     private static ReceiptChainEntry ChainEntry(

@@ -127,6 +127,8 @@ public sealed class CancellationDecisionConfiguration : IEntityTypeConfiguration
     {
         entity.ToTable("cancellation_decisions", LithographSchema.Finance, table =>
         {
+            table.HasTrigger("finance_cancellation_decisions_seal");
+            table.HasTrigger("finance_cancellation_decisions_commitment_ck");
             table.HasCheckConstraint(
                 "finance_cancellation_decisions_amounts_ck",
                 """
@@ -569,6 +571,7 @@ public sealed class ReceiptAllocationConfiguration : IEntityTypeConfiguration<Re
         {
             table.HasTrigger("finance_receipt_allocations_seal");
             table.HasTrigger("finance_receipt_allocations_capacity_ck");
+            table.HasTrigger("finance_receipt_allocations_commitment_ck");
             table.HasCheckConstraint(
                 "finance_receipt_allocations_kind_ck",
                 "kind IN ('allocate', 'release', 'correction', 'price_change', 'refund_commitment')");
