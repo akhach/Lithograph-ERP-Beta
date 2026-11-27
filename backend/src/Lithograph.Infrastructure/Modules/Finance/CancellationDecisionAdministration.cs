@@ -97,6 +97,41 @@ public sealed class CancellationDecisionAdministration(
         return await ReadAsync(caller, resource.ResourceId, cancellationToken);
     }
 
+    public Task<CancellationDecisionRecord> ReadOwnerAsync(
+        Caller caller,
+        string? ownerKind,
+        Guid ownerId,
+        CancellationToken cancellationToken = default)
+    {
+        RequireVisibility(caller);
+        var kind = NormalizeKind(ownerKind);
+        return runner.ReadSnapshotAsync(
+            async token =>
+            {
+                await RequireDirectorAsync(caller, token);
+                var obligation = await RequireCancelledObligationAsync(kind, ownerId, token);
+                var decision = await db.CancellationDecisions.AsNoTracking()
+                    .SingleOrDefaultAsync(candidate => candidate.ObligationId == obligation.Id, token)
+                    ?? throw NotMatched();
+                var receivable = await AdjustmentTotalAsync(obligation.Id, token);
+                var allocatedNow = await db.ReceiptAllocations.AsNoTracking()
+                    .Where(row => row.ObligationId == obligation.Id)
+                    .SumAsync(row => (decimal?)row.Delta, token) ?? 0m;
+                var remaining = receivable > allocatedNow ? receivable - allocatedNow : 0m;
+                return new CancellationDecisionRecord(
+                    decision.Id,
+                    kind,
+                    ownerId,
+                    AccountValidation.FormatWhole(decision.RetainedAmount),
+                    AccountValidation.FormatWhole(decision.ReceivableBefore),
+                    AccountValidation.FormatWhole(decision.AllocatedBefore),
+                    AccountValidation.FormatWhole(decision.RefundDue),
+                    AccountValidation.FormatWhole(remaining),
+                    AllocationRules.RefundNotPaidMessage);
+            },
+            cancellationToken);
+    }
+
     private async Task<IdempotencyOutcome> PostAsync(
         Caller caller,
         string kind,
@@ -237,6 +272,26 @@ public sealed class CancellationDecisionAdministration(
 
     private async Task<LoadedDecision> LoadAsync(string kind, Guid ownerId, CancellationToken cancellationToken)
     {
+        var obligation = await RequireCancelledObligationAsync(kind, ownerId, cancellationToken);
+        if (obligation.CancellationTreatment == FinanceRules.CancellationResolved)
+        {
+            throw RequestException.Validation("ownerId", AllocationRules.AlreadyDecidedMessage);
+        }
+
+        if (obligation.CancellationTreatment != FinanceRules.CancellationPending)
+        {
+            throw RequestException.Validation("ownerId", AllocationRules.NotPendingMessage);
+        }
+
+        var allocations = await EffectiveAllocationsAsync(obligation.Id, cancellationToken);
+        return new LoadedDecision(
+            obligation.Id,
+            await AdjustmentTotalAsync(obligation.Id, cancellationToken),
+            allocations);
+    }
+
+    private async Task<Obligation> RequireCancelledObligationAsync(string kind, Guid ownerId, CancellationToken cancellationToken)
+    {
         if (kind == CancellationDecisionConfirmation.Order)
         {
             var order = await db.WorkOrders.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == ownerId, cancellationToken)
@@ -261,24 +316,9 @@ public sealed class CancellationDecisionAdministration(
             }
         }
 
-        var obligation = await db.Obligations.AsNoTracking().SingleOrDefaultAsync(
+        return await db.Obligations.AsNoTracking().SingleOrDefaultAsync(
             candidate => candidate.Kind == FinanceRules.CustomerReceivable && candidate.OwnerId == ownerId,
             cancellationToken) ?? throw RequestException.Validation("ownerId", AllocationRules.NoReceivableMessage);
-        if (obligation.CancellationTreatment == FinanceRules.CancellationResolved)
-        {
-            throw RequestException.Validation("ownerId", AllocationRules.AlreadyDecidedMessage);
-        }
-
-        if (obligation.CancellationTreatment != FinanceRules.CancellationPending)
-        {
-            throw RequestException.Validation("ownerId", AllocationRules.NotPendingMessage);
-        }
-
-        var allocations = await EffectiveAllocationsAsync(obligation.Id, cancellationToken);
-        return new LoadedDecision(
-            obligation.Id,
-            await AdjustmentTotalAsync(obligation.Id, cancellationToken),
-            allocations);
     }
 
     private async Task<List<EffectiveAllocation>> EffectiveAllocationsAsync(Guid obligationId, CancellationToken cancellationToken)

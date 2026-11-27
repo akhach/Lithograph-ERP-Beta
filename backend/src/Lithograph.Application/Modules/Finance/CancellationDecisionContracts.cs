@@ -25,6 +25,12 @@ public interface ICancellationDecisions
         Caller caller,
         Guid idempotencyKey,
         CancellationToken cancellationToken = default);
+
+    Task<CancellationDecisionRecord> ReadOwnerAsync(
+        Caller caller,
+        string? ownerKind,
+        Guid ownerId,
+        CancellationToken cancellationToken = default);
 }
 
 public interface ICancellationDecisionFault
@@ -57,6 +63,17 @@ public sealed record CancellationDecisionPreview(
     string NotCredit,
     IReadOnlyList<CancellationDecisionLine> Lines,
     string Confirmation);
+
+public sealed record CancellationDecisionRecord(
+    Guid DecisionId,
+    string OwnerKind,
+    Guid OwnerId,
+    string RetainedAmount,
+    string ReceivableBefore,
+    string AllocatedBefore,
+    string RefundDue,
+    string CurrentRemaining,
+    string NotPaid);
 
 public sealed record CancellationDecisionResponse(
     Guid DecisionId,

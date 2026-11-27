@@ -40,6 +40,8 @@ public static class AllocationRules
 
     public const string NoMovementMessage = "No money moves.";
 
+    public const string RefundNotPaidMessage = "This refund has not been paid.";
+
     public const string NotCreditMessage = "The excess is due to the customer. It is not unapplied credit.";
 
     public const string BelowAllocatedMessage = "This price is below the amount already allocated to this work.";

@@ -45,6 +45,18 @@ public sealed class CancellationDecisionsController(ICancellationDecisions decis
             cancellationToken);
     }
 
+    [HttpGet("orders/{orderId:guid}")]
+    [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
+    [Authorize(Policy = PermissionCatalog.ViewCustomerMoneyCode)]
+    public async Task<CancellationDecisionRecord> ReadOrder(Guid orderId, CancellationToken cancellationToken) =>
+        await decisions.ReadOwnerAsync(await RequireCallerAsync(cancellationToken), CancellationDecisionConfirmation.Order, orderId, cancellationToken);
+
+    [HttpGet("projects/{projectId:guid}")]
+    [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
+    [Authorize(Policy = PermissionCatalog.ViewCustomerMoneyCode)]
+    public async Task<CancellationDecisionRecord> ReadProject(Guid projectId, CancellationToken cancellationToken) =>
+        await decisions.ReadOwnerAsync(await RequireCallerAsync(cancellationToken), CancellationDecisionConfirmation.Project, projectId, cancellationToken);
+
     [HttpGet("recoveries/{idempotencyKey:guid}")]
     [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
     [Authorize(Policy = PermissionCatalog.ViewCustomerMoneyCode)]

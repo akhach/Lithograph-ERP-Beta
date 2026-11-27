@@ -21,6 +21,9 @@ import { safeHistoryReturn } from '../partners/historyReturn';
 import { avatarColor } from '../people/avatarColors';
 import { ContactPerson } from './ContactPerson';
 import { AgreedPriceCard } from './AgreedPriceCard';
+import { CancellationDecisionPanel } from './CancellationDecisionPanel';
+import { canUseCancellationDecision, type CancellationDecisionClient } from './cancellationDecisionClient';
+import { decisionLockedMessage } from './cancellationDecisionRecovery';
 import { canRecordWorkReceipt } from './workReceiptAccess';
 import { WorkReceiptPanel } from './WorkReceiptPanel';
 import { ProjectCostSections } from './JobCosts';
@@ -79,9 +82,10 @@ function finishBlockerSummary(unfinished: number, cancelled: number): string | n
 type ProjectDetailsPageProps = {
   user: CurrentUser;
   client?: ProjectClient;
+  decisionClient?: CancellationDecisionClient;
 };
 
-export function ProjectDetailsPage({ user, client = workClient }: ProjectDetailsPageProps) {
+export function ProjectDetailsPage({ user, client = workClient, decisionClient }: ProjectDetailsPageProps) {
   const projectId = useParams().projectId ?? '';
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -109,6 +113,7 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
   const [recoveryNote, setRecoveryNote] = useState<string | null>(null);
   const [receiptActivity, setReceiptActivity] = useState({ dirty: false, locked: false });
   const [priceUnresolved, setPriceUnresolved] = useState(false);
+  const [decisionUnresolved, setDecisionUnresolved] = useState(false);
   const projectRef = useRef(project);
   const draftRef = useRef(draft);
   useEffect(() => {
@@ -118,7 +123,7 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
   const clean = project && draft ? draftFromProject(project) : null;
   const dirty = Boolean(project && draft && clean && (!sameProjectDraft(draft, clean) || baseVersion !== project.version));
   const priceChangesPending = dirty || conflict || saveUnconfirmed;
-  const guard = useLeaveGuard(dirty || receiptActivity.dirty || receiptActivity.locked || priceUnresolved);
+  const guard = useLeaveGuard(dirty || receiptActivity.dirty || receiptActivity.locked || priceUnresolved || decisionUnresolved);
   const canView = user.permissions.includes(viewWorkPermission);
   const canEdit = user.permissions.includes(editWorkPermission);
   const open = Boolean(project && !project.workFinishedAt && !project.cancelledAt);
@@ -536,6 +541,22 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
                 onUnresolved={setPriceUnresolved}
               />
             ) : null}
+            {project.cancelledAt && project.receivable && (project.receivable.cancellationTreatment === 'pending' || project.receivable.cancellationTreatment === 'resolved') && canUseCancellationDecision(user) ? (
+              <CancellationDecisionPanel
+                key={project.id}
+                ownerKind="project"
+                ownerId={project.id}
+                client={decisionClient}
+                onUnresolved={setDecisionUnresolved}
+                onDecided={() => {
+                  setProject((current) => current?.receivable ? {
+                    ...current,
+                    agreedPrice: current.agreedPrice ? { ...current.agreedPrice, cancellationTreatmentPending: false } : current.agreedPrice,
+                    receivable: { ...current.receivable, cancellationTreatment: 'resolved' },
+                  } : current);
+                }}
+              />
+            ) : null}
             <WorkReceiptPanel
               user={user}
               customer={project.customer}
@@ -629,15 +650,17 @@ export function ProjectDetailsPage({ user, client = workClient }: ProjectDetails
         </DialogActions>
       </Dialog>
       <Dialog open={guard.pendingTo !== null} onClose={guard.stay}>
-        <DialogTitle>You have unsaved changes</DialogTitle>
+        <DialogTitle>{decisionUnresolved ? 'Stay on this project' : 'You have unsaved changes'}</DialogTitle>
         <DialogContent>
           <Typography sx={{ fontSize: tokens.size.body }}>
-            Leave this project? Unsaved changes stay in this browser until you save or discard them.
+            {decisionUnresolved
+              ? decisionLockedMessage
+              : 'Leave this project? Unsaved changes stay in this browser until you save or discard them.'}
           </Typography>
         </DialogContent>
         <DialogActions>
           <Button variant="outlined" onClick={guard.stay}>Stay</Button>
-          <Button onClick={guard.leave}>Leave</Button>
+          {decisionUnresolved ? null : <Button onClick={guard.leave}>Leave</Button>}
         </DialogActions>
       </Dialog>
     </Box>

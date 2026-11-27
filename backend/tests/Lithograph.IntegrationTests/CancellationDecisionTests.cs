@@ -419,6 +419,79 @@ public sealed partial class WorkTests
     }
 
     [Fact]
+    public async Task CancellationDecision_Read_ShowsTheSavedDecisionAndHidesItFromAWorkViewer()
+    {
+        await fixture.ResetAsync();
+        fixture.Factory.Clock.SetUtc(new DateTimeOffset(2026, 10, 16, 19, 0, 0, TimeSpan.Zero));
+        try
+        {
+            using var director = await DirectorClientAsync();
+            var paid = await ArrangeCancelledOrderAsync(director, "150000");
+            var balance = await AccountBalanceAsync(director, "City bank");
+            await DecideAsync(director, "order", paid.Order.Id, "50000");
+            using var fresh = await SignedInDirectorAsync();
+            var saved = await fresh.GetFromJsonAsync<DecisionRecord>(
+                $"/api/finance/cancellation-decisions/orders/{paid.Order.Id}",
+                TestContext.Current.CancellationToken);
+            Assert.Equal("50000", saved!.RetainedAmount);
+            Assert.Equal("150000", saved.ReceivableBefore);
+            Assert.Equal("150000", saved.AllocatedBefore);
+            Assert.Equal("100000", saved.RefundDue);
+            Assert.Equal("0", saved.CurrentRemaining);
+            Assert.Equal(AllocationRules.RefundNotPaidMessage, saved.NotPaid);
+            Assert.Equal(DerivedWorkStatus.Cancelled, (await GetOrderAsync(fresh, paid.Order.Id)).DerivedStatus);
+            Assert.Equal(balance, await AccountBalanceAsync(fresh, "City bank"));
+
+            var underpaid = await ArrangeCancelledOrderAsync(director, "30000");
+            await DecideAsync(director, "order", underpaid.Order.Id, "50000");
+            var debt = await fresh.GetFromJsonAsync<DecisionRecord>(
+                $"/api/finance/cancellation-decisions/orders/{underpaid.Order.Id}",
+                TestContext.Current.CancellationToken);
+            Assert.Equal("0", debt!.RefundDue);
+            Assert.Equal("20000", debt.CurrentRemaining);
+            Assert.Equal("50000", debt.RetainedAmount);
+            Assert.Equal("30000", debt.AllocatedBefore);
+
+            var pending = await ArrangeCancelledOrderAsync(director, "150000");
+            var absent = await fresh.GetAsync($"/api/finance/cancellation-decisions/orders/{pending.Order.Id}", TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.NotFound, absent.StatusCode);
+            var absentBody = await absent.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            Assert.DoesNotContain("150000", absentBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("100000", absentBody, StringComparison.Ordinal);
+
+            var viewWork = await PermissionIdAsync(director, PermissionCatalog.ViewWorkCode);
+            await CreateUserAsync(director, "workviewer", [await CreateRoleAsync(director, "Work only", [viewWork])]);
+            using var viewer = await SignedInAsync("workviewer");
+            var hidden = await viewer.GetAsync($"/api/finance/cancellation-decisions/orders/{paid.Order.Id}", TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.Forbidden, hidden.StatusCode);
+            var hiddenBody = await hidden.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            Assert.DoesNotContain("100000", hiddenBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("150000", hiddenBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("50000", hiddenBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("North Press", hiddenBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("City bank", hiddenBody, StringComparison.Ordinal);
+            Assert.DoesNotContain(AllocationRules.RefundNotPaidMessage, hiddenBody, StringComparison.Ordinal);
+
+            var company = paid.CompanyId;
+            var project = await CreateProjectAsync(director, company, "Spring catalog", null, null);
+            var child = await CreateOrderAsync(director, ProjectOrder(project.Id, paid.OrderTypeId, "Cover"));
+            await AgreeProjectAsync(director, project.Id, 0, project.Version, 150_000m, AgreedPriceRules.Amd, AgreedPriceRules.IncludesTax, null);
+            await CancelOrderAsync(director, child.Id, child.Version, "The cover stopped.");
+            var childRead = await fresh.GetAsync($"/api/finance/cancellation-decisions/orders/{child.Id}", TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.BadRequest, childRead.StatusCode);
+            var childBody = await childRead.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            Assert.Contains(AllocationRules.ChildMessage, childBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("150000", childBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("100000", childBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("50000", childBody, StringComparison.Ordinal);
+        }
+        finally
+        {
+            fixture.Factory.Clock.Reset();
+        }
+    }
+
+    [Fact]
     public async Task CancellationDecision_SealsTheAuthorization_AndRollsBackAnInconsistentReserve()
     {
         await fixture.ResetAsync();
@@ -787,6 +860,15 @@ public sealed partial class WorkTests
         DecisionLine[] Lines);
 
     private sealed record DecisionLine(Guid ReceiptId, string Amount);
+
+    private sealed record DecisionRecord(
+        Guid DecisionId,
+        string RetainedAmount,
+        string ReceivableBefore,
+        string AllocatedBefore,
+        string RefundDue,
+        string CurrentRemaining,
+        string NotPaid);
 
     private sealed record ShownReceiptPage(ShownReceipt[] Receipts);
 
