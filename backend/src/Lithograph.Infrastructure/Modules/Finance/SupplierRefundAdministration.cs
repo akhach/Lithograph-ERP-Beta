@@ -151,7 +151,8 @@ public sealed class SupplierRefundAdministration(
             snapshot.SupplierAdvances,
             snapshot.SupplierAdvanceCorrections,
             snapshot.SupplierRefunds.Append(new LedgerPayment(refundId, account.Id, draft.Amount, draft.BusinessOn)).ToArray(),
-            snapshot.SupplierRefundCorrections);
+            snapshot.SupplierRefundCorrections,
+            snapshot.CustomerRefunds);
         RejectBreach(account, entries, "accountId");
 
         await faults.BeforeRefundWriteAsync(cancellationToken);
@@ -376,7 +377,8 @@ public sealed class SupplierRefundAdministration(
                 snapshot.SupplierAdvances,
                 snapshot.SupplierAdvanceCorrections,
                 snapshot.SupplierRefunds,
-                corrections);
+                corrections,
+                snapshot.CustomerRefunds);
             RejectBreach(account, entries, "accountId");
         }
     }

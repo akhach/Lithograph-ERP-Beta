@@ -437,6 +437,8 @@ public sealed partial class WorkTests
             Assert.Equal("150000", saved.ReceivableBefore);
             Assert.Equal("150000", saved.AllocatedBefore);
             Assert.Equal("100000", saved.RefundDue);
+            Assert.Equal("0", saved.PaidAmount);
+            Assert.Equal("100000", saved.RemainingAmount);
             Assert.Equal("0", saved.CurrentRemaining);
             Assert.Equal(AllocationRules.RefundNotPaidMessage, saved.NotPaid);
             Assert.Equal(DerivedWorkStatus.Cancelled, (await GetOrderAsync(fresh, paid.Order.Id)).DerivedStatus);
@@ -448,6 +450,9 @@ public sealed partial class WorkTests
                 $"/api/finance/cancellation-decisions/orders/{underpaid.Order.Id}",
                 TestContext.Current.CancellationToken);
             Assert.Equal("0", debt!.RefundDue);
+            Assert.Equal("0", debt.PaidAmount);
+            Assert.Equal("0", debt.RemainingAmount);
+            Assert.Equal(AllocationRules.NoRefundAuthorizedMessage, debt.NotPaid);
             Assert.Equal("20000", debt.CurrentRemaining);
             Assert.Equal("50000", debt.RetainedAmount);
             Assert.Equal("30000", debt.AllocatedBefore);
@@ -867,6 +872,8 @@ public sealed partial class WorkTests
         string ReceivableBefore,
         string AllocatedBefore,
         string RefundDue,
+        string PaidAmount,
+        string RemainingAmount,
         string CurrentRemaining,
         string NotPaid);
 

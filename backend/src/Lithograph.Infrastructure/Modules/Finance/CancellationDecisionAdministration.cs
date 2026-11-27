@@ -118,6 +118,15 @@ public sealed class CancellationDecisionAdministration(
                     .Where(row => row.ObligationId == obligation.Id)
                     .SumAsync(row => (decimal?)row.Delta, token) ?? 0m;
                 var remaining = receivable > allocatedNow ? receivable - allocatedNow : 0m;
+                var paid = await db.CustomerRefunds.AsNoTracking()
+                    .Where(row => row.DecisionId == decision.Id)
+                    .SumAsync(row => (decimal?)row.Amount, token) ?? 0m;
+                var stillToRefund = decision.RefundDue > paid ? decision.RefundDue - paid : 0m;
+                var notice = decision.RefundDue == 0
+                    ? AllocationRules.NoRefundAuthorizedMessage
+                    : paid == 0
+                        ? AllocationRules.RefundNotPaidMessage
+                        : string.Empty;
                 return new CancellationDecisionRecord(
                     decision.Id,
                     kind,
@@ -126,8 +135,10 @@ public sealed class CancellationDecisionAdministration(
                     AccountValidation.FormatWhole(decision.ReceivableBefore),
                     AccountValidation.FormatWhole(decision.AllocatedBefore),
                     AccountValidation.FormatWhole(decision.RefundDue),
+                    AccountValidation.FormatWhole(paid),
+                    AccountValidation.FormatWhole(stillToRefund),
                     AccountValidation.FormatWhole(remaining),
-                    AllocationRules.RefundNotPaidMessage);
+                    notice);
             },
             cancellationToken);
     }

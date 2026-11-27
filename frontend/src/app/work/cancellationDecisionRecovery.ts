@@ -12,6 +12,12 @@ export const decisionDoesNotPayMessage = 'Confirming this decision does not pay 
 
 export const decisionNotPaidMessage = 'This refund has not been paid.';
 
+export const noRefundAuthorizedMessage = 'No refund was authorized.';
+
+export const amountPaidBackLabel = 'Amount paid back';
+
+export const amountStillToRefundLabel = 'Amount still to refund';
+
 export const workRemainsCancelledMessage = 'The work remains Cancelled.';
 
 export const uncertainDecisionMessage =

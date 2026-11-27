@@ -54,6 +54,8 @@ public sealed class LithographApiFactory(
 
     public CancellationDecisionFaultGate CancellationFault { get; } = new();
 
+    public CustomerRefundFaultGate CustomerRefundFault { get; } = new();
+
     public AllocatePurchaseFaultGate AllocationFault { get; } = new();
 
     public PurchaseAllocationReadFaultGate AllocationReadFault { get; } = new();
@@ -145,6 +147,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<IReceiptRecordFault>(ReceiptFault));
             services.AddSingleton(CancellationFault);
             services.Replace(ServiceDescriptor.Singleton<ICancellationDecisionFault>(CancellationFault));
+            services.AddSingleton(CustomerRefundFault);
+            services.Replace(ServiceDescriptor.Singleton<ICustomerRefundFault>(CustomerRefundFault));
             services.AddSingleton(AllocationFault);
             services.Replace(ServiceDescriptor.Singleton<IAllocatePurchaseFault>(AllocationFault));
             services.AddSingleton(AllocationReadFault);
@@ -993,6 +997,51 @@ public sealed class AllocatePurchaseFaultGate : IAllocatePurchaseFault
 
         entered.TrySetResult();
         await release.WaitAsync(cancellationToken);
+    }
+}
+
+public sealed class CustomerRefundFaultGate : ICustomerRefundFault
+{
+    private TaskCompletionSource? pendingEntry;
+
+    private Task? release;
+
+    public int FailBeforeCommit { get; set; }
+
+    public void ArmLock(TaskCompletionSource entered, Task releaseLock)
+    {
+        release = releaseLock;
+        pendingEntry = entered;
+    }
+
+    public void Clear()
+    {
+        FailBeforeCommit = 0;
+        release = null;
+        Interlocked.Exchange(ref pendingEntry, null);
+    }
+
+    public async Task AfterLockedAsync(CancellationToken cancellationToken)
+    {
+        var entered = Interlocked.Exchange(ref pendingEntry, null);
+        if (entered is null || release is null)
+        {
+            return;
+        }
+
+        entered.TrySetResult();
+        await release.WaitAsync(cancellationToken);
+    }
+
+    public void BeforeCommit()
+    {
+        if (FailBeforeCommit <= 0)
+        {
+            return;
+        }
+
+        FailBeforeCommit--;
+        throw new InvalidOperationException("Injected customer-refund failure.");
     }
 }
 

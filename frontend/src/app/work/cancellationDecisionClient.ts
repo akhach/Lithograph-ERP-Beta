@@ -36,6 +36,8 @@ export type CancellationDecisionRecord = {
   receivableBefore: string;
   allocatedBefore: string;
   refundDue: string;
+  paidAmount: string;
+  remainingAmount: string;
   currentRemaining: string;
   notPaid: string;
 };

@@ -72,6 +72,8 @@ public sealed record CancellationDecisionRecord(
     string ReceivableBefore,
     string AllocatedBefore,
     string RefundDue,
+    string PaidAmount,
+    string RemainingAmount,
     string CurrentRemaining,
     string NotPaid);
 

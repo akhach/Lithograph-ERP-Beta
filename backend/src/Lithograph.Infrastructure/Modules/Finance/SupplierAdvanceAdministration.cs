@@ -213,7 +213,8 @@ public sealed partial class SupplierAdvanceAdministration(
             snapshot.SupplierAdvances.Append(new LedgerPayment(advanceId, account.Id, draft.Amount, draft.BusinessOn)).ToArray(),
             snapshot.SupplierAdvanceCorrections,
             snapshot.SupplierRefunds,
-            snapshot.SupplierRefundCorrections);
+            snapshot.SupplierRefundCorrections,
+            snapshot.CustomerRefunds);
         RejectBreach(account, entries, "accountId");
 
         await faults.BeforeAdvanceWriteAsync(cancellationToken);
@@ -543,7 +544,8 @@ public sealed partial class SupplierAdvanceAdministration(
                 snapshot.SupplierAdvances,
                 corrections,
                 snapshot.SupplierRefunds,
-                snapshot.SupplierRefundCorrections);
+                snapshot.SupplierRefundCorrections,
+            snapshot.CustomerRefunds);
             RejectBreach(account, entries, AccountField(draft, account.Id));
         }
     }

@@ -143,11 +143,19 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
             """
             DO $$
             BEGIN
+                ALTER TABLE finance.movements DISABLE TRIGGER USER;
+                ALTER TABLE finance.customer_refunds DISABLE TRIGGER USER;
                 ALTER TABLE finance.cancellation_decisions DISABLE TRIGGER USER;
+                DELETE FROM finance.movements WHERE customer_refund_id IS NOT NULL;
+                DELETE FROM finance.customer_refunds;
                 DELETE FROM finance.cancellation_decisions;
+                ALTER TABLE finance.movements ENABLE TRIGGER USER;
+                ALTER TABLE finance.customer_refunds ENABLE TRIGGER USER;
                 ALTER TABLE finance.cancellation_decisions ENABLE TRIGGER USER;
             EXCEPTION
                 WHEN OTHERS THEN
+                    ALTER TABLE finance.movements ENABLE TRIGGER USER;
+                    ALTER TABLE finance.customer_refunds ENABLE TRIGGER USER;
                     ALTER TABLE finance.cancellation_decisions ENABLE TRIGGER USER;
                     RAISE;
             END $$;
@@ -239,11 +247,19 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
             """
             DO $$
             BEGIN
+                ALTER TABLE finance.movements DISABLE TRIGGER USER;
+                ALTER TABLE finance.customer_refunds DISABLE TRIGGER USER;
                 ALTER TABLE finance.cancellation_decisions DISABLE TRIGGER USER;
+                DELETE FROM finance.movements WHERE customer_refund_id IS NOT NULL;
+                DELETE FROM finance.customer_refunds;
                 DELETE FROM finance.cancellation_decisions;
+                ALTER TABLE finance.movements ENABLE TRIGGER USER;
+                ALTER TABLE finance.customer_refunds ENABLE TRIGGER USER;
                 ALTER TABLE finance.cancellation_decisions ENABLE TRIGGER USER;
             EXCEPTION
                 WHEN OTHERS THEN
+                    ALTER TABLE finance.movements ENABLE TRIGGER USER;
+                    ALTER TABLE finance.customer_refunds ENABLE TRIGGER USER;
                     ALTER TABLE finance.cancellation_decisions ENABLE TRIGGER USER;
                     RAISE;
             END $$;
@@ -410,11 +426,19 @@ public sealed class AccessAuthenticationTests(AccessDatabaseFixture fixture)
             """
             DO $$
             BEGIN
+                ALTER TABLE finance.movements DISABLE TRIGGER USER;
+                ALTER TABLE finance.customer_refunds DISABLE TRIGGER USER;
                 ALTER TABLE finance.cancellation_decisions DISABLE TRIGGER USER;
+                DELETE FROM finance.movements WHERE customer_refund_id IS NOT NULL;
+                DELETE FROM finance.customer_refunds;
                 DELETE FROM finance.cancellation_decisions;
+                ALTER TABLE finance.movements ENABLE TRIGGER USER;
+                ALTER TABLE finance.customer_refunds ENABLE TRIGGER USER;
                 ALTER TABLE finance.cancellation_decisions ENABLE TRIGGER USER;
             EXCEPTION
                 WHEN OTHERS THEN
+                    ALTER TABLE finance.movements ENABLE TRIGGER USER;
+                    ALTER TABLE finance.customer_refunds ENABLE TRIGGER USER;
                     ALTER TABLE finance.cancellation_decisions ENABLE TRIGGER USER;
                     RAISE;
             END $$;

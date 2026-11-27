@@ -154,6 +154,16 @@ public static class PermissionCatalog
         true,
         "Record money a supplier has already sent back against one existing supplier advance. This posts one incoming movement. This does not grant account visibility or purchase reading, record a deposit, apply an advance, record a supplier payment, correct the refund, send a bank instruction, or refund a customer.");
 
+    public const string RecordCustomerRefundsCode = "finance.record_customer_refunds";
+
+    public static readonly PermissionDefinition RecordCustomerRefunds = new(
+        RecordCustomerRefundsCode,
+        "Record customer refunds",
+        "finance",
+        null,
+        true,
+        "Record money already paid back to a customer against one existing cancellation decision. This posts one outgoing movement from one cash or bank account. This does not authorize the refund, change the amount due, release a receipt commitment, create customer credit, reopen the work, correct the payout, or send a bank instruction.");
+
     public const string ApplySupplierAdvancesCode = "finance.apply_supplier_advances";
 
     public static readonly PermissionDefinition ApplySupplierAdvances = new(
@@ -461,6 +471,7 @@ public static class PermissionCatalog
         RecordSupplierPayments,
         RecordSupplierAdvances,
         RecordSupplierRefunds,
+        RecordCustomerRefunds,
         ApplySupplierAdvances,
         AllocateCustomerReceipts,
         ViewEmployeeMoney,

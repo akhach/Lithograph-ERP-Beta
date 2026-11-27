@@ -15,6 +15,8 @@ import {
   type CancellationOwnerKind,
 } from './cancellationDecisionClient';
 import {
+  amountPaidBackLabel,
+  amountStillToRefundLabel,
   checkDecisionLabel,
   classifyDecisionFailure,
   confirmDecisionLabel,
@@ -23,6 +25,7 @@ import {
   decisionDoesNotPayMessage,
   decisionLockedMessage,
   decisionNotPaidMessage,
+  noRefundAuthorizedMessage,
   decisionNotConfirmedMessage,
   figuresChangedMessage,
   previewDecisionLabel,
@@ -223,8 +226,10 @@ export function CancellationDecisionPanel({
           receivableBefore: found.receivableBefore,
           allocatedBefore: found.allocatedAmount,
           refundDue: found.refundDue,
+          paidAmount: '0',
+          remainingAmount: found.refundDue,
           currentRemaining: '',
-          notPaid: decisionNotPaidMessage,
+          notPaid: found.refundDue === '0' ? noRefundAuthorizedMessage : decisionNotPaidMessage,
         }, currentDebtUnreadMessage);
       }
     } catch (caught) {
@@ -278,13 +283,15 @@ export function CancellationDecisionPanel({
         <Figure label="Original receivable" amount={record.receivableBefore} />
         <Figure label="Amount allocated at the decision" amount={record.allocatedBefore} />
         <Figure label="Remaining customer debt at the decision" amount={decisionDebt(record.retainedAmount, record.allocatedBefore)} />
-        <Figure label="Amount authorized for refund" amount={record.refundDue} />
+        {record.refundDue !== '0' ? <Figure label="Amount authorized for refund" amount={record.refundDue} /> : null}
+        {record.refundDue !== '0' && record.paidAmount !== '' ? <Figure label={amountPaidBackLabel} amount={record.paidAmount} /> : null}
+        {record.refundDue !== '0' && record.remainingAmount !== '' ? <Figure label={amountStillToRefundLabel} amount={record.remainingAmount} /> : null}
         {record.currentRemaining === '' ? (
           <Typography sx={{ mt: 0.5, fontSize: tokens.size.body }}>{debtNote ?? currentDebtUnreadMessage}</Typography>
         ) : (
           <Figure label="Current customer debt" amount={record.currentRemaining} />
         )}
-        <Typography sx={{ mt: 0.75, fontSize: tokens.size.body }}>{record.notPaid}</Typography>
+        {record.notPaid ? <Typography sx={{ mt: 0.75, fontSize: tokens.size.body }}>{record.notPaid}</Typography> : null}
         <Typography sx={{ fontSize: tokens.size.body }}>{workRemainsCancelledMessage}</Typography>
         {error ? <Typography role="alert" sx={{ mt: 0.75, fontSize: tokens.size.body }}>{error}</Typography> : null}
       </Box>

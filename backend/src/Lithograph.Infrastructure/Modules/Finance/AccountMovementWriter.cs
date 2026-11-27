@@ -324,6 +324,35 @@ public static class AccountMovementWriter
         return movement;
     }
 
+    public static AccountMovement AddCustomerRefund(
+        LithographDbContext db,
+        Guid accountId,
+        Guid refundId,
+        decimal amount,
+        string currency,
+        DateOnly businessOn,
+        int postingSequence,
+        Guid actorUserId,
+        DateTimeOffset recordedAt)
+    {
+        var movement = new AccountMovement
+        {
+            Id = Guid.CreateVersion7(),
+            AccountId = accountId,
+            Direction = AccountMovementDirection.Out,
+            Purpose = CustomerRefundRules.Purpose,
+            Amount = amount,
+            Currency = currency,
+            BusinessOn = businessOn,
+            PostingSequence = postingSequence,
+            ActorUserId = actorUserId,
+            RecordedAt = recordedAt,
+            CustomerRefundId = refundId,
+        };
+        db.Movements.Add(movement);
+        return movement;
+    }
+
     public static AccountMovement AddSupplierRefundCorrection(
         LithographDbContext db,
         Guid accountId,

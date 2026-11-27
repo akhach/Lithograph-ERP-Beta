@@ -56,6 +56,8 @@ const overpaidRecord: CancellationDecisionRecord = {
   receivableBefore: '150000',
   allocatedBefore: '150000',
   refundDue: '100000',
+  paidAmount: '0',
+  remainingAmount: '100000',
   currentRemaining: '0',
   notPaid: 'This refund has not been paid.',
 };
@@ -129,6 +131,8 @@ describe('Cancellation decision panel', () => {
     await user.click(screen.getByRole('button', { name: confirmDecisionLabel }));
     const saved = await screen.findByRole('region', { name: 'Cancellation decision' });
     expect(saved).toHaveTextContent('Amount authorized for refund: 100,000 AMD');
+    expect(saved).toHaveTextContent('Amount paid back: 0 AMD');
+    expect(saved).toHaveTextContent('Amount still to refund: 100,000 AMD');
     expect(saved).toHaveTextContent('Current customer debt: 0 AMD');
     expect(saved).toHaveTextContent('This refund has not been paid.');
     expect(saved).toHaveTextContent(workRemainsCancelledMessage);
@@ -271,6 +275,40 @@ describe('Cancellation decision panel', () => {
     expect(saved).toHaveTextContent('Amount authorized for refund: 100,000 AMD');
     expect(api.resolve).not.toHaveBeenCalled();
     expect(decide).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows paid and remaining after a payout, and no authorization when the refund due is zero', async () => {
+    const partial = client({
+      read: vi.fn(async () => ({
+        ...overpaidRecord,
+        paidAmount: '50000',
+        remainingAmount: '50000',
+        notPaid: '',
+      })),
+    });
+    const { unmount } = renderPanel(partial);
+    const saved = await screen.findByRole('region', { name: 'Cancellation decision' });
+    expect(saved).toHaveTextContent('Amount authorized for refund: 100,000 AMD');
+    expect(saved).toHaveTextContent('Amount paid back: 50,000 AMD');
+    expect(saved).toHaveTextContent('Amount still to refund: 50,000 AMD');
+    expect(saved).not.toHaveTextContent('This refund has not been paid.');
+    expect(saved).toHaveTextContent(workRemainsCancelledMessage);
+    unmount();
+
+    const none = client({
+      read: vi.fn(async () => ({
+        ...overpaidRecord,
+        refundDue: '0',
+        paidAmount: '0',
+        remainingAmount: '0',
+        notPaid: 'No refund was authorized.',
+      })),
+    });
+    renderPanel(none);
+    const closed = await screen.findByRole('region', { name: 'Cancellation decision' });
+    expect(closed).toHaveTextContent('No refund was authorized.');
+    expect(closed).not.toHaveTextContent('Amount authorized for refund');
+    expect(closed).not.toHaveTextContent('This refund has not been paid.');
   });
 
   it('shows a reopened decision from the work read and sends no preview', async () => {

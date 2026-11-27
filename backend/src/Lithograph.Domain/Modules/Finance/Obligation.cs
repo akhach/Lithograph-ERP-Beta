@@ -73,7 +73,7 @@ public sealed class ObligationAdjustment : IImmutablePosting
 
 /// <summary>
 /// One Director decision for a pending cancellation. It is the refund-due record.
-/// Paying that refund is a later command and is not stored here.
+/// A payout is a separate sealed row and does not change this decision.
 /// </summary>
 public sealed class CancellationDecision
 {
