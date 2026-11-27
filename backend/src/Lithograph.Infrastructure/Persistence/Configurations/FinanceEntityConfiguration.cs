@@ -47,7 +47,7 @@ public sealed class ObligationConfiguration : IEntityTypeConfiguration<Obligatio
             table.HasCheckConstraint("finance_obligations_currency_ck", "currency = 'AMD'");
             table.HasCheckConstraint(
                 "finance_obligations_cancellation_ck",
-                "(cancellation_treatment = 'none' AND cancellation_marked_at IS NULL) OR (cancellation_treatment = 'pending' AND cancellation_marked_at IS NOT NULL)");
+                "(cancellation_treatment = 'none' AND cancellation_marked_at IS NULL) OR (cancellation_treatment IN ('pending', 'resolved') AND cancellation_marked_at IS NOT NULL)");
             table.HasCheckConstraint(
                 "finance_obligations_customer_ck",
                 "(kind = 'customer_receivable' AND ((customer_company_id IS NOT NULL AND customer_contact_id IS NULL) OR (customer_company_id IS NULL AND customer_contact_id IS NOT NULL))) OR (kind = 'supplier_payable' AND customer_company_id IS NULL AND customer_contact_id IS NULL)");
@@ -118,6 +118,47 @@ public sealed class ObligationAdjustmentConfiguration : IEntityTypeConfiguration
             .HasForeignKey(adjustment => adjustment.ObligationId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("finance_obligation_adjustments_obligation_id_fkey");
+    }
+}
+
+public sealed class CancellationDecisionConfiguration : IEntityTypeConfiguration<CancellationDecision>
+{
+    public void Configure(EntityTypeBuilder<CancellationDecision> entity)
+    {
+        entity.ToTable("cancellation_decisions", LithographSchema.Finance, table =>
+        {
+            table.HasCheckConstraint(
+                "finance_cancellation_decisions_amounts_ck",
+                """
+                retained_amount = trunc(retained_amount) AND retained_amount BETWEEN 0 AND 999999999999
+                AND receivable_before = trunc(receivable_before) AND receivable_before BETWEEN 0 AND 999999999999
+                AND allocated_before = trunc(allocated_before) AND allocated_before BETWEEN 0 AND 999999999999
+                AND refund_due = trunc(refund_due) AND refund_due BETWEEN 0 AND 999999999999
+                AND retained_amount <= receivable_before
+                AND refund_due = CASE WHEN allocated_before > retained_amount THEN allocated_before - retained_amount ELSE 0 END
+                """);
+        });
+        entity.HasKey(decision => decision.Id);
+        entity.Property(decision => decision.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(decision => decision.ObligationId).HasColumnName("obligation_id");
+        entity.Property(decision => decision.RetainedAmount).HasColumnName("retained_amount").HasColumnType("numeric(18,2)");
+        entity.Property(decision => decision.ReceivableBefore).HasColumnName("receivable_before").HasColumnType("numeric(18,2)");
+        entity.Property(decision => decision.AllocatedBefore).HasColumnName("allocated_before").HasColumnType("numeric(18,2)");
+        entity.Property(decision => decision.RefundDue).HasColumnName("refund_due").HasColumnType("numeric(18,2)");
+        entity.Property(decision => decision.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(decision => decision.IdempotencyKey).HasColumnName("idempotency_key");
+        entity.Property(decision => decision.DecidedAt).HasColumnName("decided_at");
+        entity.HasIndex(decision => decision.ObligationId)
+            .IsUnique()
+            .HasDatabaseName("finance_cancellation_decisions_obligation_uq");
+        entity.HasIndex(decision => new { decision.ActorUserId, decision.IdempotencyKey })
+            .IsUnique()
+            .HasDatabaseName("finance_cancellation_decisions_actor_key_uq");
+        entity.HasOne<Obligation>()
+            .WithMany()
+            .HasForeignKey(decision => decision.ObligationId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_cancellation_decisions_obligation_id_fkey");
     }
 }
 
@@ -530,12 +571,12 @@ public sealed class ReceiptAllocationConfiguration : IEntityTypeConfiguration<Re
             table.HasTrigger("finance_receipt_allocations_capacity_ck");
             table.HasCheckConstraint(
                 "finance_receipt_allocations_kind_ck",
-                "kind IN ('allocate', 'release', 'correction', 'price_change')");
+                "kind IN ('allocate', 'release', 'correction', 'price_change', 'refund_commitment')");
             table.HasCheckConstraint(
                 "finance_receipt_allocations_delta_ck",
                 """
                 delta <> 0 AND delta = trunc(delta) AND delta BETWEEN -999999999999 AND 999999999999
-                AND ((kind = 'allocate' AND delta > 0) OR (kind = 'release' AND delta < 0) OR (kind = 'correction') OR (kind = 'price_change' AND delta < 0))
+                AND ((kind = 'allocate' AND delta > 0) OR (kind = 'release' AND delta < 0) OR (kind = 'correction') OR (kind = 'price_change' AND delta < 0) OR (kind = 'refund_commitment' AND delta < 0))
                 """);
         });
         entity.HasKey(row => row.Id);

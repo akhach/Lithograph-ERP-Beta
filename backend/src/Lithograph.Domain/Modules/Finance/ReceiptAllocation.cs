@@ -14,6 +14,34 @@ public static class AllocationRules
 
     public const string PriceChange = "price_change";
 
+    public const string RefundCommitment = "refund_commitment";
+
+    public const string DecisionCommand = "finance.decide_cancellation";
+
+    public const string DecisionResource = "cancellation_decision";
+
+    public const string RetainedMessage = "Enter a whole AMD amount from zero through the current receivable.";
+
+    public const string ConfirmMessage = "Confirm the cancellation decision.";
+
+    public const string StaleMessage = "This cancellation decision changed. Review it again.";
+
+    public const string NotCancelledMessage = "This work is not cancelled.";
+
+    public const string NotPendingMessage = "This cancellation has no pending treatment.";
+
+    public const string ChildMessage = "A project order has no cancellation decision.";
+
+    public const string NoReceivableMessage = "This work has no receivable.";
+
+    public const string AlreadyDecidedMessage = "This cancellation treatment is already decided.";
+
+    public const string CommittedReceiptMessage = "This receipt is committed to a customer refund.";
+
+    public const string NoMovementMessage = "No money moves.";
+
+    public const string NotCreditMessage = "The excess is due to the customer. It is not unapplied credit.";
+
     public const string BelowAllocatedMessage = "This price is below the amount already allocated to this work.";
 
     public const string CreditRequiredMessage = "Confirm the unapplied credit before approving this price.";

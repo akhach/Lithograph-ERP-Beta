@@ -10,7 +10,7 @@ namespace Lithograph.Infrastructure.Modules.Work;
 /// No receivable is not priced, even when an unapplied receipt exists.
 /// Remaining above zero is outstanding. Remaining zero is settled.
 /// A cancellation-pending receivable whose remaining is zero is unavailable (A-SET-02).
-/// The price, the receivable, and the allocations stay as they are.
+/// A resolved cancellation whose refund is still unpaid is unavailable (A-FIN-50).
 /// </summary>
 internal static class CustomerSettlement
 {
@@ -20,10 +20,15 @@ internal static class CustomerSettlement
         let total = db.ObligationAdjustments.Where(row => row.ObligationId == obligation.Id).Sum(row => (decimal?)row.Delta) ?? 0m
         let allocated = db.ReceiptAllocations.Where(row => row.ObligationId == obligation.Id).Sum(row => (decimal?)row.Delta) ?? 0m
         let remaining = total - allocated
+        let refundDue = db.CancellationDecisions
+            .Where(decision => decision.ObligationId == obligation.Id)
+            .Select(decision => (decimal?)decision.RefundDue)
+            .FirstOrDefault() ?? 0m
         select new OwnerSettlement
         {
             OwnerId = obligation.OwnerId,
-            State = obligation.CancellationTreatment == FinanceRules.CancellationPending && remaining <= 0m
+            State = (obligation.CancellationTreatment == FinanceRules.CancellationPending && remaining <= 0m)
+                || (obligation.CancellationTreatment == FinanceRules.CancellationResolved && refundDue > 0m)
                 ? SettlementStates.Unavailable
                 : remaining > 0m
                     ? SettlementStates.Outstanding

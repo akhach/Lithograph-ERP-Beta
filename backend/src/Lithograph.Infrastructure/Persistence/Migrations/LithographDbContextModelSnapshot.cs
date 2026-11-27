@@ -1938,6 +1938,60 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.CancellationDecision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<decimal>("AllocatedBefore")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("allocated_before");
+
+                    b.Property<DateTimeOffset>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<Guid>("ObligationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("obligation_id");
+
+                    b.Property<decimal>("ReceivableBefore")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("receivable_before");
+
+                    b.Property<decimal>("RefundDue")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("refund_due");
+
+                    b.Property<decimal>("RetainedAmount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("retained_amount");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ObligationId")
+                        .IsUnique()
+                        .HasDatabaseName("finance_cancellation_decisions_obligation_uq");
+
+                    b.HasIndex("ActorUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("finance_cancellation_decisions_actor_key_uq");
+
+                    b.ToTable("cancellation_decisions", "finance", t =>
+                        {
+                            t.HasCheckConstraint("finance_cancellation_decisions_amounts_ck", "retained_amount = trunc(retained_amount) AND retained_amount BETWEEN 0 AND 999999999999\nAND receivable_before = trunc(receivable_before) AND receivable_before BETWEEN 0 AND 999999999999\nAND allocated_before = trunc(allocated_before) AND allocated_before BETWEEN 0 AND 999999999999\nAND refund_due = trunc(refund_due) AND refund_due BETWEEN 0 AND 999999999999\nAND retained_amount <= receivable_before\nAND refund_due = CASE WHEN allocated_before > retained_amount THEN allocated_before - retained_amount ELSE 0 END");
+                        });
+                });
+
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.CustomerReceipt", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2171,7 +2225,7 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("finance_obligations_allocation_epoch_ck", "allocation_epoch >= 0");
 
-                            t.HasCheckConstraint("finance_obligations_cancellation_ck", "(cancellation_treatment = 'none' AND cancellation_marked_at IS NULL) OR (cancellation_treatment = 'pending' AND cancellation_marked_at IS NOT NULL)");
+                            t.HasCheckConstraint("finance_obligations_cancellation_ck", "(cancellation_treatment = 'none' AND cancellation_marked_at IS NULL) OR (cancellation_treatment IN ('pending', 'resolved') AND cancellation_marked_at IS NOT NULL)");
 
                             t.HasCheckConstraint("finance_obligations_currency_ck", "currency = 'AMD'");
 
@@ -2315,9 +2369,9 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                             t.HasTrigger("finance_receipt_allocations_seal");
 
-                            t.HasCheckConstraint("finance_receipt_allocations_delta_ck", "delta <> 0 AND delta = trunc(delta) AND delta BETWEEN -999999999999 AND 999999999999\nAND ((kind = 'allocate' AND delta > 0) OR (kind = 'release' AND delta < 0) OR (kind = 'correction') OR (kind = 'price_change' AND delta < 0))");
+                            t.HasCheckConstraint("finance_receipt_allocations_delta_ck", "delta <> 0 AND delta = trunc(delta) AND delta BETWEEN -999999999999 AND 999999999999\nAND ((kind = 'allocate' AND delta > 0) OR (kind = 'release' AND delta < 0) OR (kind = 'correction') OR (kind = 'price_change' AND delta < 0) OR (kind = 'refund_commitment' AND delta < 0))");
 
-                            t.HasCheckConstraint("finance_receipt_allocations_kind_ck", "kind IN ('allocate', 'release', 'correction', 'price_change')");
+                            t.HasCheckConstraint("finance_receipt_allocations_kind_ck", "kind IN ('allocate', 'release', 'correction', 'price_change', 'refund_commitment')");
                         });
                 });
 
@@ -5506,6 +5560,16 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("finance_transfers_source_account_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.CancellationDecision", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Finance.Obligation", null)
+                        .WithMany()
+                        .HasForeignKey("ObligationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_cancellation_decisions_obligation_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.CustomerReceipt", b =>

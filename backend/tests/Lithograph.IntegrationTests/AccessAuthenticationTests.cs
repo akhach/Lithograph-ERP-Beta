@@ -139,6 +139,7 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                     RAISE;
             END $$;
             """);
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.cancellation_decisions");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligations");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.agreed_price_versions");
         await db.Database.ExecuteSqlRawAsync(
@@ -222,6 +223,7 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 ALTER TABLE finance.receipt_allocations ENABLE TRIGGER USER;
             END $$;
             """);
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.cancellation_decisions");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligations");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.agreed_price_versions");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.checklist_assignments");
@@ -380,6 +382,7 @@ public sealed class AccessAuthenticationTests(AccessDatabaseFixture fixture)
             END $$;
             """,
             TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.cancellation_decisions", TestContext.Current.CancellationToken);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligations", TestContext.Current.CancellationToken);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.agreed_price_versions", TestContext.Current.CancellationToken);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.checklist_assignments", TestContext.Current.CancellationToken);

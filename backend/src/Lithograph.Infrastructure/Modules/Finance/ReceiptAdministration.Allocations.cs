@@ -99,10 +99,11 @@ public sealed partial class ReceiptAdministration
         var obligationNets = await NetsAsync(null, obligationIds, cancellationToken);
         var totals = await ObligationTotalsAsync(obligationIds, cancellationToken);
         var receiptNet = receiptNets.GetValueOrDefault(receipt.Id);
+        var committed = (await CommitmentsAsync([receipt.Id], cancellationToken)).GetValueOrDefault(receipt.Id);
         if (draft.Action == AllocationRules.Allocate)
         {
             var requested = draft.Lines.Sum(line => line.Amount);
-            if (receiptNet + requested > receipt.Amount)
+            if (receiptNet + committed + requested > receipt.Amount)
             {
                 throw RequestException.Validation("lines", AllocationRules.OverReceiptMessage);
             }
@@ -172,7 +173,7 @@ public sealed partial class ReceiptAdministration
                 throw RequestException.Validation("allocations", AllocationRules.ObligationMessage);
             }
 
-            if (obligation.CancellationTreatment != FinanceRules.CancellationNone)
+            if (obligation.CancellationTreatment == FinanceRules.CancellationPending)
             {
                 throw RequestException.Validation("allocations", AllocationRules.PendingMessage);
             }
@@ -288,7 +289,7 @@ public sealed partial class ReceiptAdministration
             if (keep > 0 && draft.Action == CorrectionRules.Replace)
             {
                 var obligation = ObligationFor(obligations, net.Key);
-                if (obligation.CancellationTreatment != FinanceRules.CancellationNone)
+                if (obligation.CancellationTreatment == FinanceRules.CancellationPending)
                 {
                     throw RequestException.Validation("keptAllocations", AllocationRules.PendingMessage);
                 }
@@ -354,7 +355,7 @@ public sealed partial class ReceiptAdministration
                 continue;
             }
 
-            var open = obligation.CancellationTreatment == FinanceRules.CancellationNone;
+            var open = obligation.CancellationTreatment != FinanceRules.CancellationPending;
             items.Add(new EligibleObligationItem(
                 obligation.Id,
                 AccountValidation.FormatWhole(total),
@@ -373,7 +374,7 @@ public sealed partial class ReceiptAdministration
         bool history,
         CancellationToken cancellationToken)
     {
-        var result = receiptIds.ToDictionary(id => id, _ => new AllocationFacts(0, 0, null));
+        var result = receiptIds.ToDictionary(id => id, _ => new AllocationFacts(0, 0, 0, null));
         if (receiptIds.Count == 0)
         {
             return result;
@@ -393,7 +394,8 @@ public sealed partial class ReceiptAdministration
                     .ToArray();
             }
 
-            result[group.Key] = new AllocationFacts(group.Sum(row => row.Delta), group.Max(row => row.PostingSequence), items);
+            var commitment = -group.Where(row => row.Kind == AllocationRules.RefundCommitment).Sum(row => row.Delta);
+            result[group.Key] = new AllocationFacts(group.Sum(row => row.Delta), group.Max(row => row.PostingSequence), commitment, items);
         }
 
         return result;
@@ -508,7 +510,7 @@ public sealed partial class ReceiptAdministration
                 : AllocationRules.ObligationMessage);
         }
 
-        if (obligation.CancellationTreatment != FinanceRules.CancellationNone)
+        if (obligation.CancellationTreatment == FinanceRules.CancellationPending)
         {
             throw RequestException.Validation("lines", AllocationRules.PendingMessage);
         }
@@ -547,6 +549,20 @@ public sealed partial class ReceiptAdministration
 
     private async Task<Dictionary<Guid, decimal>> NetsAsync(Guid[] receiptIds, CancellationToken cancellationToken) =>
         await NetsAsync(receiptIds, null, cancellationToken);
+
+    private async Task<Dictionary<Guid, decimal>> CommitmentsAsync(Guid[] receiptIds, CancellationToken cancellationToken)
+    {
+        if (receiptIds.Length == 0)
+        {
+            return [];
+        }
+
+        var rows = await db.ReceiptAllocations.AsNoTracking()
+            .Where(row => receiptIds.Contains(row.ReceiptId) && row.Kind == AllocationRules.RefundCommitment)
+            .Select(row => new { row.ReceiptId, row.Delta })
+            .ToListAsync(cancellationToken);
+        return rows.GroupBy(row => row.ReceiptId).ToDictionary(group => group.Key, group => -group.Sum(row => row.Delta));
+    }
 
     private async Task<Dictionary<Guid, decimal>> ObligationTotalsAsync(IReadOnlyCollection<Guid> obligationIds, CancellationToken cancellationToken)
     {
@@ -598,7 +614,7 @@ public sealed partial class ReceiptAdministration
             row => row.ReceiptId == receiptId && row.IdempotencyKey == idempotencyKey,
             cancellationToken);
 
-    private sealed record AllocationFacts(decimal Allocated, long Version, IReadOnlyList<ReceiptAllocationItem>? History);
+    private sealed record AllocationFacts(decimal Allocated, long Version, decimal Commitment, IReadOnlyList<ReceiptAllocationItem>? History);
 
     private sealed record AllocationRestatement(
         bool FinishedWorkLeftOutstanding,

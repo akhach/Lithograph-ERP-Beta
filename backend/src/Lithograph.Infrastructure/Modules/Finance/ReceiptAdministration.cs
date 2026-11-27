@@ -260,6 +260,11 @@ public sealed partial class ReceiptAdministration(
         }
 
         await context.AcquireAsync(FinanceAdvisoryLocks.Receipt(target.Id), cancellationToken);
+        if ((await CommitmentsAsync([target.Id], cancellationToken)).GetValueOrDefault(target.Id) > 0)
+        {
+            throw RequestException.Validation("targetReceiptId", AllocationRules.CommittedReceiptMessage);
+        }
+
         target = await db.Receipts.SingleOrDefaultAsync(receipt => receipt.Id == draft.TargetReceiptId, cancellationToken);
         if (target is null)
         {
@@ -790,7 +795,8 @@ public sealed partial class ReceiptAdministration(
 
         var amount = AccountValidation.FormatWhole(receipt.Amount);
         var allocated = customer ? allocation?.Allocated ?? 0 : 0;
-        var unapplied = current ? receipt.Amount - allocated : 0;
+        var commitment = customer ? allocation?.Commitment ?? 0 : 0;
+        var unapplied = current ? receipt.Amount - allocated - commitment : 0;
         string effect;
         string? unappliedAmount;
         if (!current)
@@ -806,7 +812,7 @@ public sealed partial class ReceiptAdministration(
         else
         {
             unappliedAmount = AccountValidation.FormatWhole(unapplied);
-            effect = unapplied == 0 && allocated > 0 ? "Allocated" : ReceiptRules.Unapplied;
+            effect = unapplied == 0 && (allocated > 0 || commitment > 0) ? "Allocated" : ReceiptRules.Unapplied;
         }
 
         return new ReceiptResponse(

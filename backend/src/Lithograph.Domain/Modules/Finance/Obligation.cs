@@ -12,6 +12,10 @@ public static class FinanceRules
 
     public const string CancellationPending = "pending";
 
+    public const string CancellationResolved = "resolved";
+
+    public const string CancellationDecisionReason = "Cancellation treatment";
+
     public const string OpeningReason = "Opening agreed price";
 
     public const string OpeningPayableReason = "Opening supplier payable";
@@ -65,4 +69,29 @@ public sealed class ObligationAdjustment : IImmutablePosting
     public DateTimeOffset AdjustedAt { get; set; }
 
     public Guid IdempotencyKey { get; set; }
+}
+
+/// <summary>
+/// One Director decision for a pending cancellation. It is the refund-due record.
+/// Paying that refund is a later command and is not stored here.
+/// </summary>
+public sealed class CancellationDecision
+{
+    public Guid Id { get; set; }
+
+    public Guid ObligationId { get; set; }
+
+    public decimal RetainedAmount { get; set; }
+
+    public decimal ReceivableBefore { get; set; }
+
+    public decimal AllocatedBefore { get; set; }
+
+    public decimal RefundDue { get; set; }
+
+    public Guid ActorUserId { get; set; }
+
+    public Guid IdempotencyKey { get; set; }
+
+    public DateTimeOffset DecidedAt { get; set; }
 }
