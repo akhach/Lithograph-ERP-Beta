@@ -1,3 +1,4 @@
+using System.Data;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -7,6 +8,7 @@ using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Work;
 using Lithograph.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -295,6 +297,218 @@ public sealed partial class WorkTests
 
             fixture.Factory.Clock.Reset();
         }
+    }
+
+    [Fact]
+    public async Task CustomerRefund_DatabaseCap_SerializesIndependentTransactions()
+    {
+        await fixture.ResetAsync();
+        fixture.Factory.Clock.SetUtc(new DateTimeOffset(2026, 10, 16, 19, 0, 0, TimeSpan.Zero));
+        try
+        {
+            using var director = await DirectorClientAsync();
+            foreach (var level in new[] { IsolationLevel.ReadCommitted, IsolationLevel.RepeatableRead })
+            {
+                var raced = await ArrangeCancelledOrderAsync(director, "150000");
+                var racedDecision = await DecideAsync(director, "order", raced.Order.Id, "50000");
+                var racedCash = await OpenFundedAccountAsync(director, $"Race cash {level}", "80000");
+                var actorId = await DirectorActorIdAsync();
+                var loser = await RacePayoutsAsync(level, racedDecision.DecisionId, racedCash, raced.AccountId, actorId);
+                if (level == IsolationLevel.ReadCommitted)
+                {
+                    Assert.Contains(CustomerRefundRules.ExceedsAuthorizationMessage, loser, StringComparison.Ordinal);
+                }
+                else
+                {
+                    Assert.Contains("could not serialize access due to concurrent update", loser, StringComparison.OrdinalIgnoreCase);
+                }
+
+                Assert.Equal(1, await RefundCountForAsync(racedDecision.DecisionId));
+                Assert.Equal(1, await RefundMovementCountAsync(racedCash));
+                Assert.Equal(0, await RefundMovementCountAsync(raced.AccountId));
+                Assert.Equal(100_000m, (await ReadStoredAsync(raced.Order.Id)).Commitment);
+                Assert.Equal(100_000m, (await ReadStoredAsync(raced.Order.Id)).RefundDue);
+                Assert.Equal("20000", await BalanceByIdAsync(director, racedCash));
+                Assert.Equal("150000", await BalanceByIdAsync(director, raced.AccountId));
+                var racedShown = await director.GetFromJsonAsync<DecisionRecord>(
+                    $"/api/finance/cancellation-decisions/orders/{raced.Order.Id}",
+                    TestContext.Current.CancellationToken);
+                Assert.Equal("60000", racedShown!.PaidAmount);
+                Assert.Equal("40000", racedShown.RemainingAmount);
+
+                var finished = await ArrangeCancelledOrderAsync(director, "150000");
+                var finishedDecision = await DecideAsync(director, "order", finished.Order.Id, "50000");
+                var finishedCash = await OpenFundedAccountAsync(director, $"Finish cash {level}", "80000");
+                await CommitRawPayoutAsync(level, finishedDecision.DecisionId, finishedCash, 50_000m, 1, actorId);
+                await CommitRawPayoutAsync(level, finishedDecision.DecisionId, finished.AccountId, 50_000m, 2, actorId);
+                Assert.Equal(2, await RefundCountForAsync(finishedDecision.DecisionId));
+                Assert.Equal(1, await RefundMovementCountAsync(finishedCash));
+                Assert.Equal(1, await RefundMovementCountAsync(finished.AccountId));
+                Assert.Equal(100_000m, (await ReadStoredAsync(finished.Order.Id)).Commitment);
+                Assert.Equal("30000", await BalanceByIdAsync(director, finishedCash));
+                Assert.Equal("100000", await BalanceByIdAsync(director, finished.AccountId));
+                var finishedShown = await director.GetFromJsonAsync<DecisionRecord>(
+                    $"/api/finance/cancellation-decisions/orders/{finished.Order.Id}",
+                    TestContext.Current.CancellationToken);
+                Assert.Equal("100000", finishedShown!.PaidAmount);
+                Assert.Equal("0", finishedShown.RemainingAmount);
+                Assert.Equal(DerivedWorkStatus.Cancelled, (await GetOrderAsync(director, finished.Order.Id)).DerivedStatus);
+            }
+        }
+        finally
+        {
+            fixture.Factory.Clock.Reset();
+        }
+    }
+
+    private async Task<string> RacePayoutsAsync(IsolationLevel isolation, Guid decisionId, Guid cashId, Guid bankId, Guid actorId)
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var leading = Task.Run(async () =>
+            {
+                await using var scope = fixture.Factory.Services.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+                await using var transaction = await db.Database.BeginTransactionAsync(isolation, TestContext.Current.CancellationToken);
+                await InsertRawPayoutAsync(db, decisionId, cashId, 60_000m, 1, actorId);
+                entered.TrySetResult();
+                await release.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+                await transaction.CommitAsync(TestContext.Current.CancellationToken);
+            }, TestContext.Current.CancellationToken);
+
+            var started = await Task.WhenAny(entered.Task, leading).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+            if (started != entered.Task)
+            {
+                await leading;
+            }
+            var trailing = Task.Run(async () =>
+            {
+                await using var scope = fixture.Factory.Services.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+                await using var transaction = await db.Database.BeginTransactionAsync(isolation, TestContext.Current.CancellationToken);
+                try
+                {
+                    await InsertRawPayoutAsync(db, decisionId, bankId, 50_000m, 2, actorId);
+                    await transaction.CommitAsync(TestContext.Current.CancellationToken);
+                    return string.Empty;
+                }
+                catch (Exception exception)
+                {
+                    await SafeRollbackAsync(transaction);
+                    return exception.GetBaseException().Message;
+                }
+            }, TestContext.Current.CancellationToken);
+
+            await WaitForDatabaseWaiterAsync();
+            release.TrySetResult();
+            await leading;
+            return await trailing;
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    private async Task CommitRawPayoutAsync(IsolationLevel isolation, Guid decisionId, Guid accountId, decimal amount, int sequence, Guid actorId)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync(isolation, TestContext.Current.CancellationToken);
+        await InsertRawPayoutAsync(db, decisionId, accountId, amount, sequence, actorId);
+        await transaction.CommitAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static async Task InsertRawPayoutAsync(LithographDbContext db, Guid decisionId, Guid accountId, decimal amount, int sequence, Guid actorId)
+    {
+        var refundId = Guid.CreateVersion7();
+        var recorded = DateTimeOffset.UtcNow;
+        var businessOn = new DateOnly(2026, 10, 16);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO finance.customer_refunds (
+                id, decision_id, account_id, amount, currency, business_on, actor_user_id, idempotency_key, recorded_at)
+            VALUES (
+                {refundId}, {decisionId}, {accountId}, {amount}, {"AMD"}, {businessOn}, {actorId}, {Guid.CreateVersion7()}, {recorded})
+            """,
+            TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO finance.movements (
+                id, account_id, customer_refund_id, direction, purpose, amount, currency, business_on, posting_sequence, actor_user_id, recorded_at)
+            VALUES (
+                {Guid.CreateVersion7()}, {accountId}, {refundId}, {"out"}, {"customer_refund"}, {amount}, {"AMD"}, {businessOn}, {sequence}, {actorId}, {recorded})
+            """,
+            TestContext.Current.CancellationToken);
+    }
+
+    private async Task WaitForDatabaseWaiterAsync()
+    {
+        var timeout = DateTime.UtcNow.AddSeconds(15);
+        while (DateTime.UtcNow < timeout)
+        {
+            await using var scope = fixture.Factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+            var connection = db.Database.GetDbConnection();
+            if (connection.State != ConnectionState.Open)
+            {
+                await connection.OpenAsync(TestContext.Current.CancellationToken);
+            }
+
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM pg_locks WHERE NOT granted";
+            var waiting = Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+            if (waiting > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        throw new TimeoutException("The competing database transaction did not wait.");
+    }
+
+    private static async Task SafeRollbackAsync(IDbContextTransaction transaction)
+    {
+        try
+        {
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
+        }
+        catch (Exception)
+        {
+            // The failed statement already aborted the transaction.
+        }
+    }
+
+    private async Task<Guid> DirectorActorIdAsync()
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+        return await db.Users.Where(user => user.Username == "director").Select(user => user.Id).SingleAsync(TestContext.Current.CancellationToken);
+    }
+
+    private async Task<int> RefundCountForAsync(Guid decisionId)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+        return await db.CustomerRefunds.CountAsync(refund => refund.DecisionId == decisionId, TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<string> BalanceByIdAsync(HttpClient client, Guid accountId)
+    {
+        using var document = JsonDocument.Parse(await client.GetStringAsync("/api/finance/accounts?page=1&pageSize=50", TestContext.Current.CancellationToken));
+        foreach (var account in document.RootElement.GetProperty("accounts").EnumerateArray())
+        {
+            if (account.GetProperty("id").GetGuid() == accountId)
+            {
+                return account.GetProperty("balance").GetString()!;
+            }
+        }
+
+        throw new InvalidOperationException("The account was not listed.");
     }
 
     private static Task<HttpResponseMessage> PostRefundAsync(

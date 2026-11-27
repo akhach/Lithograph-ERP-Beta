@@ -129,6 +129,7 @@ public sealed class CancellationDecisionConfiguration : IEntityTypeConfiguration
         {
             table.HasTrigger("finance_cancellation_decisions_seal");
             table.HasTrigger("finance_cancellation_decisions_commitment_ck");
+            table.HasTrigger("finance_cancellation_decisions_refund_epoch");
             table.HasCheckConstraint(
                 "finance_cancellation_decisions_amounts_ck",
                 """
@@ -1144,5 +1145,24 @@ public sealed class CustomerRefundConfiguration : IEntityTypeConfiguration<Custo
             .HasForeignKey(refund => refund.AccountId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("finance_customer_refunds_account_id_fkey");
+    }
+}
+
+public sealed class CustomerRefundEpochConfiguration : IEntityTypeConfiguration<CustomerRefundEpoch>
+{
+    public void Configure(EntityTypeBuilder<CustomerRefundEpoch> entity)
+    {
+        entity.ToTable("customer_refund_epochs", LithographSchema.Finance, table =>
+        {
+            table.HasCheckConstraint("finance_customer_refund_epochs_epoch_ck", "epoch >= 0");
+        });
+        entity.HasKey(epoch => epoch.DecisionId);
+        entity.Property(epoch => epoch.DecisionId).HasColumnName("decision_id").ValueGeneratedNever();
+        entity.Property(epoch => epoch.Epoch).HasColumnName("epoch");
+        entity.HasOne<CancellationDecision>()
+            .WithMany()
+            .HasForeignKey(epoch => epoch.DecisionId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_customer_refund_epochs_decision_id_fkey");
     }
 }

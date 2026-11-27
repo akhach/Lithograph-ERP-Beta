@@ -38,6 +38,10 @@ export const savedDecisionUnreadMessage = 'The saved decision could not be read.
 
 export const currentDebtUnreadMessage = 'Current customer debt could not be refreshed.';
 
+export const payoutFiguresUnreadableMessage = 'Decision recorded; current payout figures could not be refreshed.';
+
+export const refreshPayoutFiguresLabel = 'Refresh the payout figures.';
+
 export type DecisionFailureKind = 'rejected' | 'uncertain' | 'reused';
 
 export function classifyDecisionFailure(error: unknown): DecisionFailureKind {

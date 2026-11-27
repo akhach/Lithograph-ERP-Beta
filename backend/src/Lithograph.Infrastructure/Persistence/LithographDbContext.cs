@@ -144,6 +144,8 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
 
     public DbSet<CustomerRefund> CustomerRefunds => Set<CustomerRefund>();
 
+    public DbSet<CustomerRefundEpoch> CustomerRefundEpochs => Set<CustomerRefundEpoch>();
+
     public DbSet<SupplierRefundCorrection> SupplierRefundCorrections => Set<SupplierRefundCorrection>();
 
     public DbSet<UnitCode> UnitCodes => Set<UnitCode>();

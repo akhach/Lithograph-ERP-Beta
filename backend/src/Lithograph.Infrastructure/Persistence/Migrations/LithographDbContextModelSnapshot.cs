@@ -2001,6 +2001,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         {
                             t.HasTrigger("finance_cancellation_decisions_commitment_ck");
 
+                            t.HasTrigger("finance_cancellation_decisions_refund_epoch");
+
                             t.HasTrigger("finance_cancellation_decisions_seal");
 
                             t.HasCheckConstraint("finance_cancellation_decisions_amounts_ck", "retained_amount = trunc(retained_amount) AND retained_amount BETWEEN 0 AND 999999999999\nAND receivable_before = trunc(receivable_before) AND receivable_before BETWEEN 0 AND 999999999999\nAND allocated_before = trunc(allocated_before) AND allocated_before BETWEEN 0 AND 999999999999\nAND refund_due = trunc(refund_due) AND refund_due BETWEEN 0 AND 999999999999\nAND retained_amount <= receivable_before\nAND refund_due = CASE WHEN allocated_before > retained_amount THEN allocated_before - retained_amount ELSE 0 END");
@@ -2159,6 +2161,24 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("finance_customer_refunds_amount_ck", "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
 
                             t.HasCheckConstraint("finance_customer_refunds_currency_ck", "currency = 'AMD'");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.CustomerRefundEpoch", b =>
+                {
+                    b.Property<Guid>("DecisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decision_id");
+
+                    b.Property<int>("Epoch")
+                        .HasColumnType("integer")
+                        .HasColumnName("epoch");
+
+                    b.HasKey("DecisionId");
+
+                    b.ToTable("customer_refund_epochs", "finance", t =>
+                        {
+                            t.HasCheckConstraint("finance_customer_refund_epochs_epoch_ck", "epoch >= 0");
                         });
                 });
 
@@ -5704,6 +5724,16 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("finance_customer_refunds_decision_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.CustomerRefundEpoch", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Finance.CancellationDecision", null)
+                        .WithMany()
+                        .HasForeignKey("DecisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_customer_refund_epochs_decision_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.MoneyAccount", b =>

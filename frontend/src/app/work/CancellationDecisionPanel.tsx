@@ -12,6 +12,7 @@ import {
   type CancellationDecisionPreview,
   type CancellationDecisionRecord,
   type CancellationDecisionRequest,
+  type CancellationDecisionResult,
   type CancellationOwnerKind,
 } from './cancellationDecisionClient';
 import {
@@ -24,8 +25,8 @@ import {
   decisionDebt,
   decisionDoesNotPayMessage,
   decisionLockedMessage,
-  decisionNotPaidMessage,
-  noRefundAuthorizedMessage,
+  payoutFiguresUnreadableMessage,
+  refreshPayoutFiguresLabel,
   decisionNotConfirmedMessage,
   figuresChangedMessage,
   previewDecisionLabel,
@@ -65,6 +66,7 @@ export function CancellationDecisionPanel({
   const [submitting, setSubmitting] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [figuresStale, setFiguresStale] = useState(false);
   const inflight = useRef(false);
   const key = useRef(crypto.randomUUID());
   const pending = useRef<CancellationDecisionRequest | null>(null);
@@ -110,8 +112,50 @@ export function CancellationDecisionPanel({
     setUncertain(false);
     setError(null);
     setDebtNote(note);
+    setFiguresStale(false);
     onUnresolved?.(false);
     onDecided?.();
+  }
+
+  function showRecordedWithoutPayoutFigures(found: CancellationDecisionResult) {
+    pending.current = null;
+    setRecord({
+      decisionId: found.decisionId,
+      ownerKind: found.ownerKind,
+      ownerId: found.ownerId,
+      retainedAmount: found.retainedAmount,
+      receivableBefore: found.receivableBefore,
+      allocatedBefore: found.allocatedAmount,
+      refundDue: found.refundDue,
+      paidAmount: '',
+      remainingAmount: '',
+      currentRemaining: '',
+      notPaid: '',
+    });
+    setPreview(null);
+    setUncertain(false);
+    setError(null);
+    setDebtNote(currentDebtUnreadMessage);
+    setFiguresStale(true);
+    onUnresolved?.(false);
+    onDecided?.();
+  }
+
+  async function refreshPayoutFigures() {
+    if (checking) {
+      return;
+    }
+    setChecking(true);
+    setError(null);
+    try {
+      showSaved(await client.read(ownerKind, ownerId));
+    } catch (caught) {
+      if (!(caught instanceof ApiRequestError) || caught.status !== 403) {
+        setError(payoutFiguresUnreadableMessage);
+      }
+    } finally {
+      setChecking(false);
+    }
   }
 
   async function refreshSaved() {
@@ -218,19 +262,7 @@ export function CancellationDecisionPanel({
         const saved = await client.read(ownerKind, ownerId);
         showSaved(saved);
       } catch {
-        showSaved({
-          decisionId: found.decisionId,
-          ownerKind: found.ownerKind,
-          ownerId: found.ownerId,
-          retainedAmount: found.retainedAmount,
-          receivableBefore: found.receivableBefore,
-          allocatedBefore: found.allocatedAmount,
-          refundDue: found.refundDue,
-          paidAmount: '0',
-          remainingAmount: found.refundDue,
-          currentRemaining: '',
-          notPaid: found.refundDue === '0' ? noRefundAuthorizedMessage : decisionNotPaidMessage,
-        }, currentDebtUnreadMessage);
+        showRecordedWithoutPayoutFigures(found);
       }
     } catch (caught) {
       if (caught instanceof ApiRequestError && caught.status === 404) {
@@ -293,6 +325,8 @@ export function CancellationDecisionPanel({
         )}
         {record.notPaid ? <Typography sx={{ mt: 0.75, fontSize: tokens.size.body }}>{record.notPaid}</Typography> : null}
         <Typography sx={{ fontSize: tokens.size.body }}>{workRemainsCancelledMessage}</Typography>
+        {figuresStale ? <Typography role="status" sx={{ mt: 0.75, fontSize: tokens.size.body }}>{payoutFiguresUnreadableMessage}</Typography> : null}
+        {figuresStale ? <Button variant="outlined" disabled={checking} sx={{ mt: 0.75 }} onClick={() => void refreshPayoutFigures()}>{refreshPayoutFiguresLabel}</Button> : null}
         {error ? <Typography role="alert" sx={{ mt: 0.75, fontSize: tokens.size.body }}>{error}</Typography> : null}
       </Box>
     );

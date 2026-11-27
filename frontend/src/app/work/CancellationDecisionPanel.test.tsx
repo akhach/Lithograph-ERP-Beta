@@ -19,6 +19,8 @@ import {
   decisionLockedMessage,
   decisionNotConfirmedMessage,
   figuresChangedMessage,
+  payoutFiguresUnreadableMessage,
+  refreshPayoutFiguresLabel,
   previewDecisionLabel,
   retainChargeLabel,
   workRemainsCancelledMessage,
@@ -309,6 +311,92 @@ describe('Cancellation decision panel', () => {
     expect(closed).toHaveTextContent('No refund was authorized.');
     expect(closed).not.toHaveTextContent('Amount authorized for refund');
     expect(closed).not.toHaveTextContent('This refund has not been paid.');
+  });
+
+  it('keeps the known authorization when the payout figures cannot be refreshed', async () => {
+    const user = setupUser();
+    const decide = vi.fn(async () => {
+      throw new ApiRequestError(0, 'UNAVAILABLE', 'The server could not be reached.');
+    });
+    const resolve = vi.fn(async () => ({
+      decisionId: overpaidRecord.decisionId,
+      ownerKind: 'order' as const,
+      ownerId,
+      retainedAmount: '50000',
+      receivableBefore: '150000',
+      allocatedAmount: '150000',
+      adjustment: '-100000',
+      refundDue: '100000',
+    }));
+    const read = vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(404, 'NOT_FOUND', 'This decision could not be matched.'))
+      .mockRejectedValueOnce(new ApiRequestError(500, 'INTERNAL_ERROR', 'restricted-desk'))
+      .mockResolvedValue({
+        ...overpaidRecord,
+        paidAmount: '50000',
+        remainingAmount: '50000',
+        notPaid: '',
+      });
+    const api = client({ decide, resolve, read });
+    renderPanel(api);
+    await previewCharge(user, api);
+    await user.click(screen.getByRole('button', { name: confirmDecisionLabel }));
+    await user.click(await screen.findByRole('button', { name: checkDecisionLabel }));
+    const stale = await screen.findByRole('region', { name: 'Cancellation decision' });
+    expect(stale).toHaveTextContent('Amount authorized for refund: 100,000 AMD');
+    expect(stale).toHaveTextContent(payoutFiguresUnreadableMessage);
+    expect(stale).toHaveTextContent('Current customer debt could not be refreshed.');
+    expect(stale).not.toHaveTextContent('Amount paid back');
+    expect(stale).not.toHaveTextContent('Amount still to refund');
+    expect(stale).not.toHaveTextContent('This refund has not been paid.');
+    expect(stale).not.toHaveTextContent('No refund was authorized.');
+    expect(stale).not.toHaveTextContent('restricted-desk');
+    expect(decide).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: refreshPayoutFiguresLabel }));
+    const refreshed = await screen.findByRole('region', { name: 'Cancellation decision' });
+    expect(refreshed).toHaveTextContent('Amount paid back: 50,000 AMD');
+    expect(refreshed).toHaveTextContent('Amount still to refund: 50,000 AMD');
+    expect(refreshed).not.toHaveTextContent(payoutFiguresUnreadableMessage);
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(api.decide).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reveal a permission denial while the payout figures are unread', async () => {
+    const user = setupUser();
+    const decide = vi.fn(async () => {
+      throw new ApiRequestError(0, 'UNAVAILABLE', 'The server could not be reached.');
+    });
+    const resolve = vi.fn(async () => ({
+      decisionId: overpaidRecord.decisionId,
+      ownerKind: 'order' as const,
+      ownerId,
+      retainedAmount: '50000',
+      receivableBefore: '150000',
+      allocatedAmount: '150000',
+      adjustment: '-100000',
+      refundDue: '100000',
+    }));
+    const read = vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(404, 'NOT_FOUND', 'This decision could not be matched.'))
+      .mockRejectedValue(new ApiRequestError(403, 'FORBIDDEN', 'restricted-desk North Press 150000 City bank'));
+    const api = client({ decide, resolve, read });
+    renderPanel(api);
+    await previewCharge(user, api);
+    await user.click(screen.getByRole('button', { name: confirmDecisionLabel }));
+    await user.click(await screen.findByRole('button', { name: checkDecisionLabel }));
+    const stale = await screen.findByRole('region', { name: 'Cancellation decision' });
+    expect(stale).toHaveTextContent(payoutFiguresUnreadableMessage);
+    expect(stale).toHaveTextContent('Amount authorized for refund: 100,000 AMD');
+    expect(stale).not.toHaveTextContent('restricted-desk');
+    expect(stale).not.toHaveTextContent('North Press');
+    expect(stale).not.toHaveTextContent('City bank');
+    expect(stale).not.toHaveTextContent('Amount paid back');
+    expect(stale).not.toHaveTextContent('This refund has not been paid.');
+    await user.click(screen.getByRole('button', { name: refreshPayoutFiguresLabel }));
+    expect(stale).not.toHaveTextContent('restricted-desk');
+    expect(stale).not.toHaveTextContent('North Press');
+    expect(decide).toHaveBeenCalledTimes(1);
   });
 
   it('shows a reopened decision from the work read and sends no preview', async () => {

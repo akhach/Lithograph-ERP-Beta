@@ -29,6 +29,8 @@ public static class CustomerRefundRules
     public const string AgreementMessage = "A customer refund does not match its movement.";
 
     public const string ExceedsAuthorizationMessage = "A customer refund cannot exceed the amount still to refund.";
+
+    public const string MissingSerialMessage = "A customer refund has no authorization serial.";
 }
 
 /// <summary>
@@ -54,4 +56,12 @@ public sealed class CustomerRefund : IImmutablePosting
     public Guid IdempotencyKey { get; set; }
 
     public DateTimeOffset RecordedAt { get; set; }
+}
+
+/// <summary>Serializes payouts of one authorization. The cancellation decision stays sealed.</summary>
+public sealed class CustomerRefundEpoch
+{
+    public Guid DecisionId { get; set; }
+
+    public int Epoch { get; set; }
 }
