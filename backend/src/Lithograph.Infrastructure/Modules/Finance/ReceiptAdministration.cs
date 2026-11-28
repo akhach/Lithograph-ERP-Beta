@@ -194,6 +194,7 @@ public sealed partial class ReceiptAdministration(
             snapshot.SupplierRefunds,
             snapshot.SupplierRefundCorrections,
             snapshot.CustomerRefunds,
+            snapshot.CustomerRefundCorrections,
             "accountId",
             ReceiptRules.BelowZeroMessage,
             ReceiptRules.AboveCeilingMessage);
@@ -351,6 +352,7 @@ public sealed partial class ReceiptAdministration(
             snapshot.SupplierRefunds,
             snapshot.SupplierRefundCorrections,
             snapshot.CustomerRefunds,
+            snapshot.CustomerRefundCorrections,
             "targetReceiptId",
             ReceiptCorrectionRules.BelowZeroMessage,
             ReceiptCorrectionRules.AboveCeilingMessage);
@@ -370,6 +372,7 @@ public sealed partial class ReceiptAdministration(
             snapshot.SupplierRefunds,
             snapshot.SupplierRefundCorrections,
             snapshot.CustomerRefunds,
+            snapshot.CustomerRefundCorrections,
             "accountId",
             ReceiptCorrectionRules.BelowZeroMessage,
                 ReceiptCorrectionRules.AboveCeilingMessage);
@@ -918,6 +921,7 @@ public sealed partial class ReceiptAdministration(
         IReadOnlyList<LedgerPayment> supplierRefunds,
         IReadOnlyList<LedgerSupplierPaymentCorrection> supplierRefundCorrections,
         IReadOnlyList<LedgerPayment> customerRefunds,
+        IReadOnlyList<LedgerSupplierPaymentCorrection> customerRefundCorrections,
         string field,
         string below,
         string above)
@@ -935,7 +939,8 @@ public sealed partial class ReceiptAdministration(
             supplierAdvanceCorrections,
             supplierRefunds,
             supplierRefundCorrections,
-            customerRefunds);
+            customerRefunds,
+            customerRefundCorrections);
         var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
         if (breach is null)
         {

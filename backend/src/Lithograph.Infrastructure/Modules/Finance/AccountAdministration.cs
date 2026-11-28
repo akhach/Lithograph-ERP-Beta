@@ -195,7 +195,8 @@ public sealed class AccountAdministration(
             snapshot.SupplierAdvanceCorrections,
             snapshot.SupplierRefunds,
             snapshot.SupplierRefundCorrections,
-            snapshot.CustomerRefunds);
+            snapshot.CustomerRefunds,
+            snapshot.CustomerRefundCorrections);
         var walked = EffectiveHistory.WithBalances(account.OpeningAmount, ordered);
         var signed = EffectiveHistory.SignedTotal(ordered);
         var rows = walked

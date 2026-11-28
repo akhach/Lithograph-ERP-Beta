@@ -16,7 +16,8 @@ public sealed record FinanceSnapshot(
     IReadOnlyList<LedgerSupplierPaymentCorrection> SupplierAdvanceCorrections,
     IReadOnlyList<LedgerPayment> SupplierRefunds,
     IReadOnlyList<LedgerSupplierPaymentCorrection> SupplierRefundCorrections,
-    IReadOnlyList<LedgerPayment> CustomerRefunds);
+    IReadOnlyList<LedgerPayment> CustomerRefunds,
+    IReadOnlyList<LedgerSupplierPaymentCorrection> CustomerRefundCorrections);
 
 public static class FinanceLedger
 {
@@ -139,6 +140,25 @@ public static class FinanceLedger
             : await db.SupplierRefunds.AsNoTracking()
                 .Where(refund => refundIds.Contains(refund.Id))
                 .ToListAsync(cancellationToken);
+        var customerRefundSeeds = movements
+            .Where(movement => movement.CustomerRefundId is not null)
+            .Select(movement => movement.CustomerRefundId!.Value)
+            .Distinct()
+            .ToArray();
+        var customerRefundCorrectionSeeds = movements
+            .Where(movement => movement.CustomerRefundCorrectionId is not null)
+            .Select(movement => movement.CustomerRefundCorrectionId!.Value)
+            .Distinct()
+            .ToArray();
+        var customerRefundCorrections = await CorrectionChains.CustomerRefundsTouchingAsync(
+            db,
+            customerRefundSeeds,
+            customerRefundCorrectionSeeds,
+            cancellationToken);
+        var customerRefundIds = customerRefundSeeds
+            .Concat(customerRefundCorrections.Where(correction => correction.TargetRefundId is not null).Select(correction => correction.TargetRefundId!.Value))
+            .Distinct()
+            .ToArray();
         return new FinanceSnapshot(
             movements.Select(MapMovement).ToArray(),
             transfers.Select(MapTransfer).ToArray(),
@@ -151,7 +171,8 @@ public static class FinanceLedger
             supplierAdvanceCorrections.Select(MapSupplierAdvanceCorrection).ToArray(),
             supplierRefunds.Select(MapSupplierRefund).ToArray(),
             supplierRefundCorrections.Select(MapSupplierRefundCorrection).ToArray(),
-            await CustomerRefundsAsync(db, movements, cancellationToken));
+            await CustomerRefundsAsync(db, customerRefundIds, cancellationToken),
+            customerRefundCorrections.Select(MapCustomerRefundCorrection).ToArray());
     }
 
     public static decimal Signed(FinanceSnapshot snapshot, Guid accountId) =>
@@ -168,18 +189,14 @@ public static class FinanceLedger
             snapshot.SupplierAdvanceCorrections,
             snapshot.SupplierRefunds,
             snapshot.SupplierRefundCorrections,
-            snapshot.CustomerRefunds));
+            snapshot.CustomerRefunds,
+            snapshot.CustomerRefundCorrections));
 
     private static async Task<LedgerPayment[]> CustomerRefundsAsync(
         LithographDbContext db,
-        IReadOnlyList<AccountMovement> movements,
+        Guid[] ids,
         CancellationToken cancellationToken)
     {
-        var ids = movements
-            .Where(movement => movement.CustomerRefundId is not null)
-            .Select(movement => movement.CustomerRefundId!.Value)
-            .Distinct()
-            .ToArray();
         if (ids.Length == 0)
         {
             return [];
@@ -211,7 +228,19 @@ public static class FinanceLedger
             movement.SupplierAdvanceCorrectionId,
             movement.SupplierRefundId,
             movement.SupplierRefundCorrectionId,
-            movement.CustomerRefundId);
+            movement.CustomerRefundId,
+            movement.CustomerRefundCorrectionId);
+
+    private static LedgerSupplierPaymentCorrection MapCustomerRefundCorrection(CustomerRefundCorrection correction) =>
+        new(
+            correction.Id,
+            correction.TargetRefundId,
+            correction.TargetCorrectionId,
+            correction.Action,
+            correction.ReplacementAccountId,
+            correction.ReplacementAmount,
+            correction.ReplacementBusinessOn,
+            correction.Reason);
 
     private static LedgerPayment MapSupplierPayment(SupplierPayment payment) =>
         new(payment.Id, payment.AccountId, payment.Amount, payment.BusinessOn);

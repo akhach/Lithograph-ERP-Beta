@@ -144,6 +144,11 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
 
     public DbSet<CustomerRefund> CustomerRefunds => Set<CustomerRefund>();
 
+    public DbSet<CustomerRefundCorrection> CustomerRefundCorrections => Set<CustomerRefundCorrection>();
+
+    public static decimal EffectiveCustomerRefundPaid(Guid decisionId) =>
+        throw new InvalidOperationException("Effective customer-refund paid is calculated in the database.");
+
     public DbSet<CustomerRefundEpoch> CustomerRefundEpochs => Set<CustomerRefundEpoch>();
 
     public DbSet<SupplierRefundCorrection> SupplierRefundCorrections => Set<SupplierRefundCorrection>();
@@ -171,6 +176,9 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(LithographDbContext).Assembly);
+        modelBuilder.HasDbFunction(typeof(LithographDbContext).GetMethod(nameof(EffectiveCustomerRefundPaid))!)
+            .HasName("effective_customer_refund_paid")
+            .HasSchema("finance");
         CrossModuleForeignKeys.Configure(modelBuilder);
 
         if (IncludeBoundaryProbe)

@@ -198,7 +198,8 @@ public sealed class TransferAdministration(
             snapshot.SupplierAdvanceCorrections,
             snapshot.SupplierRefunds,
             snapshot.SupplierRefundCorrections,
-            snapshot.CustomerRefunds);
+            snapshot.CustomerRefunds,
+            snapshot.CustomerRefundCorrections);
         var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
         if (breach is null)
         {

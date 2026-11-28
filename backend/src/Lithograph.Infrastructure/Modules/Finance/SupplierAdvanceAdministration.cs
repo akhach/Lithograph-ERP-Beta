@@ -214,7 +214,8 @@ public sealed partial class SupplierAdvanceAdministration(
             snapshot.SupplierAdvanceCorrections,
             snapshot.SupplierRefunds,
             snapshot.SupplierRefundCorrections,
-            snapshot.CustomerRefunds);
+            snapshot.CustomerRefunds,
+            snapshot.CustomerRefundCorrections);
         RejectBreach(account, entries, "accountId");
 
         await faults.BeforeAdvanceWriteAsync(cancellationToken);
@@ -545,7 +546,8 @@ public sealed partial class SupplierAdvanceAdministration(
                 corrections,
                 snapshot.SupplierRefunds,
                 snapshot.SupplierRefundCorrections,
-            snapshot.CustomerRefunds);
+            snapshot.CustomerRefunds,
+            snapshot.CustomerRefundCorrections);
             RejectBreach(account, entries, AccountField(draft, account.Id));
         }
     }

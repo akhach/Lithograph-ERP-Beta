@@ -118,9 +118,7 @@ public sealed class CancellationDecisionAdministration(
                     .Where(row => row.ObligationId == obligation.Id)
                     .SumAsync(row => (decimal?)row.Delta, token) ?? 0m;
                 var remaining = receivable > allocatedNow ? receivable - allocatedNow : 0m;
-                var paid = await db.CustomerRefunds.AsNoTracking()
-                    .Where(row => row.DecisionId == decision.Id)
-                    .SumAsync(row => (decimal?)row.Amount, token) ?? 0m;
+                var paid = await CustomerRefundBalances.PaidAsync(db, decision.Id, token);
                 var stillToRefund = decision.RefundDue > paid ? decision.RefundDue - paid : 0m;
                 var notice = decision.RefundDue == 0
                     ? AllocationRules.NoRefundAuthorizedMessage

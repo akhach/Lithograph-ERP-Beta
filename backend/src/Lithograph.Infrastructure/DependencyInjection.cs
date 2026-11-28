@@ -89,6 +89,7 @@ public static class DependencyInjection
         services.AddScoped<ICancellationDecisions, CancellationDecisionAdministration>();
         services.AddSingleton<ICancellationDecisionFault, NoCancellationDecisionFault>();
         services.AddScoped<ICustomerRefunds, CustomerRefundAdministration>();
+        services.AddScoped<ICustomerRefundCorrections, CustomerRefundCorrectionAdministration>();
         services.AddSingleton<ICustomerRefundFault, NoCustomerRefundFault>();
         services.AddSingleton<IAccountCreateFault, NoAccountCreateFault>();
         services.AddSingleton<IAccountReadFault, NoAccountReadFault>();

@@ -24,12 +24,10 @@ internal static class CustomerSettlement
             .Where(decision => decision.ObligationId == obligation.Id)
             .Select(decision => (decimal?)decision.RefundDue)
             .FirstOrDefault() ?? 0m
-        let paid = (
-            from decision in db.CancellationDecisions
-            where decision.ObligationId == obligation.Id
-            from payout in db.CustomerRefunds
-            where payout.DecisionId == decision.Id
-            select (decimal?)payout.Amount).Sum() ?? 0m
+        let paid = db.CancellationDecisions
+            .Where(decision => decision.ObligationId == obligation.Id)
+            .Select(decision => (decimal?)LithographDbContext.EffectiveCustomerRefundPaid(decision.Id))
+            .FirstOrDefault() ?? 0m
         select new OwnerSettlement
         {
             OwnerId = obligation.OwnerId,

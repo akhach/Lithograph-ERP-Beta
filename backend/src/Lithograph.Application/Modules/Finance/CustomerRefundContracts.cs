@@ -30,6 +30,10 @@ public interface ICustomerRefundFault
     Task AfterLockedAsync(CancellationToken cancellationToken);
 
     void BeforeCommit();
+
+    void BeforeCorrectionCommit();
+
+    void AfterCorrectionRead();
 }
 
 public sealed class NoCustomerRefundFault : ICustomerRefundFault
@@ -37,6 +41,14 @@ public sealed class NoCustomerRefundFault : ICustomerRefundFault
     public Task AfterLockedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public void BeforeCommit()
+    {
+    }
+
+    public void BeforeCorrectionCommit()
+    {
+    }
+
+    public void AfterCorrectionRead()
     {
     }
 }

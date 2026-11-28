@@ -160,7 +160,8 @@ public sealed class CustomerRefundAdministration(
             snapshot.SupplierAdvanceCorrections,
             snapshot.SupplierRefunds,
             snapshot.SupplierRefundCorrections,
-            snapshot.CustomerRefunds.Append(new LedgerPayment(refundId, account.Id, draft.Amount, draft.BusinessOn)).ToArray());
+            snapshot.CustomerRefunds.Append(new LedgerPayment(refundId, account.Id, draft.Amount, draft.BusinessOn)).ToArray(),
+            snapshot.CustomerRefundCorrections);
         var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
         if (breach is not null)
         {
@@ -231,9 +232,7 @@ public sealed class CustomerRefundAdministration(
                 && row.ActorUserId == decision.ActorUserId
                 && row.IdempotencyKey == decision.IdempotencyKey)
             .SumAsync(row => (decimal?)-row.Delta, cancellationToken) ?? 0m;
-        var paid = await db.CustomerRefunds.AsNoTracking()
-            .Where(row => row.DecisionId == decision.Id)
-            .SumAsync(row => (decimal?)row.Amount, cancellationToken) ?? 0m;
+        var paid = await CustomerRefundBalances.PaidAsync(db, decision.Id, cancellationToken);
         var remaining = reserved > paid ? reserved - paid : 0m;
         return new RefundFigures(decision.RefundDue, reserved, paid, remaining);
     }

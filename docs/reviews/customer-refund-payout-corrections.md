@@ -1,6 +1,6 @@
 # Correcting a recorded customer-refund payout
 
-Status: **proposed, NOT APPROVED** — 28 November 2026, from baseline `9df5852`. This packet does not implement a correction, does not assign a rule id, and does not reopen the payout form. A-FIN-53 remains the rule for recording an authorized payout. A payout correction and money the customer sends back later stay open in Q-10. This packet does not make the ERP ready for operational use (A-FIN-28). M7 is not in scope.
+Status: **four recommendations approved** — 28 November 2026. The four owner rows below are A-FIN-54 through A-FIN-57 for synthetic testing. The breach row was already required and is not a new rule. Money the customer sends back later stays open. The correction screen is not this approval. This packet does not make the ERP ready for operational use (A-FIN-28). M7 is not in scope.
 
 ## Approved rules this packet uses
 
@@ -12,7 +12,7 @@ These rules already apply. This packet does not restate them as new rules and do
 - `finance.record_customer_refunds` records money already paid back against one sealed decision. It does not authorize the refund, change the amount due, rewrite the decision, release the receipt commitment, create customer credit, or reopen the work. The amount cannot exceed the remaining authorization backed by the committed receipts. PostgreSQL enforces that limit as well as the command. The payout, its outgoing movement, and the permanent idempotency result commit together. While an authorized amount remains unpaid, the cancellation is not financially closed. Account history shows the date, the outgoing amount, and “Customer refund”, and does not name the customer or the work. A payout correction is not A-FIN-53 (A-FIN-53, A-FIN-50).
 - Retry protection and the remaining-amount check are server-side (A-FIN-07).
 - Customer amounts require `finance.view_customer_money`. An account viewer may see a movement amount, its date, and a generic label. Account visibility does not reveal customer financial detail, and customer-money visibility does not reveal account names or balances (A-FIN-20).
-- The supplier-payment correction is the existing workflow for a recording mistake: an active Director plus the visibility the command needs; void or replace the current tip’s account, amount, and date; the offset is not an economic entry; a reason and an unchecked confirmation are stored; the target stays; replaying the original payment key does not recreate a voided payment (A-FIN-30 through A-FIN-35). The supplier-refund correction uses that same shape on the current refund and is not a new incoming refund (A-FIN-43). Those rules govern supplier payments and supplier refunds. They do not already authorize a customer-refund payout correction. Where this packet recommends the same shape, the recommendation is **NOT APPROVED**.
+- The supplier-payment correction is the existing workflow for a recording mistake: an active Director plus the visibility the command needs; void or replace the current tip’s account, amount, and date; the offset is not an economic entry; a reason and an unchecked confirmation are stored; the target stays; replaying the original payment key does not recreate a voided payment (A-FIN-30 through A-FIN-35). The supplier-refund correction uses that same shape on the current refund and is not a new incoming refund (A-FIN-43). Those rules govern supplier payments and supplier refunds. The customer-refund payout correction is A-FIN-54 through A-FIN-57.
 
 ## One baseline
 
@@ -139,16 +139,16 @@ These cases do not add a business rule. They say what A-FIN-07, A-FIN-08, A-FIN-
 
 A rejected historical balance and a rejected amount above the authorization are the same kind of rejection: nothing is written, and the original payout stays the economic entry.
 
-## Owner decisions — NOT APPROVED
+## Owner decisions — approved for synthetic testing
 
-Each recommendation follows the supplier-payment correction where that shape fits a customer payout. Approving a row is a later decision. This file does not approve it. No rule id is assigned.
+The rule text is A-FIN-54 through A-FIN-57. This table does not restate those rules.
 
-| Choice | Recommendation | Status |
+| Choice | Rule | Status |
 |---|---|---|
-| Who may correct, and which visibility is required | An active Director, plus `finance.view_accounts`, `finance.view_customer_money`, and `work.view_work`, rechecked on the command, on replay, and on recovery. `finance.record_customer_refunds` is neither sufficient nor required. No new permission is added. The record permission does not become correction authority, matching A-FIN-30 and A-FIN-43. Both view permissions are required because the correction changes an account history and the customer’s paid and remaining figures, which A-FIN-20 keeps separate. | **NOT APPROVED** |
-| Whether only the current effective payout may be voided or replaced | Only the current tip of that payout, and only once. A void ends that chain and does not revive the original payout. A replacement can be corrected while it is the tip. A second key for the same tip writes nothing. Another payout against the same decision is its own chain. Correcting the bank payout does not void the cash payout. | **NOT APPROVED** |
-| Which fields may change | Void the current payout, or replace its account, its amount, and its business date. The replacement is one existing AMD cash or bank account and one positive whole AMD amount. The customer and the decision stay. The currency stays AMD. The command does not retarget the payout to other work, including other work of the same customer. A silent retarget would move money the receipt commitment holds for this decision (A-FIN-51, A-FIN-52). | **NOT APPROVED** |
-| Reason and confirmation | The reason is 1 to 500 characters. Confirmation starts unchecked. The stored sentence is “This corrects a recording mistake. It does not mean the money moved again.” The command stores that sentence, the actor, and the time. A missing or false confirmation is rejected. This is the A-FIN-33 sentence. A-FIN-08 already requires a reason; the length and the sentence are not yet approved for this command. | **NOT APPROVED** |
+| Who may correct, and which visibility is required | A-FIN-54 | **Approved** |
+| Whether only the current effective payout may be voided or replaced | A-FIN-55 | **Approved** |
+| Which fields may change | A-FIN-56 | **Approved** |
+| Reason and confirmation | A-FIN-57 | **Approved** |
 | A corrected history or the authorization cap would be breached | The command is rejected and writes nothing. The original payout stays fully effective. The historical-balance rule is the rule A-FIN-53 already applies to a payout. The cap is A-FIN-11 and A-FIN-53, applied to effective payouts after the current effect is removed. A partial replacement that still fits is allowed because a partial refund is already allowed. | Already required |
 
 Money the customer sends back later is not a row in this table. Its treatment stays open.

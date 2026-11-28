@@ -1008,6 +1008,10 @@ public sealed class CustomerRefundFaultGate : ICustomerRefundFault
 
     public int FailBeforeCommit { get; set; }
 
+    public int FailCorrectionBeforeCommit { get; set; }
+
+    public int FailCorrectionAfterRead { get; set; }
+
     public void ArmLock(TaskCompletionSource entered, Task releaseLock)
     {
         release = releaseLock;
@@ -1017,6 +1021,8 @@ public sealed class CustomerRefundFaultGate : ICustomerRefundFault
     public void Clear()
     {
         FailBeforeCommit = 0;
+        FailCorrectionBeforeCommit = 0;
+        FailCorrectionAfterRead = 0;
         release = null;
         Interlocked.Exchange(ref pendingEntry, null);
     }
@@ -1042,6 +1048,28 @@ public sealed class CustomerRefundFaultGate : ICustomerRefundFault
 
         FailBeforeCommit--;
         throw new InvalidOperationException("Injected customer-refund failure.");
+    }
+
+    public void BeforeCorrectionCommit()
+    {
+        if (FailCorrectionBeforeCommit <= 0)
+        {
+            return;
+        }
+
+        FailCorrectionBeforeCommit--;
+        throw new InvalidOperationException("Injected customer-refund correction failure.");
+    }
+
+    public void AfterCorrectionRead()
+    {
+        if (FailCorrectionAfterRead <= 0)
+        {
+            return;
+        }
+
+        FailCorrectionAfterRead--;
+        throw new InvalidOperationException("Injected customer-refund correction read failure.");
     }
 }
 
