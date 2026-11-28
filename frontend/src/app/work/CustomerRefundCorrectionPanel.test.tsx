@@ -8,7 +8,6 @@ import {
   canCorrectCustomerRefund,
   type CustomerRefundCorrectionClient,
   type CustomerRefundCorrectionList,
-  type CustomerRefundCorrectionRequest,
   type CustomerRefundCorrectionResult,
 } from '../finance/customerRefundCorrectionClient';
 import { recordCustomerRefundsPermission, type CustomerRefundClient } from '../finance/customerRefundClient';
@@ -31,8 +30,6 @@ import { viewWorkPermission, type OrderDetail, type OrderDetailsClient, type Pro
 const ownerId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const decisionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const reason = 'The bank payout was recorded by mistake';
-
-type PostedCorrection = CustomerRefundCorrectionRequest & { idempotencyKey: string };
 
 const director: CurrentUser = {
   id: 'user-1',
@@ -216,7 +213,7 @@ describe('Customer refund correction', () => {
       .mockResolvedValueOnce(openList)
       .mockResolvedValueOnce(openList)
       .mockResolvedValueOnce(replacedList);
-    const correct = vi.fn(async (_body: PostedCorrection) => replaced);
+    const correct = vi.fn<CustomerRefundCorrectionClient['correct']>(async () => replaced);
     renderPanel(director, corrections({ read, correct }));
     expect(canCorrectCustomerRefund(director)).toBe(true);
     expect(await screen.findByText('Amount still to refund: 0 AMD')).toBeInTheDocument();
@@ -257,7 +254,7 @@ describe('Customer refund correction', () => {
         openList.entries[1],
       ],
     } : openList));
-    const correct = vi.fn(async (_body: PostedCorrection) => {
+    const correct = vi.fn<CustomerRefundCorrectionClient['correct']>(async () => {
       changed = true;
       throw new ApiRequestError(400, 'VALIDATION', 'stale', { targetRefundId: ['Only the current record can be corrected, and only once.'] });
     });
@@ -275,7 +272,7 @@ describe('Customer refund correction', () => {
 
   it('recovers a dropped void without a second correction and removes the voided action', async () => {
     const user = setupUser();
-    const correct = vi.fn(async (_body: PostedCorrection) => {
+    const correct = vi.fn<CustomerRefundCorrectionClient['correct']>(async () => {
       throw new ApiRequestError(0, 'UNAVAILABLE', 'City bank 50000');
     });
     const resolve = vi.fn(async () => voided);

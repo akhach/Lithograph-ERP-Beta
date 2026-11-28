@@ -255,6 +255,74 @@ public sealed class ExpenseAdvanceTests(AccessDatabaseFixture fixture)
         }
     }
 
+    [Fact]
+    public async Task Lookup_PagesOutstandingAdvancesWithoutTheFundingAccount()
+    {
+        await fixture.ResetAsync();
+        fixture.Factory.Clock.SetUtc(new DateTimeOffset(2026, 11, 28, 8, 0, 0, TimeSpan.Zero));
+        try
+        {
+            using var director = await DirectorClientAsync();
+            var supplier = await CreateCompanyAsync(director, "Board mill");
+            var active = await CreateEmployeeAsync(director, "Nareh Buyer", "NB", "teal");
+            var response = await AuthClient.PostAsync(director, "/api/people/employees", new { fullName = "Inactive Buyer", initials = "IB", avatarColor = "teal", isActive = false });
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            var cash = await CreateAccountAsync(director, "Lookup cash", "80000");
+            var purchase = await CreatePurchaseAsync(director, supplier.Id, "45000");
+            var issued = await IssueAsync(director, active.Id, cash.Id, "50000", Guid.NewGuid());
+            var permissions = (await director.GetFromJsonAsync<PermissionRow[]>("/api/access/permissions", TestContext.Current.CancellationToken))!;
+            Guid Code(string code) => permissions.Single(permission => permission.Code == code).Id;
+            var applierRole = await CreateRoleAsync(director, "Lookup applier", [
+                Code(PermissionCatalog.ApplyExpenseAdvancesCode),
+                Code(PermissionCatalog.ViewEmployeeMoneyCode),
+                Code(PermissionCatalog.RecordPurchasesCode),
+            ]);
+            var readerRole = await CreateRoleAsync(director, "Lookup reader", [Code(PermissionCatalog.ViewEmployeeMoneyCode)]);
+            var accountRole = await CreateRoleAsync(director, "Lookup accounts", [Code(PermissionCatalog.ViewAccountsCode)]);
+            await CreateUserAsync(director, "lookup-applier", [applierRole]);
+            await CreateUserAsync(director, "lookup-reader", [readerRole]);
+            await CreateUserAsync(director, "lookup-accounts", [accountRole]);
+            using var applier = await SignedInAsync("lookup-applier");
+            using var reader = await SignedInAsync("lookup-reader");
+            using var accounts = await SignedInAsync("lookup-accounts");
+
+            var listed = await applier.GetStringAsync("/api/finance/expense-advances?outstandingOnly=true&search=Nareh&page=1&pageSize=50", TestContext.Current.CancellationToken);
+            Assert.Contains("Nareh Buyer", listed, StringComparison.Ordinal);
+            Assert.Contains("\"held\":\"50000\"", listed, StringComparison.Ordinal);
+            Assert.Contains("\"issued\":\"50000\"", listed, StringComparison.Ordinal);
+            Assert.DoesNotContain(cash.Id.ToString(), listed, StringComparison.Ordinal);
+            Assert.DoesNotContain("accountId", listed, StringComparison.Ordinal);
+            Assert.DoesNotContain("Inactive Buyer", listed, StringComparison.Ordinal);
+            Assert.DoesNotContain("80000", listed, StringComparison.Ordinal);
+            var hidden = await applier.GetStringAsync("/api/finance/expense-advances?outstandingOnly=true&search=Nobody&page=1&pageSize=50", TestContext.Current.CancellationToken);
+            Assert.Contains("\"total\":0", hidden, StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.Forbidden, (await applier.GetAsync("/api/finance/expense-advances/employees?page=1&pageSize=50", TestContext.Current.CancellationToken)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await accounts.GetAsync("/api/finance/expense-advances?page=1&pageSize=50", TestContext.Current.CancellationToken)).StatusCode);
+
+            var choices = await director.GetStringAsync("/api/finance/expense-advances/employees?search=Buyer&page=1&pageSize=50", TestContext.Current.CancellationToken);
+            Assert.Contains("Nareh Buyer", choices, StringComparison.Ordinal);
+            Assert.DoesNotContain("Inactive Buyer", choices, StringComparison.Ordinal);
+            Assert.DoesNotContain(cash.Id.ToString(), choices, StringComparison.Ordinal);
+
+            await ApplyAsync(applier, issued.AdvanceId, purchase.Id, "45000");
+            var stillHeld = await reader.GetStringAsync("/api/finance/expense-advances?outstandingOnly=true&page=1&pageSize=50", TestContext.Current.CancellationToken);
+            Assert.Contains("\"held\":\"5000\"", stillHeld, StringComparison.Ordinal);
+            Assert.DoesNotContain(cash.Id.ToString(), stillHeld, StringComparison.Ordinal);
+            await ReturnAsync(director, issued.AdvanceId, cash.Id, "5000");
+            var open = await reader.GetStringAsync("/api/finance/expense-advances?outstandingOnly=true&page=1&pageSize=50", TestContext.Current.CancellationToken);
+            Assert.Contains("\"total\":0", open, StringComparison.Ordinal);
+            var closed = await reader.GetStringAsync("/api/finance/expense-advances?page=1&pageSize=50", TestContext.Current.CancellationToken);
+            Assert.Contains("\"held\":\"0\"", closed, StringComparison.Ordinal);
+            Assert.Contains("\"applied\":\"45000\"", closed, StringComparison.Ordinal);
+            Assert.Contains("\"returned\":\"5000\"", closed, StringComparison.Ordinal);
+            Assert.DoesNotContain(cash.Id.ToString(), closed, StringComparison.Ordinal);
+        }
+        finally
+        {
+            fixture.Factory.Clock.Reset();
+        }
+    }
+
     private static void AssertLoser(IsolationLevel level, string loser, string committedMessage)
     {
         if (level == IsolationLevel.ReadCommitted)

@@ -19,6 +19,8 @@ import { PurchasePriceEditor } from './PurchasePriceDraft';
 import { type Account, type AccountsClient, accountsClient, viewAccountsPermission } from '../finance/accountClient';
 import { manageSupplierPricesPermission } from './purchasingClient';
 import { supplierAdvanceClient, canApplySupplierAdvance, canReleaseSupplierAdvance, type SupplierAdvanceClient } from '../finance/supplierAdvanceClient';
+import { canApplyExpenseAdvance, expenseAdvanceClient, type ExpenseAdvanceClient } from '../finance/expenseAdvanceClient';
+import { ExpenseAdvanceApplicationForm } from '../finance/ExpenseAdvanceStaff';
 import { SupplierAdvanceSection } from './SupplierAdvanceDraft';
 import { SupplierPaymentSection, SupplierPaymentStayDialog } from './SupplierPaymentDraft';
 import { SupplierPaymentCorrectionDraft } from './SupplierPaymentCorrectionDraft';
@@ -62,6 +64,7 @@ type PurchasesPageProps = {
   priceClient?: PurchasePriceClient;
   fundingAccounts?: AccountsClient;
   advances?: SupplierAdvanceClient;
+  expenseAdvances?: ExpenseAdvanceClient;
   focusId?: string | null;
   onDirtyChange?: (dirty: boolean) => void;
   onLockedChange?: (message: string | null) => void;
@@ -110,6 +113,7 @@ export function PurchasesPage({
   priceClient = purchasePriceClient,
   fundingAccounts = accountsClient,
   advances = supplierAdvanceClient,
+  expenseAdvances = expenseAdvanceClient,
   focusId = null,
   onDirtyChange,
   onLockedChange,
@@ -125,6 +129,7 @@ export function PurchasesPage({
   const canCorrectPayment = canCorrectSupplierPayment(user);
   const canApplyAdvance = canApplySupplierAdvance(user);
   const canReleaseAdvance = canReleaseSupplierAdvance(user);
+  const canApplyExpense = canApplyExpenseAdvance(user);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<PurchaseSummary[] | null>(null);
@@ -302,7 +307,9 @@ export function PurchasesPage({
               canPay={canPay}
               canApplyAdvance={canApplyAdvance}
               canReleaseAdvance={canReleaseAdvance}
+              canApplyExpense={canApplyExpense}
               advances={advances}
+              expenseAdvances={expenseAdvances}
               accounts={funding}
               canSavePrice={canSavePrice}
               priceClient={priceClient}
@@ -897,7 +904,9 @@ export function PurchaseDetails({
   canPay = false,
   canApplyAdvance = false,
   canReleaseAdvance = false,
+  canApplyExpense = false,
   advances = supplierAdvanceClient,
+  expenseAdvances = expenseAdvanceClient,
   accounts = [],
   canSavePrice,
   onDirtyChange,
@@ -915,7 +924,9 @@ export function PurchaseDetails({
   canPay?: boolean;
   canApplyAdvance?: boolean;
   canReleaseAdvance?: boolean;
+  canApplyExpense?: boolean;
   advances?: SupplierAdvanceClient;
+  expenseAdvances?: ExpenseAdvanceClient;
   accounts?: Account[];
   canSavePrice: boolean;
   onDirtyChange: (dirty: boolean) => void;
@@ -932,11 +943,13 @@ export function PurchaseDetails({
   const [paymentCorrectionHold, setPaymentCorrectionHold] = useState<string | null>(null);
   const [advanceDirty, setAdvanceDirty] = useState(false);
   const [advanceHold, setAdvanceHold] = useState<string | null>(null);
+  const [expenseDirty, setExpenseDirty] = useState(false);
+  const [expenseHold, setExpenseHold] = useState<string | null>(null);
   const [priceDirty, setPriceDirty] = useState(false);
   const [priceLineId, setPriceLineId] = useState<string | null>(null);
   const [closeAsked, setCloseAsked] = useState(false);
-  const draftDirty = allocationDirty || correctionDirty || paymentDirty || paymentCorrectionDirty || advanceDirty || priceDirty;
-  const activeHold = advanceHold ?? paymentCorrectionHold ?? paymentHold;
+  const draftDirty = allocationDirty || correctionDirty || paymentDirty || paymentCorrectionDirty || advanceDirty || expenseDirty || priceDirty;
+  const activeHold = expenseHold ?? advanceHold ?? paymentCorrectionHold ?? paymentHold;
   const guard = useLeaveGuard(draftDirty || activeHold !== null);
   useEffect(() => {
     onDirtyChange(draftDirty);
@@ -975,6 +988,19 @@ export function PurchaseDetails({
       <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier payable: ${money(detail.payable.amount)}`}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Already paid: ${money(detail.appliedAmount)}`}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{`Remaining: ${money(detail.remainingAmount)}`}</Typography>
+      <ExpenseAdvanceApplicationForm
+        client={expenseAdvances}
+        purchases={client}
+        detail={detail}
+        canApply={canApplyExpense}
+        onDirtyChange={setExpenseDirty}
+        onHoldChange={setExpenseHold}
+        onChanged={(next) => {
+          if (next.id === detail.id) {
+            onAllocated(next);
+          }
+        }}
+      />
       <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>Direct payments</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>A direct payment is cash that left an account.</Typography>
       {detail.payments.length === 0 ? <Typography sx={{ fontSize: tokens.size.body }}>No direct payment is recorded.</Typography> : null}

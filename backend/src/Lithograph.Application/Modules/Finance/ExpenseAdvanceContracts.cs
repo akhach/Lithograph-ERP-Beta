@@ -26,6 +26,21 @@ public interface IExpenseAdvances
         Guid advanceId,
         CancellationToken cancellationToken = default);
 
+    Task<ExpenseAdvanceListPage> ListAsync(
+        Caller actor,
+        bool outstandingOnly,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    Task<ExpenseAdvanceEmployeePage> ListEmployeesAsync(
+        Caller actor,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
     Task<ExpenseAdvanceApplicationResponse> ApplyAsync(
         Caller actor,
         ExpenseAdvanceApplicationInput input,
@@ -76,6 +91,31 @@ public sealed record ExpenseAdvanceResponse(
     string BusinessOn,
     string Held,
     string Recorded);
+
+public sealed record ExpenseAdvanceListItem(
+    Guid AdvanceId,
+    Guid EmployeeId,
+    string EmployeeName,
+    string Issued,
+    string Applied,
+    string Returned,
+    string Held,
+    string Currency,
+    string BusinessOn);
+
+public sealed record ExpenseAdvanceListPage(
+    IReadOnlyList<ExpenseAdvanceListItem> Items,
+    int Page,
+    int PageSize,
+    int Total);
+
+public sealed record ExpenseAdvanceEmployeeOption(Guid Id, string FullName);
+
+public sealed record ExpenseAdvanceEmployeePage(
+    IReadOnlyList<ExpenseAdvanceEmployeeOption> Items,
+    int Page,
+    int PageSize,
+    int Total);
 
 public sealed record ExpenseAdvanceBalanceResponse(
     Guid AdvanceId,

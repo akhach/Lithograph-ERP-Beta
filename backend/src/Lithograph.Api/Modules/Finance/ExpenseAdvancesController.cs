@@ -34,6 +34,27 @@ public sealed class ExpenseAdvancesController(IExpenseAdvances advances, ICaller
     public async Task<ExpenseAdvanceResponse> ResolveIssue(Guid idempotencyKey, CancellationToken cancellationToken) =>
         await advances.ResolveIssueAsync(await RequireCallerAsync(cancellationToken), idempotencyKey, cancellationToken);
 
+    [HttpGet]
+    [Authorize(Policy = PermissionCatalog.ViewEmployeeMoneyCode)]
+    public async Task<ExpenseAdvanceListPage> List(
+        [FromQuery] bool outstandingOnly = false,
+        [FromQuery] string? search = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken cancellationToken = default) =>
+        await advances.ListAsync(await RequireCallerAsync(cancellationToken), outstandingOnly, search, page, pageSize, cancellationToken);
+
+    [HttpGet("employees")]
+    [Authorize(Policy = PermissionCatalog.RecordExpenseAdvancesCode)]
+    [Authorize(Policy = PermissionCatalog.ViewAccountsCode)]
+    [Authorize(Policy = PermissionCatalog.ViewEmployeeMoneyCode)]
+    public async Task<ExpenseAdvanceEmployeePage> Employees(
+        [FromQuery] string? search = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken cancellationToken = default) =>
+        await advances.ListEmployeesAsync(await RequireCallerAsync(cancellationToken), search, page, pageSize, cancellationToken);
+
     [HttpGet("{advanceId:guid}")]
     [Authorize(Policy = PermissionCatalog.ViewEmployeeMoneyCode)]
     public async Task<ExpenseAdvanceBalanceResponse> Read(Guid advanceId, CancellationToken cancellationToken) =>

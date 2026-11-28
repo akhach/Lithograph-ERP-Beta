@@ -1,6 +1,7 @@
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Finance;
+using Lithograph.Application.Modules.Purchasing;
 using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules;
 using Lithograph.Domain.Modules.Access;
@@ -61,6 +62,89 @@ public sealed class ExpenseAdvanceAdministration(
                 return ProjectBalance(advance, figures);
             },
             cancellationToken);
+    }
+
+    public async Task<ExpenseAdvanceListPage> ListAsync(
+        Caller actor,
+        bool outstandingOnly,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        await RequireEmployeeMoneyAsync(actor, cancellationToken);
+        var list = PurchasingValidation.CleanPage(search, page, pageSize);
+        var applications = db.ExpenseAdvanceApplications.AsNoTracking();
+        var returns = db.ExpenseAdvanceReturns.AsNoTracking();
+        var query =
+            from advance in db.ExpenseAdvances.AsNoTracking()
+            join employee in db.Employees.AsNoTracking() on advance.EmployeeId equals employee.Id
+            select new
+            {
+                advance.Id,
+                advance.EmployeeId,
+                EmployeeName = employee.FullName,
+                advance.BusinessOn,
+                advance.Currency,
+                Issued = advance.Amount,
+                Applied = applications.Where(row => row.AdvanceId == advance.Id).Sum(row => (decimal?)row.Amount) ?? 0m,
+                Returned = returns.Where(row => row.AdvanceId == advance.Id).Sum(row => (decimal?)row.Amount) ?? 0m,
+            };
+        if (list.Pattern is string pattern)
+        {
+            query = query.Where(row => EF.Functions.ILike(row.EmployeeName, pattern, "\\"));
+        }
+
+        if (outstandingOnly)
+        {
+            query = query.Where(row => row.Issued - row.Applied - row.Returned > 0m);
+        }
+
+        var total = await query.CountAsync(cancellationToken);
+        var rows = await query
+            .OrderBy(row => row.EmployeeName)
+            .ThenByDescending(row => row.BusinessOn)
+            .ThenBy(row => row.Id)
+            .Skip((list.Page - 1) * list.PageSize)
+            .Take(list.PageSize)
+            .ToListAsync(cancellationToken);
+        var items = rows.Select(row => new ExpenseAdvanceListItem(
+            row.Id,
+            row.EmployeeId,
+            row.EmployeeName,
+            AccountValidation.FormatWhole(row.Issued),
+            AccountValidation.FormatWhole(row.Applied),
+            AccountValidation.FormatWhole(row.Returned),
+            AccountValidation.FormatWhole(row.Issued - row.Applied - row.Returned),
+            row.Currency,
+            row.BusinessOn.ToString("yyyy-MM-dd"))).ToArray();
+        return new ExpenseAdvanceListPage(items, list.Page, list.PageSize, total);
+    }
+
+    public async Task<ExpenseAdvanceEmployeePage> ListEmployeesAsync(
+        Caller actor,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        await RequireRecordAsync(actor, cancellationToken);
+        var list = PurchasingValidation.CleanPage(search, page, pageSize);
+        var query = db.Employees.AsNoTracking().Where(employee => employee.IsActive);
+        if (list.Pattern is string pattern)
+        {
+            query = query.Where(employee => EF.Functions.ILike(employee.FullName, pattern, "\\"));
+        }
+
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderBy(employee => employee.FullName)
+            .ThenBy(employee => employee.Id)
+            .Skip((list.Page - 1) * list.PageSize)
+            .Take(list.PageSize)
+            .Select(employee => new ExpenseAdvanceEmployeeOption(employee.Id, employee.FullName))
+            .ToListAsync(cancellationToken);
+        return new ExpenseAdvanceEmployeePage(items, list.Page, list.PageSize, total);
     }
 
     public async Task<ExpenseAdvanceApplicationResponse> ApplyAsync(

@@ -42,6 +42,8 @@ import {
   type SupplierRefundClient,
 } from './supplierAdvanceClient';
 import { SupplierDepositDetail, SupplierDepositForm, SupplierDepositList, type DepositClose } from './SupplierAdvanceDeposit';
+import { ExpenseAdvanceEmployees, type ExpenseAdvanceClose } from './ExpenseAdvanceStaff';
+import { canRecordExpenseAdvance, expenseAdvanceClient, viewEmployeeMoneyPermission, type ExpenseAdvanceClient } from './expenseAdvanceClient';
 import {
   accountNotRecordedMessage,
   checkAccountLabel,
@@ -64,6 +66,7 @@ type CashBankPageProps = {
   receiptClient?: ReceiptsClient;
   advances?: SupplierAdvanceClient;
   refunds?: SupplierRefundClient;
+  expenseAdvances?: ExpenseAdvanceClient;
   loadEmployees?: () => Promise<Employee[]>;
 };
 
@@ -79,6 +82,7 @@ export function CashBankPage({
   receiptClient = receiptsClient,
   advances = supplierAdvanceClient,
   refunds = supplierRefundClient,
+  expenseAdvances = expenseAdvanceClient,
   loadEmployees = loadAllEmployees,
 }: CashBankPageProps) {
   const canView = user.permissions.includes(viewAccountsPermission);
@@ -95,7 +99,11 @@ export function CashBankPage({
   const canRecordRefund = canRecordSupplierRefund(user);
   const canCorrectRefund = canCorrectSupplierRefund(user);
   const canOpenAdvance = canRecordAdvance || canCorrectAdvance || canRecordRefund;
-  const [section, setSection] = useState<'accounts' | 'transactions'>(user.permissions.includes(viewAccountsPermission) ? 'accounts' : 'transactions');
+  const canSeeEmployeeMoney = user.permissions.includes(viewEmployeeMoneyPermission);
+  const canRecordExpense = canRecordExpenseAdvance(user);
+  const [section, setSection] = useState<'accounts' | 'transactions' | 'employees'>(user.permissions.includes(viewAccountsPermission) ? 'accounts' : 'transactions');
+  const employeeClose = useRef<ExpenseAdvanceClose | null>(null);
+  const pendingSection = useRef<'accounts' | 'transactions' | 'employees' | null>(null);
   const [historyVersion, setHistoryVersion] = useState(0);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [total, setTotal] = useState('0');
@@ -190,10 +198,17 @@ export function CashBankPage({
       }}
     >
       <Typography component="h1" sx={{ fontSize: 24, fontWeight: 700, flexShrink: 0 }}>Cash & Bank</Typography>
-      <Tabs value={section} aria-label="Cash and bank" sx={{ flexShrink: 0 }} onChange={(_event, value: 'accounts' | 'transactions') => setSection(value)}>
+      <Tabs value={section} aria-label="Cash and bank" sx={{ flexShrink: 0 }} onChange={(_event, value: 'accounts' | 'transactions' | 'employees') => {
+        if (section === 'employees' && value !== 'employees') {
+          pendingSection.current = value;
+          employeeClose.current?.requestClose();
+          return;
+        }
+        setSection(value);
+      }}>
         <Tab value="accounts" label="Accounts" />
         <Tab value="transactions" label="Transactions" disabled={!canView && !canSeeCustomerMoney} />
-        <Tab value="employees" label="Employees" disabled />
+        <Tab value="employees" label="Employees" disabled={!canSeeEmployeeMoney} />
       </Tabs>
       <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary', flexShrink: 0 }}>
         A supplier payment is recorded on the posted purchase. History shows it as Supplier payment, without the supplier or the purchase. A mistaken payment cannot be corrected here. Refunds, fees, and employee settlements are not available. A customer receipt can stay unapplied or be allocated to that customer’s obligations. Allocation does not move account money or mark work paid. A Director can correct an incorrect transfer or receipt. That does not move money again.
@@ -203,12 +218,17 @@ export function CashBankPage({
           A supplier deposit records money already paid to a supplier. Recording it does not create a purchase and does not instruct a bank to send money. Applying or releasing that deposit does not send a payment.
         </Typography>
       ) : null}
+      {canSeeEmployeeMoney ? (
+        <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary', flexShrink: 0 }}>
+          An expense advance gives an active employee company cash. Unused cash is recorded when that employee returns it. Applying the advance to a purchase changes what the employee still holds and what the purchase still owes. It does not move company cash and does not add cost. A mistaken expense advance cannot yet be corrected.
+        </Typography>
+      ) : null}
       {canRecordRefund ? (
         <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary', flexShrink: 0 }}>
           A supplier refund records money a supplier has already sent back against one existing advance. It does not change what the purchase still owes and does not instruct a bank to send money.
         </Typography>
       ) : null}
-      {!canView ? <EmptyState title="You do not have permission to view accounts." /> : null}
+      {!canView && section !== 'employees' ? <EmptyState title="You do not have permission to view accounts." /> : null}
       {canView ? (
         <Box sx={{ flex: '1 1 auto', minHeight: 0, display: section === 'accounts' ? 'grid' : 'none', gap: 2, gridTemplateColumns: { md: 'minmax(0, 1fr) 400px' }, gridTemplateRows: 'minmax(0, 1fr)', alignItems: 'stretch' }}>
           <Box data-testid="account-list" sx={{ display: 'grid', gap: 1.5, minWidth: 0, minHeight: 0, overflow: 'auto', alignContent: 'start' }}>
@@ -309,6 +329,23 @@ export function CashBankPage({
               />
             ) : null}
           </Box>
+        </Box>
+      ) : null}
+      {canSeeEmployeeMoney ? (
+        <Box sx={{ flex: '1 1 auto', minHeight: 0, display: section === 'employees' ? 'flex' : 'none', flexDirection: 'column' }}>
+          <ExpenseAdvanceEmployees
+            client={expenseAdvances}
+            accounts={accounts}
+            canRecord={canRecordExpense}
+            closeRef={employeeClose}
+            onLeave={() => {
+              const next = pendingSection.current;
+              pendingSection.current = null;
+              if (next) {
+                setSection(next);
+              }
+            }}
+          />
         </Box>
       ) : null}
       {canView || canSeeCustomerMoney ? (
