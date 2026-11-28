@@ -89,7 +89,9 @@ export function ExpenseAdvanceEmployees({
   const [employees, setEmployees] = useState<ExpenseAdvancePage<ExpenseAdvanceEmployee>>(emptyPage);
   const [advancePage, setAdvancePage] = useState(1);
   const [employeePage, setEmployeePage] = useState(1);
-  const [outstanding, setOutstanding] = useState<ExpenseAdvanceListItem[]>([]);
+  const [returnPage, setReturnPage] = useState(1);
+  const [outstanding, setOutstanding] = useState<ExpenseAdvancePage<ExpenseAdvanceListItem>>(emptyPage);
+  const [chosenReturn, setChosenReturn] = useState<ExpenseAdvanceListItem | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [employeeId, setEmployeeId] = useState('');
   const [issueAccountId, setIssueAccountId] = useState('');
@@ -120,29 +122,37 @@ export function ExpenseAdvanceEmployees({
   const guard = useLeaveGuard(holdMessage !== null || issueDirty || returnDirty);
   const locked = submitting || issueHeld !== null || returnHeld !== null;
 
-  const load = useCallback(() => Promise.all([
+  const loadHistory = useCallback(() => Promise.all([
     client.list({ page: advancePage }),
-    canRecord ? client.list({ outstandingOnly: true, page: 1 }) : Promise.resolve(emptyPage<ExpenseAdvanceListItem>()),
     canRecord ? client.listEmployees('', employeePage) : Promise.resolve(emptyPage<ExpenseAdvanceEmployee>()),
   ]), [advancePage, canRecord, client, employeePage]);
 
-  const applyLoaded = useCallback((listed: ExpenseAdvancePage<ExpenseAdvanceListItem>, open: ExpenseAdvancePage<ExpenseAdvanceListItem>, people: ExpenseAdvancePage<ExpenseAdvanceEmployee>) => {
-    setAdvances(listed);
-    setOutstanding(open.items);
-    setEmployees(people);
-    setLoadError(null);
-  }, []);
+  const loadOutstanding = useCallback(() => (
+    canRecord
+      ? client.list({ outstandingOnly: true, page: returnPage })
+      : Promise.resolve(emptyPage<ExpenseAdvanceListItem>())
+  ), [canRecord, client, returnPage]);
 
   const reload = useCallback(async () => {
-    applyLoaded(...await load());
-  }, [applyLoaded, load]);
+    const [listed, people, open] = await Promise.all([
+      client.list({ page: advancePage }),
+      canRecord ? client.listEmployees('', employeePage) : Promise.resolve(emptyPage<ExpenseAdvanceEmployee>()),
+      loadOutstanding(),
+    ]);
+    setAdvances(listed);
+    setEmployees(people);
+    setOutstanding(open);
+    setLoadError(null);
+  }, [advancePage, canRecord, client, employeePage, loadOutstanding]);
 
   useEffect(() => {
     let cancelled = false;
-    void load().then(
-      ([listed, open, people]) => {
+    void loadHistory().then(
+      ([listed, people]) => {
         if (!cancelled) {
-          applyLoaded(listed, open, people);
+          setAdvances(listed);
+          setEmployees(people);
+          setLoadError(null);
         }
       },
       (caught: unknown) => {
@@ -154,7 +164,27 @@ export function ExpenseAdvanceEmployees({
     return () => {
       cancelled = true;
     };
-  }, [applyLoaded, load]);
+  }, [loadHistory]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadOutstanding().then(
+      (open) => {
+        if (!cancelled) {
+          setOutstanding(open);
+          setLoadError(null);
+        }
+      },
+      (caught: unknown) => {
+        if (!cancelled) {
+          setLoadError(failureMessage(caught));
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [loadOutstanding]);
 
   const requestClose = useCallback(() => {
     if (holdMessage || issueDirty || returnDirty) {
@@ -192,6 +222,7 @@ export function ExpenseAdvanceEmployees({
         setIssueError(null);
       } else {
         setReturnHeld(null);
+        setChosenReturn(null);
         setAdvanceId('');
         setReturnAccountId('');
         setReturnAmount('');
@@ -269,9 +300,7 @@ export function ExpenseAdvanceEmployees({
       await refreshAfter(true, true);
     } catch (caught) {
       setIssueHeld({ ...issueHeld, recorded: false });
-      setIssueError(caught instanceof ApiRequestError && caught.status === 404
-        ? expenseAdvanceNotRecordedMessage
-        : uncertainExpenseAdvanceMessage);
+      setIssueError(recoveryError(caught, expenseAdvanceNotRecordedMessage, uncertainExpenseAdvanceMessage));
     } finally {
       setSubmitting(false);
     }
@@ -337,15 +366,16 @@ export function ExpenseAdvanceEmployees({
       await refreshAfter(true, false);
     } catch (caught) {
       setReturnHeld({ ...returnHeld, recorded: false });
-      setReturnError(caught instanceof ApiRequestError && caught.status === 404
-        ? expenseAdvanceReturnNotRecordedMessage
-        : uncertainExpenseAdvanceReturnMessage);
+      setReturnError(recoveryError(caught, expenseAdvanceReturnNotRecordedMessage, uncertainExpenseAdvanceReturnMessage));
     } finally {
       setSubmitting(false);
     }
   }
 
-  const selectedAdvance = outstanding.find((item) => item.advanceId === (returnHeld?.advanceId ?? advanceId));
+  const returnChoices = chosenReturn && !outstanding.items.some((item) => item.advanceId === chosenReturn.advanceId)
+    ? [chosenReturn, ...outstanding.items]
+    : outstanding.items;
+  const selectedAdvance = returnChoices.find((item) => item.advanceId === (returnHeld?.advanceId ?? advanceId));
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, minHeight: 0, overflow: 'auto' }}>
@@ -391,16 +421,22 @@ export function ExpenseAdvanceEmployees({
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
           <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>Record unused cash returned</Typography>
           <Typography sx={{ fontSize: tokens.size.body }}>{returnExpenseAdvanceMeaning}</Typography>
-          {outstanding.length === 0 ? <Typography sx={{ fontSize: tokens.size.body }}>No expense advance still holds cash.</Typography> : null}
-          {outstanding.length > 0 ? (
+          {returnChoices.length === 0 ? <Typography sx={{ fontSize: tokens.size.body }}>No expense advance still holds cash.</Typography> : null}
+          {returnChoices.length > 0 ? (
             <Select
               label="Expense advance"
               value={returnHeld?.advanceId ?? advanceId}
               disabled={locked}
-              onChange={setAdvanceId}
+              onChange={(id) => {
+                setAdvanceId(id);
+                setChosenReturn(returnChoices.find((item) => item.advanceId === id) ?? null);
+              }}
               placeholder="Choose an advance"
-              options={outstanding.map((item) => ({ value: item.advanceId, label: `${item.employeeName} · held ${money(item.held)} · issued ${item.businessOn}` }))}
+              options={returnChoices.map((item) => ({ value: item.advanceId, label: `${item.employeeName} · held ${money(item.held)} · issued ${item.businessOn}` }))}
             />
+          ) : null}
+          {outstanding.total > outstanding.pageSize ? (
+            <Pager page={returnPage} pageSize={outstanding.pageSize} total={outstanding.total} disabled={locked} onPage={setReturnPage} previous="Previous outstanding advances" next="Next outstanding advances" />
           ) : null}
           {selectedAdvance ? <Typography sx={{ fontSize: tokens.size.body }}>{`Still held: ${money(selectedAdvance.held)}`}</Typography> : null}
           <Select
@@ -415,7 +451,7 @@ export function ExpenseAdvanceEmployees({
           <Field label="Return date" value={returnHeld?.businessOn ?? returnDate} disabled={locked} onChange={setReturnDate} type="date" />
           {returnError ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{returnError}</Typography> : null}
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-            <Button variant="contained" disabled={submitting || outstanding.length === 0 || (locked && !returnHeld?.recorded)} onClick={() => void submitReturn()}>
+            <Button variant="contained" disabled={submitting || returnChoices.length === 0 || (locked && !returnHeld?.recorded)} onClick={() => void submitReturn()}>
               {returnHeld?.recorded ? 'Refresh the advance figures' : returnExpenseAdvanceLabel}
             </Button>
             {returnHeld && !returnHeld.recorded ? (
@@ -603,9 +639,7 @@ export function ExpenseAdvanceApplicationForm({
       await refreshPurchase();
     } catch (caught) {
       setHeld({ ...held, recorded: false });
-      setError(caught instanceof ApiRequestError && caught.status === 404
-        ? expenseAdvanceApplicationNotRecordedMessage
-        : uncertainExpenseAdvanceApplicationMessage);
+      setError(recoveryError(caught, expenseAdvanceApplicationNotRecordedMessage, uncertainExpenseAdvanceApplicationMessage));
     } finally {
       setSubmitting(false);
     }
@@ -715,6 +749,13 @@ function LeaveDialog({ open, onStay, onLeave }: { open: boolean; onStay: () => v
       </DialogActions>
     </Dialog>
   );
+}
+
+function recoveryError(caught: unknown, unconfirmed: string, pending: string): string {
+  if (caught instanceof ApiRequestError && caught.status === 404) {
+    return unconfirmed;
+  }
+  return pending;
 }
 
 function money(value: string): string {

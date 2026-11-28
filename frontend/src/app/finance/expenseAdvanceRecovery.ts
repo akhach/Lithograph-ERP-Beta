@@ -13,7 +13,7 @@ export const uncertainExpenseAdvanceMessage =
   'This advance may still be finishing. Check the original advance before changing it. A second advance was not sent.';
 
 export const expenseAdvanceNotRecordedMessage =
-  'This advance was not recorded. Check again with the original advance. A new advance was not sent.';
+  "We couldn't confirm whether the advance was recorded.";
 
 export const reusedExpenseAdvanceMessage =
   'This advance key was already used for a different request. Check again. A new advance was not sent.';
@@ -35,7 +35,7 @@ export const uncertainExpenseAdvanceReturnMessage =
   'This return may still be finishing. Check the original return before changing it. A second return was not sent.';
 
 export const expenseAdvanceReturnNotRecordedMessage =
-  'This return was not recorded. Check again with the original return. A new return was not sent.';
+  "We couldn't confirm whether the return was recorded.";
 
 export const reusedExpenseAdvanceReturnMessage =
   'This return key was already used for a different request. Check again. A new return was not sent.';
@@ -57,7 +57,7 @@ export const uncertainExpenseAdvanceApplicationMessage =
   'This application may still be finishing. Check the original application before changing it. A second application was not sent.';
 
 export const expenseAdvanceApplicationNotRecordedMessage =
-  'This application was not recorded. Check again with the original application. A new application was not sent.';
+  "We couldn't confirm whether the application was recorded.";
 
 export const reusedExpenseAdvanceApplicationMessage =
   'This application key was already used for a different request. Check again. A new application was not sent.';
