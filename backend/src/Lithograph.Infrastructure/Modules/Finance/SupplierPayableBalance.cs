@@ -26,7 +26,9 @@ internal static class SupplierPayableBalance
             paymentApplied = SupplierPaymentEffect.Applied(payments, corrections.Select(Map).ToArray());
         }
 
-        return paymentApplied + await UnreleasedApplicationsAsync(db, obligationId, cancellationToken);
+        return paymentApplied
+            + await UnreleasedApplicationsAsync(db, obligationId, cancellationToken)
+            + await ExpenseApplicationsAsync(db, obligationId, cancellationToken);
     }
 
     public static async Task<decimal> UnreleasedApplicationsAsync(
@@ -42,6 +44,14 @@ internal static class SupplierPayableBalance
             .SumAsync(release => (decimal?)release.Amount, cancellationToken) ?? 0m;
         return applied - released;
     }
+
+    public static async Task<decimal> ExpenseApplicationsAsync(
+        LithographDbContext db,
+        Guid obligationId,
+        CancellationToken cancellationToken) =>
+        await db.ExpenseAdvanceApplications.AsNoTracking()
+            .Where(application => application.ObligationId == obligationId)
+            .SumAsync(application => (decimal?)application.Amount, cancellationToken) ?? 0m;
 
     public static LedgerSupplierPaymentCorrection Map(SupplierPaymentCorrection correction) =>
         new(

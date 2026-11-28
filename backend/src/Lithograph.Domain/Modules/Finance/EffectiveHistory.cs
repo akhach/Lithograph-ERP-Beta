@@ -20,7 +20,9 @@ public sealed record LedgerMovement(
     Guid? SupplierRefundId = null,
     Guid? SupplierRefundCorrectionId = null,
     Guid? CustomerRefundId = null,
-    Guid? CustomerRefundCorrectionId = null);
+    Guid? CustomerRefundCorrectionId = null,
+    Guid? ExpenseAdvanceId = null,
+    Guid? ExpenseAdvanceReturnId = null);
 
 public sealed record LedgerPayment(
     Guid Id,
@@ -109,7 +111,7 @@ public static class EffectiveHistory
                 continue;
             }
 
-            if (movement.Purpose is not (TransferRules.Purpose or CorrectionRules.Purpose or ReceiptRules.Purpose or ReceiptCorrectionRules.Purpose or SupplierPaymentRules.Purpose or SupplierPaymentCorrectionRules.Purpose or SupplierAdvanceRules.Purpose or SupplierAdvanceCorrectionRules.Purpose or SupplierRefundRules.Purpose or SupplierRefundCorrectionRules.Purpose or CustomerRefundRules.Purpose or CustomerRefundCorrectionRules.Purpose))
+            if (movement.Purpose is not (TransferRules.Purpose or CorrectionRules.Purpose or ReceiptRules.Purpose or ReceiptCorrectionRules.Purpose or SupplierPaymentRules.Purpose or SupplierPaymentCorrectionRules.Purpose or SupplierAdvanceRules.Purpose or SupplierAdvanceCorrectionRules.Purpose or SupplierRefundRules.Purpose or SupplierRefundCorrectionRules.Purpose or CustomerRefundRules.Purpose or CustomerRefundCorrectionRules.Purpose or ExpenseAdvanceRules.Purpose or ExpenseAdvanceReturnRules.Purpose))
             {
                 throw new InvalidOperationException("An account movement has an unsupported purpose.");
             }
@@ -200,6 +202,7 @@ public static class EffectiveHistory
         results.AddRange(SupplierAdvanceEntries(accountId, movements, supplierAdvances, supplierAdvanceCorrections));
         results.AddRange(SupplierRefundEntries(accountId, movements, supplierRefunds, supplierRefundCorrections));
         results.AddRange(CustomerRefundEntries(accountId, movements, customerRefunds, customerRefundCorrections));
+        results.AddRange(ExpenseAdvanceEntries(accountId, movements));
 
         var ordered = results
             .OrderBy(entry => entry.BusinessOn)
@@ -555,6 +558,65 @@ public static class EffectiveHistory
         }
 
         return movement.PostingSequence;
+    }
+
+    private static IReadOnlyList<EconomicEntry> ExpenseAdvanceEntries(
+        Guid accountId,
+        IReadOnlyList<LedgerMovement> movements)
+    {
+        var results = new List<EconomicEntry>();
+        foreach (var movement in movements)
+        {
+            if (movement.AccountId != accountId)
+            {
+                continue;
+            }
+
+            if (movement.Purpose == ExpenseAdvanceRules.Purpose)
+            {
+                if (movement.Direction != AccountMovementDirection.Out
+                    || movement.LegRole is not null
+                    || movement.ExpenseAdvanceId is not Guid advanceId)
+                {
+                    throw new InvalidOperationException("An expense advance does not match its outgoing movement.");
+                }
+
+                results.Add(new EconomicEntry(
+                    movement.Id,
+                    accountId,
+                    ExpenseAdvanceRules.Source,
+                    advanceId,
+                    null,
+                    movement.Direction,
+                    movement.Amount,
+                    movement.BusinessOn,
+                    movement.PostingSequence,
+                    null));
+            }
+            else if (movement.Purpose == ExpenseAdvanceReturnRules.Purpose)
+            {
+                if (movement.Direction != AccountMovementDirection.In
+                    || movement.LegRole is not null
+                    || movement.ExpenseAdvanceReturnId is not Guid returnId)
+                {
+                    throw new InvalidOperationException("An expense-advance return does not match its incoming movement.");
+                }
+
+                results.Add(new EconomicEntry(
+                    movement.Id,
+                    accountId,
+                    ExpenseAdvanceReturnRules.Source,
+                    returnId,
+                    null,
+                    movement.Direction,
+                    movement.Amount,
+                    movement.BusinessOn,
+                    movement.PostingSequence,
+                    null));
+            }
+        }
+
+        return results;
     }
 
     private static IReadOnlyList<EconomicEntry> CustomerRefundEntries(

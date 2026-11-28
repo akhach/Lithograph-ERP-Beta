@@ -224,6 +224,7 @@ public sealed class AccessModelTests
                 $"files.stored_files.{nameof(StoredFile.UploadedByUserId)}->access.users",
                 $"finance.accounts.{nameof(MoneyAccount.ActorUserId)}->access.users",
                 $"finance.accounts.{nameof(MoneyAccount.ResponsibleEmployeeId)}->people.employees",
+                $"finance.expense_advances.{nameof(ExpenseAdvance.EmployeeId)}->people.employees",
                 $"finance.movements.{nameof(AccountMovement.ActorUserId)}->access.users",
                 $"finance.obligation_adjustments.{nameof(ObligationAdjustment.ActorUserId)}->access.users",
                 $"finance.obligation_adjustments.{nameof(ObligationAdjustment.CorrectionId)}->purchasing.purchase_corrections",

@@ -229,7 +229,9 @@ public static class FinanceLedger
             movement.SupplierRefundId,
             movement.SupplierRefundCorrectionId,
             movement.CustomerRefundId,
-            movement.CustomerRefundCorrectionId);
+            movement.CustomerRefundCorrectionId,
+            movement.ExpenseAdvanceId,
+            movement.ExpenseAdvanceReturnId);
 
     private static LedgerSupplierPaymentCorrection MapCustomerRefundCorrection(CustomerRefundCorrection correction) =>
         new(

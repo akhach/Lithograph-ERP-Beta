@@ -1,4 +1,5 @@
 using Lithograph.Domain.Modules.Finance;
+using Lithograph.Domain.Modules.People;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -232,24 +233,28 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
             table.HasTrigger("finance_movements_supplier_refund_correction_shape_ck");
             table.HasTrigger("finance_movements_customer_refund_shape_ck");
             table.HasTrigger("finance_movements_customer_refund_correction_shape_ck");
+            table.HasTrigger("finance_movements_expense_advance_shape_ck");
+            table.HasTrigger("finance_movements_expense_advance_return_shape_ck");
             table.HasCheckConstraint(
                 "finance_movements_purpose_ck",
-                "purpose IN ('internal_transfer', 'transfer_correction', 'customer_receipt', 'receipt_correction', 'supplier_payment', 'supplier_payment_correction', 'supplier_advance', 'supplier_advance_correction', 'supplier_refund', 'supplier_refund_correction', 'customer_refund', 'customer_refund_correction')");
+                "purpose IN ('internal_transfer', 'transfer_correction', 'customer_receipt', 'receipt_correction', 'supplier_payment', 'supplier_payment_correction', 'supplier_advance', 'supplier_advance_correction', 'supplier_refund', 'supplier_refund_correction', 'customer_refund', 'customer_refund_correction', 'expense_advance', 'expense_advance_return')");
             table.HasCheckConstraint(
                 "finance_movements_parent_ck",
                 """
-                (transfer_id IS NOT NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND purpose = 'internal_transfer' AND leg_role IS NULL)
-                OR (correction_id IS NOT NULL AND transfer_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND purpose = 'transfer_correction' AND leg_role IN ('offset_source', 'offset_destination', 'replacement_source', 'replacement_destination'))
-                OR (receipt_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND purpose = 'customer_receipt' AND leg_role IS NULL AND direction = 'in')
-                OR (receipt_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND purpose = 'receipt_correction' AND leg_role = 'offset' AND direction = 'out')
-                OR (supplier_payment_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND purpose = 'supplier_payment' AND leg_role IS NULL AND direction = 'out')
-                OR (supplier_payment_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND purpose = 'supplier_payment_correction' AND ((leg_role = 'offset' AND direction = 'in') OR (leg_role = 'replacement' AND direction = 'out')))
-                OR (supplier_advance_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND purpose = 'supplier_advance' AND leg_role IS NULL AND direction = 'out')
-                OR (supplier_advance_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND purpose = 'supplier_advance_correction' AND ((leg_role = 'offset' AND direction = 'in') OR (leg_role = 'replacement' AND direction = 'out')))
-                OR (supplier_refund_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND purpose = 'supplier_refund' AND leg_role IS NULL AND direction = 'in')
-                OR (supplier_refund_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND customer_refund_id IS NULL AND purpose = 'supplier_refund_correction' AND ((leg_role = 'offset' AND direction = 'out') OR (leg_role = 'replacement' AND direction = 'in')))
-                OR (customer_refund_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND purpose = 'customer_refund' AND leg_role IS NULL AND direction = 'out')
-                OR (customer_refund_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_id IS NULL AND purpose = 'customer_refund_correction' AND ((leg_role = 'offset' AND direction = 'in') OR (leg_role = 'replacement' AND direction = 'out')))
+                (transfer_id IS NOT NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND expense_advance_id IS NULL AND expense_advance_return_id IS NULL AND purpose = 'internal_transfer' AND leg_role IS NULL)
+                OR (correction_id IS NOT NULL AND transfer_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND expense_advance_id IS NULL AND expense_advance_return_id IS NULL AND purpose = 'transfer_correction' AND leg_role IN ('offset_source', 'offset_destination', 'replacement_source', 'replacement_destination'))
+                OR (receipt_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND expense_advance_id IS NULL AND expense_advance_return_id IS NULL AND purpose = 'customer_receipt' AND leg_role IS NULL AND direction = 'in')
+                OR (receipt_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND expense_advance_id IS NULL AND expense_advance_return_id IS NULL AND purpose = 'receipt_correction' AND leg_role = 'offset' AND direction = 'out')
+                OR (supplier_payment_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND expense_advance_id IS NULL AND expense_advance_return_id IS NULL AND purpose = 'supplier_payment' AND leg_role IS NULL AND direction = 'out')
+                OR (supplier_payment_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND expense_advance_id IS NULL AND expense_advance_return_id IS NULL AND purpose = 'supplier_payment_correction' AND ((leg_role = 'offset' AND direction = 'in') OR (leg_role = 'replacement' AND direction = 'out')))
+                OR (supplier_advance_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND expense_advance_id IS NULL AND expense_advance_return_id IS NULL AND purpose = 'supplier_advance' AND leg_role IS NULL AND direction = 'out')
+                OR (supplier_advance_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND expense_advance_id IS NULL AND expense_advance_return_id IS NULL AND purpose = 'supplier_advance_correction' AND ((leg_role = 'offset' AND direction = 'in') OR (leg_role = 'replacement' AND direction = 'out')))
+                OR (supplier_refund_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND customer_refund_id IS NULL AND expense_advance_id IS NULL AND expense_advance_return_id IS NULL AND purpose = 'supplier_refund' AND leg_role IS NULL AND direction = 'in')
+                OR (supplier_refund_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND customer_refund_id IS NULL AND expense_advance_id IS NULL AND expense_advance_return_id IS NULL AND purpose = 'supplier_refund_correction' AND ((leg_role = 'offset' AND direction = 'out') OR (leg_role = 'replacement' AND direction = 'in')))
+                OR (customer_refund_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_correction_id IS NULL AND expense_advance_id IS NULL AND expense_advance_return_id IS NULL AND purpose = 'customer_refund' AND leg_role IS NULL AND direction = 'out')
+                OR (customer_refund_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_id IS NULL AND expense_advance_id IS NULL AND expense_advance_return_id IS NULL AND purpose = 'customer_refund_correction' AND ((leg_role = 'offset' AND direction = 'in') OR (leg_role = 'replacement' AND direction = 'out')))
+                OR (expense_advance_id IS NOT NULL AND expense_advance_return_id IS NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_id IS NULL AND customer_refund_correction_id IS NULL AND purpose = 'expense_advance' AND leg_role IS NULL AND direction = 'out')
+                OR (expense_advance_return_id IS NOT NULL AND expense_advance_id IS NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_id IS NULL AND customer_refund_correction_id IS NULL AND purpose = 'expense_advance_return' AND leg_role IS NULL AND direction = 'in')
                 """);
             table.HasCheckConstraint("finance_movements_currency_ck", "currency = 'AMD'");
             table.HasCheckConstraint(
@@ -272,6 +277,8 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
         entity.Property(movement => movement.SupplierRefundCorrectionId).HasColumnName("supplier_refund_correction_id");
         entity.Property(movement => movement.CustomerRefundId).HasColumnName("customer_refund_id");
         entity.Property(movement => movement.CustomerRefundCorrectionId).HasColumnName("customer_refund_correction_id");
+        entity.Property(movement => movement.ExpenseAdvanceId).HasColumnName("expense_advance_id");
+        entity.Property(movement => movement.ExpenseAdvanceReturnId).HasColumnName("expense_advance_return_id");
         entity.Property(movement => movement.LegRole).HasColumnName("leg_role").HasMaxLength(40);
         entity.Property(movement => movement.Direction).HasColumnName("direction").HasMaxLength(3).IsRequired();
         entity.Property(movement => movement.Purpose).HasColumnName("purpose").HasMaxLength(40).IsRequired();
@@ -331,6 +338,14 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
             .IsUnique()
             .HasFilter("customer_refund_correction_id IS NOT NULL")
             .HasDatabaseName("finance_movements_customer_refund_correction_role_uq");
+        entity.HasIndex(movement => movement.ExpenseAdvanceId)
+            .IsUnique()
+            .HasFilter("expense_advance_id IS NOT NULL")
+            .HasDatabaseName("finance_movements_expense_advance_uq");
+        entity.HasIndex(movement => movement.ExpenseAdvanceReturnId)
+            .IsUnique()
+            .HasFilter("expense_advance_return_id IS NOT NULL")
+            .HasDatabaseName("finance_movements_expense_advance_return_uq");
         entity.HasIndex(movement => new { movement.AccountId, movement.BusinessOn, movement.PostingSequence })
             .HasDatabaseName("finance_movements_account_date_seq_idx");
         entity.HasOne<MoneyAccount>()
@@ -398,6 +413,16 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
             .HasForeignKey(movement => movement.CustomerRefundCorrectionId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("finance_movements_customer_refund_correction_id_fkey");
+        entity.HasOne<ExpenseAdvance>()
+            .WithMany()
+            .HasForeignKey(movement => movement.ExpenseAdvanceId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_movements_expense_advance_id_fkey");
+        entity.HasOne<ExpenseAdvanceReturn>()
+            .WithMany()
+            .HasForeignKey(movement => movement.ExpenseAdvanceReturnId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_movements_expense_advance_return_id_fkey");
     }
 }
 
@@ -1243,5 +1268,148 @@ public sealed class CustomerRefundCorrectionConfiguration : IEntityTypeConfigura
             .HasForeignKey(correction => correction.ReplacementAccountId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("finance_customer_refund_corrections_replacement_account_id_fkey");
+    }
+}
+
+public sealed class ExpenseAdvanceConfiguration : IEntityTypeConfiguration<ExpenseAdvance>
+{
+    public void Configure(EntityTypeBuilder<ExpenseAdvance> entity)
+    {
+        entity.ToTable("expense_advances", LithographSchema.Finance, table =>
+        {
+            table.HasTrigger("finance_expense_advances_seal");
+            table.HasTrigger("finance_expense_advances_shape_ck");
+            table.HasTrigger("finance_expense_advances_epoch");
+            table.HasCheckConstraint("finance_expense_advances_currency_ck", "currency = 'AMD'");
+            table.HasCheckConstraint(
+                "finance_expense_advances_amount_ck",
+                "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
+        });
+        entity.HasKey(advance => advance.Id);
+        entity.Property(advance => advance.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(advance => advance.EmployeeId).HasColumnName("employee_id");
+        entity.Property(advance => advance.AccountId).HasColumnName("account_id");
+        entity.Property(advance => advance.Amount).HasColumnName("amount").HasColumnType("numeric(18,2)");
+        entity.Property(advance => advance.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
+        entity.Property(advance => advance.BusinessOn).HasColumnName("business_on").HasColumnType("date");
+        entity.Property(advance => advance.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(advance => advance.IdempotencyKey).HasColumnName("idempotency_key");
+        entity.Property(advance => advance.RecordedAt).HasColumnName("recorded_at");
+        entity.HasIndex(advance => new { advance.ActorUserId, advance.IdempotencyKey })
+            .IsUnique()
+            .HasDatabaseName("finance_expense_advances_actor_key_uq");
+        entity.HasIndex(advance => advance.EmployeeId).HasDatabaseName("finance_expense_advances_employee_idx");
+        entity.HasOne<Employee>()
+            .WithMany()
+            .HasForeignKey(advance => advance.EmployeeId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_expense_advances_employee_id_fkey");
+        entity.HasOne<MoneyAccount>()
+            .WithMany()
+            .HasForeignKey(advance => advance.AccountId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_expense_advances_account_id_fkey");
+    }
+}
+
+public sealed class ExpenseAdvanceEpochConfiguration : IEntityTypeConfiguration<ExpenseAdvanceEpoch>
+{
+    public void Configure(EntityTypeBuilder<ExpenseAdvanceEpoch> entity)
+    {
+        entity.ToTable("expense_advance_epochs", LithographSchema.Finance, table =>
+        {
+            table.HasCheckConstraint("finance_expense_advance_epochs_epoch_ck", "epoch >= 0");
+        });
+        entity.HasKey(epoch => epoch.AdvanceId);
+        entity.Property(epoch => epoch.AdvanceId).HasColumnName("advance_id").ValueGeneratedNever();
+        entity.Property(epoch => epoch.Epoch).HasColumnName("epoch");
+        entity.HasOne<ExpenseAdvance>()
+            .WithMany()
+            .HasForeignKey(epoch => epoch.AdvanceId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_expense_advance_epochs_advance_id_fkey");
+    }
+}
+
+public sealed class ExpenseAdvanceApplicationConfiguration : IEntityTypeConfiguration<ExpenseAdvanceApplication>
+{
+    public void Configure(EntityTypeBuilder<ExpenseAdvanceApplication> entity)
+    {
+        entity.ToTable("expense_advance_applications", LithographSchema.Finance, table =>
+        {
+            table.HasTrigger("finance_expense_advance_applications_seal");
+            table.HasTrigger("finance_expense_advance_applications_capacity");
+            table.HasTrigger("finance_expense_advance_applications_payable");
+            table.HasCheckConstraint("finance_expense_advance_applications_currency_ck", "currency = 'AMD'");
+            table.HasCheckConstraint(
+                "finance_expense_advance_applications_amount_ck",
+                "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
+        });
+        entity.HasKey(application => application.Id);
+        entity.Property(application => application.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(application => application.AdvanceId).HasColumnName("advance_id");
+        entity.Property(application => application.PurchaseId).HasColumnName("purchase_id");
+        entity.Property(application => application.ObligationId).HasColumnName("obligation_id");
+        entity.Property(application => application.Amount).HasColumnName("amount").HasColumnType("numeric(18,2)");
+        entity.Property(application => application.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
+        entity.Property(application => application.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(application => application.IdempotencyKey).HasColumnName("idempotency_key");
+        entity.Property(application => application.RecordedAt).HasColumnName("recorded_at");
+        entity.HasIndex(application => new { application.ActorUserId, application.IdempotencyKey })
+            .IsUnique()
+            .HasDatabaseName("finance_expense_advance_applications_actor_key_uq");
+        entity.HasIndex(application => application.AdvanceId).HasDatabaseName("finance_expense_advance_applications_advance_idx");
+        entity.HasIndex(application => application.ObligationId).HasDatabaseName("finance_expense_advance_applications_obligation_idx");
+        entity.HasOne<ExpenseAdvance>()
+            .WithMany()
+            .HasForeignKey(application => application.AdvanceId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_expense_advance_applications_advance_id_fkey");
+        entity.HasOne<Obligation>()
+            .WithMany()
+            .HasForeignKey(application => application.ObligationId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_expense_advance_applications_obligation_id_fkey");
+    }
+}
+
+public sealed class ExpenseAdvanceReturnConfiguration : IEntityTypeConfiguration<ExpenseAdvanceReturn>
+{
+    public void Configure(EntityTypeBuilder<ExpenseAdvanceReturn> entity)
+    {
+        entity.ToTable("expense_advance_returns", LithographSchema.Finance, table =>
+        {
+            table.HasTrigger("finance_expense_advance_returns_seal");
+            table.HasTrigger("finance_expense_advance_returns_shape_ck");
+            table.HasTrigger("finance_expense_advance_returns_capacity");
+            table.HasCheckConstraint("finance_expense_advance_returns_currency_ck", "currency = 'AMD'");
+            table.HasCheckConstraint(
+                "finance_expense_advance_returns_amount_ck",
+                "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
+        });
+        entity.HasKey(row => row.Id);
+        entity.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(row => row.AdvanceId).HasColumnName("advance_id");
+        entity.Property(row => row.AccountId).HasColumnName("account_id");
+        entity.Property(row => row.Amount).HasColumnName("amount").HasColumnType("numeric(18,2)");
+        entity.Property(row => row.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
+        entity.Property(row => row.BusinessOn).HasColumnName("business_on").HasColumnType("date");
+        entity.Property(row => row.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(row => row.IdempotencyKey).HasColumnName("idempotency_key");
+        entity.Property(row => row.RecordedAt).HasColumnName("recorded_at");
+        entity.HasIndex(row => new { row.ActorUserId, row.IdempotencyKey })
+            .IsUnique()
+            .HasDatabaseName("finance_expense_advance_returns_actor_key_uq");
+        entity.HasIndex(row => row.AdvanceId).HasDatabaseName("finance_expense_advance_returns_advance_idx");
+        entity.HasOne<ExpenseAdvance>()
+            .WithMany()
+            .HasForeignKey(row => row.AdvanceId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_expense_advance_returns_advance_id_fkey");
+        entity.HasOne<MoneyAccount>()
+            .WithMany()
+            .HasForeignKey(row => row.AccountId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_expense_advance_returns_account_id_fkey");
     }
 }

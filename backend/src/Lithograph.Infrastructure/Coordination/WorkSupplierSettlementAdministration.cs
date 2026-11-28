@@ -131,10 +131,16 @@ public sealed class WorkSupplierSettlementAdministration(LithographDbContext db,
             .GroupBy(release => release.ObligationId)
             .Select(group => new AmountRow(group.Key, group.Sum(release => release.Amount)))
             .ToListAsync(cancellationToken);
+        var employeeApplications = await db.ExpenseAdvanceApplications.AsNoTracking()
+            .Where(application => obligationIds.Contains(application.ObligationId))
+            .GroupBy(application => application.ObligationId)
+            .Select(group => new AmountRow(group.Key, group.Sum(application => application.Amount)))
+            .ToListAsync(cancellationToken);
         var obligationByPurchase = obligations.ToDictionary(row => row.OwnerId);
         var payableByObligation = payableRows.ToDictionary(row => row.Id, row => row.Amount);
         var appliedApplications = applications.ToDictionary(row => row.Id, row => row.Amount);
         var releasedApplications = releases.ToDictionary(row => row.Id, row => row.Amount);
+        var employeeByObligation = employeeApplications.ToDictionary(row => row.Id, row => row.Amount);
         var lines = grouped.Select(purchase =>
         {
             var obligationId = obligationByPurchase[purchase.PurchaseId].Id;
@@ -145,6 +151,7 @@ public sealed class WorkSupplierSettlementAdministration(LithographDbContext db,
                 .ToArray();
             var direct = SupplierPaymentEffect.Applied(paymentRows, corrections);
             var advance = appliedApplications.GetValueOrDefault(obligationId) - releasedApplications.GetValueOrDefault(obligationId);
+            var employee = employeeByObligation.GetValueOrDefault(obligationId);
             return new WorkPurchaseSettlementLine(
                 purchase.PurchaseId,
                 purchase.SupplierName,
@@ -152,7 +159,7 @@ public sealed class WorkSupplierSettlementAdministration(LithographDbContext db,
                 PurchaseValidation.FormatWhole(payable),
                 PurchaseValidation.FormatWhole(direct),
                 PurchaseValidation.FormatWhole(advance),
-                PurchaseValidation.FormatWhole(payable - direct - advance),
+                PurchaseValidation.FormatWhole(payable - direct - advance - employee),
                 includeAllocated ? PurchaseValidation.FormatWhole(purchase.Allocated) : null);
         }).ToArray();
         return new WorkSupplierSettlementResponse(PurchaseRules.Currency, lines);

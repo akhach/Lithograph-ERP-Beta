@@ -164,6 +164,26 @@ public static class PermissionCatalog
         true,
         "Record money already paid back to a customer against one existing cancellation decision. This posts one outgoing movement from one cash or bank account. This does not authorize the refund, change the amount due, release a receipt commitment, create customer credit, reopen the work, correct the payout, or send a bank instruction.");
 
+    public const string RecordExpenseAdvancesCode = "finance.record_expense_advances";
+
+    public static readonly PermissionDefinition RecordExpenseAdvances = new(
+        RecordExpenseAdvancesCode,
+        "Record expense advances",
+        "finance",
+        null,
+        true,
+        "Issue company money to an employee as an expense advance, or record unused cash the employee has returned. This posts one movement. This does not apply the advance, reveal an account balance by itself, create a reimbursement, or correct a mistaken entry.");
+
+    public const string ApplyExpenseAdvancesCode = "finance.apply_expense_advances";
+
+    public static readonly PermissionDefinition ApplyExpenseAdvances = new(
+        ApplyExpenseAdvancesCode,
+        "Apply expense advances",
+        "finance",
+        null,
+        true,
+        "Apply an existing expense advance to one purchase payable. This posts no account movement and does not grant account visibility. This does not issue an advance, record returned cash, create a reimbursement, or correct a mistaken entry.");
+
     public const string ApplySupplierAdvancesCode = "finance.apply_supplier_advances";
 
     public static readonly PermissionDefinition ApplySupplierAdvances = new(
@@ -184,13 +204,15 @@ public static class PermissionCatalog
         true,
         "Allocate a customer receipt to that customer's receivables, or release that allocation. This does not move account money, reveal an account balance, record a receipt, or settle work.");
 
+    public const string ViewEmployeeMoneyCode = "finance.view_employee_money";
+
     public static readonly PermissionDefinition ViewEmployeeMoney = new(
-        "finance.view_employee_money",
+        ViewEmployeeMoneyCode,
         "View employee money",
         "finance",
         "employee_money",
-        false,
-        "Not used by a screen yet.");
+        true,
+        "See employee money balances. This does not show an account balance.");
 
     public const string UseCalculatorCode = "calculation.use";
 
@@ -472,6 +494,8 @@ public static class PermissionCatalog
         RecordSupplierAdvances,
         RecordSupplierRefunds,
         RecordCustomerRefunds,
+        RecordExpenseAdvances,
+        ApplyExpenseAdvances,
         ApplySupplierAdvances,
         AllocateCustomerReceipts,
         ViewEmployeeMoney,

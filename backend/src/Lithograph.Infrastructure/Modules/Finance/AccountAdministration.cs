@@ -221,9 +221,15 @@ public sealed class AccountAdministration(
             var supplierAdvance = row.Entry.Source == SupplierAdvanceRules.Source;
             var supplierRefund = row.Entry.Source == SupplierRefundRules.Source;
             var customerRefund = row.Entry.Source == CustomerRefundRules.Source;
+            var expenseAdvance = row.Entry.Source == ExpenseAdvanceRules.Source;
+            var expenseReturn = row.Entry.Source == ExpenseAdvanceReturnRules.Source;
             var receipt = row.Entry.Source == ReceiptRules.Source;
             var incoming = row.Entry.Direction == AccountMovementDirection.In;
-            var label = customerRefund
+            var label = expenseReturn
+                ? ExpenseAdvanceReturnRules.Label
+                : expenseAdvance
+                ? ExpenseAdvanceRules.Label
+                : customerRefund
                 ? CustomerRefundRules.Label
                 : supplierRefund
                 ? SupplierRefundRules.Label
@@ -236,7 +242,7 @@ public sealed class AccountAdministration(
                             : incoming ? "Transfer in" : "Transfer out";
             return new AccountHistoryEntry(
                 row.Entry.MovementId,
-                supplierPayment || supplierAdvance || supplierRefund || customerRefund || receipt ? null : row.Entry.RootId,
+                supplierPayment || supplierAdvance || supplierRefund || customerRefund || receipt || expenseAdvance || expenseReturn ? null : row.Entry.RootId,
                 row.Entry.Direction,
                 label,
                 AccountValidation.FormatWhole(row.Entry.Amount),

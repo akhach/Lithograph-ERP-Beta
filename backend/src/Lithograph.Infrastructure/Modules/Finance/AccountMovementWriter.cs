@@ -324,6 +324,64 @@ public static class AccountMovementWriter
         return movement;
     }
 
+    public static AccountMovement AddExpenseAdvance(
+        LithographDbContext db,
+        Guid accountId,
+        Guid advanceId,
+        decimal amount,
+        string currency,
+        DateOnly businessOn,
+        int postingSequence,
+        Guid actorUserId,
+        DateTimeOffset recordedAt)
+    {
+        var movement = new AccountMovement
+        {
+            Id = Guid.CreateVersion7(),
+            AccountId = accountId,
+            Direction = AccountMovementDirection.Out,
+            Purpose = ExpenseAdvanceRules.Purpose,
+            Amount = amount,
+            Currency = currency,
+            BusinessOn = businessOn,
+            PostingSequence = postingSequence,
+            ActorUserId = actorUserId,
+            RecordedAt = recordedAt,
+            ExpenseAdvanceId = advanceId,
+        };
+        db.Movements.Add(movement);
+        return movement;
+    }
+
+    public static AccountMovement AddExpenseAdvanceReturn(
+        LithographDbContext db,
+        Guid accountId,
+        Guid returnId,
+        decimal amount,
+        string currency,
+        DateOnly businessOn,
+        int postingSequence,
+        Guid actorUserId,
+        DateTimeOffset recordedAt)
+    {
+        var movement = new AccountMovement
+        {
+            Id = Guid.CreateVersion7(),
+            AccountId = accountId,
+            Direction = AccountMovementDirection.In,
+            Purpose = ExpenseAdvanceReturnRules.Purpose,
+            Amount = amount,
+            Currency = currency,
+            BusinessOn = businessOn,
+            PostingSequence = postingSequence,
+            ActorUserId = actorUserId,
+            RecordedAt = recordedAt,
+            ExpenseAdvanceReturnId = returnId,
+        };
+        db.Movements.Add(movement);
+        return movement;
+    }
+
     public static AccountMovement AddCustomerRefund(
         LithographDbContext db,
         Guid accountId,

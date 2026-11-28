@@ -1,6 +1,6 @@
 # Employee expense advances and reimbursements
 
-Status: **proposed, not approved** — 28 November 2026. Every recommendation in the decision table is **NOT APPROVED**. No rule id is assigned. This packet does not implement M7. It does not make the ERP ready for operational use (A-FIN-28). Q-17 stays open. M8 is not included.
+Status: **example 1 approved for synthetic testing** — 28 November 2026. Example 1 is A-FIN-58 through A-FIN-62. The other recommendations in the decision table stay **NOT APPROVED**. There is no correction workflow, so this checkpoint is synthetic only. It does not make the ERP ready for operational use (A-FIN-28). Q-17 stays open. M8 is not included. Q-10 is not resolved.
 
 ## Approved rules this packet uses
 
@@ -84,7 +84,7 @@ One employee and one existing AMD cash account. Issue 50,000 AMD as one outgoing
 
 The settlement counts in the existing payable remainder. A competing Paid now, direct payment, or supplier-advance application cannot settle that same 45,000 AMD. Q-17 and M8 stay out.
 
-This recommendation is **NOT APPROVED**.
+This recommendation is **approved for synthetic testing** as A-FIN-58 through A-FIN-62. A mistaken entry still has no correction.
 
 ## What has to be chosen before that checkpoint
 
@@ -99,11 +99,11 @@ These can wait: the personal contribution, whether confirmation and approval are
 
 | Topic | Recommendation | Can wait | Status |
 |---|---|---|---|
-| First checkpoint | Example 1 only: issue 50,000 AMD, settle one 45,000 AMD purchase, return 5,000 AMD. | No, before the first implementation | **NOT APPROVED** |
-| Issue the advance | An active Director, with account visibility and employee-money visibility. One outgoing movement to one AMD account. A delegable code, catalog-synced to the Director role only. | No, for that checkpoint | **NOT APPROVED** |
-| Settle against a purchase | A separate authority from issuing. Employee-money visibility and existing purchase-read eligibility. No account visibility, because no account movement is written. | No, for that checkpoint | **NOT APPROVED** |
-| Receive returned cash | The same authority as issuing. One incoming movement to the named cash account. | No, for that checkpoint | **NOT APPROVED** |
-| What staff may see | The four employee amounts require `finance.view_employee_money`. That view does not reveal account balances. Account history, if shown, uses a generic label and does not name the employee. Purchase cost and the payable stay on their existing reads. | The history label can wait if the first checkpoint has no new history screen | **NOT APPROVED** |
+| First checkpoint | Example 1 only: issue 50,000 AMD, settle one 45,000 AMD purchase, return 5,000 AMD. | No, before the first implementation | **Approved** for synthetic testing (A-FIN-62). No correction. |
+| Issue the advance | `finance.record_expense_advances` is delegable and catalog-synced to the Director role only. Active Director membership is not required for a user who holds the grant. Issue also requires account visibility and employee-money visibility. One outgoing movement. | No, for that checkpoint | **Approved** (A-FIN-58) |
+| Settle against a purchase | `finance.apply_expense_advances` is a separate delegable permission, catalog-synced to the Director role only. It requires employee-money visibility and existing purchase-read eligibility. It does not require account visibility and does not grant the record permission. | No, for that checkpoint | **Approved** (A-FIN-59) |
+| Receive returned cash | The same permission as issuing. One incoming movement to the named AMD account. | No, for that checkpoint | **Approved** (A-FIN-58) |
+| What staff may see | Server responses keep the boundaries. An account-only reader sees the generic movement, amount, and date, without the employee. A purchase reader keeps the existing purchase figures, including the remainder, without the employee balance or the employee application. Employee-money visibility does not reveal account balances. | No, for that checkpoint | **Approved** (A-FIN-60). No staff screen in this checkpoint. |
 | Confirm a personal contribution | Records the employee’s own money as an application against the remaining payable. No company cash movement. | Yes | **NOT APPROVED** |
 | Approve a reimbursement | Separate from settlement. No account movement. Whether this is the same act as confirmation is not chosen. | Yes | **NOT APPROVED** |
 | Pay a reimbursement | A separate authority from approval. One outgoing movement. The supplier payable does not change. | Yes | **NOT APPROVED** |

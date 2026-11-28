@@ -143,8 +143,9 @@ public sealed class SupplierPaymentAdministration(
                 releasedByApplication.GetValueOrDefault(application.Id)))
             .ToArray();
         var advanceApplied = advanceApplications.Sum(application => application.Amount - application.Released);
+        var employeeApplied = await SupplierPayableBalance.ExpenseApplicationsAsync(db, obligation.Id, cancellationToken);
         return new SupplierSettlementRead(
-            SupplierPaymentEffect.Applied(ledgerPayments, ledgerCorrections) + advanceApplied,
+            SupplierPaymentEffect.Applied(ledgerPayments, ledgerCorrections) + advanceApplied + employeeApplied,
             payable,
             lines,
             advanceApplications);

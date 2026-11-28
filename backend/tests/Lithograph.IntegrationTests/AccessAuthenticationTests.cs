@@ -165,6 +165,19 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                     RAISE;
             END $$;
             """);
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            DO $$
+            BEGIN
+                ALTER TABLE finance.expense_advance_applications DISABLE TRIGGER USER;
+                DELETE FROM finance.expense_advance_applications;
+                ALTER TABLE finance.expense_advance_applications ENABLE TRIGGER USER;
+            EXCEPTION
+                WHEN OTHERS THEN
+                    ALTER TABLE finance.expense_advance_applications ENABLE TRIGGER USER;
+                    RAISE;
+            END $$;
+            """);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligations");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.agreed_price_versions");
         await db.Database.ExecuteSqlRawAsync(
@@ -274,6 +287,19 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                     RAISE;
             END $$;
             """);
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            DO $$
+            BEGIN
+                ALTER TABLE finance.expense_advance_applications DISABLE TRIGGER USER;
+                DELETE FROM finance.expense_advance_applications;
+                ALTER TABLE finance.expense_advance_applications ENABLE TRIGGER USER;
+            EXCEPTION
+                WHEN OTHERS THEN
+                    ALTER TABLE finance.expense_advance_applications ENABLE TRIGGER USER;
+                    RAISE;
+            END $$;
+            """);
         await db.Database.ExecuteSqlRawAsync("DELETE FROM finance.obligations");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.agreed_price_versions");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM work.checklist_assignments");
@@ -328,6 +354,16 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 ALTER TABLE finance.transfers ENABLE TRIGGER USER;
                 ALTER TABLE finance.transfer_corrections ENABLE TRIGGER USER;
                 ALTER TABLE finance.movements ENABLE TRIGGER USER;
+                ALTER TABLE finance.expense_advance_applications DISABLE TRIGGER USER;
+                ALTER TABLE finance.expense_advance_returns DISABLE TRIGGER USER;
+                ALTER TABLE finance.expense_advances DISABLE TRIGGER USER;
+                DELETE FROM finance.expense_advance_applications;
+                DELETE FROM finance.expense_advance_returns;
+                DELETE FROM finance.expense_advance_epochs;
+                DELETE FROM finance.expense_advances;
+                ALTER TABLE finance.expense_advance_applications ENABLE TRIGGER USER;
+                ALTER TABLE finance.expense_advance_returns ENABLE TRIGGER USER;
+                ALTER TABLE finance.expense_advances ENABLE TRIGGER USER;
                 ALTER TABLE finance.accounts DISABLE TRIGGER USER;
                 DELETE FROM finance.accounts;
                 ALTER TABLE finance.accounts ENABLE TRIGGER USER;
@@ -494,6 +530,16 @@ public sealed class AccessAuthenticationTests(AccessDatabaseFixture fixture)
                 ALTER TABLE finance.transfers ENABLE TRIGGER USER;
                 ALTER TABLE finance.transfer_corrections ENABLE TRIGGER USER;
                 ALTER TABLE finance.movements ENABLE TRIGGER USER;
+                ALTER TABLE finance.expense_advance_applications DISABLE TRIGGER USER;
+                ALTER TABLE finance.expense_advance_returns DISABLE TRIGGER USER;
+                ALTER TABLE finance.expense_advances DISABLE TRIGGER USER;
+                DELETE FROM finance.expense_advance_applications;
+                DELETE FROM finance.expense_advance_returns;
+                DELETE FROM finance.expense_advance_epochs;
+                DELETE FROM finance.expense_advances;
+                ALTER TABLE finance.expense_advance_applications ENABLE TRIGGER USER;
+                ALTER TABLE finance.expense_advance_returns ENABLE TRIGGER USER;
+                ALTER TABLE finance.expense_advances ENABLE TRIGGER USER;
                 ALTER TABLE finance.accounts DISABLE TRIGGER USER;
                 DELETE FROM finance.accounts;
                 ALTER TABLE finance.accounts ENABLE TRIGGER USER;
