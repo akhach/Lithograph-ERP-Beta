@@ -1413,3 +1413,84 @@ public sealed class ExpenseAdvanceReturnConfiguration : IEntityTypeConfiguration
             .HasConstraintName("finance_expense_advance_returns_account_id_fkey");
     }
 }
+
+public sealed class PersonalContributionConfiguration : IEntityTypeConfiguration<PersonalContribution>
+{
+    public void Configure(EntityTypeBuilder<PersonalContribution> entity)
+    {
+        entity.ToTable("personal_contributions", LithographSchema.Finance, table =>
+        {
+            table.HasTrigger("finance_personal_contributions_seal");
+            table.HasTrigger("finance_personal_contributions_target");
+            table.HasTrigger("finance_personal_contributions_payable");
+            table.HasTrigger("finance_personal_contributions_shape_ck");
+            table.HasCheckConstraint("finance_personal_contributions_currency_ck", "currency = 'AMD'");
+            table.HasCheckConstraint(
+                "finance_personal_contributions_amount_ck",
+                "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
+        });
+        entity.HasKey(contribution => contribution.Id);
+        entity.Property(contribution => contribution.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(contribution => contribution.EmployeeId).HasColumnName("employee_id");
+        entity.Property(contribution => contribution.PurchaseId).HasColumnName("purchase_id");
+        entity.Property(contribution => contribution.ObligationId).HasColumnName("obligation_id");
+        entity.Property(contribution => contribution.Amount).HasColumnName("amount").HasColumnType("numeric(18,2)");
+        entity.Property(contribution => contribution.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
+        entity.Property(contribution => contribution.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(contribution => contribution.IdempotencyKey).HasColumnName("idempotency_key");
+        entity.Property(contribution => contribution.RecordedAt).HasColumnName("recorded_at");
+        entity.HasIndex(contribution => new { contribution.ActorUserId, contribution.IdempotencyKey })
+            .IsUnique()
+            .HasDatabaseName("finance_personal_contributions_actor_key_uq");
+        entity.HasIndex(contribution => contribution.ObligationId).HasDatabaseName("finance_personal_contributions_obligation_idx");
+        entity.HasIndex(contribution => contribution.EmployeeId).HasDatabaseName("finance_personal_contributions_employee_idx");
+        entity.HasOne<Employee>()
+            .WithMany()
+            .HasForeignKey(contribution => contribution.EmployeeId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_personal_contributions_employee_id_fkey");
+        entity.HasOne<Obligation>()
+            .WithMany()
+            .HasForeignKey(contribution => contribution.ObligationId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_personal_contributions_obligation_id_fkey");
+    }
+}
+
+public sealed class ApprovedReimbursementConfiguration : IEntityTypeConfiguration<ApprovedReimbursement>
+{
+    public void Configure(EntityTypeBuilder<ApprovedReimbursement> entity)
+    {
+        entity.ToTable("approved_reimbursements", LithographSchema.Finance, table =>
+        {
+            table.HasTrigger("finance_approved_reimbursements_seal");
+            table.HasTrigger("finance_approved_reimbursements_shape_ck");
+            table.HasCheckConstraint("finance_approved_reimbursements_currency_ck", "currency = 'AMD'");
+            table.HasCheckConstraint(
+                "finance_approved_reimbursements_amount_ck",
+                "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
+        });
+        entity.HasKey(reimbursement => reimbursement.Id);
+        entity.Property(reimbursement => reimbursement.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(reimbursement => reimbursement.ContributionId).HasColumnName("contribution_id");
+        entity.Property(reimbursement => reimbursement.EmployeeId).HasColumnName("employee_id");
+        entity.Property(reimbursement => reimbursement.Amount).HasColumnName("amount").HasColumnType("numeric(18,2)");
+        entity.Property(reimbursement => reimbursement.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
+        entity.Property(reimbursement => reimbursement.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(reimbursement => reimbursement.RecordedAt).HasColumnName("recorded_at");
+        entity.HasIndex(reimbursement => reimbursement.ContributionId)
+            .IsUnique()
+            .HasDatabaseName("finance_approved_reimbursements_contribution_uq");
+        entity.HasIndex(reimbursement => reimbursement.EmployeeId).HasDatabaseName("finance_approved_reimbursements_employee_idx");
+        entity.HasOne<PersonalContribution>()
+            .WithMany()
+            .HasForeignKey(reimbursement => reimbursement.ContributionId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_approved_reimbursements_contribution_id_fkey");
+        entity.HasOne<Employee>()
+            .WithMany()
+            .HasForeignKey(reimbursement => reimbursement.EmployeeId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_approved_reimbursements_employee_id_fkey");
+    }
+}

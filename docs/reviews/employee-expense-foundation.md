@@ -1,6 +1,6 @@
 # Employee expense advances and reimbursements
 
-Status: **example 1 approved for synthetic testing** — 28 November 2026. Example 1 is A-FIN-58 through A-FIN-62. The other recommendations in the decision table stay **NOT APPROVED**. There is no correction workflow, so this checkpoint is synthetic only. It does not make the ERP ready for operational use (A-FIN-28). Q-17 stays open. M8 is not included. Q-10 is not resolved.
+Status: **example 1 and example 2 through confirmation approved for synthetic testing** — 28 November 2026. Example 1 is A-FIN-58 through A-FIN-62. Example 2 through confirmation is A-FIN-63 through A-FIN-65. Confirmation and reimbursement approval are one act. Paying the reimbursement stays **NOT APPROVED**. There is no correction workflow, so both checkpoints are synthetic only. They do not make the ERP ready for operational use (A-FIN-28). Q-17 stays open. M8 is not included. Q-10 is not resolved.
 
 ## Approved rules this packet uses
 
@@ -60,7 +60,7 @@ Recording the purchase creates the 60,000 AMD cost and the 60,000 AMD payable on
 
 Settling the advance applies the 50,000 AMD already issued. The remainder is 10,000 AMD. Company cash stays 30,000 AMD. There is no second company outgoing and no employee bank account.
 
-Confirming the personal contribution records that the employee paid the supplier the remaining 10,000 AMD. That settles the payable. Company cash still does not move. The supplier is fully paid. A-PUR-08 already says a confirmed personal excess creates a reimbursement obligation, and A-FIN-14 names the balance “approved reimbursements due.” Whether confirmation itself is that approval, or approval is a later act, is not decided. If they are one act, the 10,000 AMD is owed at confirmation. If they are two, it is owed only at approval. Either way it is not owed twice, and neither act is an account transaction (A-FIN-15).
+Confirming the personal contribution records that the employee paid the supplier the remaining 10,000 AMD. That settles the payable. Company cash still does not move. The supplier is fully paid. A-PUR-08 already says a confirmed personal excess creates a reimbursement obligation, and A-FIN-14 names the balance “approved reimbursements due.” This packet originally left open whether confirmation itself is that approval. The example 2 checkpoint decides they are one act, so the 10,000 AMD is owed at confirmation (A-FIN-63). It is not owed twice, and the act is not an account transaction (A-FIN-15). A-FIN-59’s “no reimbursement” applies to applying an expense advance, not to this command. No approved rule conflicted with the one-act decision.
 
 After approval, and before the reimbursement is paid, the supplier remainder is 0 AMD and the company owes the employee 10,000 AMD. Paying it is the only company cash movement in this example after the original advance: one outgoing of 10,000 AMD. The cost stays 60,000 AMD.
 
@@ -93,7 +93,7 @@ This recommendation is **approved for synthetic testing** as A-FIN-58 through A-
 3. Who may issue the advance, who may settle it against a purchase, and who may record the cash returned.
 4. What a caller without `finance.view_employee_money` sees. Purchase cost and the payable already follow their own visibility. The amount held by the employee is employee money.
 
-These can wait: the personal contribution, whether confirmation and approval are one act, paying a reimbursement, a correction of a mistaken advance, salary, and client cash held by an employee.
+The personal contribution, and whether confirmation and approval are one act, are decided for example 2 through confirmation (A-FIN-63). These can still wait: paying a reimbursement, a correction of a mistaken advance or contribution, salary, and client cash held by an employee.
 
 ## Decision table
 
@@ -104,7 +104,7 @@ These can wait: the personal contribution, whether confirmation and approval are
 | Settle against a purchase | `finance.apply_expense_advances` is a separate delegable permission, catalog-synced to the Director role only. It requires employee-money visibility and existing purchase-read eligibility. It does not require account visibility and does not grant the record permission. | No, for that checkpoint | **Approved** (A-FIN-59) |
 | Receive returned cash | The same permission as issuing. One incoming movement to the named AMD account. | No, for that checkpoint | **Approved** (A-FIN-58) |
 | What staff may see | Server responses keep the boundaries. An account-only reader sees the generic movement, amount, and date, without the employee. A purchase reader keeps the existing purchase figures, including the remainder, without the employee balance or the employee application. Employee-money visibility does not reveal account balances. | No, for that checkpoint | **Approved** (A-FIN-60). No staff screen in this checkpoint. |
-| Confirm a personal contribution | Records the employee’s own money as an application against the remaining payable. No company cash movement. | Yes | **NOT APPROVED** |
-| Approve a reimbursement | Separate from settlement. No account movement. Whether this is the same act as confirmation is not chosen. | Yes | **NOT APPROVED** |
+| Confirm a personal contribution | Records the employee’s own money as an application against the remaining payable. No company cash movement. Confirmation and approval are one act (A-FIN-63). | No, for the example 2 checkpoint | **Approved** for synthetic testing (A-FIN-63). No correction. |
+| Approve a reimbursement | The same act as confirmation. The approved reimbursement due is the confirmed amount, once. No account movement. Paying it is not this act. | No, for the example 2 checkpoint | **Approved** as the same act (A-FIN-63). Payment is not approved. |
 | Pay a reimbursement | A separate authority from approval. One outgoing movement. The supplier payable does not change. | Yes | **NOT APPROVED** |
 | Left open | Q-17 client cash, M8 salary, Q-19, and a correction of a mistaken advance or reimbursement. | Yes | **NOT APPROVED** |

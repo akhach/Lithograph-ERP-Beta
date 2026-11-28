@@ -159,6 +159,10 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
 
     public DbSet<ExpenseAdvanceReturn> ExpenseAdvanceReturns => Set<ExpenseAdvanceReturn>();
 
+    public DbSet<PersonalContribution> PersonalContributions => Set<PersonalContribution>();
+
+    public DbSet<ApprovedReimbursement> ApprovedReimbursements => Set<ApprovedReimbursement>();
+
     public DbSet<SupplierRefundCorrection> SupplierRefundCorrections => Set<SupplierRefundCorrection>();
 
     public DbSet<UnitCode> UnitCodes => Set<UnitCode>();

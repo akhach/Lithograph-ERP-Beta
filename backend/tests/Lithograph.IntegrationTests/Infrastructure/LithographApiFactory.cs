@@ -56,6 +56,8 @@ public sealed class LithographApiFactory(
 
     public CustomerRefundFaultGate CustomerRefundFault { get; } = new();
 
+    public PersonalContributionFaultGate PersonalContributionFault { get; } = new();
+
     public AllocatePurchaseFaultGate AllocationFault { get; } = new();
 
     public PurchaseAllocationReadFaultGate AllocationReadFault { get; } = new();
@@ -149,6 +151,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<ICancellationDecisionFault>(CancellationFault));
             services.AddSingleton(CustomerRefundFault);
             services.Replace(ServiceDescriptor.Singleton<ICustomerRefundFault>(CustomerRefundFault));
+            services.AddSingleton(PersonalContributionFault);
+            services.Replace(ServiceDescriptor.Singleton<IPersonalContributionFault>(PersonalContributionFault));
             services.AddSingleton(AllocationFault);
             services.Replace(ServiceDescriptor.Singleton<IAllocatePurchaseFault>(AllocationFault));
             services.AddSingleton(AllocationReadFault);
@@ -997,6 +1001,27 @@ public sealed class AllocatePurchaseFaultGate : IAllocatePurchaseFault
 
         entered.TrySetResult();
         await release.WaitAsync(cancellationToken);
+    }
+}
+
+public sealed class PersonalContributionFaultGate : IPersonalContributionFault
+{
+    public int FailAfterContribution { get; set; }
+
+    public void Clear()
+    {
+        FailAfterContribution = 0;
+    }
+
+    public void AfterContribution()
+    {
+        if (FailAfterContribution <= 0)
+        {
+            return;
+        }
+
+        FailAfterContribution--;
+        throw new InvalidOperationException("Injected personal-contribution failure.");
     }
 }
 

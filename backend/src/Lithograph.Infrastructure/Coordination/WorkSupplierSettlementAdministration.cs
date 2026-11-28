@@ -136,11 +136,17 @@ public sealed class WorkSupplierSettlementAdministration(LithographDbContext db,
             .GroupBy(application => application.ObligationId)
             .Select(group => new AmountRow(group.Key, group.Sum(application => application.Amount)))
             .ToListAsync(cancellationToken);
+        var personalContributions = await db.PersonalContributions.AsNoTracking()
+            .Where(contribution => obligationIds.Contains(contribution.ObligationId))
+            .GroupBy(contribution => contribution.ObligationId)
+            .Select(group => new AmountRow(group.Key, group.Sum(contribution => contribution.Amount)))
+            .ToListAsync(cancellationToken);
         var obligationByPurchase = obligations.ToDictionary(row => row.OwnerId);
         var payableByObligation = payableRows.ToDictionary(row => row.Id, row => row.Amount);
         var appliedApplications = applications.ToDictionary(row => row.Id, row => row.Amount);
         var releasedApplications = releases.ToDictionary(row => row.Id, row => row.Amount);
         var employeeByObligation = employeeApplications.ToDictionary(row => row.Id, row => row.Amount);
+        var personalByObligation = personalContributions.ToDictionary(row => row.Id, row => row.Amount);
         var lines = grouped.Select(purchase =>
         {
             var obligationId = obligationByPurchase[purchase.PurchaseId].Id;
@@ -152,6 +158,7 @@ public sealed class WorkSupplierSettlementAdministration(LithographDbContext db,
             var direct = SupplierPaymentEffect.Applied(paymentRows, corrections);
             var advance = appliedApplications.GetValueOrDefault(obligationId) - releasedApplications.GetValueOrDefault(obligationId);
             var employee = employeeByObligation.GetValueOrDefault(obligationId);
+            var personal = personalByObligation.GetValueOrDefault(obligationId);
             return new WorkPurchaseSettlementLine(
                 purchase.PurchaseId,
                 purchase.SupplierName,
@@ -159,7 +166,7 @@ public sealed class WorkSupplierSettlementAdministration(LithographDbContext db,
                 PurchaseValidation.FormatWhole(payable),
                 PurchaseValidation.FormatWhole(direct),
                 PurchaseValidation.FormatWhole(advance),
-                PurchaseValidation.FormatWhole(payable - direct - advance - employee),
+                PurchaseValidation.FormatWhole(payable - direct - advance - employee - personal),
                 includeAllocated ? PurchaseValidation.FormatWhole(purchase.Allocated) : null);
         }).ToArray();
         return new WorkSupplierSettlementResponse(PurchaseRules.Currency, lines);

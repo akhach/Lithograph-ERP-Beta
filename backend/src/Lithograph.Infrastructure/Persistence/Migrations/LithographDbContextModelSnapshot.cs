@@ -1982,6 +1982,59 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.ApprovedReimbursement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid>("ContributionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contribution_id");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContributionId")
+                        .IsUnique()
+                        .HasDatabaseName("finance_approved_reimbursements_contribution_uq");
+
+                    b.HasIndex("EmployeeId")
+                        .HasDatabaseName("finance_approved_reimbursements_employee_idx");
+
+                    b.ToTable("approved_reimbursements", "finance", t =>
+                        {
+                            t.HasTrigger("finance_approved_reimbursements_seal");
+
+                            t.HasTrigger("finance_approved_reimbursements_shape_ck");
+
+                            t.HasCheckConstraint("finance_approved_reimbursements_amount_ck", "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
+
+                            t.HasCheckConstraint("finance_approved_reimbursements_currency_ck", "currency = 'AMD'");
+                        });
+                });
+
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.CancellationDecision", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2367,11 +2420,11 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                     b.ToTable("expense_advances", "finance", t =>
                         {
+                            t.HasTrigger("finance_expense_advances_epoch");
+
                             t.HasTrigger("finance_expense_advances_seal");
 
                             t.HasTrigger("finance_expense_advances_shape_ck");
-
-                            t.HasTrigger("finance_expense_advances_epoch");
 
                             t.HasCheckConstraint("finance_expense_advances_amount_ck", "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
 
@@ -2750,6 +2803,74 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("finance_obligation_adjustments_delta_ck", "delta <> 0 AND delta = trunc(delta) AND delta BETWEEN -999999999999 AND 999999999999");
 
                             t.HasCheckConstraint("finance_obligation_adjustments_reason_ck", "char_length(reason) BETWEEN 1 AND 500");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.PersonalContribution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<Guid>("ObligationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("obligation_id");
+
+                    b.Property<Guid>("PurchaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_id");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeId")
+                        .HasDatabaseName("finance_personal_contributions_employee_idx");
+
+                    b.HasIndex("ObligationId")
+                        .HasDatabaseName("finance_personal_contributions_obligation_idx");
+
+                    b.HasIndex("ActorUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("finance_personal_contributions_actor_key_uq");
+
+                    b.ToTable("personal_contributions", "finance", t =>
+                        {
+                            t.HasTrigger("finance_personal_contributions_payable");
+
+                            t.HasTrigger("finance_personal_contributions_seal");
+
+                            t.HasTrigger("finance_personal_contributions_shape_ck");
+
+                            t.HasTrigger("finance_personal_contributions_target");
+
+                            t.HasCheckConstraint("finance_personal_contributions_amount_ck", "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
+
+                            t.HasCheckConstraint("finance_personal_contributions_currency_ck", "currency = 'AMD'");
                         });
                 });
 
@@ -6034,6 +6155,23 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasConstraintName("finance_transfers_source_account_id_fkey");
                 });
 
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.ApprovedReimbursement", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Finance.PersonalContribution", null)
+                        .WithMany()
+                        .HasForeignKey("ContributionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_approved_reimbursements_contribution_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.People.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_approved_reimbursements_employee_id_fkey");
+                });
+
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.CancellationDecision", b =>
                 {
                     b.HasOne("Lithograph.Domain.Modules.Finance.Obligation", null)
@@ -6240,6 +6378,23 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasForeignKey("PriceVersionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("finance_obligation_adjustments_price_version_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.PersonalContribution", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.People.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_personal_contributions_employee_id_fkey");
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.Obligation", null)
+                        .WithMany()
+                        .HasForeignKey("ObligationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("finance_personal_contributions_obligation_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.ReceiptAllocation", b =>

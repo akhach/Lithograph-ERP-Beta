@@ -170,10 +170,18 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
             DO $$
             BEGIN
                 ALTER TABLE finance.expense_advance_applications DISABLE TRIGGER USER;
+                ALTER TABLE finance.approved_reimbursements DISABLE TRIGGER USER;
+                ALTER TABLE finance.personal_contributions DISABLE TRIGGER USER;
                 DELETE FROM finance.expense_advance_applications;
+                DELETE FROM finance.approved_reimbursements;
+                DELETE FROM finance.personal_contributions;
+                ALTER TABLE finance.personal_contributions ENABLE TRIGGER USER;
+                ALTER TABLE finance.approved_reimbursements ENABLE TRIGGER USER;
                 ALTER TABLE finance.expense_advance_applications ENABLE TRIGGER USER;
             EXCEPTION
                 WHEN OTHERS THEN
+                    ALTER TABLE finance.personal_contributions ENABLE TRIGGER USER;
+                    ALTER TABLE finance.approved_reimbursements ENABLE TRIGGER USER;
                     ALTER TABLE finance.expense_advance_applications ENABLE TRIGGER USER;
                     RAISE;
             END $$;
@@ -292,10 +300,18 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
             DO $$
             BEGIN
                 ALTER TABLE finance.expense_advance_applications DISABLE TRIGGER USER;
+                ALTER TABLE finance.approved_reimbursements DISABLE TRIGGER USER;
+                ALTER TABLE finance.personal_contributions DISABLE TRIGGER USER;
                 DELETE FROM finance.expense_advance_applications;
+                DELETE FROM finance.approved_reimbursements;
+                DELETE FROM finance.personal_contributions;
+                ALTER TABLE finance.personal_contributions ENABLE TRIGGER USER;
+                ALTER TABLE finance.approved_reimbursements ENABLE TRIGGER USER;
                 ALTER TABLE finance.expense_advance_applications ENABLE TRIGGER USER;
             EXCEPTION
                 WHEN OTHERS THEN
+                    ALTER TABLE finance.personal_contributions ENABLE TRIGGER USER;
+                    ALTER TABLE finance.approved_reimbursements ENABLE TRIGGER USER;
                     ALTER TABLE finance.expense_advance_applications ENABLE TRIGGER USER;
                     RAISE;
             END $$;
@@ -491,6 +507,24 @@ public sealed class AccessAuthenticationTests(AccessDatabaseFixture fixture)
                     ALTER TABLE finance.customer_refund_corrections ENABLE TRIGGER USER;
                     ALTER TABLE finance.customer_refunds ENABLE TRIGGER USER;
                     ALTER TABLE finance.cancellation_decisions ENABLE TRIGGER USER;
+                    RAISE;
+            END $$;
+            """,
+            TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            DO $$
+            BEGIN
+                ALTER TABLE finance.approved_reimbursements DISABLE TRIGGER USER;
+                ALTER TABLE finance.personal_contributions DISABLE TRIGGER USER;
+                DELETE FROM finance.approved_reimbursements;
+                DELETE FROM finance.personal_contributions;
+                ALTER TABLE finance.personal_contributions ENABLE TRIGGER USER;
+                ALTER TABLE finance.approved_reimbursements ENABLE TRIGGER USER;
+            EXCEPTION
+                WHEN OTHERS THEN
+                    ALTER TABLE finance.personal_contributions ENABLE TRIGGER USER;
+                    ALTER TABLE finance.approved_reimbursements ENABLE TRIGGER USER;
                     RAISE;
             END $$;
             """,

@@ -184,6 +184,16 @@ public static class PermissionCatalog
         true,
         "Apply an existing expense advance to one purchase payable. This posts no account movement and does not grant account visibility. This does not issue an advance, record returned cash, create a reimbursement, or correct a mistaken entry.");
 
+    public const string ConfirmPersonalContributionsCode = "finance.confirm_personal_contributions";
+
+    public static readonly PermissionDefinition ConfirmPersonalContributions = new(
+        ConfirmPersonalContributionsCode,
+        "Confirm personal contributions",
+        "finance",
+        null,
+        true,
+        "Confirm that an employee already paid one purchase personally, and approve the reimbursement due for that same amount. This posts no account movement. An active Director membership is required. This does not grant account visibility, issue or apply an expense advance, pay the reimbursement, or correct a mistaken entry.");
+
     public const string ApplySupplierAdvancesCode = "finance.apply_supplier_advances";
 
     public static readonly PermissionDefinition ApplySupplierAdvances = new(
@@ -496,6 +506,7 @@ public static class PermissionCatalog
         RecordCustomerRefunds,
         RecordExpenseAdvances,
         ApplyExpenseAdvances,
+        ConfirmPersonalContributions,
         ApplySupplierAdvances,
         AllocateCustomerReceipts,
         ViewEmployeeMoney,
