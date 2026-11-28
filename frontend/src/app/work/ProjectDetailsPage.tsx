@@ -28,6 +28,9 @@ import { CustomerRefundPanel } from './CustomerRefundPanel';
 import { accountsClient as defaultAccountsClient, type AccountsClient } from '../finance/accountClient';
 import { canRecordCustomerRefund, customerRefundClient, type CustomerRefundClient } from '../finance/customerRefundClient';
 import { customerRefundLockedMessage } from '../finance/customerRefundRecovery';
+import { canCorrectCustomerRefund, customerRefundCorrectionClient, type CustomerRefundCorrectionClient } from '../finance/customerRefundCorrectionClient';
+import { customerRefundCorrectionLockedMessage } from '../finance/customerRefundCorrectionRecovery';
+import { CustomerRefundCorrectionPanel } from './CustomerRefundCorrectionPanel';
 import { canRecordWorkReceipt } from './workReceiptAccess';
 import { WorkReceiptPanel } from './WorkReceiptPanel';
 import { ProjectCostSections } from './JobCosts';
@@ -88,10 +91,11 @@ type ProjectDetailsPageProps = {
   client?: ProjectClient;
   decisionClient?: CancellationDecisionClient;
   refundClient?: CustomerRefundClient;
+  correctionClient?: CustomerRefundCorrectionClient;
   accountsClient?: AccountsClient;
 };
 
-export function ProjectDetailsPage({ user, client = workClient, decisionClient, refundClient = customerRefundClient, accountsClient: accountApi = defaultAccountsClient }: ProjectDetailsPageProps) {
+export function ProjectDetailsPage({ user, client = workClient, decisionClient, refundClient = customerRefundClient, correctionClient = customerRefundCorrectionClient, accountsClient: accountApi = defaultAccountsClient }: ProjectDetailsPageProps) {
   const projectId = useParams().projectId ?? '';
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -122,6 +126,8 @@ export function ProjectDetailsPage({ user, client = workClient, decisionClient, 
   const [decisionUnresolved, setDecisionUnresolved] = useState(false);
   const [payoutDirty, setPayoutDirty] = useState(false);
   const [payoutUnresolved, setPayoutUnresolved] = useState(false);
+  const [correctionDirty, setCorrectionDirty] = useState(false);
+  const [correctionUnresolved, setCorrectionUnresolved] = useState(false);
   const [payoutSummaryVersion, setPayoutSummaryVersion] = useState(0);
   const [authorizationVersion, setAuthorizationVersion] = useState(0);
   const projectRef = useRef(project);
@@ -133,8 +139,8 @@ export function ProjectDetailsPage({ user, client = workClient, decisionClient, 
   const clean = project && draft ? draftFromProject(project) : null;
   const dirty = Boolean(project && draft && clean && (!sameProjectDraft(draft, clean) || baseVersion !== project.version));
   const priceChangesPending = dirty || conflict || saveUnconfirmed;
-  const guard = useLeaveGuard(dirty || receiptActivity.dirty || receiptActivity.locked || priceUnresolved || decisionUnresolved || payoutDirty || payoutUnresolved);
-  const stayForRecovery = decisionUnresolved || payoutUnresolved;
+  const guard = useLeaveGuard(dirty || receiptActivity.dirty || receiptActivity.locked || priceUnresolved || decisionUnresolved || payoutDirty || payoutUnresolved || correctionDirty || correctionUnresolved);
+  const stayForRecovery = decisionUnresolved || payoutUnresolved || correctionUnresolved;
   const canView = user.permissions.includes(viewWorkPermission);
   const canEdit = user.permissions.includes(editWorkPermission);
   const open = Boolean(project && !project.workFinishedAt && !project.cancelledAt);
@@ -538,7 +544,7 @@ export function ProjectDetailsPage({ user, client = workClient, decisionClient, 
         upload={client.uploadImage}
         onChange={setDraft}
         settlementState={project.settlementState}
-        pricing={project.agreedPrice || project.canApprovePrice || canRecordWorkReceipt(user, project.customer, project.receivable) || (project.cancelledAt && canRecordCustomerRefund(user)) ? (
+        pricing={project.agreedPrice || project.canApprovePrice || canRecordWorkReceipt(user, project.customer, project.receivable) || (project.cancelledAt && (canRecordCustomerRefund(user) || canCorrectCustomerRefund(user))) ? (
           <>
             {project.agreedPrice || project.canApprovePrice ? (
               <AgreedPriceCard
@@ -582,6 +588,29 @@ export function ProjectDetailsPage({ user, client = workClient, decisionClient, 
                 onUnresolved={setPayoutUnresolved}
                 authorizationVersion={authorizationVersion}
                 onRecorded={() => setPayoutSummaryVersion((version) => version + 1)}
+              />
+            ) : null}
+            {project.cancelledAt ? (
+              <CustomerRefundCorrectionPanel
+                key={`correction-${project.id}`}
+                user={user}
+                ownerKind="project"
+                ownerId={project.id}
+                client={correctionClient}
+                accounts={accountApi}
+                onDirtyChange={setCorrectionDirty}
+                onUnresolved={setCorrectionUnresolved}
+                onCorrected={() => {
+                  setPayoutSummaryVersion((version) => version + 1);
+                  const current = projectRef.current;
+                  if (current) {
+                    void client.getProject(current.id).then((saved) => {
+                      setProject((existing) => existing && existing.id === saved.id
+                        ? { ...existing, settlementState: saved.settlementState, derivedStatus: saved.derivedStatus }
+                        : existing);
+                    }, () => undefined);
+                  }
+                }}
               />
             ) : null}
             <WorkReceiptPanel
@@ -680,11 +709,13 @@ export function ProjectDetailsPage({ user, client = workClient, decisionClient, 
         <DialogTitle>{stayForRecovery ? 'Stay on this project' : 'You have unsaved changes'}</DialogTitle>
         <DialogContent>
           <Typography sx={{ fontSize: tokens.size.body }}>
-            {payoutUnresolved
-              ? customerRefundLockedMessage
-              : decisionUnresolved
-                ? decisionLockedMessage
-                : 'Leave this project? Unsaved changes stay in this browser until you save or discard them.'}
+            {correctionUnresolved
+              ? customerRefundCorrectionLockedMessage
+              : payoutUnresolved
+                ? customerRefundLockedMessage
+                : decisionUnresolved
+                  ? decisionLockedMessage
+                  : 'Leave this project? Unsaved changes stay in this browser until you save or discard them.'}
           </Typography>
         </DialogContent>
         <DialogActions>

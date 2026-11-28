@@ -25,6 +25,9 @@ import { CustomerRefundPanel } from './CustomerRefundPanel';
 import { accountsClient as defaultAccountsClient, type AccountsClient } from '../finance/accountClient';
 import { canRecordCustomerRefund, customerRefundClient, type CustomerRefundClient } from '../finance/customerRefundClient';
 import { customerRefundLockedMessage } from '../finance/customerRefundRecovery';
+import { canCorrectCustomerRefund, customerRefundCorrectionClient, type CustomerRefundCorrectionClient } from '../finance/customerRefundCorrectionClient';
+import { customerRefundCorrectionLockedMessage } from '../finance/customerRefundCorrectionRecovery';
+import { CustomerRefundCorrectionPanel } from './CustomerRefundCorrectionPanel';
 import { canRecordWorkReceipt } from './workReceiptAccess';
 import { WorkReceiptPanel } from './WorkReceiptPanel';
 import { ContactPerson } from './ContactPerson';
@@ -71,10 +74,11 @@ type OrderDetailsPageProps = {
   calculatorClient?: OrderCalculatorClient;
   decisionClient?: CancellationDecisionClient;
   refundClient?: CustomerRefundClient;
+  correctionClient?: CustomerRefundCorrectionClient;
   accountsClient?: AccountsClient;
 };
 
-export function OrderDetailsPage({ user, client = workClient, calculatorClient = orderCalculatorClient, decisionClient, refundClient = customerRefundClient, accountsClient: accountApi = defaultAccountsClient }: OrderDetailsPageProps) {
+export function OrderDetailsPage({ user, client = workClient, calculatorClient = orderCalculatorClient, decisionClient, refundClient = customerRefundClient, correctionClient = customerRefundCorrectionClient, accountsClient: accountApi = defaultAccountsClient }: OrderDetailsPageProps) {
   const orderId = useParams().orderId ?? '';
   const [searchParams] = useSearchParams();
   const projectReturn = safeProjectReturn(searchParams.get('projectReturn'));
@@ -99,6 +103,8 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
   const [decisionUnresolved, setDecisionUnresolved] = useState(false);
   const [payoutDirty, setPayoutDirty] = useState(false);
   const [payoutUnresolved, setPayoutUnresolved] = useState(false);
+  const [correctionDirty, setCorrectionDirty] = useState(false);
+  const [correctionUnresolved, setCorrectionUnresolved] = useState(false);
   const [payoutSummaryVersion, setPayoutSummaryVersion] = useState(0);
   const [authorizationVersion, setAuthorizationVersion] = useState(0);
   const orderRef = useRef(order);
@@ -110,8 +116,8 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
   const clean = order ? draftFromOrder(order) : null;
   const dirty = Boolean(order && draft && clean && (!sameDraft(draft, clean) || baseVersion !== order.version));
   const priceChangesPending = dirty || conflict || saveUnconfirmed;
-  const guard = useLeaveGuard(dirty || receiptActivity.dirty || receiptActivity.locked || priceUnresolved || decisionUnresolved || payoutDirty || payoutUnresolved);
-  const stayForRecovery = decisionUnresolved || payoutUnresolved;
+  const guard = useLeaveGuard(dirty || receiptActivity.dirty || receiptActivity.locked || priceUnresolved || decisionUnresolved || payoutDirty || payoutUnresolved || correctionDirty || correctionUnresolved);
+  const stayForRecovery = decisionUnresolved || payoutUnresolved || correctionUnresolved;
   const canEdit = user.permissions.includes(editWorkPermission);
   const open = Boolean(order && !order.workFinishedAt && !order.cancelledAt);
   const editable = canEdit && open;
@@ -519,7 +525,7 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
         onChange={setDraft}
         projectOrder={order.kind === 'project'}
         settlementState={order.settlementState}
-        pricing={order.kind === 'standalone' && (order.agreedPrice || order.canApprovePrice || canRecordWorkReceipt(user, order.customer, order.receivable) || (order.cancelledAt && canRecordCustomerRefund(user))) ? (
+        pricing={order.kind === 'standalone' && (order.agreedPrice || order.canApprovePrice || canRecordWorkReceipt(user, order.customer, order.receivable) || (order.cancelledAt && (canRecordCustomerRefund(user) || canCorrectCustomerRefund(user)))) ? (
           <>
             {order.agreedPrice || order.canApprovePrice ? (
               <AgreedPriceCard
@@ -562,6 +568,29 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
                 onUnresolved={setPayoutUnresolved}
                 authorizationVersion={authorizationVersion}
                 onRecorded={() => setPayoutSummaryVersion((version) => version + 1)}
+              />
+            ) : null}
+            {order.cancelledAt ? (
+              <CustomerRefundCorrectionPanel
+                key={`correction-${order.id}`}
+                user={user}
+                ownerKind="order"
+                ownerId={order.id}
+                client={correctionClient}
+                accounts={accountApi}
+                onDirtyChange={setCorrectionDirty}
+                onUnresolved={setCorrectionUnresolved}
+                onCorrected={() => {
+                  setPayoutSummaryVersion((version) => version + 1);
+                  const current = orderRef.current;
+                  if (current) {
+                    void client.getOrder(current.id).then((saved) => {
+                      setOrder((existing) => existing && existing.id === saved.id
+                        ? { ...existing, settlementState: saved.settlementState, derivedStatus: saved.derivedStatus }
+                        : existing);
+                    }, () => undefined);
+                  }
+                }}
               />
             ) : null}
             <WorkReceiptPanel
@@ -644,11 +673,13 @@ export function OrderDetailsPage({ user, client = workClient, calculatorClient =
         <DialogTitle>{stayForRecovery ? 'Stay on this order' : 'You have unsaved changes'}</DialogTitle>
         <DialogContent>
           <Typography sx={{ fontSize: tokens.size.body }}>
-            {payoutUnresolved
-              ? customerRefundLockedMessage
-              : decisionUnresolved
-                ? decisionLockedMessage
-                : 'Leave this order? Unsaved changes stay in this browser until you save or discard them.'}
+            {correctionUnresolved
+              ? customerRefundCorrectionLockedMessage
+              : payoutUnresolved
+                ? customerRefundLockedMessage
+                : decisionUnresolved
+                  ? decisionLockedMessage
+                  : 'Leave this order? Unsaved changes stay in this browser until you save or discard them.'}
           </Typography>
         </DialogContent>
         <DialogActions>
