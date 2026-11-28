@@ -36,7 +36,7 @@ export function classifyCustomerRefundFailure(error: unknown): CustomerRefundFai
   if (!(error instanceof ApiRequestError)) {
     return 'uncertain';
   }
-  if (error.code === 'IDEMPOTENCY_IN_PROGRESS' || error.status === 0 || error.status === 408 || error.status >= 500) {
+  if (error.status === 403 || error.code === 'IDEMPOTENCY_IN_PROGRESS' || error.status === 0 || error.status === 408 || error.status >= 500) {
     return 'uncertain';
   }
   if (error.status === 422 && error.code === 'IDEMPOTENCY_KEY_REUSED') {

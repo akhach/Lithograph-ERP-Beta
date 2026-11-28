@@ -123,6 +123,7 @@ export function ProjectDetailsPage({ user, client = workClient, decisionClient, 
   const [payoutDirty, setPayoutDirty] = useState(false);
   const [payoutUnresolved, setPayoutUnresolved] = useState(false);
   const [payoutSummaryVersion, setPayoutSummaryVersion] = useState(0);
+  const [authorizationVersion, setAuthorizationVersion] = useState(0);
   const projectRef = useRef(project);
   const draftRef = useRef(draft);
   useEffect(() => {
@@ -560,6 +561,7 @@ export function ProjectDetailsPage({ user, client = workClient, decisionClient, 
                 summaryVersion={payoutSummaryVersion}
                 onUnresolved={setDecisionUnresolved}
                 onDecided={() => {
+                  setAuthorizationVersion((version) => version + 1);
                   setProject((current) => current?.receivable ? {
                     ...current,
                     agreedPrice: current.agreedPrice ? { ...current.agreedPrice, cancellationTreatmentPending: false } : current.agreedPrice,
@@ -578,6 +580,7 @@ export function ProjectDetailsPage({ user, client = workClient, decisionClient, 
                 accounts={accountApi}
                 onDirtyChange={setPayoutDirty}
                 onUnresolved={setPayoutUnresolved}
+                authorizationVersion={authorizationVersion}
                 onRecorded={() => setPayoutSummaryVersion((version) => version + 1)}
               />
             ) : null}

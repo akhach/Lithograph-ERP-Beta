@@ -22,12 +22,14 @@ import {
   customerRefundNotConfirmedMessage,
   recordCustomerRefundLabel,
   refreshCustomerRefundFiguresLabel,
+  uncertainCustomerRefundMessage,
 } from '../finance/customerRefundRecovery';
-import { retainChargeLabel } from './cancellationDecisionRecovery';
-import { type CancellationDecisionClient, type CancellationDecisionRecord } from './cancellationDecisionClient';
+import { checkDecisionLabel, confirmDecisionLabel, previewDecisionLabel, retainChargeLabel } from './cancellationDecisionRecovery';
+import { canUseCancellationDecision, type CancellationDecisionClient, type CancellationDecisionRecord } from './cancellationDecisionClient';
 import { CustomerRefundPanel } from './CustomerRefundPanel';
 import { OrderDetailsPage } from './OrderDetailsPage';
-import { editWorkPermission, viewWorkPermission, type OrderDetail, type OrderDetailsClient } from './workClient';
+import { ProjectDetailsPage } from './ProjectDetailsPage';
+import { editWorkPermission, viewWorkPermission, type OrderDetail, type OrderDetailsClient, type ProjectClient, type ProjectDetail, type ProjectOrderPage } from './workClient';
 
 const ownerId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const decisionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -275,6 +277,108 @@ describe('Customer refund payout form', () => {
     expect(await screen.findByRole('region', { name: recordCustomerRefundLabel })).not.toHaveTextContent(customerRefundFiguresUnreadableMessage);
     expect(record).toHaveBeenCalledTimes(1);
   });
+
+  it('recovers a committed payout whose result read was forbidden', async () => {
+    const user = setupUser();
+    const unresolved = vi.fn();
+    const record = vi.fn(async (body: { idempotencyKey: string }) => {
+      expect(body.idempotencyKey).not.toBe('');
+      throw new ApiRequestError(403, 'FORBIDDEN', 'restricted-desk North Press 150000 City bank');
+    });
+    const resolve = vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(403, 'FORBIDDEN', 'restricted-desk North Press 150000 City bank'))
+      .mockResolvedValueOnce(recorded);
+    const read = vi.fn()
+      .mockResolvedValueOnce(openFacts)
+      .mockResolvedValueOnce(openFacts)
+      .mockResolvedValue(halfFacts);
+    const client = refunds({ record, resolve, read });
+    render(
+      <CustomerRefundPanel user={recorder} ownerKind="order" ownerId={ownerId} client={client} accounts={accounts()} onUnresolved={unresolved} />,
+    );
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: recordCustomerRefundLabel }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(uncertainCustomerRefundMessage);
+    expect(screen.getByRole('button', { name: recordCustomerRefundLabel })).toBeDisabled();
+    expect(unresolved).toHaveBeenLastCalledWith(true);
+    await user.click(screen.getByRole('button', { name: checkCustomerRefundLabel }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(customerRefundNotConfirmedMessage);
+    expect(screen.queryByText(/restricted-desk|North Press|City bank|150000/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: recordCustomerRefundLabel })).toBeDisabled();
+    expect(unresolved).toHaveBeenLastCalledWith(true);
+    expect(record).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: checkCustomerRefundLabel }));
+    const saved = await screen.findByRole('region', { name: recordCustomerRefundLabel });
+    expect(saved).toHaveTextContent('Amount paid back: 50,000 AMD');
+    expect(saved).toHaveTextContent('Amount still to refund: 50,000 AMD');
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(resolve).toHaveBeenCalledTimes(2);
+    const postedKey = record.mock.calls[0][0].idempotencyKey;
+    expect(resolve).toHaveBeenNthCalledWith(1, postedKey);
+    expect(resolve).toHaveBeenNthCalledWith(2, postedKey);
+  });
+
+  it('does not offer another payout when the figures refresh is forbidden', async () => {
+    const user = setupUser();
+    const record = vi.fn(async () => recorded);
+    const read = vi.fn()
+      .mockResolvedValueOnce(openFacts)
+      .mockResolvedValueOnce(openFacts)
+      .mockRejectedValue(new ApiRequestError(403, 'FORBIDDEN', 'restricted-desk North Press 150000 City bank'));
+    renderPanel(recorder, refunds({ record, read }));
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: recordCustomerRefundLabel }));
+    const stale = await screen.findByRole('region', { name: recordCustomerRefundLabel });
+    expect(stale).toHaveTextContent(customerRefundFiguresUnreadableMessage);
+    expect(stale).toHaveTextContent('Amount paid back: 50,000 AMD');
+    expect(stale).toHaveTextContent('Amount still to refund: 50,000 AMD');
+    expect(screen.queryByRole('button', { name: recordCustomerRefundLabel })).not.toBeInTheDocument();
+    expect(screen.queryByText(/restricted-desk|North Press|City bank|150000/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: refreshCustomerRefundFiguresLabel }));
+    expect(await screen.findByRole('status')).toHaveTextContent(customerRefundFiguresUnreadableMessage);
+    expect(screen.queryByRole('button', { name: recordCustomerRefundLabel })).not.toBeInTheDocument();
+    expect(record).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not post when the figures cannot be checked first', async () => {
+    const user = setupUser();
+    const record = vi.fn();
+    const read = vi.fn()
+      .mockResolvedValueOnce(openFacts)
+      .mockRejectedValueOnce(new ApiRequestError(403, 'FORBIDDEN', 'restricted-desk North Press 150000 City bank'));
+    renderPanel(recorder, refunds({ record, read }));
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: recordCustomerRefundLabel }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The payout figures could not be checked. The refund was not sent.');
+    expect(screen.getByRole('textbox', { name: 'Amount (AMD)' })).toHaveValue('50000');
+    expect(screen.getByRole('button', { name: recordCustomerRefundLabel })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: checkCustomerRefundLabel })).not.toBeInTheDocument();
+    expect(screen.queryByText(/restricted-desk|North Press|City bank|150000/)).not.toBeInTheDocument();
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('keeps an unresolved payout when a later authorization refresh arrives', async () => {
+    const user = setupUser();
+    const record = vi.fn(async () => {
+      throw new ApiRequestError(403, 'FORBIDDEN', 'restricted-desk');
+    });
+    const read = vi.fn(async () => openFacts);
+    const client = refunds({ record, read });
+    const view = render(
+      <CustomerRefundPanel user={recorder} ownerKind="order" ownerId={ownerId} client={client} accounts={accounts()} authorizationVersion={0} />,
+    );
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: recordCustomerRefundLabel }));
+    expect(await screen.findByRole('button', { name: checkCustomerRefundLabel })).toBeEnabled();
+    const reads = read.mock.calls.length;
+    view.rerender(
+      <CustomerRefundPanel user={recorder} ownerKind="order" ownerId={ownerId} client={client} accounts={accounts()} authorizationVersion={1} />,
+    );
+    expect(screen.getByRole('button', { name: checkCustomerRefundLabel })).toBeEnabled();
+    expect(screen.getByRole('button', { name: recordCustomerRefundLabel })).toBeDisabled();
+    expect(read).toHaveBeenCalledTimes(reads);
+    expect(record).toHaveBeenCalledTimes(1);
+  });
 });
 
 const cancelledOrder: OrderDetail = {
@@ -453,5 +557,260 @@ describe('Customer refund on the order', () => {
     expect(screen.getByText('Reception cover')).toBeInTheDocument();
     expect(orders.getOrder).toHaveBeenCalledTimes(1);
     expect(orders.updateOrder).not.toHaveBeenCalled();
+  });
+
+  it('blocks leaving after a forbidden payout response', async () => {
+    const user = setupUser();
+    const record = vi.fn(async () => {
+      throw new ApiRequestError(403, 'FORBIDDEN', 'restricted-desk North Press 150000');
+    });
+    const orders = renderOrder(recorder, refunds({ record }));
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: recordCustomerRefundLabel }));
+    expect(await screen.findByRole('button', { name: checkCustomerRefundLabel })).toBeInTheDocument();
+    const link = document.createElement('a');
+    link.href = '/orders';
+    link.textContent = 'Back to orders';
+    document.body.append(link);
+    await user.click(link);
+    const dialog = await screen.findByRole('dialog', { name: 'Stay on this order' });
+    expect(dialog).toHaveTextContent(customerRefundLockedMessage);
+    expect(screen.queryByRole('button', { name: 'Leave' })).not.toBeInTheDocument();
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(orders.getOrder).toHaveBeenCalledTimes(1);
+    link.remove();
+  });
+
+  it('shows an empty payout form after the Director confirms on this page', async () => {
+    const user = setupUser();
+    const director = decisionUser();
+    const refund = unseenThenAuthorized();
+    const decisions = decisionFlow('order', ownerId);
+    const orders = pageOrders();
+    render(
+      <MemoryRouter initialEntries={[`/orders/${cancelledOrder.id}`]}>
+        <Routes>
+          <Route
+            path="orders/:orderId"
+            element={(
+              <OrderDetailsPage
+                user={director}
+                client={orders}
+                decisionClient={decisions}
+                refundClient={refund}
+                accountsClient={accounts()}
+              />
+            )}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(canUseCancellationDecision(director)).toBe(true);
+    expect(canRecordCustomerRefund(director)).toBe(true);
+    expect(canUseCancellationDecision(recorder)).toBe(false);
+    await screen.findByRole('textbox', { name: retainChargeLabel });
+    await waitFor(() => expect(refund.read).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button', { name: recordCustomerRefundLabel })).not.toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: retainChargeLabel }), '50000');
+    await user.click(screen.getByRole('button', { name: previewDecisionLabel }));
+    expect(await screen.findByText('Amount committed to refund: 100,000 AMD')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: confirmDecisionLabel }));
+    expect(await screen.findByRole('textbox', { name: 'Amount (AMD)' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Account' })).toHaveValue('');
+    expect(screen.getByText('Reception cover')).toBeInTheDocument();
+    expect(refund.record).not.toHaveBeenCalled();
+    expect(decisions.decide).toHaveBeenCalledTimes(1);
+    expect(orders.getOrder).toHaveBeenCalledTimes(1);
+    expect(orders.updateOrder).not.toHaveBeenCalled();
+  });
+});
+
+const cancelledProject: ProjectDetail = {
+  id: 'project-1',
+  referenceNumber: 'PRJ-2026-000004',
+  customer: { kind: 'company', id: 'company-1', name: 'North Press' },
+  representative: null,
+  title: 'Lobby refresh',
+  description: 'Refresh the lobby signs.',
+  deadline: null,
+  isUrgent: false,
+  workFinishedAt: null,
+  cancelledAt: '2026-10-16T12:00:00.000Z',
+  cancellationReason: 'Stopped',
+  settlementState: 'unavailable',
+  derivedStatus: 'cancelled',
+  version: 3,
+  team: [],
+  activity: [],
+  images: [],
+  folders: [],
+  timeZone: 'Asia/Yerevan',
+  defaultDeadlineTime: '18:00',
+  finishedChildCount: 0,
+  unfinishedChildCount: 0,
+  cancelledChildCount: 0,
+  agreedPrice: {
+    sequence: 1,
+    amount: 150000,
+    currency: 'AMD',
+    taxTreatment: 'includes_tax',
+    cancellationTreatmentPending: true,
+    history: [],
+  },
+  receivable: {
+    obligationId: 'obligation-1',
+    amount: 150000,
+    currency: 'AMD',
+    cancellationTreatment: 'pending',
+    adjustments: [],
+  },
+};
+
+const projectOrders: ProjectOrderPage = {
+  items: [],
+  page: 1,
+  pageSize: 20,
+  total: 0,
+  finishedCount: 0,
+  unfinishedCount: 0,
+  cancelledCount: 0,
+};
+
+function decisionUser(): CurrentUser {
+  return {
+    ...recorder,
+    username: 'director',
+    roles: ['Director'],
+    permissions: [...recorder.permissions, editWorkPermission],
+  };
+}
+
+function decisionFlow(ownerKind: 'order' | 'project', id: string, recover = false): CancellationDecisionClient {
+  const saved: CancellationDecisionRecord = {
+    decisionId,
+    ownerKind,
+    ownerId: id,
+    retainedAmount: '50000',
+    receivableBefore: '150000',
+    allocatedBefore: '150000',
+    refundDue: '100000',
+    paidAmount: '0',
+    remainingAmount: '100000',
+    currentRemaining: '0',
+    notPaid: 'This refund has not been paid.',
+  };
+  return {
+    preview: vi.fn(async () => ({
+      ownerKind,
+      ownerId: id,
+      retainedAmount: '50000',
+      receivableBefore: '150000',
+      allocatedAmount: '150000',
+      adjustment: '-100000',
+      refundDue: '100000',
+      noMovement: 'No money moves.',
+      notCredit: 'The excess is due to the customer. It is not unapplied credit.',
+      confirmation: 'preview-token',
+    })),
+    decide: vi.fn(async () => {
+      if (recover) {
+        throw new ApiRequestError(0, 'UNAVAILABLE', 'The server could not be reached.');
+      }
+      return {
+        decisionId,
+        ownerKind,
+        ownerId: id,
+        retainedAmount: '50000',
+        receivableBefore: '150000',
+        allocatedAmount: '150000',
+        adjustment: '-100000',
+        refundDue: '100000',
+      };
+    }),
+    resolve: vi.fn(async () => ({
+      decisionId,
+      ownerKind,
+      ownerId: id,
+      retainedAmount: '50000',
+      receivableBefore: '150000',
+      allocatedAmount: '150000',
+      adjustment: '-100000',
+      refundDue: '100000',
+    })),
+    read: vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(404, 'NOT_FOUND', 'This decision could not be matched.'))
+      .mockResolvedValue(saved),
+  };
+}
+
+function unseenThenAuthorized(): CustomerRefundClient {
+  return refunds({
+    read: vi.fn()
+      .mockRejectedValueOnce(new ApiRequestError(404, 'NOT_FOUND', 'restricted-desk North Press 150000'))
+      .mockResolvedValue(openFacts),
+    record: vi.fn(),
+  });
+}
+
+function projectClient(): ProjectClient {
+  return {
+    listProjects: vi.fn(),
+    getProject: vi.fn(async () => cancelledProject),
+    listProjectOrders: vi.fn(async () => projectOrders),
+    createProject: vi.fn(),
+    resolveProjectCreation: vi.fn(),
+    updateProject: vi.fn(),
+    finishProject: vi.fn(),
+    reopenProject: vi.fn(),
+    cancelProject: vi.fn(),
+    listAssignmentCandidates: vi.fn(async () => []),
+    searchCompanyContacts: vi.fn(async () => ({ items: [], page: 1, pageSize: 20, total: 0 })),
+    uploadImage: vi.fn(),
+    readClock: vi.fn(),
+  };
+}
+
+describe('Customer refund on the project', () => {
+  it('shows an empty payout form after the Director recovers a decision on this page', async () => {
+    const user = setupUser();
+    const director = decisionUser();
+    const refund = unseenThenAuthorized();
+    const decisions = decisionFlow('project', cancelledProject.id, true);
+    const projects = projectClient();
+    render(
+      <MemoryRouter initialEntries={[`/projects/${cancelledProject.id}`]}>
+        <Routes>
+          <Route
+            path="projects/:projectId"
+            element={(
+              <ProjectDetailsPage
+                user={director}
+                client={projects}
+                decisionClient={decisions}
+                refundClient={refund}
+                accountsClient={accounts()}
+              />
+            )}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('textbox', { name: retainChargeLabel });
+    await waitFor(() => expect(refund.read).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button', { name: recordCustomerRefundLabel })).not.toBeInTheDocument();
+    expect(screen.queryByText(/restricted-desk|150000/)).not.toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: retainChargeLabel }), '50000');
+    await user.click(screen.getByRole('button', { name: previewDecisionLabel }));
+    expect(await screen.findByText('Amount committed to refund: 100,000 AMD')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: confirmDecisionLabel }));
+    await user.click(await screen.findByRole('button', { name: checkDecisionLabel }));
+    expect(await screen.findByRole('textbox', { name: 'Amount (AMD)' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Account' })).toHaveValue('');
+    expect(screen.getByText('Lobby refresh')).toBeInTheDocument();
+    expect(refund.record).not.toHaveBeenCalled();
+    expect(decisions.decide).toHaveBeenCalledTimes(1);
+    expect(decisions.resolve).toHaveBeenCalledTimes(1);
+    expect(projects.getProject).toHaveBeenCalledTimes(1);
+    expect(projects.updateProject).not.toHaveBeenCalled();
   });
 });

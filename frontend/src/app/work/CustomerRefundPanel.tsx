@@ -62,6 +62,7 @@ export function CustomerRefundPanel({
   onDirtyChange,
   onUnresolved,
   onRecorded,
+  authorizationVersion = 0,
 }: {
   user: CurrentUser;
   ownerKind: CustomerRefundOwnerKind;
@@ -72,6 +73,7 @@ export function CustomerRefundPanel({
   onDirtyChange?: (dirty: boolean) => void;
   onUnresolved?: (unresolved: boolean) => void;
   onRecorded?: () => void;
+  authorizationVersion?: number;
 }) {
   const allowed = !projectChild && canRecordCustomerRefund(user);
   const key = useRef(crypto.randomUUID());
@@ -97,6 +99,9 @@ export function CustomerRefundPanel({
     if (!allowed) {
       return undefined;
     }
+    if (held.current) {
+      return undefined;
+    }
     let live = true;
     void client.read(ownerKind, ownerId).then(
       (loaded) => {
@@ -104,14 +109,11 @@ export function CustomerRefundPanel({
           return;
         }
         setFacts(loaded);
+        setHidden(false);
         setReady(true);
       },
-      (caught: unknown) => {
+      () => {
         if (!live) {
-          return;
-        }
-        if (caught instanceof ApiRequestError && (caught.status === 403 || caught.status === 404)) {
-          setHidden(true);
           return;
         }
         setHidden(true);
@@ -120,7 +122,7 @@ export function CustomerRefundPanel({
     return () => {
       live = false;
     };
-  }, [allowed, client, ownerId, ownerKind]);
+  }, [allowed, authorizationVersion, client, ownerId, ownerKind]);
 
   useEffect(() => {
     if (!allowed || !open) {
@@ -187,11 +189,9 @@ export function CustomerRefundPanel({
       setFacts(await client.read(ownerKind, ownerId));
       setFiguresStale(false);
       onRecorded?.();
-    } catch (caught) {
-      if (!(caught instanceof ApiRequestError) || caught.status !== 403) {
-        setFiguresStale(true);
-        setError(customerRefundFiguresUnreadableMessage);
-      }
+    } catch {
+      setFiguresStale(true);
+      setError(customerRefundFiguresUnreadableMessage);
     } finally {
       inflight.current = false;
       setSubmitting(false);
@@ -203,11 +203,9 @@ export function CustomerRefundPanel({
     try {
       setFacts(await client.read(ownerKind, ownerId));
       setFiguresStale(false);
-    } catch (caught) {
-      if (!(caught instanceof ApiRequestError) || caught.status !== 403) {
-        setFiguresStale(true);
-        setError(customerRefundFiguresUnreadableMessage);
-      }
+    } catch {
+      setFiguresStale(true);
+      setError(customerRefundFiguresUnreadableMessage);
     }
   }
 
