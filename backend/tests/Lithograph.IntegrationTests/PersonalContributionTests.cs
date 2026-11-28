@@ -342,6 +342,72 @@ public sealed class PersonalContributionTests(AccessDatabaseFixture fixture)
         }
     }
 
+    [Fact]
+    public async Task EmployeeLookup_UsesConfirmationAuthority_AndReturnsOnlyTheName()
+    {
+        await fixture.ResetAsync();
+        using var director = await DirectorClientAsync();
+        var active = await CreateEmployeeAsync(director, "Nareh Buyer", "ZZ", "teal");
+        var inactive = await AuthClient.PostAsync(director, "/api/people/employees", new { fullName = "Inactive Buyer", initials = "IB", avatarColor = "teal", isActive = false });
+        Assert.Equal(HttpStatusCode.Created, inactive.StatusCode);
+        var other = await CreateEmployeeAsync(director, "Other Buyer", "OB", "teal");
+        var permissions = (await director.GetFromJsonAsync<PermissionRow[]>("/api/access/permissions", TestContext.Current.CancellationToken))!;
+        Guid Code(string code) => permissions.Single(permission => permission.Code == code).Id;
+        var advanceRole = await CreateRoleAsync(director, "Lookup advance", [
+            Code(PermissionCatalog.RecordExpenseAdvancesCode),
+            Code(PermissionCatalog.ApplyExpenseAdvancesCode),
+            Code(PermissionCatalog.ViewAccountsCode),
+            Code(PermissionCatalog.ViewEmployeeMoneyCode),
+            Code(PermissionCatalog.RecordPurchasesCode),
+        ]);
+        var grantedRole = await CreateRoleAsync(director, "Lookup grant", [
+            Code(PermissionCatalog.ConfirmPersonalContributionsCode),
+            Code(PermissionCatalog.ViewEmployeeMoneyCode),
+            Code(PermissionCatalog.RecordPurchasesCode),
+        ]);
+        var readerRole = await CreateRoleAsync(director, "Lookup reader", [
+            Code(PermissionCatalog.RecordPurchasesCode),
+            Code(PermissionCatalog.ViewWorkCode),
+        ]);
+        await CreateUserAsync(director, "lookup-advance", [advanceRole]);
+        await CreateUserAsync(director, "lookup-grant", [grantedRole]);
+        await CreateUserAsync(director, "lookup-reader", [readerRole]);
+        using var advance = await SignedInAsync("lookup-advance");
+        using var granted = await SignedInAsync("lookup-grant");
+        using var reader = await SignedInAsync("lookup-reader");
+
+        var advanceDenied = await advance.GetAsync("/api/finance/personal-contributions/employees?page=1&pageSize=50", TestContext.Current.CancellationToken);
+        var advanceBody = await advanceDenied.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, advanceDenied.StatusCode);
+        Assert.DoesNotContain("Nareh Buyer", advanceBody, StringComparison.Ordinal);
+        var grantedDenied = await granted.GetAsync("/api/finance/personal-contributions/employees?search=Nareh&page=1&pageSize=50", TestContext.Current.CancellationToken);
+        var grantedBody = await grantedDenied.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, grantedDenied.StatusCode);
+        Assert.DoesNotContain(active.Id.ToString(), grantedBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("Nareh Buyer", grantedBody, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.GetAsync("/api/finance/personal-contributions/employees?page=1&pageSize=50", TestContext.Current.CancellationToken)).StatusCode);
+
+        await RemoveGrantAsync(await DirectorRoleIdAsync(), PermissionCatalog.ViewAccountsCode);
+        var choices = await director.GetStringAsync("/api/finance/personal-contributions/employees?search=Buyer&page=1&pageSize=50", TestContext.Current.CancellationToken);
+        Assert.Contains(active.Id.ToString(), choices, StringComparison.Ordinal);
+        Assert.Contains("Nareh Buyer", choices, StringComparison.Ordinal);
+        Assert.Contains(other.Id.ToString(), choices, StringComparison.Ordinal);
+        Assert.Contains("\"total\":2", choices, StringComparison.Ordinal);
+        Assert.DoesNotContain("Inactive Buyer", choices, StringComparison.Ordinal);
+        Assert.DoesNotContain("initials", choices, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("avatarColor", choices, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"ZZ\"", choices, StringComparison.Ordinal);
+        Assert.DoesNotContain("accountId", choices, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("userId", choices, StringComparison.OrdinalIgnoreCase);
+        var second = await director.GetStringAsync("/api/finance/personal-contributions/employees?search=Buyer&page=2&pageSize=50", TestContext.Current.CancellationToken);
+        Assert.Contains("\"total\":2", second, StringComparison.Ordinal);
+        Assert.Contains("\"items\":[]", second, StringComparison.Ordinal);
+        var named = await director.GetStringAsync("/api/finance/personal-contributions/employees?search=Nareh&page=1&pageSize=50", TestContext.Current.CancellationToken);
+        Assert.Contains("Nareh Buyer", named, StringComparison.Ordinal);
+        Assert.DoesNotContain("Other Buyer", named, StringComparison.Ordinal);
+        Assert.Equal(0, await CountContributionsAsync());
+    }
+
     private static void AssertLoser(IsolationLevel level, string loser, string committedMessage)
     {
         if (level == IsolationLevel.ReadCommitted)

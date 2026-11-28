@@ -21,6 +21,8 @@ import { manageSupplierPricesPermission } from './purchasingClient';
 import { supplierAdvanceClient, canApplySupplierAdvance, canReleaseSupplierAdvance, type SupplierAdvanceClient } from '../finance/supplierAdvanceClient';
 import { canApplyExpenseAdvance, expenseAdvanceClient, type ExpenseAdvanceClient } from '../finance/expenseAdvanceClient';
 import { ExpenseAdvanceApplicationForm } from '../finance/ExpenseAdvanceStaff';
+import { canConfirmPersonalContribution, personalContributionClient, type PersonalContribution, type PersonalContributionClient } from '../finance/personalContributionClient';
+import { PersonalContributionForm } from '../finance/PersonalContributionForm';
 import { SupplierAdvanceSection } from './SupplierAdvanceDraft';
 import { SupplierPaymentSection, SupplierPaymentStayDialog } from './SupplierPaymentDraft';
 import { SupplierPaymentCorrectionDraft } from './SupplierPaymentCorrectionDraft';
@@ -65,6 +67,7 @@ type PurchasesPageProps = {
   fundingAccounts?: AccountsClient;
   advances?: SupplierAdvanceClient;
   expenseAdvances?: ExpenseAdvanceClient;
+  personalContributions?: PersonalContributionClient;
   focusId?: string | null;
   onDirtyChange?: (dirty: boolean) => void;
   onLockedChange?: (message: string | null) => void;
@@ -114,6 +117,7 @@ export function PurchasesPage({
   fundingAccounts = accountsClient,
   advances = supplierAdvanceClient,
   expenseAdvances = expenseAdvanceClient,
+  personalContributions = personalContributionClient,
   focusId = null,
   onDirtyChange,
   onLockedChange,
@@ -130,6 +134,7 @@ export function PurchasesPage({
   const canApplyAdvance = canApplySupplierAdvance(user);
   const canReleaseAdvance = canReleaseSupplierAdvance(user);
   const canApplyExpense = canApplyExpenseAdvance(user);
+  const canConfirmPersonal = canConfirmPersonalContribution(user);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<PurchaseSummary[] | null>(null);
@@ -138,6 +143,7 @@ export function PurchasesPage({
   const [reload, setReload] = useState(0);
   const [creating, setCreating] = useState(false);
   const [opened, setOpened] = useState<PurchaseDetail | null>(null);
+  const [personalResult, setPersonalResult] = useState<PersonalContribution | null>(null);
   const [funding, setFunding] = useState<Account[]>([]);
   const [draftDirty, setDraftDirty] = useState(false);
   const [lockMessage, setLockMessage] = useState<string | null>(null);
@@ -308,8 +314,12 @@ export function PurchasesPage({
               canApplyAdvance={canApplyAdvance}
               canReleaseAdvance={canReleaseAdvance}
               canApplyExpense={canApplyExpense}
+              canConfirmPersonal={canConfirmPersonal}
               advances={advances}
               expenseAdvances={expenseAdvances}
+              personalContributions={personalContributions}
+              personalResult={personalResult?.purchaseId === opened.id ? personalResult : null}
+              onPersonalRecorded={setPersonalResult}
               accounts={funding}
               canSavePrice={canSavePrice}
               priceClient={priceClient}
@@ -318,6 +328,7 @@ export function PurchasesPage({
               onClose={() => {
                 setDraftDirty(false);
                 setLockMessage(null);
+                setPersonalResult(null);
                 setOpened(null);
               }}
               onAllocated={(detail) => {
@@ -905,8 +916,12 @@ export function PurchaseDetails({
   canApplyAdvance = false,
   canReleaseAdvance = false,
   canApplyExpense = false,
+  canConfirmPersonal = false,
   advances = supplierAdvanceClient,
   expenseAdvances = expenseAdvanceClient,
+  personalContributions = personalContributionClient,
+  personalResult = null,
+  onPersonalRecorded,
   accounts = [],
   canSavePrice,
   onDirtyChange,
@@ -925,8 +940,12 @@ export function PurchaseDetails({
   canApplyAdvance?: boolean;
   canReleaseAdvance?: boolean;
   canApplyExpense?: boolean;
+  canConfirmPersonal?: boolean;
   advances?: SupplierAdvanceClient;
   expenseAdvances?: ExpenseAdvanceClient;
+  personalContributions?: PersonalContributionClient;
+  personalResult?: PersonalContribution | null;
+  onPersonalRecorded?: (result: PersonalContribution) => void;
   accounts?: Account[];
   canSavePrice: boolean;
   onDirtyChange: (dirty: boolean) => void;
@@ -945,11 +964,13 @@ export function PurchaseDetails({
   const [advanceHold, setAdvanceHold] = useState<string | null>(null);
   const [expenseDirty, setExpenseDirty] = useState(false);
   const [expenseHold, setExpenseHold] = useState<string | null>(null);
+  const [personalDirty, setPersonalDirty] = useState(false);
+  const [personalHold, setPersonalHold] = useState<string | null>(null);
   const [priceDirty, setPriceDirty] = useState(false);
   const [priceLineId, setPriceLineId] = useState<string | null>(null);
   const [closeAsked, setCloseAsked] = useState(false);
-  const draftDirty = allocationDirty || correctionDirty || paymentDirty || paymentCorrectionDirty || advanceDirty || expenseDirty || priceDirty;
-  const activeHold = expenseHold ?? advanceHold ?? paymentCorrectionHold ?? paymentHold;
+  const draftDirty = allocationDirty || correctionDirty || paymentDirty || paymentCorrectionDirty || advanceDirty || expenseDirty || personalDirty || priceDirty;
+  const activeHold = personalHold ?? expenseHold ?? advanceHold ?? paymentCorrectionHold ?? paymentHold;
   const guard = useLeaveGuard(draftDirty || activeHold !== null);
   useEffect(() => {
     onDirtyChange(draftDirty);
@@ -995,6 +1016,21 @@ export function PurchaseDetails({
         canApply={canApplyExpense}
         onDirtyChange={setExpenseDirty}
         onHoldChange={setExpenseHold}
+        onChanged={(next) => {
+          if (next.id === detail.id) {
+            onAllocated(next);
+          }
+        }}
+      />
+      <PersonalContributionForm
+        client={personalContributions}
+        purchases={client}
+        detail={detail}
+        canConfirm={canConfirmPersonal}
+        recorded={personalResult}
+        onDirtyChange={setPersonalDirty}
+        onHoldChange={setPersonalHold}
+        onRecorded={(result) => onPersonalRecorded?.(result)}
         onChanged={(next) => {
           if (next.id === detail.id) {
             onAllocated(next);

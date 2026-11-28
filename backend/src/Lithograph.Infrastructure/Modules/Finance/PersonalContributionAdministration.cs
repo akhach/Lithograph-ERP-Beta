@@ -1,6 +1,7 @@
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Finance;
+using Lithograph.Application.Modules.Purchasing;
 using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules;
 using Lithograph.Domain.Modules.Finance;
@@ -56,6 +57,32 @@ public sealed class PersonalContributionAdministration(
         Guid contributionId,
         CancellationToken cancellationToken = default) =>
         ReadStoredAsync(actor, contributionId, confirm: false, cancellationToken);
+
+    public async Task<PersonalContributionEmployeePage> ListEmployeesAsync(
+        Caller actor,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        await RequireConfirmAsync(actor, cancellationToken);
+        var list = PurchasingValidation.CleanPage(search, page, pageSize);
+        var query = db.Employees.AsNoTracking().Where(employee => employee.IsActive);
+        if (list.Pattern is string pattern)
+        {
+            query = query.Where(employee => EF.Functions.ILike(employee.FullName, pattern, "\\"));
+        }
+
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderBy(employee => employee.FullName)
+            .ThenBy(employee => employee.Id)
+            .Skip((list.Page - 1) * list.PageSize)
+            .Take(list.PageSize)
+            .Select(employee => new PersonalContributionEmployeeOption(employee.Id, employee.FullName))
+            .ToListAsync(cancellationToken);
+        return new PersonalContributionEmployeePage(items, list.Page, list.PageSize, total);
+    }
 
     private async Task<IdempotencyOutcome> PostAsync(
         Caller actor,

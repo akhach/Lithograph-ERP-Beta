@@ -1,6 +1,6 @@
 # Employee expense advances and reimbursements
 
-Status: **example 1 and example 2 through confirmation approved for synthetic testing** — 28 November 2026. Example 1 is A-FIN-58 through A-FIN-62. Example 2 through confirmation is A-FIN-63 through A-FIN-65. Confirmation and reimbursement approval are one act. Paying the reimbursement stays **NOT APPROVED**. There is no correction workflow, so both checkpoints are synthetic only. They do not make the ERP ready for operational use (A-FIN-28). Q-17 stays open. M8 is not included. Q-10 is not resolved.
+Status: **example 1 and example 2 through confirmation approved for synthetic testing** — 28 November 2026. Example 1 is A-FIN-58 through A-FIN-62. Example 2 through confirmation is A-FIN-63 through A-FIN-65. Confirmation and reimbursement approval are one act. The purchase details screen uses that command. Paying the reimbursement stays **NOT APPROVED**. There is no correction workflow, so both checkpoints are synthetic only. They do not make the ERP ready for operational use (A-FIN-28). Q-17 stays open. M8 is not included. Q-10 is not resolved.
 
 ## Approved rules this packet uses
 

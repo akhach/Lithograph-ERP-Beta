@@ -25,6 +25,13 @@ public interface IPersonalContributions
         Caller actor,
         Guid contributionId,
         CancellationToken cancellationToken = default);
+
+    Task<PersonalContributionEmployeePage> ListEmployeesAsync(
+        Caller actor,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>A test seam. Production does nothing. A throw after the contribution and before the reimbursement leaves neither.</summary>
@@ -95,3 +102,11 @@ public static class PersonalContributionValidation
 }
 
 public sealed record PersonalContributionDraft(Guid EmployeeId, Guid PurchaseId, decimal Amount);
+
+public sealed record PersonalContributionEmployeeOption(Guid Id, string FullName);
+
+public sealed record PersonalContributionEmployeePage(
+    IReadOnlyList<PersonalContributionEmployeeOption> Items,
+    int Page,
+    int PageSize,
+    int Total);

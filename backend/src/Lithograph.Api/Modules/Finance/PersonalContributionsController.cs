@@ -13,6 +13,17 @@ namespace Lithograph.Api.Modules.Finance;
 [Route("api/finance/personal-contributions")]
 public sealed class PersonalContributionsController(IPersonalContributions contributions, ICallerAccess callers) : ControllerBase
 {
+    [HttpGet("employees")]
+    [Authorize(Policy = PermissionCatalog.ConfirmPersonalContributionsCode)]
+    [Authorize(Policy = PermissionCatalog.ViewEmployeeMoneyCode)]
+    [Authorize(Policy = PurchasingPolicies.ReadPurchases)]
+    public async Task<PersonalContributionEmployeePage> Employees(
+        [FromQuery] string? search = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken cancellationToken = default) =>
+        await contributions.ListEmployeesAsync(await RequireCallerAsync(cancellationToken), search, page, pageSize, cancellationToken);
+
     [HttpPost]
     [Authorize(Policy = PermissionCatalog.ConfirmPersonalContributionsCode)]
     [Authorize(Policy = PermissionCatalog.ViewEmployeeMoneyCode)]
