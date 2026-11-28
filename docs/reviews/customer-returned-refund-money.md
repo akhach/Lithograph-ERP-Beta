@@ -1,6 +1,6 @@
 # Money a customer sends back after a refund
 
-Status: **proposed, not approved** — 28 November 2026. Every recommendation in the decision table is **NOT APPROVED**. No rule id is assigned. This packet does not reopen the payout correction in `docs/reviews/customer-refund-payout-corrections.md`. It does not make the ERP ready for operational use (A-FIN-28). M7 is not started.
+Status: **beta scope recorded** — 28 November 2026. The dedicated linked-return workflow is deferred. The original payout stays. During that deferral the return is not classified as reusable credit and the refund due is not increased. A payment explicitly made toward a different job remains an ordinary receipt for that job, and customer identity alone does not link it to a refund. The later choice between credit and additional refund due, partial versus full payout treatment, and who may classify or record a linked return stay **NOT APPROVED**. No rule id is assigned. Q-10 is not fully resolved. This packet does not reopen the payout correction in `docs/reviews/customer-refund-payout-corrections.md`. It does not make the ERP ready for operational use (A-FIN-28). M7 is not started.
 
 ## Approved rules this packet uses
 
@@ -102,19 +102,17 @@ Deferral leaves this unsupported: an explicit return of money the customer alrea
 
 M7 can proceed under the current plan. Its written prerequisites are M5 and F5, and Q-17 only if employee-held client cash is included. This open remainder is not one of those prerequisites. The plan lists M7 after M6 and keeps M7 out of the M6 slice. Deferral does not add a block, and this packet does not start M7.
 
-## Recommendation
+## Recorded beta scope
 
-Defer the dedicated linked-return workflow. The different-job payment is already an ordinary allocated receipt. The explicit return does not yet have an approved effect on the amount still owed or on customer credit, so a linked incoming would still be ambiguous. Until that effect is chosen, do not enter an explicit return as an unapplied receipt, and do not void or replace the 50,000 AMD outgoing.
-
-This recommendation is **NOT APPROVED**.
+The dedicated linked-return workflow is deferred. The original 50,000 AMD outgoing stays. An explicit return is not entered as unapplied credit, and it does not increase the amount still to refund. A payment explicitly made toward a different job remains an ordinary receipt allocated to that job. Customer identity alone does not link it to the refund. This is a beta scope decision. It does not choose the later treatment, and it does not resolve Q-10.
 
 ## Decision table
 
-| # | Recommendation | Status |
+| # | Choice | Status |
 |---|---|---|
-| 1 | Defer a dedicated workflow for money the customer sends back from a refund. | **NOT APPROVED** |
-| 2 | The alternative, not recommended until row 3 is chosen: one incoming movement explicitly linked to one prior payout. The original outgoing stays. | **NOT APPROVED** |
-| 3 | An explicit return changes either the amount still owed or ordinary customer credit, and never both. Which one is not chosen here. | **NOT APPROVED** |
-| 4 | The same customer paying a different job is an ordinary receipt allocated to that job. Customer identity does not link it to the refund. | **NOT APPROVED** |
-| 5 | A partial payout and a fully paid refund need the same chosen effect, or the full-payout case must be decided separately. | **NOT APPROVED** |
-| 6 | Recording or classifying the return is a separate authority from the receipt, the payout, and the payout correction. Who holds it is not chosen here. | **NOT APPROVED** |
+| 1 | Defer a dedicated workflow for money the customer explicitly returns from a genuine refund. Preserve the original payout. Do not classify that return as reusable credit or increase the refund due. | **Recorded beta scope.** Q-10 stays open. |
+| 2 | One incoming movement explicitly linked to one prior payout. | **NOT APPROVED.** Not in this beta. |
+| 3 | An explicit return later changes either the amount still owed or ordinary customer credit, and never both. Which one is not chosen. | **NOT APPROVED** |
+| 4 | A payment explicitly made toward a different job remains an ordinary receipt for that job. Customer identity alone does not link it to the refund. | **Recorded beta scope.** |
+| 5 | A partial payout and a fully paid refund need the same later effect, or the full-payout case must be decided separately. | **NOT APPROVED** |
+| 6 | Who may classify or record a linked return. | **NOT APPROVED** |
