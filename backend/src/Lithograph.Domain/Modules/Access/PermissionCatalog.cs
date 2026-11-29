@@ -186,6 +186,12 @@ public static class PermissionCatalog
 
     public const string ConfirmPersonalContributionsCode = "finance.confirm_personal_contributions";
 
+    public const string RecordReimbursementPayoutsCode = "finance.record_reimbursement_payouts";
+
+    public static readonly PermissionDefinition RecordReimbursementPayouts = new(
+        RecordReimbursementPayoutsCode, "Record reimbursement payouts", "finance", null, true,
+        "Record an already-made payment against one approved reimbursement. Requires account and employee-money visibility. Does not approve reimbursements.");
+
     public static readonly PermissionDefinition ConfirmPersonalContributions = new(
         ConfirmPersonalContributionsCode,
         "Confirm personal contributions",
@@ -507,6 +513,7 @@ public static class PermissionCatalog
         RecordExpenseAdvances,
         ApplyExpenseAdvances,
         ConfirmPersonalContributions,
+        RecordReimbursementPayouts,
         ApplySupplierAdvances,
         AllocateCustomerReceipts,
         ViewEmployeeMoney,

@@ -147,7 +147,8 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 ALTER TABLE finance.customer_refund_corrections DISABLE TRIGGER USER;
                 ALTER TABLE finance.customer_refunds DISABLE TRIGGER USER;
                 ALTER TABLE finance.cancellation_decisions DISABLE TRIGGER USER;
-                DELETE FROM finance.movements WHERE customer_refund_id IS NOT NULL OR customer_refund_correction_id IS NOT NULL;
+                DELETE FROM finance.movements WHERE customer_refund_id IS NOT NULL OR customer_refund_correction_id IS NOT NULL OR reimbursement_id IS NOT NULL;
+                DELETE FROM finance.reimbursement_payout_epochs;
                 DELETE FROM finance.customer_refund_corrections;
                 DELETE FROM finance.customer_refunds;
                 DELETE FROM finance.customer_refund_epochs;
@@ -277,7 +278,8 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 ALTER TABLE finance.customer_refund_corrections DISABLE TRIGGER USER;
                 ALTER TABLE finance.customer_refunds DISABLE TRIGGER USER;
                 ALTER TABLE finance.cancellation_decisions DISABLE TRIGGER USER;
-                DELETE FROM finance.movements WHERE customer_refund_id IS NOT NULL OR customer_refund_correction_id IS NOT NULL;
+                DELETE FROM finance.movements WHERE customer_refund_id IS NOT NULL OR customer_refund_correction_id IS NOT NULL OR reimbursement_id IS NOT NULL;
+                DELETE FROM finance.reimbursement_payout_epochs;
                 DELETE FROM finance.customer_refund_corrections;
                 DELETE FROM finance.customer_refunds;
                 DELETE FROM finance.customer_refund_epochs;
@@ -492,7 +494,8 @@ public sealed class AccessAuthenticationTests(AccessDatabaseFixture fixture)
                 ALTER TABLE finance.customer_refund_corrections DISABLE TRIGGER USER;
                 ALTER TABLE finance.customer_refunds DISABLE TRIGGER USER;
                 ALTER TABLE finance.cancellation_decisions DISABLE TRIGGER USER;
-                DELETE FROM finance.movements WHERE customer_refund_id IS NOT NULL OR customer_refund_correction_id IS NOT NULL;
+                DELETE FROM finance.movements WHERE customer_refund_id IS NOT NULL OR customer_refund_correction_id IS NOT NULL OR reimbursement_id IS NOT NULL;
+                DELETE FROM finance.reimbursement_payout_epochs;
                 DELETE FROM finance.customer_refund_corrections;
                 DELETE FROM finance.customer_refunds;
                 DELETE FROM finance.customer_refund_epochs;

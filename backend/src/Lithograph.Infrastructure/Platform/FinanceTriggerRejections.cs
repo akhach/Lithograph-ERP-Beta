@@ -13,6 +13,8 @@ internal static class FinanceTriggerRejections
     public static Exception Translate(PostgresException postgres) =>
         postgres.MessageText switch
         {
+            ReimbursementPayoutRules.OverRemaining =>
+                RequestException.Validation("amount", ReimbursementPayoutRules.OverRemaining),
             "A cancellation-pending receivable accepts no new allocation." =>
                 RequestException.Validation("keptAllocations", AllocationRules.PendingMessage),
             "Receipt allocations exceed the receipt." =>

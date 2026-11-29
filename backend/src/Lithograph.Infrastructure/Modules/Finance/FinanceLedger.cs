@@ -176,7 +176,10 @@ public static class FinanceLedger
     }
 
     public static decimal Signed(FinanceSnapshot snapshot, Guid accountId) =>
-        EffectiveHistory.SignedTotal(EffectiveHistory.ForAccount(
+        EffectiveHistory.SignedTotal(Entries(snapshot, accountId));
+
+    internal static IReadOnlyList<EconomicEntry> Entries(FinanceSnapshot snapshot, Guid accountId) =>
+        EffectiveHistory.ForAccount(
             accountId,
             snapshot.Movements,
             snapshot.Transfers,
@@ -190,7 +193,7 @@ public static class FinanceLedger
             snapshot.SupplierRefunds,
             snapshot.SupplierRefundCorrections,
             snapshot.CustomerRefunds,
-            snapshot.CustomerRefundCorrections));
+            snapshot.CustomerRefundCorrections);
 
     private static async Task<LedgerPayment[]> CustomerRefundsAsync(
         LithographDbContext db,

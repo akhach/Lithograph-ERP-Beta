@@ -16,7 +16,7 @@ namespace Lithograph.IntegrationTests;
 
 [Collection(nameof(AccessDatabaseCollection))]
 [Trait("Category", "Database")]
-public sealed class PersonalContributionTests(AccessDatabaseFixture fixture)
+public sealed partial class PersonalContributionTests(AccessDatabaseFixture fixture)
 {
     private const string Password = "Test-Director-1";
     private const string ClerkPassword = "Test-Clerk-1";

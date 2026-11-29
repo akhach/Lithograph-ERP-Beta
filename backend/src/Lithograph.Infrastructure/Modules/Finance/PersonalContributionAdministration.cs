@@ -178,9 +178,9 @@ public sealed class PersonalContributionAdministration(
                     .Where(row => row.ObligationId == contribution.ObligationId)
                     .SumAsync(row => (decimal?)row.Delta, token) ?? 0m;
                 var applied = await SupplierPayableBalance.AppliedAsync(db, contribution.ObligationId, token);
-                var due = await db.ApprovedReimbursements.AsNoTracking()
+                var due = await ReimbursementBalances.Query(db)
                     .Where(row => row.EmployeeId == contribution.EmployeeId)
-                    .SumAsync(row => (decimal?)row.Amount, token) ?? 0m;
+                    .SumAsync(row => (decimal?)(row.Approved - row.Paid), token) ?? 0m;
                 return new PersonalContributionResponse(
                     contribution.Id,
                     reimbursement.Id,

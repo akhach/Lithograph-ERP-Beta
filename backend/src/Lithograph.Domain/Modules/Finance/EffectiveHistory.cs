@@ -111,7 +111,7 @@ public static class EffectiveHistory
                 continue;
             }
 
-            if (movement.Purpose is not (TransferRules.Purpose or CorrectionRules.Purpose or ReceiptRules.Purpose or ReceiptCorrectionRules.Purpose or SupplierPaymentRules.Purpose or SupplierPaymentCorrectionRules.Purpose or SupplierAdvanceRules.Purpose or SupplierAdvanceCorrectionRules.Purpose or SupplierRefundRules.Purpose or SupplierRefundCorrectionRules.Purpose or CustomerRefundRules.Purpose or CustomerRefundCorrectionRules.Purpose or ExpenseAdvanceRules.Purpose or ExpenseAdvanceReturnRules.Purpose))
+            if (movement.Purpose is not (TransferRules.Purpose or CorrectionRules.Purpose or ReceiptRules.Purpose or ReceiptCorrectionRules.Purpose or SupplierPaymentRules.Purpose or SupplierPaymentCorrectionRules.Purpose or SupplierAdvanceRules.Purpose or SupplierAdvanceCorrectionRules.Purpose or SupplierRefundRules.Purpose or SupplierRefundCorrectionRules.Purpose or CustomerRefundRules.Purpose or CustomerRefundCorrectionRules.Purpose or ExpenseAdvanceRules.Purpose or ExpenseAdvanceReturnRules.Purpose or ReimbursementPayoutRules.Purpose))
             {
                 throw new InvalidOperationException("An account movement has an unsupported purpose.");
             }
@@ -203,6 +203,8 @@ public static class EffectiveHistory
         results.AddRange(SupplierRefundEntries(accountId, movements, supplierRefunds, supplierRefundCorrections));
         results.AddRange(CustomerRefundEntries(accountId, movements, customerRefunds, customerRefundCorrections));
         results.AddRange(ExpenseAdvanceEntries(accountId, movements));
+        results.AddRange(movements.Where(m => m.AccountId == accountId && m.Purpose == ReimbursementPayoutRules.Purpose)
+            .Select(m => new EconomicEntry(m.Id, accountId, m.Purpose, m.Id, null, m.Direction, m.Amount, m.BusinessOn, m.PostingSequence, null)));
 
         var ordered = results
             .OrderBy(entry => entry.BusinessOn)

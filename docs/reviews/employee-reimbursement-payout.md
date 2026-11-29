@@ -1,6 +1,6 @@
 # M7 — Recording an employee reimbursement payout
 
-Status: **NOT APPROVED**. Decision packet only. Owner reply: “Accept 1–4 for synthetic testing,” or name the choices to change.
+Disposition: **Choices 1–4 accepted for synthetic testing only** after review of `d6fc37f`. See A-FIN-66…69 in the [decision register](../spec/03_DECISION_REGISTER.md). The choices and acceptance examples below retain their pre-decision labels. No UI or correction was authorized.
 
 ## Approved starting point
 
