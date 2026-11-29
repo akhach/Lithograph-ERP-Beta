@@ -2,6 +2,7 @@ import { ApiRequestError } from '../api/client';
 
 export const recordReimbursementPayoutLabel = 'Record reimbursement already paid';
 export const checkReimbursementPayoutLabel = 'Check whether the payout was recorded.';
+export const retryReimbursementPayoutLabel = 'Retry payout';
 export const refreshReimbursementPayoutFiguresLabel = 'Refresh payout figures';
 export const recordAnotherReimbursementPayoutLabel = 'Record another reimbursement payout';
 
@@ -21,7 +22,7 @@ export const reusedReimbursementPayoutMessage =
   'This payout key was already used for a different request. Check again. A new payout was not sent.';
 
 export const reimbursementPayoutNotRecordedMessage =
-  'No payout was recorded with this request. You may retry the payout.';
+  'No payout was recorded with this request. Check again or retry the payout.';
 
 export const reimbursementPayoutFiguresUnreadableMessage =
   'Payout recorded; current reimbursement figures could not be refreshed.';

@@ -1,11 +1,11 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '@mui/material/styles';
 import { MemoryRouter } from 'react-router';
 import { ApiRequestError, type CurrentUser } from '../api/client';
 import { theme } from '../../theme/theme';
-import { viewAccountsPermission, type Account } from './accountClient';
+import { viewAccountsPermission, type Account, type AccountsClient } from './accountClient';
 import { viewEmployeeMoneyPermission } from './expenseAdvanceClient';
 import { CashBankPage } from './CashBankPage';
 import {
@@ -13,6 +13,7 @@ import {
   recordReimbursementPayoutsPermission,
   type ReimbursementOption,
   type ReimbursementPayoutClient,
+  type ReimbursementPayoutRequest,
 } from './reimbursementPayoutClient';
 import {
   checkReimbursementPayoutLabel,
@@ -21,6 +22,8 @@ import {
   reimbursementPayoutFiguresUnreadableMessage,
   reimbursementPayoutForbiddenMessage,
   reimbursementPayoutLockedMessage,
+  reimbursementPayoutNotRecordedMessage,
+  retryReimbursementPayoutLabel,
   uncertainReimbursementPayoutMessage,
 } from './reimbursementPayoutRecovery';
 import { ReimbursementPayoutForm } from './ReimbursementPayoutStaff';
@@ -138,6 +141,7 @@ function renderForm(
   client: ReimbursementPayoutClient,
   user: CurrentUser = recorderUser,
   canRecord = true,
+  onRecorded?: () => void | Promise<void>,
 ) {
   return render(
     <ThemeProvider theme={theme}>
@@ -147,6 +151,7 @@ function renderForm(
           client={client}
           user={user}
           canRecord={canRecord}
+          onRecorded={onRecorded}
         />
       </MemoryRouter>
     </ThemeProvider>,
@@ -301,11 +306,34 @@ describe('ReimbursementPayoutStaff', () => {
     expect(c3).not.toBeEmptyDOMElement();
   });
 
-  it('treats a forbidden 403 response as a distinct outcome rather than uncertain', async () => {
+  it('recovers a committed payout whose result read returned 403 after authority returns without another POST', async () => {
     const user = userEvent.setup();
+    let resolveAllowed = false;
+    let postCount = 0;
+    let savedKey = '';
+
     const client = createMockClient({
-      record: vi.fn(async () => {
-        throw new ApiRequestError(403, 'FORBIDDEN', 'Forbidden.');
+      record: vi.fn(async (_body, key) => {
+        postCount += 1;
+        savedKey = key;
+        throw new ApiRequestError(403, 'FORBIDDEN', 'Permission check on committed receipt failed.');
+      }),
+      resolve: vi.fn(async (key) => {
+        expect(key).toBe(savedKey);
+        if (!resolveAllowed) {
+          throw new ApiRequestError(403, 'FORBIDDEN', 'Still forbidden.');
+        }
+        return {
+          payoutId: 'payout-committed',
+          accountId: 'account-1',
+          amount: '1000',
+          businessOn: '2026-11-28',
+          reimbursement: {
+            ...reimbursement1,
+            paid: '1000',
+            remaining: '9000',
+          },
+        };
       }),
     });
 
@@ -319,25 +347,114 @@ describe('ReimbursementPayoutStaff', () => {
 
     await user.click(screen.getByRole('button', { name: recordReimbursementPayoutLabel }));
 
+    // Shows permission error, but retains exact request and key. Does not unlock fresh submission!
     expect(await screen.findByRole('alert')).toHaveTextContent(reimbursementPayoutForbiddenMessage);
-    // Submit button is NOT locked in uncertain state
-    expect(screen.getByRole('button', { name: recordReimbursementPayoutLabel })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: checkReimbursementPayoutLabel })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: recordReimbursementPayoutLabel })).toBeDisabled();
+    expect(screen.getByLabelText('Amount paid')).toBeDisabled();
+    expect(screen.getByLabelText('Paying account')).toBeDisabled();
+    expect(screen.getByRole('button', { name: checkReimbursementPayoutLabel })).toBeEnabled();
+
+    // Check while still forbidden
+    await user.click(screen.getByRole('button', { name: checkReimbursementPayoutLabel }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(reimbursementPayoutForbiddenMessage);
+    expect(screen.getByRole('button', { name: recordReimbursementPayoutLabel })).toBeDisabled();
+    expect(postCount).toBe(1);
+
+    // Authority returns
+    resolveAllowed = true;
+    await user.click(screen.getByRole('button', { name: checkReimbursementPayoutLabel }));
+
+    // Receipt is recovered without another POST!
+    expect(postCount).toBe(1);
+    const receipt = await screen.findByRole('region', { name: 'Recorded payout receipt' });
+    expect(receipt).toHaveTextContent('Amount paid: 1,000 AMD');
+    expect(receipt).toHaveTextContent('Remaining due on this reimbursement: 9,000 AMD');
   });
 
-  it('recovers a lost response with the original request key without sending a second post', async () => {
+  it('handles first POST never arrived: recovery 404 offers explicit retry with identical payload and original key while blocking edits', async () => {
     const user = userEvent.setup();
-    let postCallCount = 0;
-    let recordedKey = '';
+    const postCalls: { body: ReimbursementPayoutRequest; key: string }[] = [];
 
     const client = createMockClient({
-      record: vi.fn(async (_body, key) => {
-        postCallCount += 1;
-        recordedKey = key;
-        throw new ApiRequestError(500, 'INTERNAL_ERROR', 'Connection timed out.');
+      record: vi.fn(async (body, key) => {
+        postCalls.push({ body, key });
+        if (postCalls.length === 1) {
+          throw new ApiRequestError(0, 'UNAVAILABLE', 'Network failure; first POST never arrived.');
+        }
+        return {
+          payoutId: 'payout-retried',
+          accountId: body.accountId,
+          amount: body.amount,
+          businessOn: body.businessOn,
+          reimbursement: {
+            ...reimbursement1,
+            paid: body.amount,
+            remaining: String(Number(reimbursement1.remaining) - Number(body.amount)),
+          },
+        };
+      }),
+      resolve: vi.fn(async () => {
+        throw new ApiRequestError(404, 'NOT_FOUND', 'Not found.');
+      }),
+    });
+
+    renderForm(client);
+
+    const reimbSelect = await screen.findByLabelText('Approved reimbursement');
+    await user.selectOptions(reimbSelect, reimbursement1.reimbursementId);
+    await user.selectOptions(screen.getByLabelText('Paying account'), 'account-1');
+    const amountInput = screen.getByLabelText('Amount paid');
+    await user.type(amountInput, '10000');
+    const dateInput = screen.getByLabelText('Business date');
+    fireEvent.change(dateInput, { target: { value: '2026-11-28' } });
+
+    await user.click(screen.getByRole('button', { name: recordReimbursementPayoutLabel }));
+
+    expect(postCalls).toHaveLength(1);
+    expect(await screen.findByRole('alert')).toHaveTextContent(uncertainReimbursementPayoutMessage);
+
+    // Click check to recover
+    const checkBtn = await screen.findByRole('button', { name: checkReimbursementPayoutLabel });
+    await user.click(checkBtn);
+
+    // Recovery returned 404: does not claim payout definitely failed, explains unconfirmed status
+    expect(await screen.findByRole('alert')).toHaveTextContent(reimbursementPayoutNotRecordedMessage);
+
+    // Form fields are locked: edits and fresh-key submissions are blocked while unresolved!
+    expect(amountInput).toBeDisabled();
+    expect(dateInput).toBeDisabled();
+    expect(reimbSelect).toBeDisabled();
+
+    // Offers explicit retry button AND check button
+    const retryBtn = screen.getByRole('button', { name: retryReimbursementPayoutLabel });
+    expect(retryBtn).toBeEnabled();
+    expect(screen.getByRole('button', { name: checkReimbursementPayoutLabel })).toBeEnabled();
+
+    // Click retry payout
+    await user.click(retryBtn);
+
+    expect(postCalls).toHaveLength(2);
+    // Identical payload asserted
+    expect(postCalls[1].body).toEqual(postCalls[0].body);
+    // Original key asserted
+    expect(postCalls[1].key).toBe(postCalls[0].key);
+
+    const receipt = await screen.findByRole('region', { name: 'Recorded payout receipt' });
+    expect(receipt).toHaveTextContent('Amount paid: 10,000 AMD');
+    expect(receipt).toHaveTextContent('Remaining due on this reimbursement: 0 AMD');
+  });
+
+  it('handles first POST committed but response was lost: recovery restores receipt with original key without second POST', async () => {
+    const user = userEvent.setup();
+    const postCalls: { body: ReimbursementPayoutRequest; key: string }[] = [];
+
+    const client = createMockClient({
+      record: vi.fn(async (body, key) => {
+        postCalls.push({ body, key });
+        throw new ApiRequestError(500, 'INTERNAL_ERROR', 'Committed on server but HTTP response dropped.');
       }),
       resolve: vi.fn(async (key) => {
-        expect(key).toBe(recordedKey);
+        expect(key).toBe(postCalls[0].key);
         return {
           payoutId: 'payout-recovered',
           accountId: 'account-1',
@@ -362,26 +479,23 @@ describe('ReimbursementPayoutStaff', () => {
 
     await user.click(screen.getByRole('button', { name: recordReimbursementPayoutLabel }));
 
-    expect(postCallCount).toBe(1);
+    expect(postCalls).toHaveLength(1);
     expect(await screen.findByRole('alert')).toHaveTextContent(uncertainReimbursementPayoutMessage);
     expect(screen.getByRole('status')).toHaveTextContent(reimbursementPayoutLockedMessage);
 
     const checkBtn = await screen.findByRole('button', { name: checkReimbursementPayoutLabel });
-    expect(checkBtn).toBeEnabled();
-
-    // Click check to recover
     await user.click(checkBtn);
 
-    expect(client.resolve).toHaveBeenCalledWith(recordedKey);
-    // client.record was NOT called again!
-    expect(postCallCount).toBe(1);
+    expect(client.resolve).toHaveBeenCalledWith(postCalls[0].key);
+    // client.record was NOT called again
+    expect(postCalls).toHaveLength(1);
 
     const receipt = await screen.findByRole('region', { name: 'Recorded payout receipt' });
     expect(receipt).toHaveTextContent('Amount paid: 10,000 AMD');
     expect(receipt).toHaveTextContent('Remaining due on this reimbursement: 0 AMD');
   });
 
-  it('treats a committed payout followed by a failed refresh as a distinct outcome', async () => {
+  it('refresh failure after commit does not erase the receipt or offer to post again', async () => {
     const user = userEvent.setup();
     let listCallCount = 0;
 
@@ -426,58 +540,182 @@ describe('ReimbursementPayoutStaff', () => {
     expect(receipt).toHaveTextContent('Amount paid: 5,000 AMD');
     expect(receipt).toHaveTextContent('Remaining due on this reimbursement: 5,000 AMD');
 
-    // But refresh failed: shows unreadable message and offers refresh button
+    // But refresh failed: shows unreadable message
     expect(screen.getByRole('alert')).toHaveTextContent(reimbursementPayoutFiguresUnreadableMessage);
+    // Post button is NOT offered
+    expect(screen.queryByRole('button', { name: recordReimbursementPayoutLabel })).not.toBeInTheDocument();
+    // Only refresh button is offered
     const refreshBtn = screen.getByRole('button', { name: refreshReimbursementPayoutFiguresLabel });
     expect(refreshBtn).toBeInTheDocument();
 
-    // Clicking refresh re-attempts the list without sending another POST
+    // Clicking refresh re-attempts the list without erasing receipt or sending another POST
     await user.click(refreshBtn);
     expect(client.record).toHaveBeenCalledTimes(1);
+    expect(receipt).toHaveTextContent('Amount paid: 5,000 AMD');
   });
 
-  it('CashBankPage offers Record reimbursement already paid on Employees tab only with all three grants', async () => {
+  it('CashBankPage integration: 30,000 cash and 10,000 due, record 4,000 once; switching to Accounts shows 26,000 and 1 outgoing movement while reimbursement shows 6,000 due', async () => {
     const user = userEvent.setup();
-    const payoutClient = createMockClient();
+    let currentBalance = '30000';
+    let currentRemaining = '10000';
+    let currentPaid = '0';
+    const historyEntries: {
+      id: string;
+      transferId: string | null;
+      businessOn: string;
+      label: string;
+      amount: string;
+      currency: string;
+      postingSequence: number;
+      balanceAfter: string;
+      counterpartyAccountName: null;
+      counterpartyAccountId: null;
+      direction: 'in' | 'out';
+      rootId: null;
+    }[] = [];
 
-    // Render CashBankPage with recorderUser (has all three grants)
-    const { unmount } = render(
-      <ThemeProvider theme={theme}>
-        <MemoryRouter>
-          <CashBankPage
-            user={recorderUser}
-            reimbursementPayouts={payoutClient}
-            loadEmployees={async () => []}
-          />
-        </MemoryRouter>
-      </ThemeProvider>,
-    );
+    const mockAccountsClient: AccountsClient = {
+      list: vi.fn(async () => ({
+        accounts: [
+          {
+            ...accounts[0],
+            balance: currentBalance,
+          },
+        ],
+        currency: 'AMD',
+        balanceTotal: currentBalance,
+        page: 1,
+        pageSize: 50,
+        totalCount: 1,
+      })),
+      history: vi.fn(async () => ({
+        accountId: 'account-1',
+        openingAmount: '30000',
+        openingOn: '2026-10-01',
+        balance: currentBalance,
+        currency: 'AMD',
+        entries: [...historyEntries],
+        page: 1,
+        pageSize: 50,
+        totalCount: historyEntries.length,
+      })),
+      read: vi.fn(async (id) => ({
+        ...accounts[0],
+        id,
+        balance: currentBalance,
+      })),
+      create: vi.fn(),
+      resolve: vi.fn(),
+    };
 
-    const employeesTab = screen.getByRole('tab', { name: 'Employees' });
-    expect(employeesTab).toBeEnabled();
-    await user.click(employeesTab);
+    const mockPayoutClient = createMockClient({
+      list: vi.fn(async () => ({
+        items: [
+          {
+            ...reimbursement1,
+            paid: currentPaid,
+            remaining: currentRemaining,
+          },
+        ],
+        page: 1,
+        pageSize: 50,
+        total: 1,
+      })),
+      record: vi.fn(async (body) => {
+        currentPaid = '4000';
+        currentRemaining = '6000';
+        currentBalance = '26000';
+        historyEntries.push({
+          id: 'mov-payout-1',
+          transferId: null,
+          businessOn: body.businessOn,
+          label: 'Outgoing payment',
+          amount: body.amount,
+          currency: 'AMD',
+          postingSequence: 1,
+          balanceAfter: '26000',
+          counterpartyAccountName: null,
+          counterpartyAccountId: null,
+          direction: 'out',
+          rootId: null,
+        });
+        return {
+          payoutId: 'payout-4000',
+          accountId: body.accountId,
+          amount: body.amount,
+          businessOn: body.businessOn,
+          reimbursement: {
+            ...reimbursement1,
+            paid: '4000',
+            remaining: '6000',
+          },
+        };
+      }),
+    });
 
-    expect(await screen.findByRole('heading', { name: recordReimbursementPayoutLabel })).toBeInTheDocument();
-    unmount();
-
-    // Render CashBankPage with employeeViewerOnly (lacks payout grant and accounts grant)
     render(
       <ThemeProvider theme={theme}>
         <MemoryRouter>
           <CashBankPage
-            user={employeeViewerOnly}
-            reimbursementPayouts={payoutClient}
+            user={recorderUser}
+            client={mockAccountsClient}
+            reimbursementPayouts={mockPayoutClient}
             loadEmployees={async () => []}
           />
         </MemoryRouter>
       </ThemeProvider>,
     );
 
-    const viewerEmployeesTab = screen.getByRole('tab', { name: 'Employees' });
-    expect(viewerEmployeesTab).toBeEnabled();
-    await user.click(viewerEmployeesTab);
+    // Initial on Accounts tab: Desk cash shows 30,000 AMD
+    expect(await screen.findByText('Desk cash')).toBeInTheDocument();
+    expect(screen.getByText('30,000 AMD')).toBeInTheDocument();
 
-    // Form is NOT offered
-    expect(screen.queryByRole('heading', { name: recordReimbursementPayoutLabel })).not.toBeInTheDocument();
+    // Switch to Employees tab
+    const employeesTab = screen.getByRole('tab', { name: 'Employees' });
+    await user.click(employeesTab);
+
+    // "Record reimbursement already paid" section is shown
+    expect(await screen.findByRole('heading', { name: recordReimbursementPayoutLabel })).toBeInTheDocument();
+
+    // Select reimbursement
+    const reimbSelect = screen.getByLabelText('Approved reimbursement');
+    await user.selectOptions(reimbSelect, reimbursement1.reimbursementId);
+    expect(screen.getByText('Remaining due on this reimbursement: 10,000 AMD')).toBeInTheDocument();
+
+    // Select account, enter 4000, enter date
+    await user.selectOptions(screen.getByLabelText('Paying account'), 'account-1');
+    await user.type(screen.getByLabelText('Amount paid'), '4000');
+    fireEvent.change(screen.getByLabelText('Business date'), { target: { value: '2026-11-28' } });
+
+    // Record payout
+    await user.click(screen.getByRole('button', { name: recordReimbursementPayoutLabel }));
+
+    // Receipt appears
+    const receipt = await screen.findByRole('region', { name: 'Recorded payout receipt' });
+    expect(receipt).toHaveTextContent('Amount paid: 4,000 AMD');
+    expect(receipt).toHaveTextContent('Remaining due on this reimbursement: 6,000 AMD');
+
+    // Reimbursement choice now shows 6,000 AMD remaining
+    await waitFor(() => {
+      expect(reimbSelect).toHaveTextContent('remaining 6,000 AMD');
+    });
+
+    // Switch back to Accounts tab without reloading the page
+    const accountsTab = screen.getByRole('tab', { name: 'Accounts' });
+    await user.click(accountsTab);
+
+    // Accounts tab shows 26,000 AMD
+    expect(await screen.findByText('26,000 AMD')).toBeInTheDocument();
+
+    // Open Desk cash details
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+
+    // Details show balance 26,000 AMD and the outgoing movement
+    expect(await screen.findByText('Balance 26,000 AMD')).toBeInTheDocument();
+    expect(screen.getByText(/2026-11-28 · Outgoing payment · 4,000 AMD · sequence 1 · balance 26,000 AMD/)).toBeInTheDocument();
+
+    // Switch back to Employees tab
+    await user.click(employeesTab);
+    expect(reimbSelect).toHaveTextContent('remaining 6,000 AMD');
   });
 });

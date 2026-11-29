@@ -26,6 +26,7 @@ import {
   reimbursementPayoutMeaning,
   reimbursementPayoutNotice,
   reimbursementPayoutNotRecordedMessage,
+  retryReimbursementPayoutLabel,
   reusedReimbursementPayoutMessage,
   uncertainReimbursementPayoutMessage,
 } from './reimbursementPayoutRecovery';
@@ -53,7 +54,7 @@ export function ReimbursementPayoutForm({
   client?: ReimbursementPayoutClient;
   canRecord?: boolean;
   user?: CurrentUser;
-  onRecorded?: (receipt: ReimbursementReceipt) => void;
+  onRecorded?: (receipt: ReimbursementReceipt) => void | Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
   onHoldChange?: (message: string | null) => void;
 }) {
@@ -74,6 +75,7 @@ export function ReimbursementPayoutForm({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [figuresStale, setFiguresStale] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [confirmedReceipt, setConfirmedReceipt] = useState<ReimbursementReceipt | null>(null);
   const inflight = useRef(false);
 
@@ -84,7 +86,7 @@ export function ReimbursementPayoutForm({
     : held
       ? reimbursementPayoutLockedMessage
       : null;
-  const locked = submitting || (held !== null && !held.recorded);
+  const locked = submitting || (held !== null && !held.recorded) || figuresStale;
 
   const loadList = useCallback(async (searchTerm: string, pageNum: number) => {
     const result = await client.list({
@@ -150,6 +152,9 @@ export function ReimbursementPayoutForm({
     setSubmitting(true);
     try {
       await loadList(search, page);
+      if (confirmedReceipt) {
+        await onRecorded?.(confirmedReceipt);
+      }
       setHeld(null);
       setFiguresStale(false);
       setError(null);
@@ -158,6 +163,7 @@ export function ReimbursementPayoutForm({
       setAccountId('');
       setAmount('');
       setBusinessOn('');
+      setUnconfirmed(false);
     } catch {
       setError(reimbursementPayoutFiguresUnreadableMessage);
     } finally {
@@ -166,7 +172,7 @@ export function ReimbursementPayoutForm({
   }
 
   async function submit() {
-    if (inflight.current || (locked && !held?.recorded)) {
+    if (inflight.current || (locked && !held?.recorded && !unconfirmed)) {
       return;
     }
     if (held?.recorded) {
@@ -202,10 +208,10 @@ export function ReimbursementPayoutForm({
       const saved: HeldPayout = { ...body, recorded: true, receipt };
       setHeld(saved);
       setConfirmedReceipt(receipt);
-      onRecorded?.(receipt);
 
       try {
         await loadList(search, page);
+        await onRecorded?.(receipt);
         setHeld(null);
         setFiguresStale(false);
         setError(null);
@@ -214,6 +220,7 @@ export function ReimbursementPayoutForm({
         setAccountId('');
         setAmount('');
         setBusinessOn('');
+        setUnconfirmed(false);
       } catch {
         setFiguresStale(true);
         setError(reimbursementPayoutFiguresUnreadableMessage);
@@ -222,6 +229,7 @@ export function ReimbursementPayoutForm({
       const kind = classifyReimbursementPayoutFailure(caught);
       if (kind === 'rejected') {
         setHeld(null);
+        setUnconfirmed(false);
         setError(fieldError(caught, 'amount')
           ?? fieldError(caught, 'accountId')
           ?? fieldError(caught, 'businessOn')
@@ -230,11 +238,13 @@ export function ReimbursementPayoutForm({
         return;
       }
       if (kind === 'forbidden') {
-        setHeld(null);
+        setHeld({ ...body, recorded: false });
+        setUnconfirmed(false);
         setError(reimbursementPayoutForbiddenMessage);
         return;
       }
       setHeld({ ...body, recorded: false });
+      setUnconfirmed(false);
       setError(kind === 'reused' ? reusedReimbursementPayoutMessage : uncertainReimbursementPayoutMessage);
     } finally {
       inflight.current = false;
@@ -254,10 +264,10 @@ export function ReimbursementPayoutForm({
       const saved: HeldPayout = { ...held, recorded: true, receipt };
       setHeld(saved);
       setConfirmedReceipt(receipt);
-      onRecorded?.(receipt);
 
       try {
         await loadList(search, page);
+        await onRecorded?.(receipt);
         setHeld(null);
         setFiguresStale(false);
         setError(null);
@@ -266,6 +276,7 @@ export function ReimbursementPayoutForm({
         setAccountId('');
         setAmount('');
         setBusinessOn('');
+        setUnconfirmed(false);
       } catch {
         setFiguresStale(true);
         setError(reimbursementPayoutFiguresUnreadableMessage);
@@ -273,12 +284,15 @@ export function ReimbursementPayoutForm({
     } catch (caught) {
       if (caught instanceof ApiRequestError && caught.status === 404) {
         setHeld({ ...held, recorded: false });
+        setUnconfirmed(true);
         setError(reimbursementPayoutNotRecordedMessage);
       } else if (caught instanceof ApiRequestError && caught.status === 403) {
         setHeld({ ...held, recorded: false });
+        setUnconfirmed(false);
         setError(reimbursementPayoutForbiddenMessage);
       } else {
         setHeld({ ...held, recorded: false });
+        setUnconfirmed(false);
         setError(uncertainReimbursementPayoutMessage);
       }
     } finally {
@@ -407,20 +421,43 @@ export function ReimbursementPayoutForm({
           <Button variant="outlined" disabled={submitting} onClick={() => void refreshFigures()}>
             {refreshReimbursementPayoutFiguresLabel}
           </Button>
+        ) : unconfirmed && held && !held.recorded ? (
+          <>
+            <Button
+              variant="contained"
+              disabled={submitting}
+              onClick={() => void submit()}
+            >
+              {retryReimbursementPayoutLabel}
+            </Button>
+            <Button
+              variant="outlined"
+              disabled={submitting}
+              onClick={() => void check()}
+            >
+              {checkReimbursementPayoutLabel}
+            </Button>
+          </>
         ) : (
-          <Button
-            variant="contained"
-            disabled={submitting || (held !== null && !held.recorded) || options.length === 0}
-            onClick={() => void submit()}
-          >
-            {recordReimbursementPayoutLabel}
-          </Button>
+          <>
+            <Button
+              variant="contained"
+              disabled={submitting || (held !== null && !held.recorded) || options.length === 0}
+              onClick={() => void submit()}
+            >
+              {recordReimbursementPayoutLabel}
+            </Button>
+            {held && !held.recorded ? (
+              <Button
+                variant="outlined"
+                disabled={submitting}
+                onClick={() => void check()}
+              >
+                {checkReimbursementPayoutLabel}
+              </Button>
+            ) : null}
+          </>
         )}
-        {held && !held.recorded ? (
-          <Button variant="outlined" disabled={submitting} onClick={() => void check()}>
-            {checkReimbursementPayoutLabel}
-          </Button>
-        ) : null}
       </Box>
 
       {confirmedReceipt ? (

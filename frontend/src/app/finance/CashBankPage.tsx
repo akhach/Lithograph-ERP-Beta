@@ -348,6 +348,10 @@ export function CashBankPage({
             canRecord={canRecordExpense}
             canRecordPayout={canRecordPayout}
             closeRef={employeeClose}
+            onRecorded={async () => {
+              setHistoryVersion((version) => version + 1);
+              await load(search);
+            }}
             onLeave={() => {
               const next = pendingSection.current;
               pendingSection.current = null;

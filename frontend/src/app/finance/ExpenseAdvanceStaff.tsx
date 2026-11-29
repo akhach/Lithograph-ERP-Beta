@@ -17,6 +17,7 @@ import { refreshPurchaseDetailsLabel } from '../purchasing/supplierPaymentRecove
 import {
   reimbursementPayoutClient,
   type ReimbursementPayoutClient,
+  type ReimbursementReceipt,
 } from './reimbursementPayoutClient';
 import { ReimbursementPayoutForm } from './ReimbursementPayoutStaff';
 import {
@@ -85,6 +86,7 @@ export function ExpenseAdvanceEmployees({
   canRecordPayout = false,
   closeRef,
   onLeave,
+  onRecorded,
 }: {
   client?: ExpenseAdvanceClient;
   payoutClient?: ReimbursementPayoutClient;
@@ -93,6 +95,7 @@ export function ExpenseAdvanceEmployees({
   canRecordPayout?: boolean;
   closeRef?: Ref<ExpenseAdvanceClose | null>;
   onLeave: () => void;
+  onRecorded?: (receipt?: ReimbursementReceipt) => void | Promise<void>;
 }) {
   const [advances, setAdvances] = useState<ExpenseAdvancePage<ExpenseAdvanceListItem>>(emptyPage);
   const [employees, setEmployees] = useState<ExpenseAdvancePage<ExpenseAdvanceEmployee>>(emptyPage);
@@ -478,6 +481,7 @@ export function ExpenseAdvanceEmployees({
           canRecord={canRecordPayout}
           onDirtyChange={setPayoutDirty}
           onHoldChange={setPayoutHoldMessage}
+          onRecorded={onRecorded}
         />
       ) : null}
       <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>Expense advances</Typography>
