@@ -241,6 +241,8 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
             table.HasTrigger("finance_reimbursement_payout_cap");
             table.HasCheckConstraint("finance_movements_reimbursement_ck",
                 "(reimbursement_id IS NOT NULL) = (purpose = 'reimbursement_payout')");
+            table.HasCheckConstraint("finance_movements_reimbursement_payout_correction_ck",
+                "(reimbursement_payout_correction_id IS NOT NULL) = (purpose = 'reimbursement_payout_correction')");
             table.HasCheckConstraint(
                 "finance_movements_parent_ck",
                 """

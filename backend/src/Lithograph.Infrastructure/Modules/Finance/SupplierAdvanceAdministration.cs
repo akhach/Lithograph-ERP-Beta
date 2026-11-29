@@ -201,21 +201,12 @@ public sealed partial class SupplierAdvanceAdministration(
             null,
             advanceId,
             null);
-        var entries = EffectiveHistory.ForAccount(
-            account.Id,
-            snapshot.Movements.Append(prospective).ToArray(),
-            snapshot.Transfers,
-            snapshot.Corrections,
-            snapshot.Receipts,
-            snapshot.ReceiptCorrections,
-            snapshot.SupplierPayments,
-            snapshot.SupplierPaymentCorrections,
-            snapshot.SupplierAdvances.Append(new LedgerPayment(advanceId, account.Id, draft.Amount, draft.BusinessOn)).ToArray(),
-            snapshot.SupplierAdvanceCorrections,
-            snapshot.SupplierRefunds,
-            snapshot.SupplierRefundCorrections,
-            snapshot.CustomerRefunds,
-            snapshot.CustomerRefundCorrections);
+        var proposed = snapshot with
+        {
+            Movements = snapshot.Movements.Append(prospective).ToArray(),
+            SupplierAdvances = snapshot.SupplierAdvances.Append(new LedgerPayment(advanceId, account.Id, draft.Amount, draft.BusinessOn)).ToArray(),
+        };
+        var entries = FinanceLedger.Entries(proposed, account.Id);
         RejectBreach(account, entries, "accountId");
 
         await faults.BeforeAdvanceWriteAsync(cancellationToken);
@@ -533,21 +524,7 @@ public sealed partial class SupplierAdvanceAdministration(
 
         foreach (var account in accounts.OrderBy(account => account.Id))
         {
-            var entries = EffectiveHistory.ForAccount(
-                account.Id,
-                movements,
-                snapshot.Transfers,
-                snapshot.Corrections,
-                snapshot.Receipts,
-                snapshot.ReceiptCorrections,
-                snapshot.SupplierPayments,
-                snapshot.SupplierPaymentCorrections,
-                snapshot.SupplierAdvances,
-                corrections,
-                snapshot.SupplierRefunds,
-                snapshot.SupplierRefundCorrections,
-            snapshot.CustomerRefunds,
-            snapshot.CustomerRefundCorrections);
+            var entries = FinanceLedger.Entries(snapshot with { Movements = movements, SupplierAdvanceCorrections = corrections }, account.Id);
             RejectBreach(account, entries, AccountField(draft, account.Id));
         }
     }

@@ -1917,6 +1917,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("finance_movements_reimbursement_ck", "(reimbursement_id IS NOT NULL) = (purpose = 'reimbursement_payout')");
 
+                            t.HasCheckConstraint("finance_movements_reimbursement_payout_correction_ck", "(reimbursement_payout_correction_id IS NOT NULL) = (purpose = 'reimbursement_payout_correction')");
+
                             t.HasCheckConstraint("finance_movements_sequence_ck", "posting_sequence >= 1");
                         });
                 });

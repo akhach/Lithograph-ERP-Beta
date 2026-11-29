@@ -182,19 +182,7 @@ public sealed partial class ReceiptAdministration(
         var receipts = snapshot.Receipts.Append(new LedgerReceipt(receiptId, account.Id, draft.Amount, draft.BusinessOn)).ToArray();
         RejectBreach(
             account,
-            movements,
-            snapshot.Transfers,
-            snapshot.Corrections,
-            receipts,
-            snapshot.ReceiptCorrections,
-            snapshot.SupplierPayments,
-            snapshot.SupplierPaymentCorrections,
-            snapshot.SupplierAdvances,
-            snapshot.SupplierAdvanceCorrections,
-            snapshot.SupplierRefunds,
-            snapshot.SupplierRefundCorrections,
-            snapshot.CustomerRefunds,
-            snapshot.CustomerRefundCorrections,
+            snapshot with { Movements = movements, Receipts = receipts },
             "accountId",
             ReceiptRules.BelowZeroMessage,
             ReceiptRules.AboveCeilingMessage);
@@ -338,21 +326,10 @@ public sealed partial class ReceiptAdministration(
             receiptRows.Add(new LedgerReceipt(newReceiptId, destination.Id, draft.Amount!.Value, draft.BusinessOn!.Value));
         }
 
+        var proposed = snapshot with { Movements = movements, Receipts = receiptRows, ReceiptCorrections = correctionRows };
         RejectBreach(
             sourceAccount,
-            movements,
-            snapshot.Transfers,
-            snapshot.Corrections,
-            receiptRows,
-            correctionRows,
-            snapshot.SupplierPayments,
-            snapshot.SupplierPaymentCorrections,
-            snapshot.SupplierAdvances,
-            snapshot.SupplierAdvanceCorrections,
-            snapshot.SupplierRefunds,
-            snapshot.SupplierRefundCorrections,
-            snapshot.CustomerRefunds,
-            snapshot.CustomerRefundCorrections,
+            proposed,
             "targetReceiptId",
             ReceiptCorrectionRules.BelowZeroMessage,
             ReceiptCorrectionRules.AboveCeilingMessage);
@@ -360,21 +337,9 @@ public sealed partial class ReceiptAdministration(
         {
             RejectBreach(
                 destination,
-                movements,
-                snapshot.Transfers,
-                snapshot.Corrections,
-            receiptRows,
-            correctionRows,
-            snapshot.SupplierPayments,
-            snapshot.SupplierPaymentCorrections,
-            snapshot.SupplierAdvances,
-            snapshot.SupplierAdvanceCorrections,
-            snapshot.SupplierRefunds,
-            snapshot.SupplierRefundCorrections,
-            snapshot.CustomerRefunds,
-            snapshot.CustomerRefundCorrections,
-            "accountId",
-            ReceiptCorrectionRules.BelowZeroMessage,
+                proposed,
+                "accountId",
+                ReceiptCorrectionRules.BelowZeroMessage,
                 ReceiptCorrectionRules.AboveCeilingMessage);
         }
 
@@ -909,38 +874,12 @@ public sealed partial class ReceiptAdministration(
 
     private static void RejectBreach(
         MoneyAccount account,
-        IReadOnlyList<LedgerMovement> movements,
-        IReadOnlyList<LedgerTransfer> transfers,
-        IReadOnlyList<LedgerCorrection> corrections,
-        IReadOnlyList<LedgerReceipt> receipts,
-        IReadOnlyList<LedgerReceiptCorrection> receiptCorrections,
-        IReadOnlyList<LedgerPayment> payments,
-        IReadOnlyList<LedgerSupplierPaymentCorrection> supplierPaymentCorrections,
-        IReadOnlyList<LedgerPayment> supplierAdvances,
-        IReadOnlyList<LedgerSupplierPaymentCorrection> supplierAdvanceCorrections,
-        IReadOnlyList<LedgerPayment> supplierRefunds,
-        IReadOnlyList<LedgerSupplierPaymentCorrection> supplierRefundCorrections,
-        IReadOnlyList<LedgerPayment> customerRefunds,
-        IReadOnlyList<LedgerSupplierPaymentCorrection> customerRefundCorrections,
+        FinanceSnapshot snapshot,
         string field,
         string below,
         string above)
     {
-        var entries = EffectiveHistory.ForAccount(
-            account.Id,
-            movements,
-            transfers,
-            corrections,
-            receipts,
-            receiptCorrections,
-            payments,
-            supplierPaymentCorrections,
-            supplierAdvances,
-            supplierAdvanceCorrections,
-            supplierRefunds,
-            supplierRefundCorrections,
-            customerRefunds,
-            customerRefundCorrections);
+        var entries = FinanceLedger.Entries(snapshot, account.Id);
         var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
         if (breach is null)
         {

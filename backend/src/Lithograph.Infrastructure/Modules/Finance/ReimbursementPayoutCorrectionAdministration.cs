@@ -301,23 +301,7 @@ public sealed class ReimbursementPayoutCorrectionAdministration(
 
         foreach (var account in accounts.OrderBy(account => account.Id))
         {
-            var entries = EffectiveHistory.ForAccount(
-                account.Id,
-                movements,
-                snapshot.Transfers,
-                snapshot.Corrections,
-                snapshot.Receipts,
-                snapshot.ReceiptCorrections,
-                snapshot.SupplierPayments,
-                snapshot.SupplierPaymentCorrections,
-                snapshot.SupplierAdvances,
-                snapshot.SupplierAdvanceCorrections,
-                snapshot.SupplierRefunds,
-                snapshot.SupplierRefundCorrections,
-                snapshot.CustomerRefunds,
-                snapshot.CustomerRefundCorrections,
-                snapshot.ReimbursementPayouts,
-                corrections);
+            var entries = FinanceLedger.Entries(snapshot with { Movements = movements, ReimbursementPayoutCorrections = corrections }, account.Id);
             var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
             if (breach.HasValue)
             {

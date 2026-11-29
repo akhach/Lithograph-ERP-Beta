@@ -8,6 +8,7 @@ using Lithograph.Infrastructure.Persistence;
 using Lithograph.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace Lithograph.IntegrationTests;
 
@@ -151,6 +152,119 @@ public sealed partial class PersonalContributionTests
             await fixture.ResetAsync();
         }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PayoutHistory_TransferAndExpenseAdvanceUseEffectiveCash(bool replace)
+    {
+        await fixture.ResetAsync();
+        fixture.Factory.Clock.SetUtc(new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero));
+        try
+        {
+            using var director = await DirectorClientAsync();
+            var (cash, employee, payout) = await RecordExamplePayoutAsync(director, replace ? "6000" : "4000");
+            if (replace)
+            {
+                await ReplaceExamplePayoutAsync(director, cash, payout);
+            }
+
+            var bank = await CreateAccountAsync(director, "Bank", "0", AccountRules.Bank);
+            Task<HttpResponseMessage> Transfer(string amount, Guid key) =>
+                AuthClient.PostAsync(director, "/api/finance/transfers", new
+                {
+                    idempotencyKey = key,
+                    sourceAccountId = cash,
+                    destinationAccountId = bank.Id,
+                    amount,
+                    currency = "AMD",
+                    businessOn = "2026-11-28",
+                    completionDeclared = true,
+                });
+
+            Assert.Equal("26000", (await ReadAccountAsync(director, cash)).Balance);
+            Assert.Equal(HttpStatusCode.OK, (await Transfer("1000", Guid.NewGuid())).StatusCode);
+            Assert.Equal("25000", (await ReadAccountAsync(director, cash)).Balance);
+            Assert.Equal("1000", (await ReadAccountAsync(director, bank.Id)).Balance);
+
+            var ct = TestContext.Current.CancellationToken;
+            await using var scope = fixture.Factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+            var movementsBefore = await db.Movements.CountAsync(ct);
+            var rejectedKey = Guid.NewGuid();
+            var error = await AuthClient.AssertErrorAsync(await Transfer("25001", rejectedKey),
+                HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
+            Assert.Equal($"Desk cash: {TransferRules.BelowZeroMessage}", Assert.Single(error.Errors!["sourceAccountId"]));
+            Assert.Equal(1, await db.Transfers.CountAsync(ct));
+            Assert.Equal(movementsBefore, await db.Movements.CountAsync(ct));
+            Assert.False(await db.IdempotencyRecords.AnyAsync(row => row.IdempotencyKey == rejectedKey, ct));
+            Assert.Equal("25000", (await ReadAccountAsync(director, cash)).Balance);
+
+            await IssueAsync(director, employee, cash, "25000");
+            Assert.Equal("0", (await ReadAccountAsync(director, cash)).Balance);
+        }
+        finally
+        {
+            await fixture.ResetAsync();
+        }
+    }
+
+    [Fact]
+    public async Task PayoutHistory_DatabaseRejectsTransferLegWithReimbursementCorrectionId()
+    {
+        await fixture.ResetAsync();
+        fixture.Factory.Clock.SetUtc(new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero));
+        try
+        {
+            using var director = await DirectorClientAsync();
+            var (cash, _, payout) = await RecordExamplePayoutAsync(director, "6000");
+            var correction = await ReplaceExamplePayoutAsync(director, cash, payout);
+            var bank = await CreateAccountAsync(director, "Bank", "0", AccountRules.Bank);
+
+            var ct = TestContext.Current.CancellationToken;
+            await using var scope = fixture.Factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+            var transfer = Guid.NewGuid();
+            var actor = await db.Users.Select(user => user.Id).SingleAsync(ct);
+            var sequence = 1 + await db.Movements.Where(row => row.AccountId == cash).MaxAsync(row => row.PostingSequence, ct);
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO finance.transfers (id, source_account_id, destination_account_id, amount, currency,
+                    business_on, declaration, actor_user_id, idempotency_key, recorded_at)
+                VALUES ({transfer}, {cash}, {bank.Id}, 1000, 'AMD', {Today}, {TransferRules.Declaration}, {actor}, {Guid.NewGuid()}, now())
+                """, ct);
+            var failure = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO finance.movements (id, account_id, transfer_id, direction, purpose, amount, currency,
+                    business_on, posting_sequence, actor_user_id, recorded_at, reimbursement_payout_correction_id)
+                VALUES ({Guid.NewGuid()}, {cash}, {transfer}, 'out', 'internal_transfer', 1000, 'AMD',
+                    {Today}, {sequence}, {actor}, now(), {correction.Id})
+                """, ct));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, failure.SqlState);
+            Assert.Equal("finance_movements_reimbursement_payout_correction_ck", failure.ConstraintName);
+            await tx.RollbackAsync(ct);
+        }
+        finally
+        {
+            await fixture.ResetAsync();
+        }
+    }
+
+    private static async Task<(Guid Cash, Guid Employee, Guid Payout)> RecordExamplePayoutAsync(HttpClient director, string amount)
+    {
+        var supplier = await CreateCompanyAsync(director, "Supplier");
+        var employee = await CreateEmployeeAsync(director, "Nareh Buyer", "NB", "teal");
+        var cash = await CreateAccountAsync(director, "Desk cash", "80000");
+        var purchase = await CreatePurchaseAsync(director, supplier.Id, "60000");
+        var advance = await IssueAsync(director, employee.Id, cash.Id, "50000");
+        await ApplyAsync(director, advance.AdvanceId, purchase.Id, "50000");
+        var approval = await ConfirmAsync(director, employee.Id, purchase.Id, "10000", Guid.NewGuid());
+        var receipt = await ReadAsync<ReimbursementReceipt>(await Payout(director, approval.ReimbursementId, cash.Id, amount, Guid.NewGuid()));
+        return (cash.Id, employee.Id, receipt.PayoutId);
+    }
+
+    private static async Task<ReimbursementPayoutCorrectionResponse> ReplaceExamplePayoutAsync(HttpClient director, Guid cash, Guid payout) =>
+        await ReadAsync<ReimbursementPayoutCorrectionResponse>(await PostPayoutCorrectionAsync(director, Guid.NewGuid(), "replace",
+            targetPayoutId: payout, accountId: cash, amount: "4000", date: "2026-11-28"));
 
     [Fact]
     public async Task ReimbursementPayoutCorrection_VoidsMistakenPayout_AndReopensDue()

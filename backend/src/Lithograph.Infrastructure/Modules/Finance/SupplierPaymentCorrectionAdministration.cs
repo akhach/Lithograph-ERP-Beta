@@ -243,21 +243,7 @@ public sealed class SupplierPaymentCorrectionAdministration(
 
         foreach (var account in accounts.OrderBy(account => account.Id))
         {
-            var entries = EffectiveHistory.ForAccount(
-                account.Id,
-                movements,
-                snapshot.Transfers,
-                snapshot.Corrections,
-                snapshot.Receipts,
-                snapshot.ReceiptCorrections,
-                snapshot.SupplierPayments,
-                corrections,
-                snapshot.SupplierAdvances,
-                snapshot.SupplierAdvanceCorrections,
-                snapshot.SupplierRefunds,
-                snapshot.SupplierRefundCorrections,
-            snapshot.CustomerRefunds,
-            snapshot.CustomerRefundCorrections);
+            var entries = FinanceLedger.Entries(snapshot with { Movements = movements, SupplierPaymentCorrections = corrections }, account.Id);
             var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
             if (breach is null)
             {

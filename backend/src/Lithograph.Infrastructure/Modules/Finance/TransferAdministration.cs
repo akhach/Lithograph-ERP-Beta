@@ -185,21 +185,7 @@ public sealed class TransferAdministration(
             transferId,
             direction == AccountMovementDirection.Out ? account.Id : counterpartyAccountId,
             direction == AccountMovementDirection.In ? account.Id : counterpartyAccountId)).ToArray();
-        var entries = EffectiveHistory.ForAccount(
-            account.Id,
-            movements,
-            transfers,
-            snapshot.Corrections,
-            snapshot.Receipts,
-            snapshot.ReceiptCorrections,
-            snapshot.SupplierPayments,
-            snapshot.SupplierPaymentCorrections,
-            snapshot.SupplierAdvances,
-            snapshot.SupplierAdvanceCorrections,
-            snapshot.SupplierRefunds,
-            snapshot.SupplierRefundCorrections,
-            snapshot.CustomerRefunds,
-            snapshot.CustomerRefundCorrections);
+        var entries = FinanceLedger.Entries(snapshot with { Movements = movements, Transfers = transfers }, account.Id);
         var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
         if (breach is null)
         {

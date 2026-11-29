@@ -250,21 +250,12 @@ public sealed class SupplierPaymentAdministration(
             null,
             null,
             paymentId);
-        var entries = EffectiveHistory.ForAccount(
-            account.Id,
-            snapshot.Movements.Append(prospectiveMovement).ToArray(),
-            snapshot.Transfers,
-            snapshot.Corrections,
-            snapshot.Receipts,
-            snapshot.ReceiptCorrections,
-            snapshot.SupplierPayments.Append(new LedgerPayment(paymentId, account.Id, draft.Amount, draft.BusinessOn)).ToArray(),
-            snapshot.SupplierPaymentCorrections,
-            snapshot.SupplierAdvances,
-            snapshot.SupplierAdvanceCorrections,
-            snapshot.SupplierRefunds,
-            snapshot.SupplierRefundCorrections,
-            snapshot.CustomerRefunds,
-            snapshot.CustomerRefundCorrections);
+        var proposed = snapshot with
+        {
+            Movements = snapshot.Movements.Append(prospectiveMovement).ToArray(),
+            SupplierPayments = snapshot.SupplierPayments.Append(new LedgerPayment(paymentId, account.Id, draft.Amount, draft.BusinessOn)).ToArray(),
+        };
+        var entries = FinanceLedger.Entries(proposed, account.Id);
         var breach = EffectiveHistory.FirstBreach(account.OpeningAmount, entries);
         if (breach is not null)
         {
