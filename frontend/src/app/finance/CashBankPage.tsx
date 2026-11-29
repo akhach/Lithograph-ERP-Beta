@@ -45,6 +45,11 @@ import { SupplierDepositDetail, SupplierDepositForm, SupplierDepositList, type D
 import { ExpenseAdvanceEmployees, type ExpenseAdvanceClose } from './ExpenseAdvanceStaff';
 import { canRecordExpenseAdvance, expenseAdvanceClient, viewEmployeeMoneyPermission, type ExpenseAdvanceClient } from './expenseAdvanceClient';
 import {
+  canRecordReimbursementPayout,
+  reimbursementPayoutClient,
+  type ReimbursementPayoutClient,
+} from './reimbursementPayoutClient';
+import {
   accountNotRecordedMessage,
   checkAccountLabel,
   classifyAccountFailure,
@@ -67,6 +72,7 @@ type CashBankPageProps = {
   advances?: SupplierAdvanceClient;
   refunds?: SupplierRefundClient;
   expenseAdvances?: ExpenseAdvanceClient;
+  reimbursementPayouts?: ReimbursementPayoutClient;
   loadEmployees?: () => Promise<Employee[]>;
 };
 
@@ -83,6 +89,7 @@ export function CashBankPage({
   advances = supplierAdvanceClient,
   refunds = supplierRefundClient,
   expenseAdvances = expenseAdvanceClient,
+  reimbursementPayouts = reimbursementPayoutClient,
   loadEmployees = loadAllEmployees,
 }: CashBankPageProps) {
   const canView = user.permissions.includes(viewAccountsPermission);
@@ -101,6 +108,7 @@ export function CashBankPage({
   const canOpenAdvance = canRecordAdvance || canCorrectAdvance || canRecordRefund;
   const canSeeEmployeeMoney = user.permissions.includes(viewEmployeeMoneyPermission);
   const canRecordExpense = canRecordExpenseAdvance(user);
+  const canRecordPayout = canRecordReimbursementPayout(user);
   const [section, setSection] = useState<'accounts' | 'transactions' | 'employees'>(user.permissions.includes(viewAccountsPermission) ? 'accounts' : 'transactions');
   const employeeClose = useRef<ExpenseAdvanceClose | null>(null);
   const pendingSection = useRef<'accounts' | 'transactions' | 'employees' | null>(null);
@@ -335,8 +343,10 @@ export function CashBankPage({
         <Box sx={{ flex: '1 1 auto', minHeight: 0, display: section === 'employees' ? 'flex' : 'none', flexDirection: 'column' }}>
           <ExpenseAdvanceEmployees
             client={expenseAdvances}
+            payoutClient={reimbursementPayouts}
             accounts={accounts}
             canRecord={canRecordExpense}
+            canRecordPayout={canRecordPayout}
             closeRef={employeeClose}
             onLeave={() => {
               const next = pendingSection.current;

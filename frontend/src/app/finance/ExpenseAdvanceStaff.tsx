@@ -15,6 +15,11 @@ import type { Account } from './accountClient';
 import type { PurchaseClient, PurchaseDetail } from '../purchasing/purchaseClient';
 import { refreshPurchaseDetailsLabel } from '../purchasing/supplierPaymentRecovery';
 import {
+  reimbursementPayoutClient,
+  type ReimbursementPayoutClient,
+} from './reimbursementPayoutClient';
+import { ReimbursementPayoutForm } from './ReimbursementPayoutStaff';
+import {
   expenseAdvanceClient,
   type ExpenseAdvanceClient,
   type ExpenseAdvanceEmployee,
@@ -74,14 +79,18 @@ const emptyPage = <T,>(): ExpenseAdvancePage<T> => ({ items: [], page: 1, pageSi
 
 export function ExpenseAdvanceEmployees({
   client = expenseAdvanceClient,
+  payoutClient = reimbursementPayoutClient,
   accounts,
   canRecord,
+  canRecordPayout = false,
   closeRef,
   onLeave,
 }: {
   client?: ExpenseAdvanceClient;
+  payoutClient?: ReimbursementPayoutClient;
   accounts: Account[];
   canRecord: boolean;
+  canRecordPayout?: boolean;
   closeRef?: Ref<ExpenseAdvanceClose | null>;
   onLeave: () => void;
 }) {
@@ -107,6 +116,8 @@ export function ExpenseAdvanceEmployees({
   const [returnError, setReturnError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [closeAsked, setCloseAsked] = useState(false);
+  const [payoutDirty, setPayoutDirty] = useState(false);
+  const [payoutHoldMessage, setPayoutHoldMessage] = useState<string | null>(null);
   const inflight = useRef(false);
   const issueDirty = employeeId !== '' || issueAccountId !== '' || issueAmount.trim() !== '' || issueDate !== '';
   const returnDirty = advanceId !== '' || returnAccountId !== '' || returnAmount.trim() !== '' || returnDate !== '';
@@ -118,8 +129,8 @@ export function ExpenseAdvanceEmployees({
         ? expenseAdvanceReturnRefreshMessage
         : returnHeld
           ? expenseAdvanceReturnLockedMessage
-          : null;
-  const guard = useLeaveGuard(holdMessage !== null || issueDirty || returnDirty);
+          : payoutHoldMessage;
+  const guard = useLeaveGuard(holdMessage !== null || issueDirty || returnDirty || payoutDirty);
   const locked = submitting || issueHeld !== null || returnHeld !== null;
 
   const loadHistory = useCallback(() => Promise.all([
@@ -187,12 +198,12 @@ export function ExpenseAdvanceEmployees({
   }, [loadOutstanding]);
 
   const requestClose = useCallback(() => {
-    if (holdMessage || issueDirty || returnDirty) {
+    if (holdMessage || issueDirty || returnDirty || payoutDirty) {
       setCloseAsked(true);
       return;
     }
     onLeave();
-  }, [holdMessage, issueDirty, onLeave, returnDirty]);
+  }, [holdMessage, issueDirty, onLeave, payoutDirty, returnDirty]);
 
   useImperativeHandle(closeRef, () => ({ requestClose }), [requestClose]);
 
@@ -459,6 +470,15 @@ export function ExpenseAdvanceEmployees({
             ) : null}
           </Box>
         </Box>
+      ) : null}
+      {canRecordPayout ? (
+        <ReimbursementPayoutForm
+          accounts={accounts}
+          client={payoutClient}
+          canRecord={canRecordPayout}
+          onDirtyChange={setPayoutDirty}
+          onHoldChange={setPayoutHoldMessage}
+        />
       ) : null}
       <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>Expense advances</Typography>
       {advances.items.length === 0 ? <Typography sx={{ fontSize: tokens.size.body }}>No expense advance is recorded.</Typography> : null}
