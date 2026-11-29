@@ -147,9 +147,9 @@ export function CashBankPage({
     pendingPanel.current = null;
   }
 
-  async function load(term = search) {
+  async function load(term = search, { rethrow = false } = {}) {
     if (!canView) {
-      return;
+      return true;
     }
     setLoading(true);
     setLoadError(null);
@@ -158,8 +158,13 @@ export function CashBankPage({
       setAccounts(page.accounts);
       setTotal(page.balanceTotal);
       setSelected((current) => (current ? page.accounts.find((account) => account.id === current.id) ?? current : current));
+      return true;
     } catch (error) {
       setLoadError(failureMessage(error));
+      if (rethrow) {
+        throw error;
+      }
+      return false;
     } finally {
       setLoading(false);
     }
@@ -349,8 +354,8 @@ export function CashBankPage({
             canRecordPayout={canRecordPayout}
             closeRef={employeeClose}
             onRecorded={async () => {
+              await load(search, { rethrow: true });
               setHistoryVersion((version) => version + 1);
-              await load(search);
             }}
             onLeave={() => {
               const next = pendingSection.current;

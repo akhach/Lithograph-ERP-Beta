@@ -718,4 +718,194 @@ describe('ReimbursementPayoutStaff', () => {
     await user.click(employeesTab);
     expect(reimbSelect).toHaveTextContent('remaining 6,000 AMD');
   });
+
+  it('CashBankPage integration regression: failed post-commit account-list GET preserves receipt, blocks new payout, and recovers on refresh without duplicate POST', async () => {
+    const user = userEvent.setup();
+    let currentBalance = '30000';
+    let currentRemaining = '10000';
+    let currentPaid = '0';
+    let failAccountList = false;
+    const historyEntries: {
+      id: string;
+      transferId: string | null;
+      businessOn: string;
+      label: string;
+      amount: string;
+      currency: string;
+      postingSequence: number;
+      balanceAfter: string;
+      counterpartyAccountName: null;
+      counterpartyAccountId: null;
+      direction: 'in' | 'out';
+      rootId: null;
+    }[] = [];
+
+    const mockAccountsClient: AccountsClient = {
+      list: vi.fn(async () => {
+        if (failAccountList) {
+          throw new ApiRequestError(500, 'INTERNAL_ERROR', 'Account balances failed to refresh.');
+        }
+        return {
+          accounts: [
+            {
+              ...accounts[0],
+              balance: currentBalance,
+            },
+          ],
+          currency: 'AMD',
+          balanceTotal: currentBalance,
+          page: 1,
+          pageSize: 50,
+          totalCount: 1,
+        };
+      }),
+      history: vi.fn(async () => ({
+        accountId: 'account-1',
+        openingAmount: '30000',
+        openingOn: '2026-10-01',
+        balance: currentBalance,
+        currency: 'AMD',
+        entries: [...historyEntries],
+        page: 1,
+        pageSize: 50,
+        totalCount: historyEntries.length,
+      })),
+      read: vi.fn(async (id) => ({
+        ...accounts[0],
+        id,
+        balance: currentBalance,
+      })),
+      create: vi.fn(),
+      resolve: vi.fn(),
+    };
+
+    const mockPayoutClient = createMockClient({
+      list: vi.fn(async () => ({
+        items: [
+          {
+            ...reimbursement1,
+            paid: currentPaid,
+            remaining: currentRemaining,
+          },
+        ],
+        page: 1,
+        pageSize: 50,
+        total: 1,
+      })),
+      record: vi.fn(async (body) => {
+        currentPaid = '4000';
+        currentRemaining = '6000';
+        currentBalance = '26000';
+        failAccountList = true;
+        historyEntries.push({
+          id: 'mov-payout-1',
+          transferId: null,
+          businessOn: body.businessOn,
+          label: 'Outgoing payment',
+          amount: body.amount,
+          currency: 'AMD',
+          postingSequence: 1,
+          balanceAfter: '26000',
+          counterpartyAccountName: null,
+          counterpartyAccountId: null,
+          direction: 'out',
+          rootId: null,
+        });
+        return {
+          payoutId: 'payout-4000',
+          accountId: body.accountId,
+          amount: body.amount,
+          businessOn: body.businessOn,
+          reimbursement: {
+            ...reimbursement1,
+            paid: '4000',
+            remaining: '6000',
+          },
+        };
+      }),
+    });
+
+    render(
+      <ThemeProvider theme={theme}>
+        <MemoryRouter>
+          <CashBankPage
+            user={recorderUser}
+            client={mockAccountsClient}
+            reimbursementPayouts={mockPayoutClient}
+            loadEmployees={async () => []}
+          />
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+
+    // Initial on Accounts tab: Desk cash shows 30,000 AMD
+    expect(await screen.findByText('Desk cash')).toBeInTheDocument();
+    expect(screen.getByText('30,000 AMD')).toBeInTheDocument();
+
+    // Switch to Employees tab
+    const employeesTab = screen.getByRole('tab', { name: 'Employees' });
+    await user.click(employeesTab);
+
+    // Section is shown
+    expect(await screen.findByRole('heading', { name: recordReimbursementPayoutLabel })).toBeInTheDocument();
+
+    // Select reimbursement
+    const reimbSelect = screen.getByLabelText('Approved reimbursement');
+    await user.selectOptions(reimbSelect, reimbursement1.reimbursementId);
+    expect(screen.getByText('Remaining due on this reimbursement: 10,000 AMD')).toBeInTheDocument();
+
+    // Select account, enter 4000, enter date
+    await user.selectOptions(screen.getByLabelText('Paying account'), 'account-1');
+    const amountInput = screen.getByLabelText('Amount paid');
+    await user.type(amountInput, '4000');
+    const dateInput = screen.getByLabelText('Business date');
+    fireEvent.change(dateInput, { target: { value: '2026-11-28' } });
+
+    // Confirm 4,000
+    await user.click(screen.getByRole('button', { name: recordReimbursementPayoutLabel }));
+
+    // Post-commit account list failed:
+    // Assert the receipt still shows 4,000 paid and 6,000 due
+    const receipt = await screen.findByRole('region', { name: 'Recorded payout receipt' });
+    expect(receipt).toHaveTextContent('Amount paid: 4,000 AMD');
+    expect(receipt).toHaveTextContent('Total paid: 4,000 AMD');
+    expect(receipt).toHaveTextContent('Remaining due on this reimbursement: 6,000 AMD');
+
+    // Alert shows unreadable figures message
+    expect(await screen.findByText(reimbursementPayoutFiguresUnreadableMessage)).toBeInTheDocument();
+
+    // Assert no new payout can be submitted
+    expect(screen.queryByRole('button', { name: recordReimbursementPayoutLabel })).not.toBeInTheDocument();
+    expect(amountInput).toBeDisabled();
+    expect(dateInput).toBeDisabled();
+    expect(reimbSelect).toBeDisabled();
+    expect(screen.getByLabelText('Paying account')).toBeDisabled();
+
+    // Restore the GET and click Refresh payout figures
+    failAccountList = false;
+    const refreshBtn = screen.getByRole('button', { name: refreshReimbursementPayoutFiguresLabel });
+    expect(refreshBtn).toBeEnabled();
+    await user.click(refreshBtn);
+
+    // Wait for figures refresh to complete
+    await waitFor(() => {
+      expect(screen.queryByText(reimbursementPayoutFiguresUnreadableMessage)).not.toBeInTheDocument();
+    });
+
+    // Switch to Accounts tab
+    const accountsTab = screen.getByRole('tab', { name: 'Accounts' });
+    await user.click(accountsTab);
+
+    // Assert Accounts shows 26,000 AMD and exactly one outgoing payout
+    expect(await screen.findByText('26,000 AMD')).toBeInTheDocument();
+
+    // Open Desk cash details
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    expect(await screen.findByText('Balance 26,000 AMD')).toBeInTheDocument();
+    expect(screen.getByText(/2026-11-28 · Outgoing payment · 4,000 AMD · sequence 1 · balance 26,000 AMD/)).toBeInTheDocument();
+    expect(historyEntries).toHaveLength(1);
+
+    // Total payout POST count stays one
+    expect(mockPayoutClient.record).toHaveBeenCalledTimes(1);
+  });
 });

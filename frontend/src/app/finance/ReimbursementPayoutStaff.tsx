@@ -81,12 +81,12 @@ export function ReimbursementPayoutForm({
 
   const fundingAccounts = accounts.filter((account) => account.currency === 'AMD');
   const dirty = selectedId !== '' || accountId !== '' || amount.trim() !== '' || businessOn !== '' || search.trim() !== '';
-  const holdMessage = held?.recorded
+  const holdMessage = held?.recorded || figuresStale
     ? reimbursementPayoutFiguresUnreadableMessage
     : held
       ? reimbursementPayoutLockedMessage
       : null;
-  const locked = submitting || (held !== null && !held.recorded) || figuresStale;
+  const locked = submitting || held !== null || figuresStale;
 
   const loadList = useCallback(async (searchTerm: string, pageNum: number) => {
     const result = await client.list({
@@ -152,8 +152,9 @@ export function ReimbursementPayoutForm({
     setSubmitting(true);
     try {
       await loadList(search, page);
-      if (confirmedReceipt) {
-        await onRecorded?.(confirmedReceipt);
+      const receipt = confirmedReceipt ?? held?.receipt;
+      if (receipt) {
+        await onRecorded?.(receipt);
       }
       setHeld(null);
       setFiguresStale(false);
@@ -165,6 +166,7 @@ export function ReimbursementPayoutForm({
       setBusinessOn('');
       setUnconfirmed(false);
     } catch {
+      setFiguresStale(true);
       setError(reimbursementPayoutFiguresUnreadableMessage);
     } finally {
       setSubmitting(false);
@@ -172,13 +174,7 @@ export function ReimbursementPayoutForm({
   }
 
   async function submit() {
-    if (inflight.current || (locked && !held?.recorded && !unconfirmed)) {
-      return;
-    }
-    if (held?.recorded) {
-      setSubmitting(true);
-      await refreshFigures();
-      setSubmitting(false);
+    if (inflight.current || held?.recorded || figuresStale || (locked && !unconfirmed)) {
       return;
     }
     const body: HeldPayout = held ?? {

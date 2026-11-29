@@ -818,6 +818,52 @@ describe('cash and bank accounts', () => {
 
     expect(await screen.findByText('This obligation is waiting for cancellation treatment.')).toBeInTheDocument();
   });
+
+  it('catches account search errors without unhandled promise rejections and displays error state', async () => {
+    const user = userEvent.setup();
+    let shouldFail = false;
+    const client: AccountsClient = {
+      list: vi.fn(async () => {
+        if (shouldFail) {
+          throw new ApiRequestError(500, 'INTERNAL_ERROR', 'Network failure during search');
+        }
+        return {
+          accounts: [account],
+          currency: 'AMD',
+          balanceTotal: '0',
+          page: 1,
+          pageSize: 50,
+          totalCount: 1,
+        };
+      }),
+      read: vi.fn(async () => account),
+      history: vi.fn(async (id: string) => ({
+        accountId: id,
+        openingAmount: '0',
+        openingOn: '2026-10-16',
+        balance: '0',
+        currency: 'AMD',
+        entries: [],
+        page: 1,
+        pageSize: 50,
+        totalCount: 0,
+      })),
+      create: vi.fn(),
+      resolve: vi.fn(),
+    };
+    renderPage(keeper, client);
+
+    expect(await screen.findByText('Desk cash')).toBeInTheDocument();
+
+    shouldFail = true;
+    const searchInput = screen.getByLabelText('Search accounts');
+    await user.type(searchInput, 'cash');
+    const searchBtn = screen.getByRole('button', { name: 'Search' });
+    await user.click(searchBtn);
+
+    expect(await screen.findByText('Accounts could not be loaded')).toBeInTheDocument();
+    expect(screen.getByText('Network failure during search')).toBeInTheDocument();
+  });
 });
 
 const recordedTransfer: AccountTransfer = {
