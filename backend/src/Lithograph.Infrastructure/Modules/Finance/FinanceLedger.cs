@@ -17,7 +17,9 @@ public sealed record FinanceSnapshot(
     IReadOnlyList<LedgerPayment> SupplierRefunds,
     IReadOnlyList<LedgerSupplierPaymentCorrection> SupplierRefundCorrections,
     IReadOnlyList<LedgerPayment> CustomerRefunds,
-    IReadOnlyList<LedgerSupplierPaymentCorrection> CustomerRefundCorrections);
+    IReadOnlyList<LedgerSupplierPaymentCorrection> CustomerRefundCorrections,
+    IReadOnlyList<LedgerPayment> ReimbursementPayouts,
+    IReadOnlyList<LedgerSupplierPaymentCorrection> ReimbursementPayoutCorrections);
 
 public static class FinanceLedger
 {
@@ -159,6 +161,25 @@ public static class FinanceLedger
             .Concat(customerRefundCorrections.Where(correction => correction.TargetRefundId is not null).Select(correction => correction.TargetRefundId!.Value))
             .Distinct()
             .ToArray();
+        var reimbursementPayoutCorrectionSeeds = movements
+            .Where(movement => movement.ReimbursementPayoutCorrectionId is not null)
+            .Select(movement => movement.ReimbursementPayoutCorrectionId!.Value)
+            .Distinct()
+            .ToArray();
+        var reimbursementPayoutSeeds = movements
+            .Where(movement => movement.Purpose == ReimbursementPayoutRules.Purpose)
+            .Select(movement => movement.Id)
+            .Distinct()
+            .ToArray();
+        var reimbursementPayoutCorrections = await CorrectionChains.ReimbursementPayoutsTouchingAsync(
+            db,
+            reimbursementPayoutSeeds,
+            reimbursementPayoutCorrectionSeeds,
+            cancellationToken);
+        var reimbursementPayoutIds = reimbursementPayoutSeeds
+            .Concat(reimbursementPayoutCorrections.Where(correction => correction.TargetPayoutId is not null).Select(correction => correction.TargetPayoutId!.Value))
+            .Distinct()
+            .ToArray();
         return new FinanceSnapshot(
             movements.Select(MapMovement).ToArray(),
             transfers.Select(MapTransfer).ToArray(),
@@ -172,7 +193,9 @@ public static class FinanceLedger
             supplierRefunds.Select(MapSupplierRefund).ToArray(),
             supplierRefundCorrections.Select(MapSupplierRefundCorrection).ToArray(),
             await CustomerRefundsAsync(db, customerRefundIds, cancellationToken),
-            customerRefundCorrections.Select(MapCustomerRefundCorrection).ToArray());
+            customerRefundCorrections.Select(MapCustomerRefundCorrection).ToArray(),
+            await ReimbursementPayoutsAsync(db, reimbursementPayoutIds, cancellationToken),
+            reimbursementPayoutCorrections.Select(MapReimbursementPayoutCorrection).ToArray());
     }
 
     public static decimal Signed(FinanceSnapshot snapshot, Guid accountId) =>
@@ -193,7 +216,9 @@ public static class FinanceLedger
             snapshot.SupplierRefunds,
             snapshot.SupplierRefundCorrections,
             snapshot.CustomerRefunds,
-            snapshot.CustomerRefundCorrections);
+            snapshot.CustomerRefundCorrections,
+            snapshot.ReimbursementPayouts,
+            snapshot.ReimbursementPayoutCorrections);
 
     private static async Task<LedgerPayment[]> CustomerRefundsAsync(
         LithographDbContext db,
@@ -209,6 +234,22 @@ public static class FinanceLedger
             .Where(refund => ids.Contains(refund.Id))
             .ToListAsync(cancellationToken);
         return refunds.Select(refund => new LedgerPayment(refund.Id, refund.AccountId, refund.Amount, refund.BusinessOn)).ToArray();
+    }
+
+    private static async Task<LedgerPayment[]> ReimbursementPayoutsAsync(
+        LithographDbContext db,
+        Guid[] ids,
+        CancellationToken cancellationToken)
+    {
+        if (ids.Length == 0)
+        {
+            return [];
+        }
+
+        var payouts = await db.Movements.AsNoTracking()
+            .Where(movement => ids.Contains(movement.Id) && movement.Purpose == ReimbursementPayoutRules.Purpose)
+            .ToListAsync(cancellationToken);
+        return payouts.Select(movement => new LedgerPayment(movement.Id, movement.AccountId, movement.Amount, movement.BusinessOn)).ToArray();
     }
 
     private static LedgerMovement MapMovement(AccountMovement movement) =>
@@ -234,12 +275,24 @@ public static class FinanceLedger
             movement.CustomerRefundId,
             movement.CustomerRefundCorrectionId,
             movement.ExpenseAdvanceId,
-            movement.ExpenseAdvanceReturnId);
+            movement.ExpenseAdvanceReturnId,
+            movement.ReimbursementPayoutCorrectionId);
 
     private static LedgerSupplierPaymentCorrection MapCustomerRefundCorrection(CustomerRefundCorrection correction) =>
         new(
             correction.Id,
             correction.TargetRefundId,
+            correction.TargetCorrectionId,
+            correction.Action,
+            correction.ReplacementAccountId,
+            correction.ReplacementAmount,
+            correction.ReplacementBusinessOn,
+            correction.Reason);
+
+    private static LedgerSupplierPaymentCorrection MapReimbursementPayoutCorrection(ReimbursementPayoutCorrection correction) =>
+        new(
+            correction.Id,
+            correction.TargetPayoutId,
             correction.TargetCorrectionId,
             correction.Action,
             correction.ReplacementAccountId,

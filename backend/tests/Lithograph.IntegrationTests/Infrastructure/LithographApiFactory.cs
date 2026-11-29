@@ -58,6 +58,8 @@ public sealed class LithographApiFactory(
 
     public PersonalContributionFaultGate PersonalContributionFault { get; } = new();
 
+    public ReimbursementPayoutCorrectionFaultGate ReimbursementPayoutCorrectionFault { get; } = new();
+
     public AllocatePurchaseFaultGate AllocationFault { get; } = new();
 
     public PurchaseAllocationReadFaultGate AllocationReadFault { get; } = new();
@@ -153,6 +155,8 @@ public sealed class LithographApiFactory(
             services.Replace(ServiceDescriptor.Singleton<ICustomerRefundFault>(CustomerRefundFault));
             services.AddSingleton(PersonalContributionFault);
             services.Replace(ServiceDescriptor.Singleton<IPersonalContributionFault>(PersonalContributionFault));
+            services.AddSingleton(ReimbursementPayoutCorrectionFault);
+            services.Replace(ServiceDescriptor.Singleton<IReimbursementPayoutCorrectionFault>(ReimbursementPayoutCorrectionFault));
             services.AddSingleton(AllocationFault);
             services.Replace(ServiceDescriptor.Singleton<IAllocatePurchaseFault>(AllocationFault));
             services.AddSingleton(AllocationReadFault);
@@ -1483,5 +1487,26 @@ public sealed class SupplierAdvanceFaultGate : ISupplierAdvanceFault
 
         BeforeApplication--;
         throw new InvalidOperationException("Injected supplier-advance application failure.");
+    }
+}
+
+public sealed class ReimbursementPayoutCorrectionFaultGate : IReimbursementPayoutCorrectionFault
+{
+    public int BeforeCommit { get; set; }
+
+    public void Clear()
+    {
+        BeforeCommit = 0;
+    }
+
+    public void BeforeCorrectionCommit()
+    {
+        if (BeforeCommit <= 0)
+        {
+            return;
+        }
+
+        BeforeCommit--;
+        throw new InvalidOperationException("Injected reimbursement payout correction failure.");
     }
 }

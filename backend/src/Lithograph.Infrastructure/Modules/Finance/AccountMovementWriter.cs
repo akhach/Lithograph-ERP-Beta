@@ -496,4 +496,36 @@ public static class AccountMovementWriter
         db.Movements.Add(movement);
         return movement;
     }
+
+    public static AccountMovement AddReimbursementPayoutCorrection(
+        LithographDbContext db,
+        Guid accountId,
+        Guid correctionId,
+        string legRole,
+        string direction,
+        decimal amount,
+        string currency,
+        DateOnly businessOn,
+        int postingSequence,
+        Guid actorUserId,
+        DateTimeOffset recordedAt)
+    {
+        var movement = new AccountMovement
+        {
+            Id = Guid.CreateVersion7(),
+            AccountId = accountId,
+            Direction = direction,
+            Purpose = ReimbursementPayoutCorrectionRules.Purpose,
+            LegRole = legRole,
+            Amount = amount,
+            Currency = currency,
+            BusinessOn = businessOn,
+            PostingSequence = postingSequence,
+            ActorUserId = actorUserId,
+            RecordedAt = recordedAt,
+            ReimbursementPayoutCorrectionId = correctionId,
+        };
+        db.Movements.Add(movement);
+        return movement;
+    }
 }

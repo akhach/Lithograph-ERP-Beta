@@ -22,7 +22,8 @@ public sealed record LedgerMovement(
     Guid? CustomerRefundId = null,
     Guid? CustomerRefundCorrectionId = null,
     Guid? ExpenseAdvanceId = null,
-    Guid? ExpenseAdvanceReturnId = null);
+    Guid? ExpenseAdvanceReturnId = null,
+    Guid? ReimbursementPayoutCorrectionId = null);
 
 public sealed record LedgerPayment(
     Guid Id,
@@ -92,7 +93,9 @@ public static class EffectiveHistory
         IReadOnlyList<LedgerPayment>? supplierRefunds = null,
         IReadOnlyList<LedgerSupplierPaymentCorrection>? supplierRefundCorrections = null,
         IReadOnlyList<LedgerPayment>? customerRefunds = null,
-        IReadOnlyList<LedgerSupplierPaymentCorrection>? customerRefundCorrections = null)
+        IReadOnlyList<LedgerSupplierPaymentCorrection>? customerRefundCorrections = null,
+        IReadOnlyList<LedgerPayment>? reimbursementPayouts = null,
+        IReadOnlyList<LedgerSupplierPaymentCorrection>? reimbursementPayoutCorrections = null)
     {
         receipts ??= [];
         receiptCorrections ??= [];
@@ -104,6 +107,8 @@ public static class EffectiveHistory
         supplierRefundCorrections ??= [];
         customerRefunds ??= [];
         customerRefundCorrections ??= [];
+        reimbursementPayouts ??= [];
+        reimbursementPayoutCorrections ??= [];
         foreach (var movement in movements)
         {
             if (movement.AccountId != accountId)
@@ -111,7 +116,7 @@ public static class EffectiveHistory
                 continue;
             }
 
-            if (movement.Purpose is not (TransferRules.Purpose or CorrectionRules.Purpose or ReceiptRules.Purpose or ReceiptCorrectionRules.Purpose or SupplierPaymentRules.Purpose or SupplierPaymentCorrectionRules.Purpose or SupplierAdvanceRules.Purpose or SupplierAdvanceCorrectionRules.Purpose or SupplierRefundRules.Purpose or SupplierRefundCorrectionRules.Purpose or CustomerRefundRules.Purpose or CustomerRefundCorrectionRules.Purpose or ExpenseAdvanceRules.Purpose or ExpenseAdvanceReturnRules.Purpose or ReimbursementPayoutRules.Purpose))
+            if (movement.Purpose is not (TransferRules.Purpose or CorrectionRules.Purpose or ReceiptRules.Purpose or ReceiptCorrectionRules.Purpose or SupplierPaymentRules.Purpose or SupplierPaymentCorrectionRules.Purpose or SupplierAdvanceRules.Purpose or SupplierAdvanceCorrectionRules.Purpose or SupplierRefundRules.Purpose or SupplierRefundCorrectionRules.Purpose or CustomerRefundRules.Purpose or CustomerRefundCorrectionRules.Purpose or ExpenseAdvanceRules.Purpose or ExpenseAdvanceReturnRules.Purpose or ReimbursementPayoutRules.Purpose or ReimbursementPayoutCorrectionRules.Purpose))
             {
                 throw new InvalidOperationException("An account movement has an unsupported purpose.");
             }
@@ -203,8 +208,7 @@ public static class EffectiveHistory
         results.AddRange(SupplierRefundEntries(accountId, movements, supplierRefunds, supplierRefundCorrections));
         results.AddRange(CustomerRefundEntries(accountId, movements, customerRefunds, customerRefundCorrections));
         results.AddRange(ExpenseAdvanceEntries(accountId, movements));
-        results.AddRange(movements.Where(m => m.AccountId == accountId && m.Purpose == ReimbursementPayoutRules.Purpose)
-            .Select(m => new EconomicEntry(m.Id, accountId, m.Purpose, m.Id, null, m.Direction, m.Amount, m.BusinessOn, m.PostingSequence, null)));
+        results.AddRange(ReimbursementPayoutEntries(accountId, movements, reimbursementPayouts, reimbursementPayoutCorrections));
 
         var ordered = results
             .OrderBy(entry => entry.BusinessOn)
@@ -996,6 +1000,166 @@ public static class EffectiveHistory
         }
 
         return sum;
+    }
+
+    private static IReadOnlyList<EconomicEntry> ReimbursementPayoutEntries(
+        Guid accountId,
+        IReadOnlyList<LedgerMovement> movements,
+        IReadOnlyList<LedgerPayment> payouts,
+        IReadOnlyList<LedgerSupplierPaymentCorrection> corrections)
+    {
+        var payoutsById = payouts.ToDictionary(p => p.Id);
+        var correctionsById = corrections.ToDictionary(c => c.Id);
+        var roots = new HashSet<Guid>();
+        foreach (var movement in movements)
+        {
+            if (movement.Purpose == ReimbursementPayoutRules.Purpose)
+            {
+                roots.Add(movement.Id);
+            }
+            else if (movement.Purpose == ReimbursementPayoutCorrectionRules.Purpose)
+            {
+                if (movement.ReimbursementPayoutCorrectionId is not Guid correctionId
+                    || !correctionsById.TryGetValue(correctionId, out var correction))
+                {
+                    throw new InvalidOperationException("A reimbursement-payout correction is missing its record.");
+                }
+
+                roots.Add(SupplierPaymentEffect.RootPaymentId(correction, correctionsById));
+            }
+        }
+
+        var results = new List<EconomicEntry>();
+        foreach (var root in roots)
+        {
+            if (!payoutsById.TryGetValue(root, out var payout))
+            {
+                throw new InvalidOperationException("A reimbursement payout is missing its record.");
+            }
+
+            var tip = SupplierPaymentEffect.Resolve(payout, corrections);
+            if (tip.Voided || tip.AccountId != accountId)
+            {
+                continue;
+            }
+
+            LedgerMovement movement;
+            int sequence;
+            if (tip.CorrectionId is null)
+            {
+                var matches = movements.Where(candidate =>
+                    candidate.Purpose == ReimbursementPayoutRules.Purpose
+                    && candidate.Id == root).ToArray();
+                if (matches.Length != 1
+                    || matches[0].AccountId != payout.AccountId
+                    || matches[0].Amount != payout.Amount
+                    || matches[0].BusinessOn != payout.BusinessOn
+                    || matches[0].Direction != AccountMovementDirection.Out)
+                {
+                    throw new InvalidOperationException("A reimbursement payout does not match its outgoing movement.");
+                }
+
+                movement = matches[0];
+                sequence = movement.PostingSequence;
+            }
+            else
+            {
+                var matches = movements.Where(candidate =>
+                    candidate.Purpose == ReimbursementPayoutCorrectionRules.Purpose
+                    && candidate.ReimbursementPayoutCorrectionId == tip.CorrectionId
+                    && candidate.LegRole == ReimbursementPayoutCorrectionRules.Replacement).ToArray();
+                if (matches.Length != 1
+                    || matches[0].AccountId != tip.AccountId
+                    || matches[0].Amount != tip.Amount
+                    || matches[0].BusinessOn != tip.BusinessOn
+                    || matches[0].Direction != AccountMovementDirection.Out)
+                {
+                    throw new InvalidOperationException("A reimbursement-payout replacement does not match its outgoing movement.");
+                }
+
+                movement = matches[0];
+                sequence = ReimbursementPayoutEconomicSequence(movement, movements, payoutsById, correctionsById, []);
+            }
+
+            results.Add(new EconomicEntry(
+                movement.Id,
+                accountId,
+                ReimbursementPayoutRules.Purpose,
+                root,
+                tip.CorrectionId,
+                movement.Direction,
+                movement.Amount,
+                movement.BusinessOn,
+                sequence,
+                null));
+        }
+
+        return results;
+    }
+
+    private static int ReimbursementPayoutEconomicSequence(
+        LedgerMovement movement,
+        IReadOnlyList<LedgerMovement> movements,
+        IReadOnlyDictionary<Guid, LedgerPayment> payoutsById,
+        IReadOnlyDictionary<Guid, LedgerSupplierPaymentCorrection> correctionsById,
+        HashSet<Guid> seen)
+    {
+        var correction = correctionsById[movement.ReimbursementPayoutCorrectionId!.Value];
+        if (!seen.Add(correction.Id))
+        {
+            throw new InvalidOperationException("A reimbursement-payout correction chain cannot cycle.");
+        }
+
+        Guid substitutedAccount;
+        DateOnly substitutedDate;
+        LedgerMovement? substituted;
+        if (correction.TargetPaymentId is Guid payoutId)
+        {
+            if (!payoutsById.TryGetValue(payoutId, out var payout))
+            {
+                throw new InvalidOperationException("A reimbursement payout is missing its record.");
+            }
+
+            substitutedAccount = payout.AccountId;
+            substitutedDate = payout.BusinessOn;
+            substituted = movements.SingleOrDefault(candidate =>
+                candidate.Purpose == ReimbursementPayoutRules.Purpose && candidate.Id == payoutId);
+        }
+        else if (correction.TargetCorrectionId is Guid parentId && correctionsById.TryGetValue(parentId, out var parent))
+        {
+            if (parent.ReplacementAccountId is not Guid parentAccount || parent.ReplacementBusinessOn is not DateOnly parentDate)
+            {
+                throw new InvalidOperationException("A reimbursement-payout replacement is incomplete.");
+            }
+
+            substitutedAccount = parentAccount;
+            substitutedDate = parentDate;
+            substituted = movements.SingleOrDefault(candidate =>
+                candidate.Purpose == ReimbursementPayoutCorrectionRules.Purpose
+                && candidate.LegRole == ReimbursementPayoutCorrectionRules.Replacement
+                && candidate.ReimbursementPayoutCorrectionId == parentId);
+        }
+        else
+        {
+            throw new InvalidOperationException("A reimbursement-payout correction is missing its record.");
+        }
+
+        if (substitutedAccount == movement.AccountId && substitutedDate == movement.BusinessOn)
+        {
+            if (substituted is null)
+            {
+                throw new InvalidOperationException("A reimbursement-payout replacement is missing the movement it replaces.");
+            }
+
+            if (substituted.Purpose == ReimbursementPayoutRules.Purpose)
+            {
+                return substituted.PostingSequence;
+            }
+
+            return ReimbursementPayoutEconomicSequence(substituted, movements, payoutsById, correctionsById, seen);
+        }
+
+        return movement.PostingSequence;
     }
 
     private static EconomicEntry Entry(

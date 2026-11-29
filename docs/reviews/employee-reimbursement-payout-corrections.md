@@ -1,6 +1,6 @@
 # Correcting a recorded employee reimbursement payout
 
-Status: **PROPOSAL — NOT APPROVED**. Prepared for owner review (Aram). Documentation only. No approved rule ID is assigned. No code, migration, new permission, M8 work, or operational-use declaration (A-FIN-28).
+Status: **APPROVED for synthetic testing backend/API implementation only** — 30 November 2026. Proposals P1 through P5 are approved with the A-FIN-32 ordering clarification on P3, as A-FIN-70 through A-FIN-74. P6 is confirmed: real money returned by an employee is not a recording mistake and is deferred. No UI is authorized. This packet does not make the ERP ready for operational use (A-FIN-28). M8 is not in scope.
 
 ## Approved rules this packet builds on
 
@@ -174,15 +174,15 @@ A payout correction alters effective company cash balances and reopens or adjust
 6. **Does NOT authorize M8 (payroll), employee salary, or employee-held client cash (Q-17).**
 7. **Does NOT approve UI implementation:** any correction UI would remain a separate future slice.
 
-## Decision table for owner review
+## Owner decisions — approved for synthetic testing
 
-These rows are **proposals only**, NOT approved rules. Reply with the proposal IDs to approve, modify, or reject.
+These rules are approved as A-FIN-70 through A-FIN-74 for synthetic testing. Real money returned by an employee is deferred.
 
-| ID | Choice | Proposal | Status |
+| ID | Choice | Rule | Status |
 |---|---|---|---|
-| **P1** | **Who may correct** | An active Director, plus `finance.view_accounts` and `finance.view_employee_money`, rechecked on command, replay, and recovery. `finance.record_reimbursement_payouts` is neither sufficient nor required. No new permission is added. | **PROPOSAL — NOT APPROVED** |
-| **P2** | **What may change** | Void the current payout tip, or replace its account, amount, and business date on the same approved reimbursement. The employee, reimbursement reference, approved amount, and currency (AMD) stay. The replacement amount is a positive whole AMD amount up to the remaining entitlement with the current tip excluded. | **PROPOSAL — NOT APPROVED** |
-| **P3** | **Dates and economic order** | Offset leg uses target payout's business date and is not an economic entry. Replacement date is entered explicitly, not defaulted, not in the future, and not before account opening. Economic order follows business date and sequence. Historical balance checks prevent negative account balances. | **PROPOSAL — NOT APPROVED** |
-| **P4** | **Reason and confirmation** | Reason is 1 to 500 characters. Confirmation starts unchecked: *"This corrects a recording mistake. It does not mean the money moved again."* Stored with acting user and timestamp. Missing/false confirmation is rejected. | **PROPOSAL — NOT APPROVED** |
-| **P5** | **One tip and chaining** | Only the current tip can be corrected, and only once. A void ends the chain. A replacement can be corrected while it remains the tip. Replaying the original payout request key returns the original payout receipt and does not recreate a voided/replaced payment. | **PROPOSAL — NOT APPROVED** |
-| **P6** | **Real money returned by employee** | Real money physically returned by an employee is not a recording mistake and is not handled by this command. Treatment of returned reimbursement money is deferred. | **PROPOSAL — NOT APPROVED** |
+| **P1** | **Who may correct** | **A-FIN-70** | **Approved (synthetic backend/API only)** |
+| **P2** | **What may change** | **A-FIN-71** | **Approved (synthetic backend/API only)** |
+| **P3** | **Dates and economic order** (with A-FIN-32 ordering clarification) | **A-FIN-72** | **Approved (synthetic backend/API only)** |
+| **P4** | **Reason and confirmation** | **A-FIN-73** | **Approved (synthetic backend/API only)** |
+| **P5** | **One tip and chaining** | **A-FIN-74** | **Approved (synthetic backend/API only)** |
+| **P6** | **Real money returned by employee** | Deferred scope | **Deferred** |

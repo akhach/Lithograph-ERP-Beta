@@ -110,6 +110,8 @@ public sealed class AccountMovement : IImmutablePosting
     // For this purpose the sealed outgoing movement is itself the payout receipt.
     public Guid? ReimbursementId { get; set; }
 
+    public Guid? ReimbursementPayoutCorrectionId { get; set; }
+
     public string? LegRole { get; set; }
 
     public string Direction { get; set; } = string.Empty;

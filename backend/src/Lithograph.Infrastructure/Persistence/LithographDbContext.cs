@@ -163,6 +163,11 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
 
     public DbSet<ApprovedReimbursement> ApprovedReimbursements => Set<ApprovedReimbursement>();
 
+    public DbSet<ReimbursementPayoutCorrection> ReimbursementPayoutCorrections => Set<ReimbursementPayoutCorrection>();
+
+    public static decimal EffectiveReimbursementPaid(Guid reimbursementId) =>
+        throw new InvalidOperationException("Effective reimbursement paid is calculated in the database.");
+
     public DbSet<SupplierRefundCorrection> SupplierRefundCorrections => Set<SupplierRefundCorrection>();
 
     public DbSet<UnitCode> UnitCodes => Set<UnitCode>();
@@ -190,6 +195,9 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(LithographDbContext).Assembly);
         modelBuilder.HasDbFunction(typeof(LithographDbContext).GetMethod(nameof(EffectiveCustomerRefundPaid))!)
             .HasName("effective_customer_refund_paid")
+            .HasSchema("finance");
+        modelBuilder.HasDbFunction(typeof(LithographDbContext).GetMethod(nameof(EffectiveReimbursementPaid))!)
+            .HasName("effective_reimbursement_paid")
             .HasSchema("finance");
         CrossModuleForeignKeys.Configure(modelBuilder);
 

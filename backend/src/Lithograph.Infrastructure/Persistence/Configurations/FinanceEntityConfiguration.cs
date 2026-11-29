@@ -261,8 +261,12 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
                 OR (purpose = 'reimbursement_payout' AND direction = 'out' AND leg_role IS NULL
                     AND num_nonnulls(transfer_id, correction_id, receipt_id, receipt_correction_id, supplier_payment_id,
                         supplier_payment_correction_id, supplier_advance_id, supplier_advance_correction_id, supplier_refund_id,
-                        supplier_refund_correction_id, customer_refund_id, customer_refund_correction_id, expense_advance_id, expense_advance_return_id) = 0)
+                        supplier_refund_correction_id, customer_refund_id, customer_refund_correction_id, expense_advance_id, expense_advance_return_id, reimbursement_payout_correction_id) = 0)
+                OR (reimbursement_payout_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_id IS NULL AND customer_refund_correction_id IS NULL AND expense_advance_id IS NULL AND expense_advance_return_id IS NULL AND reimbursement_id IS NULL AND purpose = 'reimbursement_payout_correction' AND ((leg_role = 'offset' AND direction = 'in') OR (leg_role = 'replacement' AND direction = 'out')))
                 """);
+            table.HasCheckConstraint(
+                "finance_movements_purpose_ck",
+                "purpose IN ('internal_transfer', 'transfer_correction', 'customer_receipt', 'receipt_correction', 'supplier_payment', 'supplier_payment_correction', 'supplier_advance', 'supplier_advance_correction', 'supplier_refund', 'supplier_refund_correction', 'customer_refund', 'customer_refund_correction', 'expense_advance', 'expense_advance_return', 'reimbursement_payout', 'reimbursement_payout_correction')");
             table.HasCheckConstraint("finance_movements_currency_ck", "currency = 'AMD'");
             table.HasCheckConstraint(
                 "finance_movements_amount_ck",
@@ -287,6 +291,7 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
         entity.Property(movement => movement.ExpenseAdvanceId).HasColumnName("expense_advance_id");
         entity.Property(movement => movement.ExpenseAdvanceReturnId).HasColumnName("expense_advance_return_id");
         entity.Property(movement => movement.ReimbursementId).HasColumnName("reimbursement_id");
+        entity.Property(movement => movement.ReimbursementPayoutCorrectionId).HasColumnName("reimbursement_payout_correction_id");
         entity.HasOne<ApprovedReimbursement>().WithMany().HasForeignKey(m => m.ReimbursementId)
             .OnDelete(DeleteBehavior.Restrict).HasConstraintName("finance_movements_reimbursement_fkey");
         entity.HasIndex(m => m.ReimbursementId).HasFilter("reimbursement_id IS NOT NULL")
@@ -350,6 +355,10 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
             .IsUnique()
             .HasFilter("customer_refund_correction_id IS NOT NULL")
             .HasDatabaseName("finance_movements_customer_refund_correction_role_uq");
+        entity.HasIndex(movement => new { movement.ReimbursementPayoutCorrectionId, movement.LegRole })
+            .IsUnique()
+            .HasFilter("reimbursement_payout_correction_id IS NOT NULL")
+            .HasDatabaseName("finance_movements_reimbursement_payout_correction_role_uq");
         entity.HasIndex(movement => movement.ExpenseAdvanceId)
             .IsUnique()
             .HasFilter("expense_advance_id IS NOT NULL")
@@ -435,6 +444,11 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
             .HasForeignKey(movement => movement.ExpenseAdvanceReturnId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("finance_movements_expense_advance_return_id_fkey");
+        entity.HasOne<ReimbursementPayoutCorrection>()
+            .WithMany()
+            .HasForeignKey(movement => movement.ReimbursementPayoutCorrectionId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_movements_reimbursement_payout_correction_id_fkey");
     }
 }
 
@@ -1280,6 +1294,73 @@ public sealed class CustomerRefundCorrectionConfiguration : IEntityTypeConfigura
             .HasForeignKey(correction => correction.ReplacementAccountId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("finance_customer_refund_corrections_replacement_account_id_fkey");
+    }
+}
+
+public sealed class ReimbursementPayoutCorrectionConfiguration : IEntityTypeConfiguration<ReimbursementPayoutCorrection>
+{
+    public void Configure(EntityTypeBuilder<ReimbursementPayoutCorrection> entity)
+    {
+        entity.ToTable("reimbursement_payout_corrections", LithographSchema.Finance, table =>
+        {
+            table.HasTrigger("finance_reimbursement_payout_corrections_seal");
+            table.HasTrigger("finance_reimbursement_payout_corrections_shape_ck");
+            table.HasTrigger("finance_reimbursement_payout_corrections_capacity");
+            table.HasCheckConstraint("finance_reimbursement_payout_corrections_action_ck", "action IN ('void', 'replace')");
+            table.HasCheckConstraint("finance_reimbursement_payout_corrections_reason_ck", "char_length(reason) BETWEEN 1 AND 500");
+            table.HasCheckConstraint(
+                "finance_reimbursement_payout_corrections_declaration_ck",
+                "declaration = 'This corrects a recording mistake. It does not mean the money moved again.'");
+            table.HasCheckConstraint(
+                "finance_reimbursement_payout_corrections_target_ck",
+                "(target_payout_id IS NOT NULL AND target_correction_id IS NULL) OR (target_payout_id IS NULL AND target_correction_id IS NOT NULL)");
+            table.HasCheckConstraint(
+                "finance_reimbursement_payout_corrections_replacement_ck",
+                """
+                (action = 'void' AND replacement_account_id IS NULL AND replacement_amount IS NULL AND replacement_currency IS NULL AND replacement_business_on IS NULL)
+                OR (action = 'replace' AND replacement_account_id IS NOT NULL AND replacement_currency = 'AMD' AND replacement_business_on IS NOT NULL AND replacement_amount = trunc(replacement_amount) AND replacement_amount BETWEEN 1 AND 999999999999)
+                """);
+        });
+        entity.HasKey(correction => correction.Id);
+        entity.Property(correction => correction.Id).HasColumnName("id").ValueGeneratedNever();
+        entity.Property(correction => correction.TargetPayoutId).HasColumnName("target_payout_id");
+        entity.Property(correction => correction.TargetCorrectionId).HasColumnName("target_correction_id");
+        entity.Property(correction => correction.Action).HasColumnName("action").HasMaxLength(16).IsRequired();
+        entity.Property(correction => correction.Reason).HasColumnName("reason").HasMaxLength(500).IsRequired();
+        entity.Property(correction => correction.Declaration).HasColumnName("declaration").HasMaxLength(200).IsRequired();
+        entity.Property(correction => correction.ActorUserId).HasColumnName("actor_user_id");
+        entity.Property(correction => correction.IdempotencyKey).HasColumnName("idempotency_key");
+        entity.Property(correction => correction.RecordedAt).HasColumnName("recorded_at");
+        entity.Property(correction => correction.ReplacementAccountId).HasColumnName("replacement_account_id");
+        entity.Property(correction => correction.ReplacementAmount).HasColumnName("replacement_amount").HasColumnType("numeric(18,2)");
+        entity.Property(correction => correction.ReplacementCurrency).HasColumnName("replacement_currency").HasMaxLength(3);
+        entity.Property(correction => correction.ReplacementBusinessOn).HasColumnName("replacement_business_on").HasColumnType("date");
+        entity.HasIndex(correction => new { correction.ActorUserId, correction.IdempotencyKey })
+            .IsUnique()
+            .HasDatabaseName("finance_reimbursement_payout_corrections_actor_key_uq");
+        entity.HasIndex(correction => correction.TargetPayoutId)
+            .IsUnique()
+            .HasFilter("target_payout_id IS NOT NULL")
+            .HasDatabaseName("finance_reimbursement_payout_corrections_target_payout_uq");
+        entity.HasIndex(correction => correction.TargetCorrectionId)
+            .IsUnique()
+            .HasFilter("target_correction_id IS NOT NULL")
+            .HasDatabaseName("finance_reimbursement_payout_corrections_target_correction_uq");
+        entity.HasOne<AccountMovement>()
+            .WithMany()
+            .HasForeignKey(correction => correction.TargetPayoutId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_reimbursement_payout_corrections_target_payout_id_fkey");
+        entity.HasOne<ReimbursementPayoutCorrection>()
+            .WithMany()
+            .HasForeignKey(correction => correction.TargetCorrectionId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_reimbursement_payout_corrections_target_correction_id_fkey");
+        entity.HasOne<MoneyAccount>()
+            .WithMany()
+            .HasForeignKey(correction => correction.ReplacementAccountId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("finance_reimbursement_payout_corrections_replacement_account_id_fkey");
     }
 }
 

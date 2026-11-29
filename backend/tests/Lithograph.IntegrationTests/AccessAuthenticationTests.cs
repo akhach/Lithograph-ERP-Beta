@@ -139,33 +139,39 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                     RAISE;
             END $$;
             """);
-        await db.Database.ExecuteSqlRawAsync(
-            """
-            DO $$
-            BEGIN
-                ALTER TABLE finance.movements DISABLE TRIGGER USER;
-                ALTER TABLE finance.customer_refund_corrections DISABLE TRIGGER USER;
-                ALTER TABLE finance.customer_refunds DISABLE TRIGGER USER;
-                ALTER TABLE finance.cancellation_decisions DISABLE TRIGGER USER;
-                DELETE FROM finance.movements WHERE customer_refund_id IS NOT NULL OR customer_refund_correction_id IS NOT NULL OR reimbursement_id IS NOT NULL;
-                DELETE FROM finance.reimbursement_payout_epochs;
-                DELETE FROM finance.customer_refund_corrections;
-                DELETE FROM finance.customer_refunds;
-                DELETE FROM finance.customer_refund_epochs;
-                DELETE FROM finance.cancellation_decisions;
-                ALTER TABLE finance.movements ENABLE TRIGGER USER;
-                ALTER TABLE finance.customer_refund_corrections ENABLE TRIGGER USER;
-                ALTER TABLE finance.customer_refunds ENABLE TRIGGER USER;
-                ALTER TABLE finance.cancellation_decisions ENABLE TRIGGER USER;
-            EXCEPTION
-                WHEN OTHERS THEN
+            await db.Database.ExecuteSqlRawAsync(
+                """
+                DO $$
+                BEGIN
+                    ALTER TABLE finance.movements DISABLE TRIGGER USER;
+                    ALTER TABLE finance.reimbursement_payout_corrections DISABLE TRIGGER USER;
+                    ALTER TABLE finance.customer_refund_corrections DISABLE TRIGGER USER;
+                    ALTER TABLE finance.customer_refunds DISABLE TRIGGER USER;
+                    ALTER TABLE finance.cancellation_decisions DISABLE TRIGGER USER;
+                    DELETE FROM finance.movements WHERE reimbursement_payout_correction_id IS NOT NULL;
+                    DELETE FROM finance.reimbursement_payout_corrections;
+                    DELETE FROM finance.movements WHERE customer_refund_id IS NOT NULL OR customer_refund_correction_id IS NOT NULL OR reimbursement_id IS NOT NULL;
+                    DELETE FROM finance.reimbursement_payout_epochs;
+                    DELETE FROM finance.customer_refund_corrections;
+                    DELETE FROM finance.customer_refunds;
+                    DELETE FROM finance.customer_refund_epochs;
+                    DELETE FROM finance.cancellation_decisions;
                     ALTER TABLE finance.movements ENABLE TRIGGER USER;
+                    ALTER TABLE finance.reimbursement_payout_corrections ENABLE TRIGGER USER;
                     ALTER TABLE finance.customer_refund_corrections ENABLE TRIGGER USER;
                     ALTER TABLE finance.customer_refunds ENABLE TRIGGER USER;
                     ALTER TABLE finance.cancellation_decisions ENABLE TRIGGER USER;
-                    RAISE;
-            END $$;
-            """);
+                EXCEPTION
+                    WHEN OTHERS THEN
+                        ALTER TABLE finance.movements ENABLE TRIGGER USER;
+                        ALTER TABLE finance.reimbursement_payout_corrections ENABLE TRIGGER USER;
+                        ALTER TABLE finance.customer_refund_corrections ENABLE TRIGGER USER;
+                        ALTER TABLE finance.customer_refunds ENABLE TRIGGER USER;
+                        ALTER TABLE finance.cancellation_decisions ENABLE TRIGGER USER;
+                        RAISE;
+                END $$;
+                """);
+
         await db.Database.ExecuteSqlRawAsync(
             """
             DO $$
@@ -275,9 +281,12 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
             DO $$
             BEGIN
                 ALTER TABLE finance.movements DISABLE TRIGGER USER;
+                ALTER TABLE finance.reimbursement_payout_corrections DISABLE TRIGGER USER;
                 ALTER TABLE finance.customer_refund_corrections DISABLE TRIGGER USER;
                 ALTER TABLE finance.customer_refunds DISABLE TRIGGER USER;
                 ALTER TABLE finance.cancellation_decisions DISABLE TRIGGER USER;
+                DELETE FROM finance.movements WHERE reimbursement_payout_correction_id IS NOT NULL;
+                DELETE FROM finance.reimbursement_payout_corrections;
                 DELETE FROM finance.movements WHERE customer_refund_id IS NOT NULL OR customer_refund_correction_id IS NOT NULL OR reimbursement_id IS NOT NULL;
                 DELETE FROM finance.reimbursement_payout_epochs;
                 DELETE FROM finance.customer_refund_corrections;
@@ -285,12 +294,14 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 DELETE FROM finance.customer_refund_epochs;
                 DELETE FROM finance.cancellation_decisions;
                 ALTER TABLE finance.movements ENABLE TRIGGER USER;
+                ALTER TABLE finance.reimbursement_payout_corrections ENABLE TRIGGER USER;
                 ALTER TABLE finance.customer_refund_corrections ENABLE TRIGGER USER;
                 ALTER TABLE finance.customer_refunds ENABLE TRIGGER USER;
                 ALTER TABLE finance.cancellation_decisions ENABLE TRIGGER USER;
             EXCEPTION
                 WHEN OTHERS THEN
                     ALTER TABLE finance.movements ENABLE TRIGGER USER;
+                    ALTER TABLE finance.reimbursement_payout_corrections ENABLE TRIGGER USER;
                     ALTER TABLE finance.customer_refund_corrections ENABLE TRIGGER USER;
                     ALTER TABLE finance.customer_refunds ENABLE TRIGGER USER;
                     ALTER TABLE finance.cancellation_decisions ENABLE TRIGGER USER;
@@ -491,9 +502,12 @@ public sealed class AccessAuthenticationTests(AccessDatabaseFixture fixture)
             DO $$
             BEGIN
                 ALTER TABLE finance.movements DISABLE TRIGGER USER;
+                ALTER TABLE finance.reimbursement_payout_corrections DISABLE TRIGGER USER;
                 ALTER TABLE finance.customer_refund_corrections DISABLE TRIGGER USER;
                 ALTER TABLE finance.customer_refunds DISABLE TRIGGER USER;
                 ALTER TABLE finance.cancellation_decisions DISABLE TRIGGER USER;
+                DELETE FROM finance.movements WHERE reimbursement_payout_correction_id IS NOT NULL;
+                DELETE FROM finance.reimbursement_payout_corrections;
                 DELETE FROM finance.movements WHERE customer_refund_id IS NOT NULL OR customer_refund_correction_id IS NOT NULL OR reimbursement_id IS NOT NULL;
                 DELETE FROM finance.reimbursement_payout_epochs;
                 DELETE FROM finance.customer_refund_corrections;
@@ -501,12 +515,14 @@ public sealed class AccessAuthenticationTests(AccessDatabaseFixture fixture)
                 DELETE FROM finance.customer_refund_epochs;
                 DELETE FROM finance.cancellation_decisions;
                 ALTER TABLE finance.movements ENABLE TRIGGER USER;
+                ALTER TABLE finance.reimbursement_payout_corrections ENABLE TRIGGER USER;
                 ALTER TABLE finance.customer_refund_corrections ENABLE TRIGGER USER;
                 ALTER TABLE finance.customer_refunds ENABLE TRIGGER USER;
                 ALTER TABLE finance.cancellation_decisions ENABLE TRIGGER USER;
             EXCEPTION
                 WHEN OTHERS THEN
                     ALTER TABLE finance.movements ENABLE TRIGGER USER;
+                    ALTER TABLE finance.reimbursement_payout_corrections ENABLE TRIGGER USER;
                     ALTER TABLE finance.customer_refund_corrections ENABLE TRIGGER USER;
                     ALTER TABLE finance.customer_refunds ENABLE TRIGGER USER;
                     ALTER TABLE finance.cancellation_decisions ENABLE TRIGGER USER;

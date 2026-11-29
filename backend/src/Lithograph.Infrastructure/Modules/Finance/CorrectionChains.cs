@@ -566,4 +566,90 @@ internal static class CorrectionChains
                 || (correction.TargetCorrectionId != null && correctionBatch.Contains(correction.TargetCorrectionId.Value)))
             .ToListAsync(cancellationToken);
     }
+
+    public static async Task<List<ReimbursementPayoutCorrection>> ReimbursementPayoutsTouchingAsync(
+        LithographDbContext db,
+        IReadOnlyCollection<Guid> payoutIds,
+        IReadOnlyCollection<Guid> correctionIds,
+        CancellationToken cancellationToken)
+    {
+        var found = new Dictionary<Guid, ReimbursementPayoutCorrection>();
+        var exploredPayouts = new HashSet<Guid>(payoutIds);
+        var exploredCorrections = new HashSet<Guid>(correctionIds);
+        var payoutFrontier = new HashSet<Guid>(payoutIds);
+        var correctionFrontier = new HashSet<Guid>(correctionIds);
+        for (var depth = 0; depth < MaximumDepth; depth++)
+        {
+            if (payoutFrontier.Count == 0 && correctionFrontier.Count == 0)
+            {
+                return found.Values.ToList();
+            }
+
+            var payoutBatch = payoutFrontier.ToArray();
+            var correctionBatch = correctionFrontier.ToArray();
+            payoutFrontier.Clear();
+            correctionFrontier.Clear();
+            var rows = await LoadReimbursementPayoutRowsAsync(db, payoutBatch, correctionBatch, cancellationToken);
+            foreach (var row in rows)
+            {
+                if (!found.TryAdd(row.Id, row))
+                {
+                    continue;
+                }
+
+                if (exploredCorrections.Add(row.Id))
+                {
+                    correctionFrontier.Add(row.Id);
+                }
+
+                if (row.TargetPayoutId is Guid payoutId && exploredPayouts.Add(payoutId))
+                {
+                    payoutFrontier.Add(payoutId);
+                }
+
+                if (row.TargetCorrectionId is Guid parentId && exploredCorrections.Add(parentId))
+                {
+                    correctionFrontier.Add(parentId);
+                }
+            }
+        }
+
+        throw new InvalidOperationException("A reimbursement-payout correction chain cannot cycle.");
+    }
+
+    private static async Task<List<ReimbursementPayoutCorrection>> LoadReimbursementPayoutRowsAsync(
+        LithographDbContext db,
+        Guid[] payoutBatch,
+        Guid[] correctionBatch,
+        CancellationToken cancellationToken)
+    {
+        if (payoutBatch.Length > 0 && correctionBatch.Length > 0)
+        {
+            return await db.ReimbursementPayoutCorrections.AsNoTracking()
+                .Where(correction =>
+                    correctionBatch.Contains(correction.Id)
+                    || (correction.TargetPayoutId != null && payoutBatch.Contains(correction.TargetPayoutId.Value))
+                    || (correction.TargetCorrectionId != null && correctionBatch.Contains(correction.TargetCorrectionId.Value)))
+                .ToListAsync(cancellationToken);
+        }
+
+        if (payoutBatch.Length > 0)
+        {
+            return await db.ReimbursementPayoutCorrections.AsNoTracking()
+                .Where(correction =>
+                    correction.TargetPayoutId != null && payoutBatch.Contains(correction.TargetPayoutId.Value))
+                .ToListAsync(cancellationToken);
+        }
+
+        if (correctionBatch.Length == 0)
+        {
+            return [];
+        }
+
+        return await db.ReimbursementPayoutCorrections.AsNoTracking()
+            .Where(correction =>
+                correctionBatch.Contains(correction.Id)
+                || (correction.TargetCorrectionId != null && correctionBatch.Contains(correction.TargetCorrectionId.Value)))
+            .ToListAsync(cancellationToken);
+    }
 }

@@ -515,4 +515,17 @@ A-FIN-66…69 govern this checkpoint. The receipt is the sealed outgoing movemen
 | `POST /api/finance/reimbursement-payouts` | Also requires `finance.record_reimbursement_payouts` and `finance.view_accounts`. Select a company account from the existing accounts read. Body: `idempotencyKey`, `reimbursementId`, `accountId`, `amount`, `businessOn` (`yyyy-MM-dd`). No employee, balance or approval input. Returns `payoutId`, `accountId`, `amount`, `businessOn`, and `reimbursement` (the item above with current figures). |
 | `GET /api/finance/reimbursement-payouts/recoveries/{key}` | Same active recorder authority; key scoped to the signed-in recorder and this command. Returns the same payout identity and its current reimbursement figures. On a lost response recover or retry the identical request with the original key; never issue a second payment. Changed payload under a committed key is rejected. |
 
-Both the selector and `reimbursementDue` on the existing personal-contribution read use the same per-approval unpaid calculation. The latter is **employee total due**, not the selected remainder or the original approved amount. Account history labels the movement “Outgoing payment” and omits the reimbursement reference. No payout screen or correction endpoint.
+Both the selector and `reimbursementDue` on the existing personal-contribution read use the same per-approval unpaid calculation. The latter is **employee total due**, not the selected remainder or the original approved amount. Account history labels the movement “Outgoing payment” and omits the reimbursement reference.
+
+## 26. Correct an already-made reimbursement payout — backend/API only
+
+A-FIN-70…74 govern this checkpoint. The correction appends an offset and optional replacement; it does not start a real movement of money that has not already happened (A-FIN-08). Real money returned by an employee is not a recording mistake and is deferred. The permanent financial claim, offset, replacement, and entitlement cap commit together. After the account lock comes the reimbursement lock. PostgreSQL serialization on `finance.reimbursement_payout_epochs` ensures competing payouts and corrections cannot exceed the approved amount. The account's effective dated history must support the posting.
+
+**Correction API** (amounts are whole AMD strings):
+
+| Request | Contract |
+|---|---|
+| `GET /api/finance/reimbursement-payout-corrections/reimbursements/{reimbursementId}` | Requires an active Director, `finance.view_accounts`, and `finance.view_employee_money`. Returns `reimbursementId`, `approvedAmount`, `paidAmount`, `remainingAmount`, `currency`, and `entries` (one per payout: `payoutId`, `targetPayoutId`, `targetCorrectionId`, `voided`, `accountId`, `accountName`, `amount`, `businessOn`). |
+| `POST /api/finance/reimbursement-payout-corrections` | Requires an active Director, `finance.view_accounts`, and `finance.view_employee_money`. Body: `idempotencyKey`, exactly one of `targetPayoutId` or `targetCorrectionId`, `action` (`void` or `replace`), for a replacement `accountId`, `amount`, and `businessOn`, plus `reason` (1–500 chars) and `correctionDeclared` (must be true). Returns correction response with current figures. |
+| `GET /api/finance/reimbursement-payout-corrections/recoveries/{key}` | Same active Director authority; key scoped to the signed-in caller and this command. Returns the same correction identity and current reimbursement figures. On lost response recover with original key; never issue a second correction. |
+

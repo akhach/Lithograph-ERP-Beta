@@ -113,6 +113,8 @@ public static class DependencyInjection
         services.AddSingleton<IPersonalContributionFault, NoPersonalContributionFault>();
         services.AddScoped<IPersonalContributions, PersonalContributionAdministration>();
         services.AddScoped<IReimbursementPayouts, ReimbursementPayoutAdministration>();
+        services.AddScoped<IReimbursementPayoutCorrections, ReimbursementPayoutCorrectionAdministration>();
+        services.AddSingleton<IReimbursementPayoutCorrectionFault, NullReimbursementPayoutCorrectionFault>();
         services.AddScoped<IFinishedWorkLookup, FinishedWorkLookup>();
         services.AddSingleton<IAgreedPriceFault, NoAgreedPriceFault>();
         services.AddSingleton<IRecordPurchaseFault, NoRecordPurchaseFault>();

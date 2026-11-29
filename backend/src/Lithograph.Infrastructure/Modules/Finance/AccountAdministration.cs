@@ -182,21 +182,7 @@ public sealed class AccountAdministration(
         }
 
         var snapshot = await FinanceLedger.LoadAsync(db, [accountId], cancellationToken);
-        var ordered = EffectiveHistory.ForAccount(
-            accountId,
-            snapshot.Movements,
-            snapshot.Transfers,
-            snapshot.Corrections,
-            snapshot.Receipts,
-            snapshot.ReceiptCorrections,
-            snapshot.SupplierPayments,
-            snapshot.SupplierPaymentCorrections,
-            snapshot.SupplierAdvances,
-            snapshot.SupplierAdvanceCorrections,
-            snapshot.SupplierRefunds,
-            snapshot.SupplierRefundCorrections,
-            snapshot.CustomerRefunds,
-            snapshot.CustomerRefundCorrections);
+        var ordered = FinanceLedger.Entries(snapshot, accountId);
         var walked = EffectiveHistory.WithBalances(account.OpeningAmount, ordered);
         var signed = EffectiveHistory.SignedTotal(ordered);
         var rows = walked
