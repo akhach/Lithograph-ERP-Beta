@@ -1,5 +1,7 @@
 # Implementation status — Lithograph ERP beta
 
+[M7 employee reimbursement payout correction decision packet](docs/reviews/employee-reimbursement-payout-corrections.md) — owner review only. Correction is **NOT APPROVED** and not implemented. Proposals only.
+
 **29 November 2026 — M7 employee reimbursement payout staff UI.** The staff interface for recording an already-paid reimbursement is implemented for synthetic testing only (A-FIN-66…69). Cash & Bank → Employees offers “Record reimbursement already paid” to users holding `finance.record_reimbursement_payouts`, `finance.view_employee_money`, and `finance.view_accounts`. Director membership and purchase access are not required. Staff search active employees by name and choose an outstanding reimbursement showing its reference, approval date, and approved/paid/remaining amounts. The selected reimbursement's remaining due is displayed and is not replaced by the employee's aggregate balance. Staff choose an eligible AMD account, enter a positive whole AMD amount and business date, and submit. The server-confirmed receipt displays amount paid, business date, employee, approved amount, total paid, remaining due on that reimbursement, and reference ID.
 
 Recovery and error handling:
