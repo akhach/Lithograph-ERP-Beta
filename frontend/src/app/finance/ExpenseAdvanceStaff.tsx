@@ -11,7 +11,7 @@ import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
 import { tokens } from '../../theme/tokens';
 import { useLeaveGuard } from '../work/useLeaveGuard';
 import { isWholeAmd } from '../purchasing/decimalText';
-import type { Account } from './accountClient';
+import { accountsClient, type Account, type AccountsClient } from './accountClient';
 import type { PurchaseClient, PurchaseDetail } from '../purchasing/purchaseClient';
 import { refreshPurchaseDetailsLabel } from '../purchasing/supplierPaymentRecovery';
 import {
@@ -19,7 +19,9 @@ import {
   type ReimbursementPayoutClient,
   type ReimbursementReceipt,
 } from './reimbursementPayoutClient';
-import { ReimbursementPayoutForm } from './ReimbursementPayoutStaff';
+import { ReimbursementPayoutForm, type PayoutFiguresRefresh } from './ReimbursementPayoutStaff';
+import { ReimbursementPayoutCorrection } from './ReimbursementPayoutCorrection';
+import type { ReimbursementCorrectionClient } from './reimbursementPayoutCorrectionClient';
 import {
   expenseAdvanceClient,
   type ExpenseAdvanceClient,
@@ -81,21 +83,29 @@ const emptyPage = <T,>(): ExpenseAdvancePage<T> => ({ items: [], page: 1, pageSi
 export function ExpenseAdvanceEmployees({
   client = expenseAdvanceClient,
   payoutClient = reimbursementPayoutClient,
+  correctionClient,
+  accountClient = accountsClient,
   accounts,
   canRecord,
   canRecordPayout = false,
+  canCorrectPayout = false,
   closeRef,
   onLeave,
   onRecorded,
+  onPayoutCorrected,
 }: {
   client?: ExpenseAdvanceClient;
   payoutClient?: ReimbursementPayoutClient;
+  correctionClient?: ReimbursementCorrectionClient;
+  accountClient?: AccountsClient;
   accounts: Account[];
   canRecord: boolean;
   canRecordPayout?: boolean;
+  canCorrectPayout?: boolean;
   closeRef?: Ref<ExpenseAdvanceClose | null>;
   onLeave: () => void;
   onRecorded?: (receipt?: ReimbursementReceipt) => void | Promise<void>;
+  onPayoutCorrected?: (accountIds: string[]) => Promise<void>;
 }) {
   const [advances, setAdvances] = useState<ExpenseAdvancePage<ExpenseAdvanceListItem>>(emptyPage);
   const [employees, setEmployees] = useState<ExpenseAdvancePage<ExpenseAdvanceEmployee>>(emptyPage);
@@ -121,6 +131,9 @@ export function ExpenseAdvanceEmployees({
   const [closeAsked, setCloseAsked] = useState(false);
   const [payoutDirty, setPayoutDirty] = useState(false);
   const [payoutHoldMessage, setPayoutHoldMessage] = useState<string | null>(null);
+  const [correctionDirty, setCorrectionDirty] = useState(false);
+  const [correctionHold, setCorrectionHold] = useState<string | null>(null);
+  const payoutRefresh = useRef<PayoutFiguresRefresh | null>(null);
   const inflight = useRef(false);
   const issueDirty = employeeId !== '' || issueAccountId !== '' || issueAmount.trim() !== '' || issueDate !== '';
   const returnDirty = advanceId !== '' || returnAccountId !== '' || returnAmount.trim() !== '' || returnDate !== '';
@@ -132,8 +145,9 @@ export function ExpenseAdvanceEmployees({
         ? expenseAdvanceReturnRefreshMessage
         : returnHeld
           ? expenseAdvanceReturnLockedMessage
-          : payoutHoldMessage;
-  const guard = useLeaveGuard(holdMessage !== null || issueDirty || returnDirty || payoutDirty);
+          : payoutHoldMessage ?? correctionHold;
+  const dirty = issueDirty || returnDirty || payoutDirty || correctionDirty;
+  const guard = useLeaveGuard(holdMessage !== null || dirty);
   const locked = submitting || issueHeld !== null || returnHeld !== null;
 
   const loadHistory = useCallback(() => Promise.all([
@@ -201,12 +215,12 @@ export function ExpenseAdvanceEmployees({
   }, [loadOutstanding]);
 
   const requestClose = useCallback(() => {
-    if (holdMessage || issueDirty || returnDirty || payoutDirty) {
+    if (holdMessage || dirty) {
       setCloseAsked(true);
       return;
     }
     onLeave();
-  }, [holdMessage, issueDirty, onLeave, payoutDirty, returnDirty]);
+  }, [dirty, holdMessage, onLeave]);
 
   useImperativeHandle(closeRef, () => ({ requestClose }), [requestClose]);
 
@@ -395,6 +409,18 @@ export function ExpenseAdvanceEmployees({
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, minHeight: 0, overflow: 'auto' }}>
       <Typography sx={{ fontSize: tokens.size.body }}>{expenseAdvanceNotice}</Typography>
       {loadError ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{loadError}</Typography> : null}
+      {canCorrectPayout && onPayoutCorrected ? (
+        <ReimbursementPayoutCorrection
+          payouts={payoutClient}
+          client={correctionClient}
+          accounts={accountClient}
+          onDirtyChange={setCorrectionDirty}
+          onHoldChange={setCorrectionHold}
+          onCorrected={async (accountIds, figures) => {
+            await Promise.all([onPayoutCorrected(accountIds), payoutRefresh.current?.refresh(figures)]);
+          }}
+        />
+      ) : null}
       {canRecord ? (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
           <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>Issue an expense advance</Typography>
@@ -482,6 +508,7 @@ export function ExpenseAdvanceEmployees({
           onDirtyChange={setPayoutDirty}
           onHoldChange={setPayoutHoldMessage}
           onRecorded={onRecorded}
+          refreshRef={payoutRefresh}
         />
       ) : null}
       <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>Expense advances</Typography>

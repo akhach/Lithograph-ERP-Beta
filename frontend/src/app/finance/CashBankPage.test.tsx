@@ -93,7 +93,8 @@ describe('cash and bank accounts', () => {
     expect(screen.queryByText('Nareh Petrosyan')).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Transactions' })).toBeEnabled();
     expect(screen.getByRole('tab', { name: 'Employees' })).toBeDisabled();
-    expect(screen.getByText('A supplier payment is recorded on the posted purchase. History shows it as Supplier payment, without the supplier or the purchase. A mistaken payment cannot be corrected here. Refunds, fees, and employee settlements are not available. A customer receipt can stay unapplied or be allocated to that customer’s obligations. Allocation does not move account money or mark work paid. A Director can correct an incorrect transfer or receipt. That does not move money again.')).toBeInTheDocument();
+    expect(screen.getByText(/^A supplier payment is recorded on the posted purchase\./)).toBeVisible();
+    expect(screen.queryByText(/employee settlements are not available/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add account' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record payment' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record transfer' })).not.toBeInTheDocument();

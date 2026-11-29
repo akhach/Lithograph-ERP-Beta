@@ -49,6 +49,7 @@ import {
   reimbursementPayoutClient,
   type ReimbursementPayoutClient,
 } from './reimbursementPayoutClient';
+import { canCorrectReimbursementPayout, type ReimbursementCorrectionClient } from './reimbursementPayoutCorrectionClient';
 import {
   accountNotRecordedMessage,
   checkAccountLabel,
@@ -73,6 +74,7 @@ type CashBankPageProps = {
   refunds?: SupplierRefundClient;
   expenseAdvances?: ExpenseAdvanceClient;
   reimbursementPayouts?: ReimbursementPayoutClient;
+  reimbursementCorrections?: ReimbursementCorrectionClient;
   loadEmployees?: () => Promise<Employee[]>;
 };
 
@@ -90,6 +92,7 @@ export function CashBankPage({
   refunds = supplierRefundClient,
   expenseAdvances = expenseAdvanceClient,
   reimbursementPayouts = reimbursementPayoutClient,
+  reimbursementCorrections,
   loadEmployees = loadAllEmployees,
 }: CashBankPageProps) {
   const canView = user.permissions.includes(viewAccountsPermission);
@@ -224,7 +227,7 @@ export function CashBankPage({
         <Tab value="employees" label="Employees" disabled={!canSeeEmployeeMoney} />
       </Tabs>
       <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary', flexShrink: 0 }}>
-        A supplier payment is recorded on the posted purchase. History shows it as Supplier payment, without the supplier or the purchase. A mistaken payment cannot be corrected here. Refunds, fees, and employee settlements are not available. A customer receipt can stay unapplied or be allocated to that customer’s obligations. Allocation does not move account money or mark work paid. A Director can correct an incorrect transfer or receipt. That does not move money again.
+        A supplier payment is recorded on the posted purchase. History shows it as Supplier payment, without the supplier or the purchase. A mistaken supplier payment cannot be corrected here. A customer receipt can stay unapplied or be allocated to that customer’s obligations. Allocation does not move account money or mark work paid. A Director can correct an incorrect transfer or receipt. That does not move money again.
       </Typography>
       {canRecordAdvance || canCorrectAdvance ? (
         <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary', flexShrink: 0 }}>
@@ -349,12 +352,27 @@ export function CashBankPage({
           <ExpenseAdvanceEmployees
             client={expenseAdvances}
             payoutClient={reimbursementPayouts}
+            correctionClient={reimbursementCorrections}
+            accountClient={client}
             accounts={accounts}
             canRecord={canRecordExpense}
             canRecordPayout={canRecordPayout}
+            canCorrectPayout={canCorrectReimbursementPayout(user)}
             closeRef={employeeClose}
             onRecorded={async () => {
               await load(search, { rethrow: true });
+              setHistoryVersion((version) => version + 1);
+            }}
+            onPayoutCorrected={async (accountIds) => {
+              const [, histories] = await Promise.all([
+                load(search, { rethrow: true }),
+                Promise.all(accountIds.map((id) => client.history(id))),
+              ]);
+              // An open account can be outside the current search results.
+              setSelected((current) => {
+                const history = histories.find((item) => item.accountId === current?.id);
+                return current && history ? { ...current, balance: history.balance } : current;
+              });
               setHistoryVersion((version) => version + 1);
             }}
             onLeave={() => {
@@ -447,7 +465,7 @@ function AccountDetails({
         </Typography>
         <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>History</Typography>
         <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
-          Order is the business date, then the posting sequence of the effective record. Each page is one snapshot; a later page can shift if another record is saved. Superseded facts and corrective bookkeeping stay on the transfer and are not part of this running balance.
+          Order is the business date, then the posting sequence of the effective record. Each page is one snapshot; a later page can shift if another record is saved. Superseded entries and corrective bookkeeping are not part of this running balance.
         </Typography>
         {historyError ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{historyError}</Typography> : null}
         {history && history.entries.length === 0 ? <Typography sx={{ fontSize: tokens.size.body }}>No posted movements.</Typography> : null}

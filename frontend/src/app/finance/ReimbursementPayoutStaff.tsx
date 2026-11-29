@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
@@ -14,6 +14,7 @@ import {
   type ReimbursementPayoutClient,
   type ReimbursementReceipt,
 } from './reimbursementPayoutClient';
+import type { ReimbursementCorrectionList } from './reimbursementPayoutCorrectionClient';
 import {
   checkReimbursementPayoutLabel,
   classifyReimbursementPayoutFailure,
@@ -41,6 +42,10 @@ type HeldPayout = {
   receipt?: ReimbursementReceipt;
 };
 
+export type PayoutFiguresRefresh = {
+  refresh: (figures: ReimbursementCorrectionList) => Promise<void>;
+};
+
 export function ReimbursementPayoutForm({
   accounts,
   client = reimbursementPayoutClient,
@@ -49,6 +54,7 @@ export function ReimbursementPayoutForm({
   onRecorded,
   onDirtyChange,
   onHoldChange,
+  refreshRef,
 }: {
   accounts: Account[];
   client?: ReimbursementPayoutClient;
@@ -57,6 +63,7 @@ export function ReimbursementPayoutForm({
   onRecorded?: (receipt: ReimbursementReceipt) => void | Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
   onHoldChange?: (message: string | null) => void;
+  refreshRef?: Ref<PayoutFiguresRefresh | null>;
 }) {
   const allowed = canRecord ?? (user ? canRecordReimbursementPayout(user) : false);
 
@@ -100,6 +107,23 @@ export function ReimbursementPayoutForm({
     return result;
   }, [client]);
 
+  useImperativeHandle(refreshRef, () => ({
+    async refresh(figures) {
+      const result = await loadList(search, page);
+      const clear = figures.remainingAmount === '0' && !held;
+      if (clear) setSelectedId((id) => id === figures.reimbursementId ? '' : id);
+      setChosenItem((current) => {
+        if (current?.reimbursementId !== figures.reimbursementId) return current;
+        if (clear) return null;
+        return result.items.find((item) => item.reimbursementId === figures.reimbursementId) ?? {
+          ...current,
+          approved: figures.approvedAmount,
+          paid: figures.paidAmount,
+          remaining: figures.remainingAmount,
+        };
+      });
+    },
+  }), [held, loadList, page, search]);
 
   useEffect(() => {
     onDirtyChange?.(holdMessage === null && dirty);
