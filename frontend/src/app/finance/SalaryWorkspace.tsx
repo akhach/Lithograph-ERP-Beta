@@ -1,0 +1,335 @@
+import { useRef, useState, type FormEvent } from 'react';
+import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Paper, Stack, TextField, Typography } from '@mui/material';
+import { ApiRequestError, failureMessage, fieldError, type CurrentUser } from '../api/client';
+import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
+import { useLeaveGuard } from '../work/useLeaveGuard';
+import {
+  salaryApprovePermission, salaryClient, salaryComponents, salaryPreparePermission, salaryViewPermission,
+  type SalaryClient, type SalaryComponents, type SalaryDetail, type SalaryEmployee, type SalaryIntent, type SalaryPage, type SalaryPeriod,
+} from './salaryClient';
+
+const emptyComponents: SalaryComponents = { basePay: '', overtimeHours: '0', overtimeRate: '0', jobPay: '0', bonus: '0', deductions: '0' };
+const unavailable = 'Salary access is unavailable. If you were approving, the server may have denied approval because it could not verify eligibility.';
+
+export function SalaryWorkspace({ user, client = salaryClient }: { user: CurrentUser; client?: SalaryClient }) {
+  if (!user.permissions.includes(salaryViewPermission)) {
+    return <Alert severity="warning" sx={{ m: 3 }}>Salary access is unavailable.</Alert>;
+  }
+  return <Workspace key={user.id} client={client} canPrepare={user.permissions.includes(salaryPreparePermission)}
+    canApprove={user.permissions.includes(salaryApprovePermission)} />;
+}
+
+type Held = { intent: SalaryIntent; retry: boolean };
+type Detail = { kind: 'loaded'; value: SalaryDetail } | { kind: 'readRequired'; id: string };
+
+function Workspace({ client, canPrepare, canApprove }: { client: SalaryClient; canPrepare: boolean; canApprove: boolean }) {
+  const [search, setSearch] = useState('');
+  const [filterMonth, setFilterMonth] = useState('');
+  const [results, setResults] = useState<{ page: SalaryPage<SalaryPeriod>; search: string; month: string } | null>(null);
+  const [employeeSearch, setEmployeeSearch] = useState('');
+  const [employees, setEmployees] = useState<{ page: SalaryPage<SalaryEmployee>; search: string } | null>(null);
+  const [employee, setEmployee] = useState<SalaryEmployee | null>(null);
+  const [month, setMonth] = useState('');
+  const [mode, setMode] = useState<'read' | 'create' | 'edit'>('read');
+  const [components, setComponents] = useState(emptyComponents);
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [reviewed, setReviewed] = useState(false);
+  const [held, setHeld] = useState<Held | null>(null);
+  const [denied, setDenied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const inFlight = useRef(false);
+  const guard = useLeaveGuard(held !== null && !denied);
+
+  function handleDenial(caught: unknown) {
+    if (!(caught instanceof ApiRequestError) || (caught.status !== 401 && caught.status !== 403)) return false;
+    setDenied(true);
+    setHeld(null);
+    setDetail(null);
+    setResults(null);
+    setEmployees(null);
+    setEmployee(null);
+    setComponents(emptyComponents);
+    setReviewed(false);
+    return true;
+  }
+
+  async function run(action: () => Promise<void>) {
+    if (inFlight.current || denied) return;
+    inFlight.current = true;
+    setBusy(true);
+    setMessage('');
+    setError('');
+    try {
+      await action();
+    } catch (caught) {
+      if (!handleDenial(caught)) setError(failureMessage(caught));
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  function findPeriods(name: string, period: string, page: number) {
+    return run(async () => {
+      setResults(null);
+      setResults({ page: await client.periods(name, period, page), search: name, month: period });
+    });
+  }
+
+  function findEmployees(name: string, page: number) {
+    if (!canPrepare) return;
+    void run(async () => {
+      setEmployees(null);
+      setEmployees({ page: await client.employees(name, page), search: name });
+    });
+  }
+
+  function show(next: SalaryDetail) {
+    setDetail({ kind: 'loaded', value: next });
+    setReviewed(false);
+    setMode('read');
+  }
+
+  async function read(id: string) {
+    setMode('read');
+    setDetail({ kind: 'readRequired', id });
+    setReviewed(false);
+    show(await client.detail(id));
+  }
+
+  function accept(next: SalaryDetail, intent: SalaryIntent) {
+    setHeld(null);
+    setResults(null);
+    show(next);
+    setMessage(intent.kind === 'approve' ? 'Salary approved. One obligation was recorded; no payment was made.' :
+      'Draft creation confirmed. Saving a draft does not create an obligation.');
+  }
+
+  async function post(intent: SalaryIntent) {
+    setHeld({ intent, retry: false });
+    try {
+      accept(await client.submit(intent), intent);
+    } catch (caught) {
+      if (handleDenial(caught)) return;
+      if (caught instanceof ApiRequestError && (caught.status === 400 || caught.code === 'CONCURRENCY_CONFLICT')) {
+        setHeld(null);
+        if (intent.kind === 'approve') {
+          setDetail({ kind: 'readRequired', id: intent.id });
+          setReviewed(false);
+          setError('This draft could not be approved as reviewed. Read the current version and review it again.');
+        } else {
+          setError(salaryError(caught));
+        }
+        return;
+      }
+      setError('The result is uncertain. Check for the original receipt before trying again.');
+    }
+  }
+
+  function recover(intent: SalaryIntent) {
+    void run(async () => {
+      setHeld({ intent, retry: false });
+      try {
+        accept(await client.recover(intent), intent);
+      } catch (caught) {
+        if (handleDenial(caught)) return;
+        if (caught instanceof ApiRequestError && caught.status === 404) {
+          setHeld({ intent, retry: true });
+          setError('No receipt was found yet. Check again, or explicitly retry the identical request.');
+        } else {
+          setError('The receipt could not be checked. Check again before retrying.');
+        }
+      }
+    });
+  }
+
+  async function edit(current: SalaryDetail) {
+    try {
+      show(await client.edit(current.id, current.version, components));
+      setMessage('Draft updated.');
+    } catch (caught) {
+      if (handleDenial(caught)) return;
+      if (caught instanceof ApiRequestError && caught.status === 400) {
+        setError(salaryError(caught));
+        return;
+      }
+      try {
+        await read(current.id);
+        setMessage('The edit was not confirmed. The current server version is shown. Review it before editing again.');
+      } catch (readError) {
+        if (!handleDenial(readError)) setError('The edit was not confirmed. Read the current version before editing again.');
+      }
+    }
+  }
+
+  function save(event: FormEvent) {
+    event.preventDefault();
+    if (!canPrepare || held) return;
+    if (mode === 'create' && employee) {
+      void run(() => post({ kind: 'create', body: { employeeId: employee.employeeId, month, components, idempotencyKey: crypto.randomUUID() } }));
+    } else if (mode === 'edit' && detail?.kind === 'loaded' && detail.value.status === 'draft') {
+      const current = detail.value;
+      void run(() => edit(current));
+    }
+  }
+
+  function startCreate() {
+    setMode('create');
+    setDetail(null);
+    setEmployee(null);
+    setEmployees(null);
+    setMonth('');
+    setComponents(emptyComponents);
+    setError('');
+    setMessage('');
+  }
+
+  if (denied) return <Alert severity="warning" sx={{ m: 3 }}>{unavailable}</Alert>;
+  const form = canPrepare && mode !== 'read';
+  const record = detail?.kind === 'loaded' ? detail.value : null;
+  const canResolve = held?.intent.kind === 'approve' ? canApprove : canPrepare;
+
+  return (
+    <Stack spacing={2} sx={{ p: 3, maxWidth: 1160, mx: 'auto' }}>
+      <Box>
+        <Typography variant="h5" component="h1">Salary periods</Typography>
+        <Typography variant="body2">Synthetic testing only. Saving a draft creates no obligation. Approval records an obligation, not a payment.</Typography>
+      </Box>
+      {error && <Alert severity="warning">{error}</Alert>}
+      {message && <Alert severity="success" role="status">{message}</Alert>}
+      {held ? (
+        <Paper variant="outlined" sx={{ p: 2 }}>
+          <Typography component="h2" variant="h6">Confirm the original request</Typography>
+          <Typography variant="body2">Do not start another submission while this result is uncertain.</Typography>
+          <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+            <Button variant="outlined" disabled={busy || !canResolve} onClick={() => recover(held.intent)}>Check original receipt</Button>
+            {held.retry && canResolve && <Button disabled={busy} onClick={() => void run(() => post(held.intent))}>Retry identical request</Button>}
+          </Stack>
+        </Paper>
+      ) : (
+        <>
+          <Paper component="section" variant="outlined" sx={{ p: 2 }} aria-label="Find salary periods">
+            <Stack component="form" direction={{ xs: 'column', sm: 'row' }} spacing={1} onSubmit={(event) => {
+              event.preventDefault(); void findPeriods(search, filterMonth, 1);
+            }}>
+              <TextField size="small" label="Employee name" value={search} onChange={(e) => setSearch(e.target.value)} disabled={busy} />
+              <MonthField label="Filter by month" value={filterMonth} onChange={setFilterMonth} disabled={busy} />
+              <Button type="submit" variant="outlined" disabled={busy}>Find periods</Button>
+              {canPrepare && <Button type="button" variant="contained" disabled={busy} onClick={startCreate}>New salary draft</Button>}
+            </Stack>
+            {results && <SearchResults page={results.page} empty="No salary periods found."
+              disabled={busy} onPage={(page) => void findPeriods(results.search, results.month, page)}>
+              {results.page.items.map((item) => <Button key={item.id} disabled={busy}
+                onClick={() => void run(() => read(item.id))}>{item.employeeName} · {item.month} · {statusLabel(item.status)}</Button>)}
+            </SearchResults>}
+          </Paper>
+
+          {form && (
+            <Paper component="section" variant="outlined" sx={{ p: 2 }}>
+              <Typography component="h2" variant="h6">{mode === 'create' ? 'New salary draft' : `Edit draft · version ${record?.version}`}</Typography>
+              {mode === 'create' && <>
+                <Stack component="form" direction="row" spacing={1} sx={{ my: 1 }} onSubmit={(event) => {
+                  event.preventDefault(); findEmployees(employeeSearch, 1);
+                }}>
+                  <TextField size="small" label="Find an active employee" value={employeeSearch}
+                    onChange={(e) => setEmployeeSearch(e.target.value)} disabled={busy} />
+                  <Button type="submit" variant="outlined" disabled={busy}>Search employees</Button>
+                </Stack>
+                {employees && <SearchResults page={employees.page} empty="No active employees found."
+                  disabled={busy} onPage={(page) => findEmployees(employees.search, page)}>
+                  {employees.page.items.map((item) => <Button key={item.employeeId} disabled={busy}
+                    onClick={() => { setEmployee(item); setEmployees(null); }}>{item.employeeName}</Button>)}
+                </SearchResults>}
+                {employee && <Typography sx={{ mb: 1 }}>Selected employee: {employee.employeeName}</Typography>}
+              </>}
+              <Stack component="form" spacing={1.5} onSubmit={save}>
+                {mode === 'create' && <MonthField label="Salary month" value={month} onChange={setMonth} disabled={busy} required />}
+                <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' } }}>
+                  {salaryComponents.map(([key, label]) => <TextField key={key} label={label} value={components[key]}
+                    required disabled={busy} size="small" slotProps={{ htmlInput: { inputMode: 'decimal', maxLength: 64 } }}
+                    onChange={(e) => setComponents({ ...components, [key]: e.target.value })} />)}
+                </Box>
+                <Typography variant="body2">Net is calculated by the server when you save. Enter decimal values without separators.</Typography>
+                <Stack direction="row" spacing={1}>
+                  <Button type="submit" variant="contained" disabled={busy || (mode === 'create' && !employee)}>Save draft</Button>
+                  <Button type="button" disabled={busy} onClick={() => setMode('read')}>Cancel</Button>
+                </Stack>
+              </Stack>
+            </Paper>
+          )}
+
+          {!form && record && (
+            <Paper component="section" aria-label="Salary period detail" variant="outlined" sx={{ p: 2 }}>
+              <Typography component="h2" variant="h6">{record.employeeName} · {record.month}</Typography>
+              <Typography variant="body2">{statusLabel(record.status)} · Version {record.version}</Typography>
+              <Box component="dl" sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)' } }}>
+                {salaryComponents.map(([key, label]) => <Box key={key}>
+                  <Typography component="dt" variant="body2">{label}</Typography>
+                  <Typography component="dd" sx={{ m: 0 }}>{formatStoredDecimal(record.components[key])}
+                    {key !== 'overtimeHours' && key !== 'overtimeRate' ? ' AMD' : ''}</Typography>
+                </Box>)}
+              </Box>
+              <Typography sx={{ fontWeight: 700 }}>Net: {formatStoredDecimal(record.net)} {record.currency}</Typography>
+              {record.approval && <Typography variant="body2">
+                Approved from version {record.approval.reviewedVersion} · {new Date(record.approval.approvedAt).toLocaleString()}
+              </Typography>}
+              <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                <Button variant="outlined" disabled={busy} onClick={() => void run(() => read(record.id))}>Refresh period</Button>
+                {record.status === 'draft' && canPrepare && <Button disabled={busy} onClick={() => {
+                  setComponents(record.components); setReviewed(false); setMode('edit'); setMessage(''); setError('');
+                }}>Edit draft</Button>}
+              </Stack>
+              {record.status === 'draft' && canApprove && (
+                <Stack sx={{ mt: 1, alignItems: 'flex-start' }}>
+                  <FormControlLabel control={<Checkbox checked={reviewed} disabled={busy} onChange={(e) => setReviewed(e.target.checked)} />}
+                    label={`I reviewed version ${record.version} and its salary amounts.`} />
+                  <Button variant="contained" disabled={busy || !reviewed} onClick={() => void run(() => post({
+                    kind: 'approve', id: record.id, body: { expectedVersion: record.version, idempotencyKey: crypto.randomUUID() },
+                  }))}>Approve reviewed draft</Button>
+                </Stack>
+              )}
+            </Paper>
+          )}
+          {detail?.kind === 'readRequired' && <Button variant="outlined" disabled={busy}
+            onClick={() => void run(() => read(detail.id))}>Read current version</Button>}
+        </>
+      )}
+      <Dialog open={Boolean(guard.pendingTo)} onClose={guard.stay}>
+        <DialogTitle>Leave before checking the result?</DialogTitle>
+        <DialogContent>The original request is held in this page only. Check its receipt before leaving.</DialogContent>
+        <DialogActions><Button onClick={guard.leave}>Leave anyway</Button><Button onClick={guard.stay}>Stay and check</Button></DialogActions>
+      </Dialog>
+    </Stack>
+  );
+}
+
+function MonthField({ label, value, onChange, disabled, required }: {
+  label: string; value: string; onChange: (value: string) => void; disabled: boolean; required?: boolean;
+}) {
+  return <TextField label={label} size="small" type="month" value={value} onChange={(e) => onChange(e.target.value)}
+    disabled={disabled} required={required} slotProps={{ inputLabel: { shrink: true } }} />;
+}
+
+function SearchResults<T>({ page, onPage, empty, disabled, children }: {
+  page: SalaryPage<T>; onPage: (page: number) => void; empty: string; disabled: boolean; children: React.ReactNode;
+}) {
+  return <Stack spacing={0.5} sx={{ mt: 1, alignItems: 'flex-start' }}>
+    {page.items.length ? children : <Typography variant="body2">{empty}</Typography>}
+    {page.total > page.pageSize && <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+      <Button disabled={disabled || page.page === 1} onClick={() => onPage(page.page - 1)}>Previous</Button>
+      <Typography variant="body2">Page {page.page} of {Math.ceil(page.total / page.pageSize)}</Typography>
+      <Button disabled={disabled || page.page * page.pageSize >= page.total} onClick={() => onPage(page.page + 1)}>Next</Button>
+    </Stack>}
+  </Stack>;
+}
+
+function statusLabel(status: SalaryPeriod['status']) {
+  return status === 'approved' ? 'Approved' : 'Draft';
+}
+
+function salaryError(error: unknown) {
+  return ['employeeId', 'month', 'net', ...salaryComponents.map(([key]) => `${key[0].toUpperCase()}${key.slice(1)}`)]
+    .map((field) => fieldError(error, field)).find(Boolean) ?? failureMessage(error);
+}

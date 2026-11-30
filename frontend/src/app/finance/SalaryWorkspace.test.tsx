@@ -1,0 +1,186 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
+import { ApiRequestError, type CurrentUser } from '../api/client';
+import { SalaryWorkspace } from './SalaryWorkspace';
+import {
+  salaryApprovePermission, salaryPreparePermission, salaryViewPermission,
+  type SalaryClient, type SalaryDetail, type SalaryPage,
+} from './salaryClient';
+
+const draft: SalaryDetail = {
+  id: 'period', employeeId: 'employee', employeeName: 'Nareh', month: '2026-10', status: 'draft', version: 1,
+  components: { basePay: '250000', overtimeHours: '2.5', overtimeRate: '8000', jobPay: '25000', bonus: '10000', deductions: '5000' },
+  net: '300000', currency: 'AMD', approval: null,
+};
+const approved: SalaryDetail = { ...draft, version: 2, status: 'approved', approval: { reviewedVersion: 1, approvedAt: '2026-11-01T08:00:00Z' } };
+const viewer = [salaryViewPermission];
+const preparer = [...viewer, salaryPreparePermission];
+const approver = [...viewer, salaryApprovePermission];
+const error = (status: number, code = 'TEST') => new ApiRequestError(status, code, 'Request denied or incomplete.');
+const pageOf = <T,>(...items: T[]): SalaryPage<T> => ({ items, total: items.length, page: 1, pageSize: 50 });
+
+function workspace(permissions: string[]) {
+  const client = {
+    employees: vi.fn<SalaryClient['employees']>().mockResolvedValue(pageOf({ employeeId: draft.employeeId, employeeName: draft.employeeName })),
+    periods: vi.fn<SalaryClient['periods']>().mockResolvedValue(pageOf(draft)),
+    detail: vi.fn<SalaryClient['detail']>().mockResolvedValue(draft),
+    submit: vi.fn<SalaryClient['submit']>(),
+    recover: vi.fn<SalaryClient['recover']>(),
+    edit: vi.fn<SalaryClient['edit']>(),
+  };
+  const user: CurrentUser = { id: 'signed-in', roles: [], username: 'tester', permissions };
+  const element = (next: CurrentUser) => <MemoryRouter><SalaryWorkspace user={next} client={client} /></MemoryRouter>;
+  const rendered = render(element(user));
+  return { client, setGrants: (grants: string[]) => rendered.rerender(element({ ...user, permissions: grants })) };
+}
+
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const click = (name: string | RegExp) => fireEvent.click(button(name));
+const change = (name: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+
+async function openDraft() {
+  change('Employee name', 'nar');
+  change('Filter by month', '2026-10');
+  click('Find periods');
+  fireEvent.click(await screen.findByRole('button', { name: 'Nareh · 2026-10 · Draft' }));
+  await screen.findByText(/Net: 300,000 AMD/);
+}
+
+async function fillDraft() {
+  click('New salary draft');
+  change('Find an active employee', 'nare');
+  click('Search employees');
+  fireEvent.click(await screen.findByRole('button', { name: 'Nareh' }));
+  change(/Salary month/, '2026-10');
+  change(/Base pay/, '300000');
+}
+
+function approve(version: number) {
+  fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(`reviewed version ${version}`) }));
+  click('Approve reviewed draft');
+}
+
+describe('Salary workspace', () => {
+  it('issues no requests without salary visibility and hides loaded data on access loss', async () => {
+    const { client, setGrants } = workspace([salaryPreparePermission, salaryApprovePermission, 'finance.view_accounts', 'people.view_employees']);
+    expect(screen.getByRole('alert')).toHaveTextContent('Salary access is unavailable');
+    expect(screen.queryByRole('button', { name: 'Find periods' })).not.toBeInTheDocument();
+    expect(client.periods).not.toHaveBeenCalled();
+    expect(client.employees).not.toHaveBeenCalled();
+    setGrants(viewer);
+    await openDraft();
+    expect(client.periods).toHaveBeenCalledWith('nar', '2026-10', 1);
+    expect(client.detail).toHaveBeenCalledWith('period');
+    for (const action of ['New salary draft', 'Edit draft', 'Approve reviewed draft']) {
+      expect(screen.queryByRole('button', { name: action })).not.toBeInTheDocument();
+    }
+    setGrants([]);
+    expect(screen.queryByText(/Nareh|300,000 AMD/)).not.toBeInTheDocument();
+    expect(client.periods).toHaveBeenCalledTimes(1);
+  });
+
+  it('recovers a dropped create only via explicit same-key retry after 404', async () => {
+    const { client } = workspace(preparer);
+    client.submit.mockRejectedValueOnce(error(0)).mockResolvedValueOnce(draft);
+    client.recover.mockRejectedValueOnce(error(404));
+    await fillDraft();
+    click('Save draft');
+    await screen.findByText(/result is uncertain/);
+    expect(screen.queryByRole('button', { name: 'Retry identical request' })).not.toBeInTheDocument();
+    click('Check original receipt');
+    await screen.findByText(/No receipt was found/);
+    expect(screen.queryByRole('button', { name: 'Save draft' })).not.toBeInTheDocument();
+    click('Retry identical request');
+    await screen.findByText(/Net: 300,000 AMD/);
+    const intent = client.submit.mock.calls[0][0];
+    expect(intent).toEqual({ kind: 'create', body: { employeeId: 'employee', month: '2026-10',
+      components: { basePay: '300000', overtimeHours: '0', overtimeRate: '0', jobPay: '0', bonus: '0', deductions: '0' },
+      idempotencyKey: expect.any(String) } });
+    expect(client.recover).toHaveBeenCalledExactlyOnceWith(intent);
+    expect(client.submit.mock.calls).toEqual([[intent], [intent]]);
+    expect(screen.queryByRole('button', { name: 'Approve reviewed draft' })).not.toBeInTheDocument();
+  });
+
+  it('an approver without prepare must explicitly reread and review a stale draft', async () => {
+    const { client } = workspace(approver);
+    client.detail.mockResolvedValueOnce(draft).mockResolvedValueOnce({ ...draft, version: 2, net: '310000' });
+    client.submit.mockRejectedValueOnce(error(409, 'CONCURRENCY_CONFLICT')).mockResolvedValueOnce(approved);
+    await openDraft();
+    expect(screen.queryByRole('button', { name: 'New salary draft' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit draft' })).not.toBeInTheDocument();
+    expect(button('Approve reviewed draft')).toBeDisabled();
+    approve(1);
+    await screen.findByText(/could not be approved as reviewed/);
+    expect(client.detail).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Approve reviewed draft' })).not.toBeInTheDocument();
+    click('Read current version');
+    await screen.findByText(/Net: 310,000 AMD/);
+    expect(button('Approve reviewed draft')).toBeDisabled();
+    expect(client.submit).toHaveBeenCalledTimes(1);
+    approve(2);
+    await screen.findByText(/Salary approved/);
+    expect(client.submit.mock.calls.map(([intent]) => intent.kind === 'approve' ? intent.body.expectedVersion : null)).toEqual([1, 2]);
+    expect(client.employees).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Approve reviewed draft' })).not.toBeInTheDocument();
+  });
+
+  it('recovers an approval whose response was lost and refreshes only by GET', async () => {
+    const { client } = workspace(approver);
+    client.submit.mockRejectedValueOnce(error(0));
+    client.recover.mockResolvedValueOnce(approved);
+    client.detail.mockResolvedValueOnce(draft).mockRejectedValueOnce(error(503)).mockResolvedValueOnce(approved);
+    await openDraft();
+    approve(1);
+    await screen.findByText(/result is uncertain/);
+    click('Check original receipt');
+    await screen.findByText(/Approved · Version 2/);
+    expect(client.recover).toHaveBeenCalledExactlyOnceWith(client.submit.mock.calls[0][0]);
+    click('Refresh period');
+    await screen.findByRole('button', { name: 'Read current version' });
+    click('Read current version');
+    await screen.findByText(/Approved · Version 2/);
+    expect(client.submit).toHaveBeenCalledTimes(1);
+    expect(client.detail).toHaveBeenCalledTimes(3);
+  });
+
+  it('forbidden recovery removes salary facts and all retries even after a prior recovery 404', async () => {
+    const { client } = workspace(approver);
+    client.submit.mockRejectedValueOnce(error(0));
+    client.recover.mockRejectedValueOnce(error(404)).mockRejectedValueOnce(error(403));
+    await openDraft();
+    approve(1);
+    await screen.findByText(/result is uncertain/);
+    click('Check original receipt');
+    await screen.findByRole('button', { name: 'Retry identical request' });
+    click('Check original receipt');
+    await screen.findByText(/Salary access is unavailable/);
+    expect(screen.queryByText(/300,000 AMD|Nareh/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Retry|Check|Approve|Find periods/ })).not.toBeInTheDocument();
+    expect(client.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not infer identity from a name; an approval denial is final', async () => {
+    const { client } = workspace(approver);
+    client.submit.mockRejectedValueOnce(error(403));
+    await openDraft();
+    approve(1);
+    await screen.findByText(/server may have denied approval/);
+    expect(screen.queryByText(/Nareh/)).not.toBeInTheDocument();
+    expect(client.recover).not.toHaveBeenCalled();
+  });
+
+  it('rereads after an uncertain edit without retransmitting or editing an approved period', async () => {
+    const { client } = workspace(preparer);
+    client.detail.mockResolvedValueOnce(draft).mockResolvedValueOnce(approved);
+    client.edit.mockRejectedValueOnce(error(0));
+    await openDraft();
+    click('Edit draft');
+    change(/Base pay/, '275000');
+    click('Save draft');
+    await screen.findByText(/The edit was not confirmed/);
+    expect(client.edit).toHaveBeenCalledExactlyOnceWith('period', 1, { ...draft.components, basePay: '275000' });
+    expect(client.detail).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit draft' })).not.toBeInTheDocument());
+  });
+});

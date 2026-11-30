@@ -15,6 +15,7 @@ import { PurchasingPage } from './catalog/MaterialsPage';
 import { SettingsFrame } from './settings/SettingsFrame';
 import { ComponentGalleryPage } from './gallery/ComponentGalleryPage';
 import { CashBankPage } from './finance/CashBankPage';
+import { SalaryWorkspace } from './finance/SalaryWorkspace';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { NewOrderPage } from './work/NewOrderPage';
 import { NewProjectPage } from './work/NewProjectPage';
@@ -63,6 +64,7 @@ export function AppRoutes({
         <Route path="partners" element={<PartnersPage user={user} />} />
         <Route path="purchasing" element={<PurchasingPage user={user} />} />
         <Route path="cash" element={<CashBankPage user={user} />} />
+        <Route path="salaries" element={<SalaryWorkspace user={user} />} />
         <Route path="reports" element={<PlaceholderPage title="Reports" />} />
         <Route path="settings" element={<SettingsFrame />}>
           <Route index element={<UsersPermissionsPage user={user} onAccessChanged={onAccessChanged} />} />

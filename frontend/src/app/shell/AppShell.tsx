@@ -8,6 +8,7 @@ import type { CurrentUser } from '../api/client';
 import { defaultBranding, type Branding } from '../company/companyClient';
 import { ordersReturnEvent, ordersReturnPath } from '../work/ordersReturn';
 import { AccountMenu } from './AccountMenu';
+import { salaryViewPermission } from '../finance/salaryClient';
 
 const ShellLink = styled(NavLink)(({ theme }) => ({
   display: 'inline-flex',
@@ -102,6 +103,7 @@ export function AppShell({ user, branding = defaultBranding, onLogout, onChangeP
               {item.label}
             </ShellLink>
           ))}
+          {user.permissions.includes(salaryViewPermission) && <ShellLink to="/salaries" end>Salary periods</ShellLink>}
         </Box>
         {import.meta.env.DEV ? (
           <Box component="nav" aria-label="Development" sx={{ ml: 2 }}>

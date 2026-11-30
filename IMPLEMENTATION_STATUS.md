@@ -1,6 +1,34 @@
 # Implementation status — Lithograph ERP beta
 
-**Next authorized slice — M8 manual salary draft and approval UI, synthetic testing only.** With `ee66fea` on `main`, Aram authorized a frontend using the existing [Finance §27 APIs](docs/spec/modules/finance.md#27-manual-salary-draft-and-approval) for period lookup and detail, draft creation and editing, and approval of the reviewed version. UI implementation has not started. Use synthetic identities and test-only grants; database and browser checks must use P-18 in `Testing` against `lithograph_beta_test`. No backend, schema, migration, permission-policy or M7 changes; no real-user grants, payments, advances, period close, corrections, job allocation or operational use.
+**M8 manual salary draft and approval UI — synthetic testing only; feature-branch review.** Based on `419b4f4`. The **Salary periods** workspace uses the existing [Finance §27 APIs](docs/spec/modules/finance.md#27-manual-salary-draft-and-approval); it does not require Cash & Bank, People or Director authority. Viewers can find and open a period. Preparers can select an active employee and save a draft. A separate approver can open the same period independently, review the server's values and attest to the displayed version. A stale review requires a fresh read and another attestation. Approved records have no edit/approval controls.
+
+An uncertain create or approval freezes new submissions and holds the request in page memory. A receipt check either confirms it without another POST or permits an explicit identical retry after `404`; denial clears salary data and removes retry. A confirmed record and an uncertain edit refresh by reads, not by repeating writes. Saving creates no obligation; approving creates one obligation, not a payment (A-FIN-16, A-FIN-79…83).
+
+**Visible Chrome evidence:** Chrome 158.0.8127.88 at 1484×925, Vite `127.0.0.1:5174`, Testing API `127.0.0.1:5181`. A temporary fixture called the existing `TestDatabaseGuard.Approve` with the separate test setting, refused nonempty fixtures, and created only test identities and grants. No salary period was preloaded. The preparer found Nareh, entered the six inputs and saved the October 2026 draft (one create POST, HTTP 200). The separately signed-in approver, with view and approve but not prepare, found it by name and month and checked version 1 showing server net **300,000 AMD**.
+
+- [Preparer's saved draft](frontend/evidence/m8/salary/01-preparer-saved-draft.png) · [Approver's reviewed draft](frontend/evidence/m8/salary/02-approver-reviewed-draft.png)
+- [Explicit retry after recovery 404](frontend/evidence/m8/salary/03-approval-retry-after-404.png) · [Recovered approved record](frontend/evidence/m8/salary/04-approved-record.png)
+
+Browser instrumentation dropped **approval POST attempt 1** before HTTP. Recovery returned `404`. **Attempt 2** used the identical body and key, reached the API and got `200`, which the browser instrumentation withheld from the UI. Recovery then returned `200`; the confirmed record refreshed without a third POST. The guarded database read found **one period, one 300,000 AMD obligation, a verified approver linked to a different employee, and zero account movements**. Chrome, Vite and the API were stopped before the final database reset.
+
+**Validation commands** (Git Bash, isolated beta checkout): `git fetch origin main`, `git merge-base --is-ancestor 419b4f4 origin/main`, and `git switch -c feat/m8-salary-draft-approval-ui origin/main` succeeded. From `frontend`:
+
+```sh
+npm ci --no-audit --no-fund
+CI=1 npm test -- src/app/finance/SalaryWorkspace.test.tsx --reporter=dot
+CI=1 npm test -- --reporter=dot
+CI=1 npm test -- --reporter=dot --maxWorkers=4
+npm run typecheck
+npm run lint
+npm run build
+LITHOGRAPH_API_PROXY=http://127.0.0.1:5181 npm run dev -- --host 127.0.0.1 --port 5174
+```
+
+The focused tests passed 7/7, including role gating and access loss, dropped create, stale approval review, committed approval with lost response, forbidden recovery, and uncertain edit. Typecheck, lint and build passed; the initial typecheck caught MUI styling props that needed to move to `sx`. Existing Vite bundle-size and M6 duplicate-key warnings remain. The first full run ran alongside compilation and timed out in four unchanged tests (two Calculator Designer, one Cash & Bank and one Order Details case). The full rerun with four workers passed all 381 tests in 49 files, none skipped.
+
+`git diff --check` and `git diff --cached --check` passed. With both connection-string overrides unset and `ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off`, the last database operation was `dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo`: 1 passed, none failed or skipped. `lithograph_beta_test` was left setup-required with zero users and only the baseline permission catalog.
+
+No backend, schema, migration, permission-policy, real-user grant or M7 changes; no payments, advances, close, corrections, job allocation or operational use. No backend suite rerun. Stop before merge; no subsequent slice is authorized.
 
 **M8 read-only salary lookup API — synthetic testing only.** Based on `f581287`, this slice adds the [two paged lookups in Finance §27](docs/spec/modules/finance.md#27-manual-salary-draft-and-approval). Draft preparers can find an active employee by name. Salary viewers, including a separate approver without preparation rights, can find an active employee's period by name and month, then open the existing detail endpoint. The lookups use the current salary access check; neither queries nor returns salary amounts, component values, login links or M7 balances. No change to salary commands, grants, schema or migrations. No UI or browser run.
 
