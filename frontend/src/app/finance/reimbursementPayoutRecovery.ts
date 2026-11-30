@@ -10,7 +10,7 @@ export const reimbursementPayoutMeaning =
   'This records a reimbursement payment already made to an employee. It does not instruct a bank to send money.';
 
 export const reimbursementPayoutNotice =
-  'Synthetic testing only. A mistaken reimbursement payout cannot be corrected.';
+  'Synthetic testing only. Use this form to record a payout already made. An eligible Director can correct a bookkeeping mistake separately. Money actually returned by an employee is not a correction.';
 
 export const reimbursementPayoutLockedMessage =
   'This reimbursement payout is still unresolved. Stay here until it is confirmed.';

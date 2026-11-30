@@ -29,6 +29,7 @@ const checkLabel = 'Check whether the correction was recorded';
 const refreshLabel = 'Refresh correction figures';
 const staleMessage = 'The selected payout record changed. Review the current entry and start a new draft.';
 const uncertainMessage = 'The correction could not yet be confirmed. Check the original request before starting another correction.';
+const notFoundMessage = 'No receipt was found yet. Check again or retry the same correction.';
 const refreshMessage = 'Correction recorded; current reimbursement figures, account balances, or history could not be refreshed.';
 
 type HeldCorrection = {
@@ -39,7 +40,7 @@ type HeldCorrection = {
 };
 
 type Submission =
-  | { state: 'unresolved'; held: HeldCorrection }
+  | { state: 'unresolved'; held: HeldCorrection; canRetry: boolean }
   | { state: 'recorded'; held: HeldCorrection; receipt: ReimbursementCorrectionReceipt };
 
 type Draft = { action: string; accountId: string; amount: string; businessOn: string; reason: string; confirmed: boolean };
@@ -251,36 +252,46 @@ export function ReimbursementPayoutCorrection({
         },
       };
       setReceipt(null);
-      setSubmission({ state: 'unresolved', held });
-      let result: ReimbursementCorrectionReceipt;
-      try {
-        result = await client.correct(held.request);
-      } catch (caught) {
-        if (classifyCustomerRefundCorrectionFailure(caught) !== 'rejected'
-          || (caught instanceof ApiRequestError && caught.status === 401)) {
-          setError(uncertainMessage);
-          return;
-        }
-        setSubmission(null);
-        if (fieldError(caught, 'targetPayoutId') || fieldError(caught, 'targetCorrectionId')) {
-          showChanged(await client.read(reimbursementId).catch(() => null));
-        } else {
-          setError(['accountId', 'amount', 'businessOn', 'reason', 'action', 'correctionDeclared']
-            .map((field) => fieldError(caught, field)).find(Boolean) ?? 'This correction could not be recorded.');
-        }
+      await send(held);
+    });
+  }
+
+  async function send(held: HeldCorrection) {
+    setSubmission({ state: 'unresolved', held, canRetry: false });
+    let result: ReimbursementCorrectionReceipt;
+    try {
+      result = await client.correct(held.request);
+    } catch (caught) {
+      if (classifyCustomerRefundCorrectionFailure(caught) !== 'rejected'
+        || (caught instanceof ApiRequestError && caught.status === 401)) {
+        setError(uncertainMessage);
         return;
       }
-      await accept(result, held);
-    });
+      setSubmission(null);
+      if (fieldError(caught, 'targetPayoutId') || fieldError(caught, 'targetCorrectionId')) {
+        showChanged(await client.read(held.reimbursementId).catch(() => null));
+      } else {
+        setError(['accountId', 'amount', 'businessOn', 'reason', 'action', 'correctionDeclared']
+          .map((field) => fieldError(caught, field)).find(Boolean) ?? 'This correction could not be recorded.');
+      }
+      return;
+    }
+    await accept(result, held);
   }
 
   async function check(held: HeldCorrection) {
     await run(async () => {
+      setSubmission({ state: 'unresolved', held, canRetry: false });
       let found: ReimbursementCorrectionReceipt;
       try {
         found = await client.resolve(held.request.idempotencyKey);
-      } catch {
-        setError(uncertainMessage);
+      } catch (caught) {
+        if (caught instanceof ApiRequestError && caught.status === 404) {
+          setSubmission({ state: 'unresolved', held, canRetry: true });
+          setError(notFoundMessage);
+        } else {
+          setError(uncertainMessage);
+        }
         return;
       }
       await accept(found, held);
@@ -387,7 +398,16 @@ export function ReimbursementPayoutCorrection({
           ) : null}
           {error ? <Typography role="alert" variant="body2">{error}</Typography> : null}
           {submission?.state === 'unresolved' ? (
-            <Box><Button variant="outlined" disabled={busy} onClick={() => void check(submission.held)}>{checkLabel}</Button></Box>
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+              <Button variant="outlined" disabled={busy} onClick={() => void check(submission.held)}>
+                {submission.canRetry ? 'Check again' : checkLabel}
+              </Button>
+              {submission.canRetry && (
+                <Button variant="outlined" disabled={busy} onClick={() => void run(() => send(submission.held))}>
+                  Retry same correction
+                </Button>
+              )}
+            </Box>
           ) : submission?.state === 'recorded' ? (
             <Box><Button variant="outlined" disabled={busy} onClick={() => void run(() => refreshRecorded(submission))}>{refreshLabel}</Button></Box>
           ) : null}

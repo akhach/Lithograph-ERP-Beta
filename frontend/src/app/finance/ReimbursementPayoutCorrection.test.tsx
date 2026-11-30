@@ -37,7 +37,8 @@ function scenario({ user = director, full = false }: { user?: CurrentUser; full?
     }],
   };
   let recorded: ReimbursementCorrectionReceipt | null = null;
-  function commit(body: ReimbursementCorrectionRequest) {
+  let recordedKey: string | null = null;
+  const commit = vi.fn((body: ReimbursementCorrectionRequest) => {
     const replacement = body.action === 'replace' ? body : null;
     current = {
       ...current, paidAmount: replacement?.amount ?? '0',
@@ -54,11 +55,15 @@ function scenario({ user = director, full = false }: { user?: CurrentUser; full?
       reason: body.reason, declaration, recordedAt: date,
       accountId: replacement?.accountId ?? null, amount: replacement?.amount ?? null, businessOn: replacement?.businessOn ?? null,
     };
+    recordedKey = body.idempotencyKey;
     return recorded;
-  }
+  });
   const correct = vi.fn(async (body: ReimbursementCorrectionRequest) => commit(body));
   const read = vi.fn(async () => current);
-  const resolve = vi.fn<(key: string) => Promise<ReimbursementCorrectionReceipt>>(async () => recorded!);
+  const resolve = vi.fn(async (key: string) => {
+    if (!recorded || key !== recordedKey) throw new ApiRequestError(404, 'NOT_FOUND', 'not found');
+    return recorded;
+  });
   const list = vi.fn(async ({ outstandingOnly = true } = {}) => {
     const items = outstandingOnly && current.remainingAmount === '0' ? [] : [{
       reimbursementId: 'approval', employeeId: 'employee', employeeName: 'Nareh Buyer',
@@ -222,16 +227,16 @@ describe('Director reimbursement payout correction', () => {
   it.each([new TypeError('response lost'), new ApiRequestError(403, 'FORBIDDEN', 'private details')])(
     'retains the submitted correction and recovers the exact key after %s',
     async (failure) => {
-      const { correct, resolve, commit } = scenario();
+      const { correct, resolve, commit, record } = scenario();
       const actor = userEvent.setup();
       const panel = await openCorrection(actor);
       await selectPayout(actor, panel);
       await draftAction(actor, panel, 'replace');
       correct.mockImplementationOnce(async (body) => { commit(body); throw failure; });
-      resolve.mockRejectedValueOnce(new ApiRequestError(403, 'FORBIDDEN', 'private details'));
       resolve.mockRejectedValueOnce(new ApiRequestError(404, 'NOT_FOUND', 'not found'));
+      resolve.mockRejectedValueOnce(new ApiRequestError(403, 'FORBIDDEN', 'private details'));
       await actor.click(panel.getByRole('button', { name: 'Record correction' }));
-      const check = await panel.findByRole('button', { name: 'Check whether the correction was recorded' });
+      const check = () => panel.getByRole('button', { name: 'Check whether the correction was recorded' });
       expect(panel.getByLabelText('Correction reason')).toHaveValue(reason);
       expect(panel.getByLabelText('Correction reason')).toBeDisabled();
       expect(panel.getByRole('button', { name: 'Record correction' })).toBeDisabled();
@@ -239,21 +244,56 @@ describe('Director reimbursement payout correction', () => {
       expect(await screen.findByRole('dialog')).toHaveTextContent('correction is unresolved');
       expect(screen.queryByRole('button', { name: 'Leave' })).not.toBeInTheDocument();
       await actor.click(screen.getByRole('button', { name: 'Stay' }));
-      for (let attempt = 0; attempt < 3; attempt++) {
-        await actor.click(check);
-        if (attempt < 2) {
-          expect(await panel.findByRole('alert')).toHaveTextContent('could not yet be confirmed');
-          expect(panel.queryByText('private details')).not.toBeInTheDocument();
-        }
-      }
+      await actor.click(check());
+      expect(await panel.findByRole('alert')).toHaveTextContent('No receipt was found yet.');
+      expect(panel.getByRole('button', { name: 'Retry same correction' })).toBeEnabled();
+      await actor.click(panel.getByRole('button', { name: 'Check again' }));
+      expect(await panel.findByRole('alert')).toHaveTextContent('could not yet be confirmed');
+      expect(panel.queryByText('private details')).not.toBeInTheDocument();
+      expect(panel.queryByRole('button', { name: 'Retry same correction' })).not.toBeInTheDocument();
+      expect(panel.getByRole('button', { name: 'Record correction' })).toBeDisabled();
+      await actor.click(check());
       expect(await panel.findByText('Payout replaced')).toBeVisible();
       const body = correct.mock.calls[0][0];
       expect(body).toEqual({ action: 'replace', targetPayoutId: 'payout', accountId: 'cash',
         amount: '4000', businessOn: date, reason, correctionDeclared: true, idempotencyKey: expect.any(String) });
       expect(resolve.mock.calls).toEqual(Array.from({ length: 3 }, () => [body.idempotencyKey]));
       expect(correct).toHaveBeenCalledTimes(1);
+      expect(commit).toHaveBeenCalledTimes(1);
+      expect(record).not.toHaveBeenCalled();
     },
   );
+
+  it('explicitly retries the exact held correction after a dropped POST and a recovery 404', async () => {
+    const { correct, resolve, commit, record } = scenario({
+      user: { ...director, permissions: [...director.permissions, recordReimbursementPayoutsPermission] },
+    });
+    const actor = userEvent.setup();
+    const panel = await openCorrection(actor);
+    await selectPayout(actor, panel);
+    await draftAction(actor, panel, 'replace');
+    correct.mockRejectedValueOnce(new TypeError('request did not reach the API'));
+    await actor.click(panel.getByRole('button', { name: 'Record correction' }));
+    expect(panel.queryByRole('button', { name: 'Retry same correction' })).not.toBeInTheDocument();
+    const body = { ...correct.mock.calls[0][0] };
+    await actor.click(panel.getByRole('button', { name: 'Check whether the correction was recorded' }));
+    expect(await panel.findByRole('alert')).toHaveTextContent('No receipt was found yet. Check again or retry the same correction.');
+    expect(resolve.mock.calls).toEqual([[body.idempotencyKey]]);
+    expect(panel.getByRole('button', { name: 'Check again' })).toBeEnabled();
+    expect(panel.getByLabelText('Replacement amount (AMD)')).toBeDisabled();
+    expect(panel.getByLabelText('Correction reason')).toBeDisabled();
+    expect(panel.getByRole('button', { name: 'Record correction' })).toBeDisabled();
+    expect(correct).toHaveBeenCalledTimes(1);
+    expect(commit).not.toHaveBeenCalled();
+
+    await actor.click(panel.getByRole('button', { name: 'Retry same correction' }));
+    const receipt = await panel.findByRole('region', { name: 'Recorded correction receipt' });
+    expect(within(receipt).getByText('Remaining due: 6,000 AMD')).toBeVisible();
+    expect(correct.mock.calls).toEqual([[body], [body]]);
+    expect(commit.mock.calls).toEqual([[body]]);
+    expect(record).not.toHaveBeenCalled();
+    expect(panel.queryByRole('button', { name: 'Retry same correction' })).not.toBeInTheDocument();
+  });
 
   it.each(['balances', 'history'])('retains the receipt on failed %s refresh and retries reads only', async (failure) => {
     const { correct, accounts, record } = scenario({
