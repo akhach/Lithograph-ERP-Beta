@@ -539,12 +539,18 @@ All routes start with `/api/finance/salary-periods`. All require `finance.view_s
 
 | Method and suffix | Additional authority | Bound input |
 |---|---|---|
+| `GET /employees` | prepare | Active-employee picker. Optional `search`, `page`, `pageSize`. Items: `employeeId`, `employeeName`. |
+| `GET /` | — | Period discovery. Optional `search`, `month` (`YYYY-MM`), `page`, `pageSize`. Items: `id`, `employeeId`, `employeeName`, `month`, `status` (`draft` or `approved`). Open `GET /{id}` for reviewed inputs; no creator key required. |
 | `POST /` | prepare | `employeeId`, `month` (`YYYY-MM`), `components`, `idempotencyKey` (UUID) |
 | `GET /{id}` | — | Period UUID |
 | `PUT /{id}` | prepare | `expectedVersion` (integer), complete replacement `components` |
 | `POST /{id}/approval` | approve | `expectedVersion`, `idempotencyKey`; no client-supplied approver or amount |
 | `GET /draft-recoveries/{key}` | prepare | Original creator and key |
 | `GET /approval-recoveries/{key}` | approve | Original approver and key; current verified non-subject employee link |
+
+**Lookup pages (`200`):** `{ items, page, pageSize, total }`. `total` counts only active employees or their periods matching the supplied filters, before paging. `search` is a trimmed, case-insensitive employee-name substring (maximum 200 characters after trimming; `%`, `_` and `\` are literal). Page numbers start at 1; page size is 50 (default) or 100. Both lists sort by employee name then employee ID; periods within one employee sort newest month first. No matches produce an empty page with total 0; a page beyond the last retains the filtered total.
+
+Both lookups use the same Testing-only access check as salary detail, checked against current database grants **before** counting or reading rows in the same snapshot. Period discovery needs no preparation, approval, People, M7, account or Director privilege. Neither lookup enumerates inactive employees or their records. Missing authority returns `403` regardless of whether a name/month matches; no items, count or salary facts accompany the error.
 
 **Components:** six required decimal strings: `basePay`, `overtimeHours`, `overtimeRate`, `jobPay` (additive manual amount), `bonus`, `deductions`. For example:
 
@@ -554,7 +560,7 @@ All routes start with `/api/finance/salary-periods`. All require `finance.view_s
 
 The server calculates **300000 AMD** from those inputs. Inputs are nonnegative plain decimals representable exactly by .NET `decimal` (at most 64 characters on the wire). PostgreSQL calculates the exact sum and product before returning a representable positive whole-AMD net. No account-movement ceiling or rounding rule is borrowed for salaries. There is no statutory deduction or replacement-pay inference. Excess precision, unknown input fields and future months (in the company time zone) are rejected.
 
-**Success (`200`):** `id`, `employeeId`, `employeeName`, `month`, `version`, `status` (`draft`/`approved`), `components`, `net` (whole-AMD string), `currency` (`AMD`), `approval` (null before approval; otherwise `reviewedVersion`, `amount`, `actorUserId`, `approverEmployeeId`, `approvedAt`). Version starts at 1. Every successful edit and approval advances it, even an edit with unchanged net. Reads are limited to the active population; deactivation does not erase an existing obligation.
+**Detail, command and recovery success (`200`):** `id`, `employeeId`, `employeeName`, `month`, `version`, `status` (`draft`/`approved`), `components`, `net` (whole-AMD string), `currency` (`AMD`), `approval` (null before approval; otherwise `reviewedVersion`, `amount`, `actorUserId`, `approverEmployeeId`, `approvedAt`). Version starts at 1. Every successful edit and approval advances it, even an edit with unchanged net. Reads are limited to the active population; deactivation does not erase an existing obligation.
 
 **Failure and recovery:** `400` for invalid inputs, `401` for no login, `403` for missing authority (without disclosing record existence), `404` for a missing accessible record or actor-scoped receipt. A duplicate employee-month, stale version or sealed record returns `409`; read again rather than approving different content. After a lost POST response, recover by the original key or repeat the **same payload and key**. Different bound input with the same committed key returns `422`. Recovery rebuilds the current detail, not a cached response body; it cannot re-open a draft. A lost edit response is resolved by reading the period/version.
 

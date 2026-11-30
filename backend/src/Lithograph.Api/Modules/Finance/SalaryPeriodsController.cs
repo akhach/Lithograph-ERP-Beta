@@ -12,6 +12,17 @@ namespace Lithograph.Api.Modules.Finance;
 [Authorize(Policy = SalaryAccess.View)]
 public sealed class SalaryPeriodsController(ISalaryPeriods salaries, ICallerAccess callers) : ControllerBase
 {
+    [HttpGet("employees")]
+    [Authorize(Policy = SalaryAccess.Prepare)]
+    public async Task<SalaryLookupPage<SalaryEmployeeOption>> Employees([FromQuery] string? search = null,
+        [FromQuery] int page = 1, [FromQuery] int pageSize = 50, CancellationToken token = default) =>
+        await salaries.ListEmployeesAsync(await Actor(token), search, page, pageSize, token);
+
+    [HttpGet]
+    public async Task<SalaryLookupPage<SalaryPeriodOption>> Periods([FromQuery] string? search = null,
+        [FromQuery] string? month = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 50, CancellationToken token = default) =>
+        await salaries.ListPeriodsAsync(await Actor(token), search, month, page, pageSize, token);
+
     [HttpPost]
     [Authorize(Policy = SalaryAccess.Prepare)]
     public async Task<SalaryDetail> Create(CreateSalary input, CancellationToken token) =>

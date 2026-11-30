@@ -1,6 +1,23 @@
 # Implementation status — Lithograph ERP beta
 
-**M8 salary draft and approval backend/API — synthetic testing only, feature-branch review.** Authorized at `3c6f735` under A-FIN-14/16 and A-FIN-79…83. The [API and persistence contract](docs/spec/modules/finance.md#27-manual-salary-draft-and-approval) covers the manual employee-month draft and one reviewed approval. New migration: `20261130070717_AddSalaryDraftApproval`. The only catalog rows or grants for these capabilities were created by guarded test code. No UI, payments, advances, period close, corrections, job allocation, statutory payroll, reports/exports or operational use. No Development or Rehearsal migration. Stop for owner review; no subsequent slice or merge authorized.
+**M8 read-only salary lookup API — synthetic testing only.** Based on `f581287`, this slice adds the [two paged lookups in Finance §27](docs/spec/modules/finance.md#27-manual-salary-draft-and-approval). Draft preparers can find an active employee by name. Salary viewers, including a separate approver without preparation rights, can find an active employee's period by name and month, then open the existing detail endpoint. The lookups use the current salary access check; neither queries nor returns salary amounts, component values, login links or M7 balances. No change to salary commands, grants, schema or migrations. No UI or browser run. Stop before merge; no subsequent slice is authorized.
+
+**Lookup checks** (`SalaryPeriodTests.Lookups.cs`): separate signed-in synthetic clients use the picker and period results, not a known employee ID or the creator's recovery key, to create and open Nareh's 300000 AMD draft. The tests check the exact JSON item fields, draft/approved status, inactive exclusion, current authority after revocation, and identical raw `403` bodies for matching and absent names. A second case pages through 51 same-name employees and their periods, including literal wildcard search, empty pages and invalid filters.
+
+**Commands** (Git Bash, isolated beta checkout): `git fetch origin main`; `git merge-base --is-ancestor f581287d329b78b0fddc13be98b8fa16a5ab65ba origin/main`; `git switch -c feat/m8-salary-lookups origin/main` — succeeded. Database checks use the P-18 fixture against `lithograph_beta_test` only.
+
+```sh
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~SalaryPeriodTests --nologo
+dotnet test backend/Lithograph.slnx --nologo
+git diff --check
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+**Lookup results:** focused salary tests 5/5 passed; full backend suite 356 unit + 344 integration = 700 passed, none failed or skipped. `git diff --check` and `git diff --cached --check` were clean. The guarded fresh-database reset ran as the last database check: 1/1 passed, setup required and zero users. The initial focused run stopped at compilation (`CS8620` in a test's JSON tuple assertion); the corrected assertion passed on rerun. No requested check remains unrun.
+
+**Previous slice — M8 salary draft and approval backend/API, synthetic testing only.** Authorized at `3c6f735` under A-FIN-14/16 and A-FIN-79…83. The [API and persistence contract](docs/spec/modules/finance.md#27-manual-salary-draft-and-approval) covers the manual employee-month draft and one reviewed approval. New migration: `20261130070717_AddSalaryDraftApproval`. The only catalog rows or grants for these capabilities were created by guarded test code. No UI, payments, advances, period close, corrections, job allocation, statutory payroll, reports/exports or operational use. No Development or Rehearsal migration.
 
 **Evidence.** `SalaryPeriodTests` uses signed-in HTTP clients and P-18-guarded PostgreSQL. Nareh's components are `250000 + 2.5 × 8000 + 25000 + 10000 − 5000 = 300000` AMD. Before approval there is one draft and no salary obligation. After approval by a linked, different employee, replay and recovery refer to the same approval; the database has one 300000 AMD obligation, zero movements, and unchanged (empty) M7 advances and reimbursements. Removing approval authority, removing the login link or relinking to Nareh denies approval/recovery. The permission matrix exercises raw forbidden responses, including existing versus unknown IDs.
 

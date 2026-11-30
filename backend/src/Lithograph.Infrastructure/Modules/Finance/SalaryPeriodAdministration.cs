@@ -13,7 +13,7 @@ using Npgsql;
 
 namespace Lithograph.Infrastructure.Modules.Finance;
 
-public sealed class SalaryPeriodAdministration(LithographDbContext db, ICommandRunner runner, IHostEnvironment environment) : ISalaryPeriods
+public sealed partial class SalaryPeriodAdministration(LithographDbContext db, ICommandRunner runner, IHostEnvironment environment) : ISalaryPeriods
 {
     private const string CreateCommand = "finance.create_salary_draft";
     private const string ApproveCommand = "finance.approve_salary_draft";

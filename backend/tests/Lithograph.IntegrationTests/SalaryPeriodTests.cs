@@ -16,7 +16,7 @@ namespace Lithograph.IntegrationTests;
 
 [Collection(nameof(AccessDatabaseCollection))]
 [Trait("Category", "Database")]
-public sealed class SalaryPeriodTests(AccessDatabaseFixture fixture)
+public sealed partial class SalaryPeriodTests(AccessDatabaseFixture fixture)
 {
     private const string Route = "/api/finance/salary-periods";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -216,7 +216,7 @@ public sealed class SalaryPeriodTests(AccessDatabaseFixture fixture)
         return (await result.Content.ReadFromJsonAsync<SalaryDetail>(Ct))!;
     }
 
-    private async Task<Scenario> Setup()
+    private async Task<Scenario> Setup(bool separateApprover = false)
     {
         await fixture.ResetAsync();
         fixture.Factory.Clock.SetUtc(new DateTimeOffset(2026, 11, 28, 8, 0, 0, TimeSpan.Zero));
@@ -233,7 +233,10 @@ public sealed class SalaryPeriodTests(AccessDatabaseFixture fixture)
         }
         var role = await Add("/api/access/roles", new { name = "Synthetic salary", permissionIds = Array.Empty<Guid>() });
         var user = await Add("/api/access/users", new { username = "synthetic", password, isActive = true, roleIds = new[] { role } });
-        var peerId = await Add("/api/access/users", new { username = "second-approver", password, isActive = true, roleIds = new[] { role } });
+        var peerRole = separateApprover
+            ? await Add("/api/access/roles", new { name = "Synthetic salary approver", permissionIds = Array.Empty<Guid>() })
+            : role;
+        var peerId = await Add("/api/access/users", new { username = "second-approver", password, isActive = true, roleIds = new[] { peerRole } });
         var subject = await Add("/api/people/employees", new { fullName = "Nareh", initials = "NA", avatarColor = "teal", isActive = true });
         var other = await Add("/api/people/employees", new { fullName = "Synthetic approver", initials = "SA", avatarColor = "teal", isActive = true, userId = user });
         await Add("/api/people/employees", new { fullName = "Second approver", initials = "SE", avatarColor = "teal", isActive = true, userId = peerId });
@@ -242,6 +245,11 @@ public sealed class SalaryPeriodTests(AccessDatabaseFixture fixture)
         (await AuthClient.PostAsync(actor, "/api/auth/login", new { username = "synthetic", password })).EnsureSuccessStatusCode();
         var s = new Scenario(fixture.Factory.Services.CreateScope(), director, actor, peer, user, role, subject, other);
         await s.InstallTestCapabilities();
+        if (separateApprover)
+        {
+            await s.Grants([SalaryAccess.View, SalaryAccess.Prepare]);
+            await s.Grants([SalaryAccess.View, SalaryAccess.Approve], peerRole);
+        }
         return s;
     }
 
@@ -270,15 +278,16 @@ public sealed class SalaryPeriodTests(AccessDatabaseFixture fixture)
             await Grants(SalaryAccess.Capabilities);
         }
 
-        public async Task Grants(IReadOnlyList<string> grants)
+        public async Task Grants(IReadOnlyList<string> grants, Guid? selectedRole = null)
         {
+            var target = selectedRole ?? role;
             Db.ChangeTracker.Clear();
             await Services.GetRequiredService<ICommandRunner>().RunAsync(async (ctx, ct) =>
             {
-                Db.RolePermissions.RemoveRange(await Db.RolePermissions.Where(g => g.RoleId == role).ToListAsync(ct));
+                Db.RolePermissions.RemoveRange(await Db.RolePermissions.Where(g => g.RoleId == target).ToListAsync(ct));
                 await ctx.FlushAsync(ModuleNames.Access, ct);
                 foreach (var id in await Db.Permissions.Where(p => grants.Contains(p.Code)).Select(p => p.Id).ToListAsync(ct))
-                    Db.RolePermissions.Add(new RolePermission { RoleId = role, PermissionId = id, AssignedAt = ctx.UtcNow });
+                    Db.RolePermissions.Add(new RolePermission { RoleId = target, PermissionId = id, AssignedAt = ctx.UtcNow });
                 await ctx.FlushAsync(ModuleNames.Access, ct);
             }, Ct);
         }

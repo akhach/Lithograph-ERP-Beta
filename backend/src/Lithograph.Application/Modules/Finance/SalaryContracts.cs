@@ -56,8 +56,14 @@ public sealed record SalaryApproval(int ReviewedVersion, string Amount, Guid Act
 public sealed record SalaryDetail(Guid Id, Guid EmployeeId, string EmployeeName, string Month, int Version, string Status,
     SalaryComponents Components, string Net, string Currency, SalaryApproval? Approval);
 
+public sealed record SalaryEmployeeOption(Guid EmployeeId, string EmployeeName);
+public sealed record SalaryPeriodOption(Guid Id, Guid EmployeeId, string EmployeeName, string Month, string Status);
+public sealed record SalaryLookupPage<T>(IReadOnlyList<T> Items, int Page, int PageSize, int Total);
+
 public interface ISalaryPeriods
 {
+    Task<SalaryLookupPage<SalaryEmployeeOption>> ListEmployeesAsync(Caller actor, string? search, int page, int pageSize, CancellationToken token);
+    Task<SalaryLookupPage<SalaryPeriodOption>> ListPeriodsAsync(Caller actor, string? search, string? month, int page, int pageSize, CancellationToken token);
     Task<SalaryDetail> CreateAsync(Caller actor, CreateSalary input, CancellationToken token);
     Task<SalaryDetail> EditAsync(Caller actor, Guid id, EditSalary input, CancellationToken token);
     Task<SalaryDetail> ReadAsync(Caller actor, Guid id, CancellationToken token);
