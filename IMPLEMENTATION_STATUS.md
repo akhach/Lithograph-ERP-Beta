@@ -1,6 +1,6 @@
 # Implementation status — Lithograph ERP beta
 
-**M8 salary payment decision packet — documentation only.** The [packet](docs/reviews/m8-salary-payment-decisions.md) is ready for Aram's review after the salary draft and approval UI landed at `55ad4b3`. Its recommendations are not approved. No new payment rule, implementation, permission grant, migration, or operational use is authorized. The next step is Aram's decisions; a separately authorized implementation slice is still required.
+**M8 salary payment decisions — documentation only.** Aram approved choices 1–4 in the [packet](docs/reviews/m8-salary-payment-decisions.md) at `50ce2b4`, for synthetic testing only; A-FIN-84…87 record the policies. Q-25 remains open for individual assignments and remaining grants. Salary payment and salary advances remain unimplemented. Salary payment implementation requires separate authorization; no UI, permission grant, migration, database work, or operational use is authorized.
 
 **M8 salary UI review fixes — synthetic testing only.** After a create or approval receipt returns `403`, the page discards salary facts and the request body, but keeps the original command kind and key in memory for the same user. **Check original receipt** sends a GET only. Another denial or a subsequent `404` cannot re-enable resubmission. The key survives a same-user permission refresh while the page remains mounted; leaving the page or switching accounts drops it. This uses the existing actor-scoped Finance §27 recovery API.
 

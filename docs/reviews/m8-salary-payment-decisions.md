@@ -1,10 +1,10 @@
 # M8 / Q-25 — salary payment: owner decision packet
 
-**For Aram — decision requested; recommendations are not approved.** This packet proposes policy for a first, synthetic-only recording of salary money already paid. It does not authorize implementation, UI, permissions or grants, migrations, database work, or operational use. The [decision register](../spec/03_DECISION_REGISTER.md) remains the home of approved rules.
+**Owner decision:** Aram approved choices 1–4 as written at `50ce2b4` for synthetic testing only. The authoritative policies are A-FIN-84 through A-FIN-87 in the [decision register](../spec/03_DECISION_REGISTER.md). The proposal below is retained as the historical decision packet. Salary payment implementation requires separate authorization; this decision does not authorize UI, permissions or grants, migrations, database work, or operational use. Q-25 remains open for individual assignments and remaining grants.
 
 Sources: register A-FIN-03, 07–08, 14, 16, 75–83 and Q-19/Q-25; [Finance §27](../spec/modules/finance.md#27-manual-salary-draft-and-approval); [M8 plan](../spec/04_IMPLEMENTATION_PLAN.md#m8--manual-salary-periods); [blueprint scenario E](../beta-blueprint/05_IMPLEMENTATION_AND_ACCEPTANCE.md#scenario-pack) and [financial rules](../beta-blueprint/03_FINANCIAL_RULES.md).
 
-## Settled constraints and scope
+## Constraints and scope when the packet was prepared
 
 - A-FIN-16 already specifies period-specific arrears and an **editable oldest-first default** for payment allocation. This packet does not ask to change it. Explicit advance application is settled by A-FIN-76, not automatic netting. A-FIN-14 keeps the four employee-money categories separate.
 - Approval creates the salary obligation, not a payment; A-FIN-03 distinguishes salary cost from the movement that settles it. A-FIN-75 defers job allocation. A-FIN-79–83 govern draft/approval visibility, authority and identity; in particular self-approval is prohibited. They do not decide payment authority or a payment self-recording rule.
@@ -25,7 +25,7 @@ One employee has a 300,000 AMD approved current net salary, a **100,000 AMD sala
 
 Recording the new payment would produce **one outgoing account movement of 150,000 AMD**, not one movement per allocation. The 50,000 / 100,000 split is the default and may be edited within the eligible amounts under A-FIN-16. Payment settles the existing salary obligation; it does not create salary cost again (A-FIN-03). This example neither implements advance application nor settles reimbursements or expense advances.
 
-## Decisions needed for the first payment-recording slice
+## Choices presented for the first payment-recording slice
 
 Each recommendation is a bounded policy choice, not a grant to an actual person. Approval of these choices would authorize recording the selected policies in the register, **not** implementation or access; implementation needs a separate explicit authorization. Alternatives are offered to make the tradeoffs clear.
 
