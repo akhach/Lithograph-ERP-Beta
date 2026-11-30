@@ -1,10 +1,10 @@
 # M8 / Q-25 — salary drafts and approval: owner decision packet
 
-**For Aram: decisions requested, not approved.** This is a proposal for a small manual salary-period checkpoint, not a permission grant or an authorization to implement. The existing M8 plan is broader. Q-25 remains open; no existing finance, employee-money, employee, or Director grant is assumed to answer salary authority. Q-19 remains open for future job-allocation policy.
+**Owner decision:** Aram approved choices 1, 2, 4 and 5 and amended choice 3: an authorized preparer may approve a draft for another employee, never their own salary; approval is blocked when the approver's employee identity cannot be verified. The authoritative policies are A-FIN-79 through A-FIN-83 in the [register](../spec/03_DECISION_REGISTER.md). The proposal below is historical: in particular, its recommendation to permit approval of one's own salary was **not approved**. This is documentation only, not a permission grant or implementation authorization. Q-25 remains open for individual assignments and other grants; Q-19 remains open for future job-allocation policy.
 
 Sources: [decision register](../spec/03_DECISION_REGISTER.md) A-FIN-14, A-FIN-16, A-FIN-75–78, A-ACC-04, A-ACC-07–08 and questions Q-19/Q-25; [M8 plan](../spec/04_IMPLEMENTATION_PLAN.md#m8--manual-salary-periods); and the [earlier owner decision packet](m8-salary-period-decisions.md). The register is the home of approved rules; recommendations below are not new rules.
 
-## Already approved versus still open
+## Context when the proposal was written
 
 - A-FIN-16 defines manual salary components and approval as an obligation; A-FIN-08 distinguishes drafts from posted balances. A-FIN-14 keeps employee money categories separate. Neither assigns salary viewers, preparers or approvers.
 - A-FIN-75 defers allocation of salary cost to jobs. A-FIN-76–78 decide advance application, administrative close and post-close corrections; none authorizes those workflows in this checkpoint.
@@ -16,7 +16,7 @@ For synthetic testing only, propose recording one employee's manual salary draft
 
 **Outside this checkpoint:** salary payment, issuing or applying advances, closing periods, corrections, job-cost allocation, statutory payroll calculation or filings. Job-based pay as a manually supplied salary component under A-FIN-16 is not allocation of salary cost to a job. M7 expense advances and reimbursements remain separate and are not settled or netted here. No operational use is authorized.
 
-## Decisions for Aram
+## Decisions originally presented to Aram
 
 The proposed capabilities below are conceptual, not permission codes, assignments or named employees. A person may hold more than one capability only if Aram chooses that combination.
 
@@ -60,23 +60,23 @@ The proposed capabilities below are conceptual, not permission codes, assignment
 
 **Approval would authorize:** this calendar-month identity, eligibility, positive-net and approval boundary **as policy for the proposed synthetic checkpoint**. It would not decide future months, zero or negative net, payroll schedules, deletion, multiple salary runs, correction authority, or general close policy. A-FIN-77's later administrative close is separate from this approval.
 
-## One example under the recommendations
+## Original example under the recommendations
 
-Assume the selected employee is active, the selected month is eligible, and the entered components yield **300,000 AMD net** under A-FIN-16. The people below have the stated capabilities and all-employee scope; none represents an actual grant.
+Assume the selected employee is active, the selected month is eligible, and the entered components yield **300,000 AMD net** under A-FIN-16. The people below have the stated capabilities and all-employee scope; none represents an actual grant. The approval rows reflect Aram's amendment, not the rejected self-salary recommendation above.
 
 | Proposed capability | Before approval | After approval |
 |---|---|---|
 | Salary viewer only | Sees the employee, month, draft components and 300,000 AMD net; cannot edit or approve. | Sees approved components, 300,000 AMD obligation and approval facts; cannot change it. |
 | Preparer + viewer, without approval | Creates or edits the draft and sees 300,000 AMD; cannot approve. | Sees the approved record and obligation; cannot edit it. |
-| Approver + viewer, without preparation | Sees and reviews the draft and 300,000 AMD; may approve it once, including if it concerns their own employee record. Cannot edit without preparation authority. | Sees the approved record; cannot edit or approve a second time. |
-| Preparer + approver + viewer | May prepare and approve the same draft, including their own salary, if Aram accepts decision 3. | Sees the approved record; no further edit or second obligation. |
+| Approver + viewer, without preparation | Sees and reviews the draft and 300,000 AMD; may approve it once only for another employee and only if their own employee identity is verified. Cannot edit without preparation authority. | Sees the approved record; cannot edit or approve a second time. |
+| Preparer + approver + viewer | May prepare and approve the same draft for another employee if their own employee identity is verified; cannot approve their own salary. | Sees the approved record; no further edit or second obligation. |
 | No salary visibility | No salary details or existence disclosed; cannot prepare or approve. | Same; neither approval nor another finance or employee grant adds visibility. |
 
 Before approval, 300,000 AMD is a draft calculation, not a posted salary obligation. After approval it is a 300,000 AMD obligation for that employee and month; no payment, advance, other employee-money balance or account movement is created by this example. These are not claims about what the existing application currently does.
 
-## What blocks and what can wait
+## Original proposed sequencing
 
 - **Blocking this proposed checkpoint:** Aram's decisions 1–5, especially scope, same-person/self-salary approval, the period identity and eligibility, and how approval freezes an exact draft. An implementation must also have a separately authorized slice and meet the M8 plan's M7 prerequisite; approval of this packet alone is a policy decision, not permission to build.
 - **Can wait outside this checkpoint:** named employee assignments, narrower employee scopes if not chosen, future/irregular periods, zero or negative net, multiple runs, draft deletion, corrections, payment, advances, close, job costing, statutory calculations and reports/exports as product features. Named assignments must be decided **before real users receive access**, not inferred from titles. Security on any existing read, report or export still follows A-ACC-08.
 
-**Reply requested:** Aram, please approve or amend choices 1–5. In particular, say whether all-employee access is acceptable, whether one person may approve their own draft and their own salary, and whether a single active-employee calendar month with positive AMD net is the right first boundary.
+The decision has now been recorded with the amendment above. The register and implementation plan govern current scope; a separately authorized implementation must specify how employee identity is verified and fails closed.
