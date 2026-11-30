@@ -1,5 +1,7 @@
 # 04 — Implementation plan
 
+**Revision 2.63.** Aram chose M8 proposal option 1(a) and approved decisions 2–4 (A-FIN-75…78). Job allocation is deferred and Q-19 remains open for its future basis and policy. This is documentation only, not implementation authorization. Earlier revision notes follow.
+
 **Revision 2.62 — 30 November 2026.** The M7 reimbursement payout correction backend/API is implemented for synthetic testing (A-FIN-70…74); see [finance §26](modules/finance.md#26-correct-an-already-made-reimbursement-payout--backendapi-only). Earlier revision notes follow.
 
 **Revision 2.61 — 29 November 2026.** The M7 reimbursement payout backend/API is implemented for synthetic testing (A-FIN-66…69); see [finance §25](modules/finance.md#25-record-an-already-made-reimbursement-payout--backendapi-only). Earlier revision notes follow.
@@ -579,9 +581,9 @@ The third M7 checkpoint records an already-made payout against a selected reimbu
 The fourth M7 checkpoint corrects an already-made reimbursement payout (A-FIN-70…74). Backend/API only. Acceptance: voiding or replacing the current tip of a payout; replacement cannot exceed approved remainder with current tip excluded; historical overdraft rolls back; caller must be an active Director with account and employee-money visibility; reason and unchecked confirmation required; audit offset and replacement legs; replaying original payout key returns original receipt without reviving. Real employee returns stay deferred. Stop for review: no correction UI, M8 or client cash.
 
 ### M8 — Manual salary periods
-- **Prerequisites:** M7; **Q-19 answered**.
+- **Prerequisites:** M7; a separately authorized bounded slice and its required authority and workflow decisions. Q-19 is partially resolved for a first slice without job allocation (A-FIN-75…78); its future allocation basis and policy remain open.
 - **Scope:** salary preparation panel (base, overtime, job-based pay, bonuses, manual deductions), approval as obligation, payments with oldest-first editable allocation, salary advances and their application, arrears per period.
-- **Exclusions:** statutory calculations (A-GEN-08).
+- **Exclusions:** salary cost allocation to jobs (A-FIN-75); statutory calculations (A-GEN-08).
 - **Acceptance:** scenario E (net 300,000 − advance 100,000 = 200,000; + arrears 50,000 = 250,000; pay 150,000 ⇒ 50,000 old + 100,000 current, 100,000 remains); excess payment requires explicit purpose.
 - **Evidence:** tests.
 

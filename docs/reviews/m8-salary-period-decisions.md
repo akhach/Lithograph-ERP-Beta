@@ -1,6 +1,6 @@
 # M8 / Q-19 — manual salary periods: owner decision packet
 
-**For Aram — decision requested, not approved.** Q-19 remains open. This packet recommends a bounded policy, not an implementation authorization or a new business-rule home. M8 requires M7 and an answer to Q-19; it is not started by this document. Record any accepted decisions in the decision register before authorizing an implementation slice.
+**Decision recorded:** Aram chose option 1(a), deferring salary allocation to jobs, and approved decisions 2–4 as recommended. The authoritative decisions are A-FIN-75 through A-FIN-78 in the [register](../spec/03_DECISION_REGISTER.md). Q-19 remains open for the future job-allocation cost basis and policy. This approval is documentation only; M8 implementation is not authorized. The alternatives and recommendations below are the historical proposal, not an additional rule home.
 
 Sources: [decision register](../spec/03_DECISION_REGISTER.md) §A and Q-19 in §C; [M8 plan](../spec/04_IMPLEMENTATION_PLAN.md#m8--manual-salary-periods); [blueprint scenario E](../beta-blueprint/05_IMPLEMENTATION_AND_ACCEPTANCE.md#scenario-pack) and its [financial example](../beta-blueprint/03_FINANCIAL_RULES.md#employee-balances). The plan is a proposal, not a substitute for owner approval.
 
@@ -27,7 +27,7 @@ Assume one employee, an already approved current-period net salary, a previously
 
 The earlier period is fully paid; the current period still owes 100,000 AMD. The 100,000 advance was an earlier money movement; its application creates no second movement. The new 150,000 is a payment, not 150,000 of additional salary expense. A different explicit allocation is possible under A-FIN-16. Nothing in this example settles an expense advance or reimbursement, or establishes the job-cost basis for the 300,000 net.
 
-## Decisions requested
+## Decisions presented to Aram
 
 Each choice below is independent unless stated otherwise. “Approval would authorize” describes the **policy** that would be recorded, not permission to ship code, grant access, make a migration or use the system operationally.
 
@@ -63,10 +63,10 @@ Each choice below is independent unless stated otherwise. “Approval would auth
 
 **Approval would authorize:** the above linked-correction policy for the original period, with these stops and history, not an automatic reopen, a current-period adjustment, a real movement, or a complete payment/advance correction workflow. Those workflows and who can perform them require separately scoped approval. Existing A-FIN-08 still governs posted corrections.
 
-## What can wait and what blocks
+## Original proposed sequencing
 
 - **Before M8:** Aram's choices on all four Q-19 areas, including the salary cost basis and whether closed periods can accept advance applications. If he chooses no allocation initially, the eventual allocation policy still needs an answer before that capability; do not present the full Q-19 as resolved by a partial answer. M7 prerequisite and a separately authorized implementation slice also remain necessary.
 - **Before a slice that needs them:** Q-25 salary permissions and field visibility, exact correction authority, period eligibility and dates, payment/excess and advance-return workflows, allocation eligibility and rounding, and concurrency/retry acceptance. No permission is proposed or granted here. Q-06 remains open for conversion; do not infer cross-currency treatment.
 - **Can wait beyond the first bounded manual slice:** automatic time-based allocation, allocation templates, schedules, statutory payroll, advanced reporting, real return handling and generalized period locks. Deferral does not approve any of them.
 
-**Reply requested:** Aram, please approve or amend decisions 1–4, especially **net vs another cost basis**, explicit advance timing, close versus payment, and the stop conditions for corrections. If choosing a partial scope, identify which decisions remain open. Approval of this packet alone does not authorize implementation.
+The owner chose 1(a), not the recommended 1(b); the net-salary job-cost basis remains undecided. The preceding sequencing is preserved as the original proposal; the decision register and implementation plan describe the current scope.
