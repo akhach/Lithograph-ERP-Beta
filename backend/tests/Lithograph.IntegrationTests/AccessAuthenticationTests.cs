@@ -55,6 +55,10 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         await using var scope = Factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IAccessCatalog>().SynchronizeAsync();
         var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+        await db.Database.ExecuteSqlRawAsync("""
+            TRUNCATE finance.salary_payment_allocations, finance.salary_allocation_epochs, finance.salary_payments,
+                     finance.salary_obligations, finance.salary_periods
+            """);
         await db.Database.ExecuteSqlRawAsync(
             """
             DO $$
@@ -398,7 +402,6 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 ALTER TABLE finance.accounts ENABLE TRIGGER USER;
             END $$;
             """);
-        await db.Database.ExecuteSqlRawAsync("TRUNCATE finance.salary_obligations, finance.salary_periods");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM people.employees");
         TestStorageCleanup.EraseManagedFiles(Factory.StoragePath);
         Factory.TestOwners.Clear();

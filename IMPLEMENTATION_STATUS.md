@@ -1,6 +1,42 @@
 # Implementation status — Lithograph ERP beta
 
-**M8 salary payment decisions — documentation only.** Aram approved choices 1–4 in the [packet](docs/reviews/m8-salary-payment-decisions.md) at `50ce2b4`, for synthetic testing only; A-FIN-84…87 record the policies. Q-25 remains open for individual assignments and remaining grants. Salary payment and salary advances remain unimplemented. Salary payment implementation requires separate authorization; no UI, permission grant, migration, database work, or operational use is authorized.
+**M8 salary payment backend/API — synthetic testing only.** Aram separately authorized the API, migration and P-18 tests after the [decision packet](docs/reviews/m8-salary-payment-decisions.md) and A-FIN-84…87. The earlier authorization was policy-only. [Finance §27.1](docs/spec/modules/finance.md#271-recording-an-already-made-salary-payment) documents the request, receipt, settlement and recovery reads, account-history projection, and `20261130170510_AddSalaryPayments`. Test obligations are approved directly for 50,000 and 200,000 AMD; no salary advance is assumed. No named-user or existing-role grant, UI or browser work, Development/Rehearsal migration, or operational use. Q-25 assignments remain open. No subsequent slice or merge authorized.
+
+**Acceptance evidence** (`SalaryPeriodTests.Payments.cs`, signed-in HTTP clients and guarded PostgreSQL):
+
+| Independent case | Result checked |
+|---|---|
+| Pay 150,000 AMD, oldest first | Allocated **50,000 + 100,000**; remaining **0 + 100,000**. One outgoing 150,000 movement, two allocations, one permanent claim. Approved amounts unchanged. |
+| Pay 150,000 AMD, explicit split | Allocated **30,000 + 120,000**; remaining **20,000 + 80,000**. Same one-movement invariant. |
+| Attempt 260,000 AMD against 250,000 due | Sufficient cash but insufficient salary due. Entire entry rejected; no partial allocation, salary movement or claim. |
+| Historical funds and rollback | 250,000 funded on Nov 20 cannot cover a Nov 19 payment. The balance check after flush and a separate forced allocation constraint failure leave no salary posting/claim. After retry on Nov 28, a transfer of 100,001 is denied and 100,000 succeeds, leaving zero. |
+| Competing payments | Two signed-in recorders, two independently funded accounts, same 200,000 obligation. Both 150,000 commands wait at PostgreSQL advisory locks before release. One `200`, one `400`; one payment, allocation, movement and claim; **50,000 left due**. |
+| Privacy and recovery | Salary-only raw settlement includes payment amount/date, allocations and due, not account facts. Account-only history says **Outgoing payment**; discovery and recovery return the same raw `403` for present and absent records. Discarding the POST receipt, recovering and replaying the key does not post again. A changed split is `422`. Removing any required grant, unlinking, deactivating the recorder identity or relinking to the paid employee denies replay and recovery. Another authorized actor cannot recover the original recorder's key. |
+
+**Reproducible commands** (Git Bash, isolated beta worktree, no connection strings on the command line):
+
+```sh
+git fetch origin main
+git merge-base --is-ancestor a27058c8407dff9b391283aaf693c4f40af494a6 origin/main
+git switch -c feat/m8-salary-payment origin/main
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off LITHOGRAPH_MIGRATION_TARGET=Testing
+dotnet restore backend/Lithograph.slnx --locked-mode --nologo
+ef="$HOME/.nuget/packages/dotnet-ef/10.0.12/tools/net8.0/any/dotnet-ef.dll"
+(cd backend && dotnet build src/Lithograph.Infrastructure --no-restore --nologo)
+(cd backend && dotnet exec "$ef" migrations add AddSalaryPayments --project src/Lithograph.Infrastructure --output-dir Persistence/Migrations --no-build)
+dotnet build backend/Lithograph.slnx --no-restore --nologo
+cp -R '/d/Lithograph ERP Beta/frontend/dist' frontend/dist
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~SalaryPeriodTests --nologo
+dotnet test backend/Lithograph.slnx --nologo
+(cd backend && dotnet exec "$ef" migrations has-pending-model-changes --project src/Lithograph.Infrastructure --no-build)
+git diff --check
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+The fetched base was exactly `a27058c8407dff9b391283aaf693c4f40af494a6`. The `dotnet ef --version` shim was unavailable; migration generation and model validation used the pinned 10.0.12 assembly directly. Both builds succeeded. The first focused run failed during fixture setup (`0A000`): the explicit reset inventory did not yet include the new referencing tables. The corrected inventory clears the salary tables and allocation epochs before movements and employees; the focused rerun passed 9/9. The existing ignored beta `frontend/dist` was copied only for the full suite's rehearsal startup-validation fixture, without building or changing the frontend. Database tests use the separate Testing setting and P-18 guard for exactly `lithograph_beta_test`.
+
+**Final results:** 9/9 focused salary tests passed. `dotnet test backend/Lithograph.slnx --nologo` passed **356 unit + 348 integration = 704 tests**, none failed or skipped. EF reported no pending model changes. `git diff --check` and `git diff --cached --check` passed. The P-18 fresh-database reset was the last database check: 1/1 passed, setup required and zero users. No requested check remains unrun. Publication target: `origin/feat/m8-salary-payment` only; stop before merge.
 
 **M8 salary UI review fixes — synthetic testing only.** After a create or approval receipt returns `403`, the page discards salary facts and the request body, but keeps the original command kind and key in memory for the same user. **Check original receipt** sends a GET only. Another denial or a subsequent `404` cannot re-enable resubmission. The key survives a same-user permission refresh while the page remains mounted; leaving the page or switching accounts drops it. This uses the existing actor-scoped Finance §27 recovery API.
 

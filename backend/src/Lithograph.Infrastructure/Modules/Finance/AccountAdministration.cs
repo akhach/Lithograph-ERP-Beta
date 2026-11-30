@@ -211,8 +211,8 @@ public sealed class AccountAdministration(
             var expenseReturn = row.Entry.Source == ExpenseAdvanceReturnRules.Source;
             var receipt = row.Entry.Source == ReceiptRules.Source;
             var incoming = row.Entry.Direction == AccountMovementDirection.In;
-            var reimbursement = row.Entry.Source == ReimbursementPayoutRules.Purpose;
-            var label = reimbursement
+            var privatePayout = row.Entry.Source is ReimbursementPayoutRules.Purpose or SalaryPayment.Purpose;
+            var label = privatePayout
                 ? "Outgoing payment"
                 : expenseReturn
                 ? ExpenseAdvanceReturnRules.Label
@@ -231,7 +231,7 @@ public sealed class AccountAdministration(
                             : incoming ? "Transfer in" : "Transfer out";
             return new AccountHistoryEntry(
                 row.Entry.MovementId,
-                supplierPayment || supplierAdvance || supplierRefund || customerRefund || receipt || expenseAdvance || expenseReturn || reimbursement ? null : row.Entry.RootId,
+                supplierPayment || supplierAdvance || supplierRefund || customerRefund || receipt || expenseAdvance || expenseReturn || privatePayout ? null : row.Entry.RootId,
                 row.Entry.Direction,
                 label,
                 AccountValidation.FormatWhole(row.Entry.Amount),

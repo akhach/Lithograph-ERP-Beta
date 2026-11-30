@@ -19,6 +19,7 @@ namespace Lithograph.IntegrationTests;
 public sealed partial class SalaryPeriodTests(AccessDatabaseFixture fixture)
 {
     private const string Route = "/api/finance/salary-periods";
+    private static readonly string[] PeriodGrants = [SalaryAccess.View, SalaryAccess.Prepare, SalaryAccess.Approve];
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private static SalaryComponents Components => new("250000", "2.5", "8000", "25000", "10000", "5000");
     private sealed record Row(Guid Id);
@@ -60,7 +61,7 @@ public sealed partial class SalaryPeriodTests(AccessDatabaseFixture fixture)
                 await Denied(s.Actor.GetAsync(recover, Ct), draft);
             }
         }
-        await s.Grants(SalaryAccess.Capabilities);
+        await s.Grants(PeriodGrants);
         await s.Link(null);
         await Denied(AuthClient.PostAsync(s.Actor, path + "/approval", approval), draft);
         await s.Link(s.Subject);
@@ -275,7 +276,7 @@ public sealed partial class SalaryPeriodTests(AccessDatabaseFixture fixture)
             }, Ct);
             await Services.GetRequiredService<IAccessCatalog>().SynchronizeAsync(Ct);
             Assert.False(await Db.RolePermissions.AnyAsync(g => g.Permission.Module == "salary_test", Ct));
-            await Grants(SalaryAccess.Capabilities);
+            await Grants(PeriodGrants);
         }
 
         public async Task Grants(IReadOnlyList<string> grants, Guid? selectedRole = null)

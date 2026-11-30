@@ -7,7 +7,8 @@ public static class SalaryAccess
     public const string View = "finance.view_salary";
     public const string Prepare = "finance.prepare_salary";
     public const string Approve = "finance.approve_salary";
-    public static IReadOnlyList<string> Capabilities { get; } = [View, Prepare, Approve];
+    public const string RecordPayment = "finance.record_salary_payment";
+    public static IReadOnlyList<string> Capabilities { get; } = [View, Prepare, Approve, RecordPayment];
 }
 
 public sealed class SalaryPeriod

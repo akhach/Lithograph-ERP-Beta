@@ -4,6 +4,7 @@ using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Finance;
 using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules;
+using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Platform;
 using Lithograph.Infrastructure.Persistence;
@@ -13,7 +14,7 @@ using Npgsql;
 
 namespace Lithograph.Infrastructure.Modules.Finance;
 
-public sealed partial class SalaryPeriodAdministration(LithographDbContext db, ICommandRunner runner, IHostEnvironment environment) : ISalaryPeriods
+public sealed partial class SalaryPeriodAdministration(LithographDbContext db, ICommandRunner runner, IHostEnvironment environment) : ISalaryPeriods, ISalaryPayments
 {
     private const string CreateCommand = "finance.create_salary_draft";
     private const string ApproveCommand = "finance.approve_salary_draft";
@@ -145,16 +146,18 @@ public sealed partial class SalaryPeriodAdministration(LithographDbContext db, I
                 AccountValidation.FormatWhole(period.Net), AccountRules.Amd, approval);
         }, token);
 
-    // Return the verified identity for approval only. Check the database, not request-cached
+    // Return the verified identity for approval and payment. Check the database, not request-cached
     // permissions, after lock waits and again in the snapshot that rebuilds a receipt.
     private async Task<Guid?> RequireAccess(Caller actor, string action, CancellationToken ct)
     {
         if (environment.EnvironmentName != DatabaseOptionsValidator.TestingEnvironment) throw Denied();
         var allowed = await db.Users.AsNoTracking().AnyAsync(u => u.Id == actor.UserId && u.IsActive &&
             u.RoleAssignments.Any(r => r.Role.PermissionAssignments.Any(g => g.Permission.Code == SalaryAccess.View)) &&
-            u.RoleAssignments.Any(r => r.Role.PermissionAssignments.Any(g => g.Permission.Code == action)), ct);
+            u.RoleAssignments.Any(r => r.Role.PermissionAssignments.Any(g => g.Permission.Code == action)) &&
+            (action != SalaryAccess.RecordPayment || u.RoleAssignments.Any(r =>
+                r.Role.PermissionAssignments.Any(g => g.Permission.Code == PermissionCatalog.ViewAccountsCode))), ct);
         if (!allowed) throw Denied();
-        if (action != SalaryAccess.Approve) return null;
+        if (action is not (SalaryAccess.Approve or SalaryAccess.RecordPayment)) return null;
         return await db.Employees.AsNoTracking().Where(e => e.IsActive && e.UserId == actor.UserId)
             .Select(e => (Guid?)e.Id).SingleOrDefaultAsync(ct) ?? throw Denied();
     }

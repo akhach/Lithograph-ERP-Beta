@@ -235,9 +235,6 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
             table.HasTrigger("finance_movements_customer_refund_correction_shape_ck");
             table.HasTrigger("finance_movements_expense_advance_shape_ck");
             table.HasTrigger("finance_movements_expense_advance_return_shape_ck");
-            table.HasCheckConstraint(
-                "finance_movements_purpose_ck",
-                "purpose IN ('internal_transfer', 'transfer_correction', 'customer_receipt', 'receipt_correction', 'supplier_payment', 'supplier_payment_correction', 'supplier_advance', 'supplier_advance_correction', 'supplier_refund', 'supplier_refund_correction', 'customer_refund', 'customer_refund_correction', 'expense_advance', 'expense_advance_return', 'reimbursement_payout')");
             table.HasTrigger("finance_reimbursement_payout_cap");
             table.HasCheckConstraint("finance_movements_reimbursement_ck",
                 "(reimbursement_id IS NOT NULL) = (purpose = 'reimbursement_payout')");
@@ -260,7 +257,7 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
                 OR (customer_refund_correction_id IS NOT NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_id IS NULL AND expense_advance_id IS NULL AND expense_advance_return_id IS NULL AND purpose = 'customer_refund_correction' AND ((leg_role = 'offset' AND direction = 'in') OR (leg_role = 'replacement' AND direction = 'out')))
                 OR (expense_advance_id IS NOT NULL AND expense_advance_return_id IS NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_id IS NULL AND customer_refund_correction_id IS NULL AND purpose = 'expense_advance' AND leg_role IS NULL AND direction = 'out')
                 OR (expense_advance_return_id IS NOT NULL AND expense_advance_id IS NULL AND transfer_id IS NULL AND correction_id IS NULL AND receipt_id IS NULL AND receipt_correction_id IS NULL AND supplier_payment_id IS NULL AND supplier_payment_correction_id IS NULL AND supplier_advance_id IS NULL AND supplier_advance_correction_id IS NULL AND supplier_refund_id IS NULL AND supplier_refund_correction_id IS NULL AND customer_refund_id IS NULL AND customer_refund_correction_id IS NULL AND purpose = 'expense_advance_return' AND leg_role IS NULL AND direction = 'in')
-                OR (purpose = 'reimbursement_payout' AND direction = 'out' AND leg_role IS NULL
+                OR (purpose IN ('reimbursement_payout', 'salary_payment') AND direction = 'out' AND leg_role IS NULL
                     AND num_nonnulls(transfer_id, correction_id, receipt_id, receipt_correction_id, supplier_payment_id,
                         supplier_payment_correction_id, supplier_advance_id, supplier_advance_correction_id, supplier_refund_id,
                         supplier_refund_correction_id, customer_refund_id, customer_refund_correction_id, expense_advance_id, expense_advance_return_id, reimbursement_payout_correction_id) = 0)
@@ -268,7 +265,7 @@ public sealed class AccountMovementConfiguration : IEntityTypeConfiguration<Acco
                 """);
             table.HasCheckConstraint(
                 "finance_movements_purpose_ck",
-                "purpose IN ('internal_transfer', 'transfer_correction', 'customer_receipt', 'receipt_correction', 'supplier_payment', 'supplier_payment_correction', 'supplier_advance', 'supplier_advance_correction', 'supplier_refund', 'supplier_refund_correction', 'customer_refund', 'customer_refund_correction', 'expense_advance', 'expense_advance_return', 'reimbursement_payout', 'reimbursement_payout_correction')");
+                "purpose IN ('internal_transfer', 'transfer_correction', 'customer_receipt', 'receipt_correction', 'supplier_payment', 'supplier_payment_correction', 'supplier_advance', 'supplier_advance_correction', 'supplier_refund', 'supplier_refund_correction', 'customer_refund', 'customer_refund_correction', 'expense_advance', 'expense_advance_return', 'reimbursement_payout', 'reimbursement_payout_correction', 'salary_payment')");
             table.HasCheckConstraint("finance_movements_currency_ck", "currency = 'AMD'");
             table.HasCheckConstraint(
                 "finance_movements_amount_ck",

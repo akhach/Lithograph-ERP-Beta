@@ -185,7 +185,7 @@ public static class SupplierPaymentValidation
     public static IdempotencyScope Scope(Guid actorUserId, Guid idempotencyKey, SupplierPaymentDraft draft) =>
         new(actorUserId, SupplierPaymentRules.Command, idempotencyKey, Fingerprint(draft), IdempotencyRecord.Financial);
 
-    private static decimal ParseAmount(string? text)
+    public static decimal ParseAmount(string? text)
     {
         var trimmed = text?.Trim() ?? string.Empty;
         if (!System.Text.RegularExpressions.Regex.IsMatch(trimmed, @"^[1-9]\d{0,11}$")

@@ -242,6 +242,8 @@ public sealed class AccessModelTests
                 $"finance.receipts.{nameof(CustomerReceipt.CustomerContactId)}->partners.contacts",
                 $"finance.salary_obligations.{nameof(SalaryObligation.ActorUserId)}->access.users",
                 $"finance.salary_obligations.{nameof(SalaryObligation.ApproverEmployeeId)}->people.employees",
+                $"finance.salary_payments.{nameof(SalaryPayment.EmployeeId)}->people.employees",
+                $"finance.salary_payments.{nameof(SalaryPayment.RecorderEmployeeId)}->people.employees",
                 $"finance.salary_periods.{nameof(SalaryPeriod.EmployeeId)}->people.employees",
                 $"finance.supplier_payment_applications.{nameof(SupplierPaymentApplication.ActorUserId)}->access.users",
                 $"finance.supplier_payments.{nameof(SupplierPayment.ActorUserId)}->access.users",

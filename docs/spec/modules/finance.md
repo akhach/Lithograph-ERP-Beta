@@ -567,3 +567,41 @@ The server calculates **300000 AMD** from those inputs. Inputs are nonnegative p
 **Persistence and serialization:** `20261130070717_AddSalaryDraftApproval` adds two Finance tables. `salary_periods` has a unique `(employee_id, month)` and a database check on the exact net. `salary_obligations` uses the period ID as its primary key, and `(actor_user_id, idempotency_key)` as a unique key. Like M7's `approved_reimbursements`, the immutable row itself is the obligation; there is no second posting to a shared balance. Triggers check the obligation against the period, reviewed version, amount and employee link, and seal both the obligation and its approved inputs.
 
 The command runner owns the transaction and financial idempotency claim. Employee-scoped advisory locks serialize edits to the login link or active flag with salary writes. Approval takes the subject and linked employee locks in key order, reloads access and identity, checks the reviewed version, updates the version row, and inserts the obligation. These writes and the claim commit or roll back together. There are no movement, advance, reimbursement or job-allocation writes.
+
+### 27.1 Recording an already-made salary payment
+
+Testing-only backend/API, separately authorized after the policy decision in the
+[M8 payment packet](../../reviews/m8-salary-payment-decisions.md). Policy: A-FIN-14/16, 79…87.
+This is a record of money already paid, not a transfer instruction. No UI, advance or correction endpoint.
+
+| Method and path under `/api/finance/salary-payments` | Required current access | Success (`200`) |
+|---|---|---|
+| `GET /employees/{employeeId}/settlement` | `finance.view_salary` | `employeeId`, `periods` oldest first. Each approved period has `periodId`, `month`, `approved`, `remaining`, and `payments` (`businessOn`, `paymentAmount`, `allocated`). Includes fully settled periods. No account facts. |
+| `POST /` | `finance.record_salary_payment`, `finance.view_salary`, `finance.view_accounts`; linked, active non-subject recorder | Receipt: `paymentId`, `employeeId`, `accountId`, `amount`, `businessOn`, `allocations` (`periodId`, `amount`, current `remaining`). |
+| `GET /recoveries/{key}` | Same as POST; original signed-in actor and key | Rebuilds the receipt, including the original split and the **current** remaining amounts. Never posts money. |
+
+Use §27's period lookup for employee discovery, then select from approved periods with positive `remaining` in the settlement read. Select the account through the existing permission-checked accounts API. Account history returns the same **Outgoing payment** label as a reimbursement, never the salary purpose, employee, periods or split.
+
+Example POST body (all identifiers illustrative):
+
+```json
+{
+  "employeeId": "00000000-0000-4000-8000-000000000001",
+  "accountId": "00000000-0000-4000-8000-000000000002",
+  "amount": "150000",
+  "businessOn": "2026-11-28",
+  "idempotencyKey": "00000000-0000-4000-8000-000000000003",
+  "allocations": [
+    { "periodId": "00000000-0000-4000-8000-000000000004", "amount": "30000" },
+    { "periodId": "00000000-0000-4000-8000-000000000005", "amount": "120000" }
+  ]
+}
+```
+
+Omit `allocations` (or pass `null`) to request oldest-first allocation against **current** due at recording time. An array is an explicit split, not a preference. Empty arrays, duplicate periods, invalid amounts, foreign/draft/fully paid periods, over-allocation and mismatched totals fail without a posting. Only active subjects are in scope. Amounts are whole-AMD strings within the existing account movement limits. `businessOn` is required, `YYYY-MM-DD`, not before account opening or after company today. The funding test includes every effective entry from the opening amount onward, not only today's balance. No client-supplied identity, derived fields or unrecognized properties.
+
+As in §27, writes use the session and CSRF header. `400` for invalid input, insufficient eligible due or insufficient dated funds; `401` without login; `403` for missing authority; `404` for a missing actor-scoped recovery; `409` for a transaction conflict (retry the original key); `422` for changed bound input with a committed key. If the POST outcome is unknown, use the original key to recover or repeat the same POST. Never issue a fresh key for an uncertain payment.
+
+**Persistence.** `20261130170510_AddSalaryPayments` adds `salary_payments` (one salary extension keyed by movement ID), `salary_payment_allocations` (one row per movement and approved obligation), and `salary_allocation_epochs` (one serialization row per allocated period). Amount/date/account/actor live on the single outgoing movement. The approved amount stays sealed; due is computed from the obligation less its allocations. The database checks the linked recorder, subject, movement kind, per-period cap and immutable rows; deferred total checks prevent a salary movement without a complete split.
+
+The command runner claims the actor/command/key permanently, takes recorder and subject People locks in key order, then locks the Finance account. After waiting, it rechecks access and the employee link and reads due again. The movement, salary extension, allocations and financial claim commit together. The account history check runs inside that transaction after the flush. Neither catalog synchronization nor this migration installs or grants the recording capability. Only the P-18 fixture installs and assigns it to synthetic test roles.
