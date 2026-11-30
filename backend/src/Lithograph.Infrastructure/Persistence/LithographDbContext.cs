@@ -163,6 +163,9 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
 
     public DbSet<ApprovedReimbursement> ApprovedReimbursements => Set<ApprovedReimbursement>();
 
+    public DbSet<SalaryPeriod> SalaryPeriods => Set<SalaryPeriod>();
+    public DbSet<SalaryObligation> SalaryObligations => Set<SalaryObligation>();
+
     public DbSet<ReimbursementPayoutCorrection> ReimbursementPayoutCorrections => Set<ReimbursementPayoutCorrection>();
 
     public static decimal EffectiveReimbursementPaid(Guid reimbursementId) =>

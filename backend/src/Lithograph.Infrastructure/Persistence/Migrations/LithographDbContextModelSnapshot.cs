@@ -3178,6 +3178,115 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.SalaryObligation", b =>
+                {
+                    b.Property<Guid>("PeriodId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("period_id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<Guid>("ApproverEmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approver_employee_id");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<int>("ReviewedVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("reviewed_version");
+
+                    b.HasKey("PeriodId");
+
+                    b.HasIndex("ApproverEmployeeId");
+
+                    b.HasIndex("ActorUserId", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.ToTable("salary_obligations", "finance", t =>
+                        {
+                            t.HasTrigger("salary_obligation_seal");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.SalaryPeriod", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("BasePay")
+                        .HasColumnType("numeric")
+                        .HasColumnName("base_pay");
+
+                    b.Property<decimal>("Bonus")
+                        .HasColumnType("numeric")
+                        .HasColumnName("bonus");
+
+                    b.Property<decimal>("Deductions")
+                        .HasColumnType("numeric")
+                        .HasColumnName("deductions");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<decimal>("JobPay")
+                        .HasColumnType("numeric")
+                        .HasColumnName("job_pay");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date")
+                        .HasColumnName("month");
+
+                    b.Property<decimal>("Net")
+                        .HasColumnType("numeric")
+                        .HasColumnName("net");
+
+                    b.Property<decimal>("OvertimeHours")
+                        .HasColumnType("numeric")
+                        .HasColumnName("overtime_hours");
+
+                    b.Property<decimal>("OvertimeRate")
+                        .HasColumnType("numeric")
+                        .HasColumnName("overtime_rate");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeId", "Month")
+                        .IsUnique();
+
+                    b.ToTable("salary_periods", "finance", t =>
+                        {
+                            t.HasTrigger("salary_period_seal");
+
+                            t.HasCheckConstraint("salary_period_components_ck", "least(base_pay, overtime_hours, overtime_rate, job_pay, bonus, deductions) >= 0");
+
+                            t.HasCheckConstraint("salary_period_month_ck", "extract(day from month) = 1");
+
+                            t.HasCheckConstraint("salary_period_net_ck", "net = base_pay + overtime_hours * overtime_rate + job_pay + bonus - deductions AND net = trunc(net) AND net > 0");
+
+                            t.HasCheckConstraint("salary_period_version_ck", "version > 0");
+                        });
+                });
+
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.SupplierAdvance", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6615,6 +6724,36 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasForeignKey("TargetPayoutId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("finance_reimbursement_payout_corrections_target_payout_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.SalaryObligation", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Lithograph.Domain.Modules.People.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ApproverEmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.SalaryPeriod", null)
+                        .WithOne()
+                        .HasForeignKey("Lithograph.Domain.Modules.Finance.SalaryObligation", "PeriodId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.SalaryPeriod", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.People.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.SupplierAdvance", b =>

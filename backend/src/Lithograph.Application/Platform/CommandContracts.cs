@@ -156,6 +156,15 @@ public static class CompanyEntityOrder
     public const int Profile = 1;
 }
 
+public static class PeopleAdvisoryLocks
+{
+    public static AdvisoryLock Employee(Guid id)
+    {
+        var keys = AdvisoryLockKeys.For(1_300_001, id);
+        return new AdvisoryLock(ModuleRank.People, 1, keys.Key1, keys.Key2);
+    }
+}
+
 public static class CompanyAdvisoryLocks
 {
     /// <summary>Keys 1002/1 are the single company profile. They are not derived from the row id.</summary>

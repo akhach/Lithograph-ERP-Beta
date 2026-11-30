@@ -3,6 +3,7 @@ using Lithograph.Api.Errors;
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Domain.Modules.Access;
+using Lithograph.Domain.Modules.Finance;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
@@ -27,6 +28,11 @@ public static class ApiAuthentication
             foreach (var permission in PermissionCatalog.All.Where(definition => definition.Enforced))
             {
                 options.AddPolicy(permission.Code, policy => policy.Requirements.Add(new PermissionRequirement(permission.Code)));
+            }
+
+            foreach (var code in SalaryAccess.Capabilities)
+            {
+                options.AddPolicy(code, policy => policy.Requirements.Add(new PermissionRequirement(code)));
             }
 
             options.AddPolicy(AccessPolicies.Administration, policy => policy.Requirements.Add(new AnyPermissionRequirement(

@@ -1,6 +1,33 @@
 # Implementation status — Lithograph ERP beta
 
-**Next authorized slice — M8 salary draft and approval backend/API, synthetic testing only.** Following the decisions recorded in `ce23aac`, Aram authorized creating, editing and reading a manual salary draft, approving the reviewed draft once as an obligation, and reading the approved record (A-FIN-79…83). Implementation has not started. Use synthetic identities and data only; database tests must use the P-18 guard in `Testing` against `lithograph_beta_test`. No UI, real-user grants, payments, advances, period close, corrections, job allocation, Development or Rehearsal migration, or operational use.
+**M8 salary draft and approval backend/API — synthetic testing only, feature-branch review.** Authorized at `3c6f735` under A-FIN-14/16 and A-FIN-79…83. The [API and persistence contract](docs/spec/modules/finance.md#27-manual-salary-draft-and-approval) covers the manual employee-month draft and one reviewed approval. New migration: `20261130070717_AddSalaryDraftApproval`. The only catalog rows or grants for these capabilities were created by guarded test code. No UI, payments, advances, period close, corrections, job allocation, statutory payroll, reports/exports or operational use. No Development or Rehearsal migration. Stop for owner review; no subsequent slice or merge authorized.
+
+**Evidence.** `SalaryPeriodTests` uses signed-in HTTP clients and P-18-guarded PostgreSQL. Nareh's components are `250000 + 2.5 × 8000 + 25000 + 10000 − 5000 = 300000` AMD. Before approval there is one draft and no salary obligation. After approval by a linked, different employee, replay and recovery refer to the same approval; the database has one 300000 AMD obligation, zero movements, and unchanged (empty) M7 advances and reimbursements. Removing approval authority, removing the login link or relinking to Nareh denies approval/recovery. The permission matrix exercises raw forbidden responses, including existing versus unknown IDs.
+
+The race test holds the employee lock until both API requests are waiting in PostgreSQL (`pg_locks`). Concurrent employee-month creates, approvals by two different linked employees, and edit versus approval each yield one success and one conflict. A direct duplicate insert violates the unique index. In the stale-review test an edit changes 300000 to 310000 AMD; approval of the original version posts neither. Forcing the subsequent obligation insert to fail rolls back the period version and idempotency claim. Retrying the freshly reviewed version posts 310000 once. Direct mutations of the sealed inputs or obligation are rejected.
+
+**Validation commands** (Git Bash, isolated beta checkout). Source: `git fetch origin main`, `git merge-base --is-ancestor 3c6f735 origin/main`, `git merge-base --is-ancestor ce23aac origin/main`, `git switch -c feat/m8-salary-draft-approval origin/main` — succeeded. All database tests used the integration test secret through the existing guard, not a connection string supplied on the command line.
+
+```sh
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+export LITHOGRAPH_MIGRATION_TARGET=Testing
+dotnet restore backend/Lithograph.slnx --locked-mode --nologo
+(cd backend && dotnet build Lithograph.slnx --no-restore --nologo)
+ef="$HOME/.nuget/packages/dotnet-ef/10.0.12/tools/net8.0/any/dotnet-ef.dll"
+(cd backend && dotnet exec "$ef" migrations add AddSalaryDraftApproval --project src/Lithograph.Infrastructure --output-dir Persistence/Migrations --no-build)
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~SalaryPeriodTests --nologo
+dotnet test backend/Lithograph.slnx --nologo
+(cd backend && dotnet exec "$ef" migrations has-pending-model-changes --project src/Lithograph.Infrastructure --no-build)
+git diff --check
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+**Final results:** focused salary tests 3/3; full solution 356 unit + 342 integration = 698 passed, none failed or skipped. EF found no pending model changes. `git diff --check` and `git diff --cached --check` were clean. The guarded fresh-database reset ran as the last database check: 1/1 passed, `lithograph_beta_test` setup required, zero users, baseline permission catalog only.
+
+**Initial failures.** `dotnet ef --version` had no command shim. Invoking the pinned tool directly first encountered missing restore assets (`NETSDK1004`). Locked restore succeeded; a build then identified conflicting LINQ variable names. After fixing those, build and migration generation succeeded. The first full test run had two failures: the cross-module FK inventory lacked the three new restricted, navigation-free salary references; the existing rehearsal startup-validation test stopped at missing `frontend/dist` before its expected config error. The inventory was updated. For the latter, `cp -R '/d/Lithograph ERP Beta/frontend/dist' frontend/dist` supplied the existing ignored beta build to this isolated checkout; no UI source change, package install, UI build or browser run.
+
+**Boundary for later decisions.** For example, a base of 300000 AMD plus 0.5 hours at 1001 AMD gives 300500.5 AMD. The API rejects it without writing. Accepting it would require Aram to choose a rounding rule; no such rule is presumed. Job pay is an additive manual amount here. A replacement arrangement specifying which pay it replaces needs its own explicit treatment; do not infer one.
 
 **M8 / Q-25 owner decisions — documentation only.** Aram approved choices 1, 2, 4 and 5 in the [salary draft and approval packet](docs/reviews/m8-salary-draft-approval-decisions.md) at `7d0adc4`, and amended choice 3: a preparer may approve another employee's salary, never their own, and approval is blocked if the approver's employee identity cannot be verified (A-FIN-79…83). Q-25 remains open for assignments and other grants. The decision record itself granted no permissions and changed no code or database.
 

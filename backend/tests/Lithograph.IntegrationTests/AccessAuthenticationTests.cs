@@ -398,6 +398,7 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
                 ALTER TABLE finance.accounts ENABLE TRIGGER USER;
             END $$;
             """);
+        await db.Database.ExecuteSqlRawAsync("TRUNCATE finance.salary_obligations, finance.salary_periods");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM people.employees");
         TestStorageCleanup.EraseManagedFiles(Factory.StoragePath);
         Factory.TestOwners.Clear();
@@ -421,6 +422,7 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         await db.Database.ExecuteSqlRawAsync(
             "DELETE FROM access.role_permissions WHERE role_id IN (SELECT id FROM access.roles WHERE is_system = false)");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.roles WHERE is_system = false");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM access.permissions WHERE module = 'salary_test'");
         await db.Database.ExecuteSqlRawAsync(
             "DELETE FROM access.role_permissions WHERE permission_id IN (SELECT id FROM access.permissions WHERE code LIKE 'boundary.%')");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.permissions WHERE code LIKE 'boundary.%'");

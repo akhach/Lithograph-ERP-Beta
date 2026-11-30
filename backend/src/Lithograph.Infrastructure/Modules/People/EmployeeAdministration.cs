@@ -70,6 +70,8 @@ public sealed partial class EmployeeAdministration(LithographDbContext db, IComm
         {
             await runner.RunAsync(async (context, token) =>
             {
+                // Salary commands verify the active employee and login link under this same lock.
+                await context.AcquireAsync(PeopleAdvisoryLocks.Employee(employeeId), token);
                 var employee = await db.Employees.SingleOrDefaultAsync(candidate => candidate.Id == employeeId, token) ?? throw NotFound();
                 var current = new EmployeeState(employee.FullName, employee.Initials, employee.AvatarColor, employee.IsActive, employee.UserId);
                 RequirePermissions(actor, EmployeeAccess.Required(current, draft));
