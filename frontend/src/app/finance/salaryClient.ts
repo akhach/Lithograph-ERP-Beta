@@ -29,6 +29,7 @@ export type ApproveSalaryRequest = { expectedVersion: number; idempotencyKey: st
 export type SalaryIntent =
   | { kind: 'create'; body: CreateSalaryRequest }
   | { kind: 'approve'; id: string; body: ApproveSalaryRequest };
+export type SalaryReceiptKey = { kind: SalaryIntent['kind']; idempotencyKey: string };
 
 const route = '/api/finance/salary-periods';
 
@@ -46,8 +47,8 @@ export const salaryClient = {
     apiRequest<SalaryDetail>(`${route}/${encodeURIComponent(id)}`, 'PUT', { expectedVersion, components }),
   submit: (intent: SalaryIntent) =>
     apiRequest<SalaryDetail>(intent.kind === 'create' ? route : `${route}/${encodeURIComponent(intent.id)}/approval`, 'POST', intent.body),
-  recover: (intent: SalaryIntent) =>
-    apiRequest<SalaryDetail>(`${route}/${intent.kind === 'create' ? 'draft' : 'approval'}-recoveries/${intent.body.idempotencyKey}`, 'GET'),
+  recover: ({ kind, idempotencyKey }: SalaryReceiptKey) =>
+    apiRequest<SalaryDetail>(`${route}/${kind === 'create' ? 'draft' : 'approval'}-recoveries/${encodeURIComponent(idempotencyKey)}`, 'GET'),
 };
 
 export type SalaryClient = typeof salaryClient;

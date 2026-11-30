@@ -6,23 +6,37 @@ import { useLeaveGuard } from '../work/useLeaveGuard';
 import {
   salaryApprovePermission, salaryClient, salaryComponents, salaryPreparePermission, salaryViewPermission,
   type SalaryClient, type SalaryComponents, type SalaryDetail, type SalaryEmployee, type SalaryIntent, type SalaryPage, type SalaryPeriod,
+  type SalaryReceiptKey,
 } from './salaryClient';
 
 const emptyComponents: SalaryComponents = { basePay: '', overtimeHours: '0', overtimeRate: '0', jobPay: '0', bonus: '0', deductions: '0' };
 const unavailable = 'Salary access is unavailable. If you were approving, the server may have denied approval because it could not verify eligibility.';
 
 export function SalaryWorkspace({ user, client = salaryClient }: { user: CurrentUser; client?: SalaryClient }) {
+  return <SalarySession key={user.id} user={user} client={client} />;
+}
+
+// Keep only the opaque receipt address across a same-user permission refresh. The
+// workspace (including all loaded salary facts) unmounts if salary view is lost.
+function SalarySession({ user, client }: { user: CurrentUser; client: SalaryClient }) {
+  const [receiptOnly, setReceiptOnly] = useState<SalaryReceiptKey | null>(null);
   if (!user.permissions.includes(salaryViewPermission)) {
     return <Alert severity="warning" sx={{ m: 3 }}>Salary access is unavailable.</Alert>;
   }
-  return <Workspace key={user.id} client={client} canPrepare={user.permissions.includes(salaryPreparePermission)}
-    canApprove={user.permissions.includes(salaryApprovePermission)} />;
+  return <Workspace client={client} canPrepare={user.permissions.includes(salaryPreparePermission)}
+    canApprove={user.permissions.includes(salaryApprovePermission)} receiptOnly={receiptOnly} setReceiptOnly={setReceiptOnly} />;
 }
 
 type Held = { intent: SalaryIntent; retry: boolean };
 type Detail = { kind: 'loaded'; value: SalaryDetail } | { kind: 'readRequired'; id: string };
 
-function Workspace({ client, canPrepare, canApprove }: { client: SalaryClient; canPrepare: boolean; canApprove: boolean }) {
+function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly }: {
+  client: SalaryClient;
+  canPrepare: boolean;
+  canApprove: boolean;
+  receiptOnly: SalaryReceiptKey | null;
+  setReceiptOnly: (receipt: SalaryReceiptKey | null) => void;
+}) {
   const [search, setSearch] = useState('');
   const [filterMonth, setFilterMonth] = useState('');
   const [results, setResults] = useState<{ page: SalaryPage<SalaryPeriod>; search: string; month: string } | null>(null);
@@ -40,16 +54,22 @@ function Workspace({ client, canPrepare, canApprove }: { client: SalaryClient; c
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const inFlight = useRef(false);
-  const guard = useLeaveGuard(held !== null && !denied);
+  const guard = useLeaveGuard(held !== null || receiptOnly !== null);
 
-  function handleDenial(caught: unknown) {
+  function handleDenial(caught: unknown, receipt?: SalaryReceiptKey) {
     if (!(caught instanceof ApiRequestError) || (caught.status !== 401 && caught.status !== 403)) return false;
-    setDenied(true);
+    if (receipt) setReceiptOnly(receipt);
+    else setDenied(true);
     setHeld(null);
     setDetail(null);
     setResults(null);
     setEmployees(null);
     setEmployee(null);
+    setMode('read');
+    setSearch('');
+    setFilterMonth('');
+    setEmployeeSearch('');
+    setMonth('');
     setComponents(emptyComponents);
     setReviewed(false);
     return true;
@@ -99,20 +119,21 @@ function Workspace({ client, canPrepare, canApprove }: { client: SalaryClient; c
     show(await client.detail(id));
   }
 
-  function accept(next: SalaryDetail, intent: SalaryIntent) {
+  function accept(next: SalaryDetail, kind: SalaryIntent['kind']) {
     setHeld(null);
+    setReceiptOnly(null);
     setResults(null);
     show(next);
-    setMessage(intent.kind === 'approve' ? 'Salary approved. One obligation was recorded; no payment was made.' :
+    setMessage(kind === 'approve' ? 'Salary approved. One obligation was recorded; no payment was made.' :
       'Draft creation confirmed. Saving a draft does not create an obligation.');
   }
 
   async function post(intent: SalaryIntent) {
     setHeld({ intent, retry: false });
     try {
-      accept(await client.submit(intent), intent);
+      accept(await client.submit(intent), intent.kind);
     } catch (caught) {
-      if (handleDenial(caught)) return;
+      if (handleDenial(caught, receiptKey(intent))) return;
       if (caught instanceof ApiRequestError && (caught.status === 400 || caught.code === 'CONCURRENCY_CONFLICT')) {
         setHeld(null);
         if (intent.kind === 'approve') {
@@ -128,16 +149,20 @@ function Workspace({ client, canPrepare, canApprove }: { client: SalaryClient; c
     }
   }
 
-  function recover(intent: SalaryIntent) {
+  function recover(receipt: SalaryReceiptKey, pending?: SalaryIntent) {
     void run(async () => {
-      setHeld({ intent, retry: false });
+      if (pending) setHeld({ intent: pending, retry: false });
       try {
-        accept(await client.recover(intent), intent);
+        accept(await client.recover(receipt), receipt.kind);
       } catch (caught) {
-        if (handleDenial(caught)) return;
+        if (handleDenial(caught, receipt)) return;
         if (caught instanceof ApiRequestError && caught.status === 404) {
-          setHeld({ intent, retry: true });
-          setError('No receipt was found yet. Check again, or explicitly retry the identical request.');
+          if (pending) {
+            setHeld({ intent: pending, retry: true });
+            setError('No receipt was found yet. Check again, or explicitly retry the identical request.');
+          } else {
+            setError('No receipt was found yet. Check again; this request cannot be resubmitted here.');
+          }
         } else {
           setError('The receipt could not be checked. Check again before retrying.');
         }
@@ -166,7 +191,7 @@ function Workspace({ client, canPrepare, canApprove }: { client: SalaryClient; c
 
   function save(event: FormEvent) {
     event.preventDefault();
-    if (!canPrepare || held) return;
+    if (!canPrepare || held || receiptOnly) return;
     if (mode === 'create' && employee) {
       void run(() => post({ kind: 'create', body: { employeeId: employee.employeeId, month, components, idempotencyKey: crypto.randomUUID() } }));
     } else if (mode === 'edit' && detail?.kind === 'loaded' && detail.value.status === 'draft') {
@@ -199,12 +224,18 @@ function Workspace({ client, canPrepare, canApprove }: { client: SalaryClient; c
       </Box>
       {error && <Alert severity="warning">{error}</Alert>}
       {message && <Alert severity="success" role="status">{message}</Alert>}
-      {held ? (
+      {receiptOnly ? (
+        <Paper variant="outlined" sx={{ p: 2 }}>
+          <Alert severity="warning">{unavailable}</Alert>
+          <Typography variant="body2" sx={{ mt: 1 }}>You can check the original receipt again after access is restored. This check does not resend the request.</Typography>
+          <Button variant="outlined" disabled={busy} sx={{ mt: 1 }} onClick={() => recover(receiptOnly)}>Check original receipt</Button>
+        </Paper>
+      ) : held ? (
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Typography component="h2" variant="h6">Confirm the original request</Typography>
           <Typography variant="body2">Do not start another submission while this result is uncertain.</Typography>
           <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-            <Button variant="outlined" disabled={busy || !canResolve} onClick={() => recover(held.intent)}>Check original receipt</Button>
+            <Button variant="outlined" disabled={busy || !canResolve} onClick={() => recover(receiptKey(held.intent), held.intent)}>Check original receipt</Button>
             {held.retry && canResolve && <Button disabled={busy} onClick={() => void run(() => post(held.intent))}>Retry identical request</Button>}
           </Stack>
         </Paper>
@@ -222,7 +253,12 @@ function Workspace({ client, canPrepare, canApprove }: { client: SalaryClient; c
             {results && <SearchResults page={results.page} empty="No salary periods found."
               disabled={busy} onPage={(page) => void findPeriods(results.search, results.month, page)}>
               {results.page.items.map((item) => <Button key={item.id} disabled={busy}
-                onClick={() => void run(() => read(item.id))}>{item.employeeName} · {item.month} · {statusLabel(item.status)}</Button>)}
+                onClick={() => void run(() => read(item.id))}>
+                <Stack sx={{ textAlign: 'left' }}>
+                  <span>{item.employeeName} · {item.month} · {statusLabel(item.status)}</span>
+                  <EmployeeReference id={item.employeeId} />
+                </Stack>
+              </Button>)}
             </SearchResults>}
           </Paper>
 
@@ -240,10 +276,19 @@ function Workspace({ client, canPrepare, canApprove }: { client: SalaryClient; c
                 {employees && <SearchResults page={employees.page} empty="No active employees found."
                   disabled={busy} onPage={(page) => findEmployees(employees.search, page)}>
                   {employees.page.items.map((item) => <Button key={item.employeeId} disabled={busy}
-                    onClick={() => { setEmployee(item); setEmployees(null); }}>{item.employeeName}</Button>)}
+                    onClick={() => { setEmployee(item); setEmployees(null); }}>
+                    <Stack sx={{ textAlign: 'left' }}><span>{item.employeeName}</span><EmployeeReference id={item.employeeId} /></Stack>
+                  </Button>)}
                 </SearchResults>}
-                {employee && <Typography sx={{ mb: 1 }}>Selected employee: {employee.employeeName}</Typography>}
+                {employee && <Box sx={{ mb: 1 }}>
+                  <Typography component="div">Selected employee: {employee.employeeName}</Typography>
+                  <EmployeeReference id={employee.employeeId} />
+                </Box>}
               </>}
+              {mode === 'edit' && record && <Box sx={{ mb: 1 }}>
+                <Typography component="div">{record.employeeName} · {record.month}</Typography>
+                <EmployeeReference id={record.employeeId} />
+              </Box>}
               <Stack component="form" spacing={1.5} onSubmit={save}>
                 {mode === 'create' && <MonthField label="Salary month" value={month} onChange={setMonth} disabled={busy} required />}
                 <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' } }}>
@@ -263,6 +308,7 @@ function Workspace({ client, canPrepare, canApprove }: { client: SalaryClient; c
           {!form && record && (
             <Paper component="section" aria-label="Salary period detail" variant="outlined" sx={{ p: 2 }}>
               <Typography component="h2" variant="h6">{record.employeeName} · {record.month}</Typography>
+              <EmployeeReference id={record.employeeId} />
               <Typography variant="body2">{statusLabel(record.status)} · Version {record.version}</Typography>
               <Box component="dl" sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)' } }}>
                 {salaryComponents.map(([key, label]) => <Box key={key}>
@@ -303,6 +349,17 @@ function Workspace({ client, canPrepare, canApprove }: { client: SalaryClient; c
       </Dialog>
     </Stack>
   );
+}
+
+function receiptKey(intent: SalaryIntent): SalaryReceiptKey {
+  return { kind: intent.kind, idempotencyKey: intent.body.idempotencyKey };
+}
+
+function EmployeeReference({ id }: { id: string }) {
+  // A prefix or suffix can collide, including between employees on different pages.
+  return <Typography component="span" variant="caption" sx={{ display: 'block', overflowWrap: 'anywhere' }}>
+    Employee reference: <Box component="span" sx={{ fontFamily: 'monospace' }}>{id}</Box>
+  </Typography>;
 }
 
 function MonthField({ label, value, onChange, disabled, required }: {
