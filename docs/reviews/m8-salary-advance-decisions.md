@@ -1,10 +1,10 @@
 # M8 / Q-25 — salary advance: owner decision packet
 
-**Status: NOT APPROVED.** Aram is asked to decide the recommendations below for a first bounded synthetic checkpoint. This packet is documentation only. It assigns no approved rule ID and grants no authority. Approval of the recommendations would authorize recording the selected policies in the decision register, not implementation, UI, permission grants, migrations, database operations or operational use. A separately authorized implementation slice would still be needed.
+**Owner decision:** Aram approved choices 1–4 as written at `87b6b08`, for synthetic testing only. The authoritative policies are A-FIN-88 through A-FIN-91 in the [decision register](../spec/03_DECISION_REGISTER.md); A-FIN-76 remains unchanged. The recommendations below are retained as the historical packet. Salary-advance implementation needs separate authorization. Corrections and real returns remain deferred; no UI, permission grants, migrations, database operations or operational use are authorized. Q-25 remains open for individual assignments and remaining grants.
 
 Sources: [decision register](../spec/03_DECISION_REGISTER.md), especially A-FIN-03, 07–08, 14, 16, 75–87 and Q-19/Q-25; [M8 plan](../spec/04_IMPLEMENTATION_PLAN.md#m8--manual-salary-periods); [Finance §§27–27.1](../spec/modules/finance.md#27-manual-salary-draft-and-approval); [blueprint employee balances](../beta-blueprint/03_FINANCIAL_RULES.md#employee-balances) and [scenario E](../beta-blueprint/05_IMPLEMENTATION_AND_ACCEPTANCE.md#scenario-pack). The register is the authoritative home for approved rules.
 
-## What is settled and what is not
+## Context when the packet was prepared
 
 - A-FIN-14 separates salary due, unapplied salary advances, expense advances and approved reimbursements; they are not automatically netted. A-FIN-76 already decides explicit application to a selected eligible approved period for the same employee, capped by both the advance available and the period's unpaid salary. It allows partial application, with no second payment. It is **not** an open choice here; automatic netting is not proposed.
 - A-FIN-16 distinguishes approval, payment and advance application; A-FIN-03 and A-FIN-08 distinguish money, obligations and corrections. A-FIN-77–78 address close and post-close correction principles, not a complete advance workflow or authority. A-FIN-79–87 govern the specified salary draft, approval and payment policies, not advance action grants. M7 expense-advance and reimbursement grants do not confer salary-advance authority.
@@ -29,7 +29,7 @@ For synthetic testing only, record one already-made salary advance for one eligi
 
 The implementation, if separately authorized, must enforce the existing financial safeguards, including dated funding checks, atomic recording, current authorization, concurrency and idempotent retry/recovery. At commit, recheck both remaining balances so competing applications or salary payments cannot oversettle. An invalid or over-cap application is rejected in full without an application or movement. Record the actor and time of each action. These are checkpoint boundaries for review, not permission to build.
 
-## Blocking owner choices — recommendations NOT APPROVED
+## Owner choices as presented — approved as written
 
 ### 1. Who may record an advance already paid?
 
