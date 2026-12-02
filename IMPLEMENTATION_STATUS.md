@@ -1,5 +1,38 @@
 # Implementation status — Lithograph ERP beta
 
+**M8 salary-advance staff UI — synthetic testing only.** Aram authorized resuming the existing `feat/m8-salary-advance-ui` worker after the reviewed-balances API landed. The isolated UI checkout saved its original blocker note unchanged at `fe6909e`, fetched `origin/main` at `f0834b8351cdcf0c4a5972c783fbbdc888b66683`, and incorporated it at `e214685`, retaining both status entries below. No backend or migration diff against that base; neither the backend worker’s checkout nor `D:\Lithograph ERP` was used.
+
+**Staff workflow.** In **Salary periods**, recording starts with the eligible-recipient name search, not a salary period. The recording review identifies the employee by full reference, the selected AMD funding account, amount and business date. **View advances and applications** is a separate entry point: a salary viewer can browse, and an authorized applicator can explicitly review and apply an exact amount. Only the recording form reads funding accounts. See A-FIN-76/88…91 and [Finance §27.2](docs/spec/modules/finance.md#272-recording-and-applying-an-already-paid-salary-advance). A stale review rereads the selected pages without substituting another row or reducing the amount. No further POST is possible without another explicit review. If a row moved off the page, staff must locate it again.
+
+**Visible Chrome evidence** (Chrome 158, two isolated visible sessions at 1484×925; Vite `127.0.0.1:5174`, Testing API `127.0.0.1:5181`). A scratch fixture called `TestDatabaseGuard.Approve` against the separate `lithograph_beta_test` setting before API startup, fixture grants and verification. It refused nonempty user/movement/period tables at startup and pending migrations. The recorder had only salary view, account view and recording; the applicator had only salary view and application. Their `/api/auth/me` grants were checked after separate sign-ins. A third fixture login used the existing draft and approval APIs between the two staff actions.
+
+| Checkpoint | Unapplied | Originally approved | Remaining due | Committed records in guarded database |
+|---|---:|---:|---:|---|
+| Recorder documents 100,000 AMD already paid, Nov 28 | 100,000 | No period | No period | 1 advance, 0 applications, 1 outgoing movement of 100,000 AMD |
+| Fixture approves November | 100,000 | 300,000 | 300,000 | 1 advance, 0 applications, same single movement |
+| Applicator explicitly applies 100,000 AMD | 0 | 300,000 | 200,000 | 1 advance, 1 application, same single movement |
+
+**Browser POST attempts (excluding fixture setup/approval):** one recording (`200`), one application (`200`), no retries. The application POST sent `"100000"` and `"300000"` as the reviewed balances. Refreshing the confirmed application did not post. Chrome observed **zero funding-account requests by the applicator**; the raw application receipt contained application/advance/period references, amount, unapplied and remaining due, with no funding fields. [Same-name recipients](frontend/evidence/m8/advance/01-eligible-recipients.png) · [Recording review](frontend/evidence/m8/advance/02-recording-review.png) · [Recording receipt](frontend/evidence/m8/advance/03-recording-receipt.png) · [Separate application review](frontend/evidence/m8/advance/04-application-review.png) · [Account-free application result](frontend/evidence/m8/advance/05-application-result.png).
+
+**Checks run** (Git Bash in the isolated UI checkout):
+
+```sh
+MSBUILDTERMINALLOGGER=off dotnet build backend/Lithograph.slnx --no-restore --nologo
+(cd frontend && CI=1 npm test -- src/app/finance/SalaryWorkspace.test.tsx src/app/finance/SalaryPayment.test.tsx src/app/finance/SalaryAdvance.test.tsx --reporter=dot)
+(cd frontend && CI=1 npm test -- --reporter=dot --maxWorkers=4)
+(cd frontend && npm run lint && npm run typecheck && npm run build)
+git diff --check
+git diff --cached --check
+git diff --check origin/main
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+Focused **40/40**, full frontend **414/414 in 51 files**, no skips. Tests exercise the independent grant boundaries, partial application and both caps, and 60,000 AMD still fitting when either reviewed balance alone changed (90,000/300,000 or 100,000/290,000). Network-level frontend tests cover each command’s receipt route, identical retry only after `404`, denial followed by read-only recovery, permission/user switches and failed confirmed refresh without another POST. These fault paths were tested in Vitest, not injected into the live Chrome session. Recovery addresses are held only in the current user’s mounted page, not persisted across sign-out or reload.
+
+Backend build, final lint/typecheck/frontend build and diff checks passed. Initial lint flagged a non-component export in the form module; shared review definitions were moved out. A scratch browser-script write was truncated before execution and repaired before fixture setup; no POST was attempted by that failed launch. Existing M6 duplicate-key test warnings and Vite bundle-size warning remain. With both browsers, Vite and the Testing API stopped, the final database operation was the guarded reset: **1/1 passed**, setup required, zero users, baseline catalog and grants. No requested UI check remains unrun. The full backend suite was not rerun for this frontend-only diff. No real grants, corrections, returns, close, job allocation or operational use. UI feature branch only; stop before merge.
+
 **M8 salary-advance staff UI — blocked before implementation.** `akhach` authorized a frontend-only slice and a visible Chrome rehearsal with synthetic users on P-18-guarded `lithograph_beta_test` only. In the clean isolated beta worktree, `git fetch origin main` succeeded, `git merge-base --is-ancestor 11cc7b4ff812a67b1d3bf80c5cc32609a4a83c36 origin/main` passed, and `git switch -c feat/m8-salary-advance-ui origin/main` created the branch at that exact commit. `D:\Lithograph ERP` was untouched.
 
 **API gap:** [Finance §27.2](docs/spec/modules/finance.md#272-recording-and-applying-an-already-paid-salary-advance) supplies the salary-side discovery and both receipt recovery routes. But `POST /api/finance/salary-advances/{advanceId}/applications` accepts only `periodId`, `amount` and `idempotencyKey`, with no reviewed balances or version precondition. It checks the two caps against current balances under lock and accepts the exact amount if it still fits. For example, staff can review applying 60,000 AMD against 100,000 unapplied and 300,000 due; another application of 10,000 AMD to the same period after the final UI read leaves 90,000 unapplied and 290,000 due, and the original 60,000 AMD still commits without fresh review. A pre-submit GET can catch changes already visible at the time of that read, but cannot close the gap between the read and the POST. The success receipt is already after commitment. To guarantee fresh review on any balance change, the API needs a write precondition that compares both reviewed balances inside the application transaction before posting. No backend changes were authorized.

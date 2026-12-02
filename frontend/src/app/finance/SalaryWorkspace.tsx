@@ -5,6 +5,9 @@ import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
 import { useLeaveGuard } from '../work/useLeaveGuard';
 import { viewAccountsPermission, type AccountHistory, type AccountList } from './accountClient';
 import { EmployeeReference } from './SalaryEmployeeReference';
+import { SearchResults } from './SalarySearchResults';
+import { SalaryAdvancePanel, type AdvanceMode } from './SalaryAdvancePanel';
+import { applyAdvancePermission, recordAdvancePermission } from './salaryAdvanceClient';
 import { recordSalaryPaymentLabel, SalaryPaymentConfirmation, SalaryPaymentForm, SalarySettlementPanel, type PaymentFigures } from './SalaryPaymentPanels';
 import {
   salaryPaymentClient, salaryRecordPaymentPermission, type SalaryPaymentClient, type SalaryPaymentDraft,
@@ -30,11 +33,22 @@ export function SalaryWorkspace({ user, client = salaryClient, paymentClient = s
 function SalarySession({ user, client, paymentClient }: { user: CurrentUser; client: SalaryClient; paymentClient: SalaryPaymentClient }) {
   const [receiptOnly, setReceiptOnly] = useState<SalaryReceiptKey | null>(null);
   const [paymentKey, setPaymentKey] = useState<string | null>(null);
+  const [advanceMode, setAdvanceMode] = useState<AdvanceMode | null>(null);
+  // Only an opaque recovery address may survive loss of authority in this user session.
+  const [advanceKey, setAdvanceKey] = useState<string | null>(null);
   if (!user.permissions.includes(salaryViewPermission)) {
     return <Alert severity="warning" sx={{ m: 3 }}>Salary access is unavailable.</Alert>;
   }
   const canRecord = user.permissions.includes(salaryRecordPaymentPermission) && user.permissions.includes(viewAccountsPermission);
+  const canIssue = user.permissions.includes(recordAdvancePermission) && user.permissions.includes(viewAccountsPermission);
+  const canApply = user.permissions.includes(applyAdvancePermission);
+  if (advanceMode) {
+    const writable = advanceMode === 'record' ? canIssue : canApply;
+    return <SalaryAdvancePanel key={`${advanceMode}:${writable}`} mode={advanceMode} writable={writable}
+      originalKey={advanceKey} rememberKey={setAdvanceKey} close={() => { setAdvanceKey(null); setAdvanceMode(null); }} />;
+  }
   return <Workspace client={client} paymentClient={paymentClient} canRecord={canRecord}
+    canIssue={canIssue} openAdvances={setAdvanceMode}
     paymentKey={paymentKey} setPaymentKey={setPaymentKey} canPrepare={user.permissions.includes(salaryPreparePermission)}
     canApprove={user.permissions.includes(salaryApprovePermission)} receiptOnly={receiptOnly} setReceiptOnly={setReceiptOnly} />;
 }
@@ -57,7 +71,7 @@ function matchHistory(history: AccountHistory, paymentId: string): PaymentFigure
   };
 }
 
-function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly, paymentClient, canRecord, paymentKey, setPaymentKey }: {
+function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly, paymentClient, canRecord, paymentKey, setPaymentKey, canIssue, openAdvances }: {
   client: SalaryClient;
   canPrepare: boolean;
   canApprove: boolean;
@@ -67,6 +81,8 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
   canRecord: boolean;
   paymentKey: string | null;
   setPaymentKey: (key: string | null) => void;
+  canIssue: boolean;
+  openAdvances: (mode: AdvanceMode) => void;
 }) {
   const [search, setSearch] = useState('');
   const [filterMonth, setFilterMonth] = useState('');
@@ -454,6 +470,11 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
         </Paper>
       ) : (
         <>
+          {!form && <Paper variant="outlined" sx={{ p: 2 }}>
+            <Typography component="h2" variant="h6">Salary advances</Typography>
+            <Button disabled={busy} onClick={() => openAdvances('browse')}>View advances and applications</Button>
+            {canIssue && <Button disabled={busy} onClick={() => openAdvances('record')}>Record an advance already paid</Button>}
+          </Paper>}
           <Paper component="section" variant="outlined" sx={{ p: 2 }} aria-label="Find salary periods">
             <Stack component="form" direction={{ xs: 'column', sm: 'row' }} spacing={1} onSubmit={(event) => {
               event.preventDefault(); void findPeriods(search, filterMonth, 1);
@@ -585,19 +606,6 @@ function MonthField({ label, value, onChange, disabled, required }: {
 }) {
   return <TextField label={label} size="small" type="month" value={value} onChange={(e) => onChange(e.target.value)}
     disabled={disabled} required={required} slotProps={{ inputLabel: { shrink: true } }} />;
-}
-
-function SearchResults<T>({ page, onPage, empty, disabled, children }: {
-  page: SalaryPage<T>; onPage: (page: number) => void; empty: string; disabled: boolean; children: React.ReactNode;
-}) {
-  return <Stack spacing={0.5} sx={{ mt: 1, alignItems: 'flex-start' }}>
-    {page.items.length ? children : <Typography variant="body2">{empty}</Typography>}
-    {page.total > page.pageSize && <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-      <Button disabled={disabled || page.page === 1} onClick={() => onPage(page.page - 1)}>Previous</Button>
-      <Typography variant="body2">Page {page.page} of {Math.ceil(page.total / page.pageSize)}</Typography>
-      <Button disabled={disabled || page.page * page.pageSize >= page.total} onClick={() => onPage(page.page + 1)}>Next</Button>
-    </Stack>}
-  </Stack>;
 }
 
 function statusLabel(status: SalaryPeriod['status']) {
