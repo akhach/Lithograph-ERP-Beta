@@ -1,5 +1,50 @@
 # Implementation status — Lithograph ERP beta
 
+**M8 salary advances — backend/API, synthetic testing only.** After approving A-FIN-88…91, Aram separately authorized recording and application, their schema changes, and P-18 verification on `lithograph_beta_test` only. The earlier policy-only checkpoint below is historical. The isolated `feat/m8-salary-advance` checkout started from fetched `origin/main`, exactly `883ebe98a02d0daf9290d503a1160feae9978aef`. API contracts, access, serialization and migration `20261202134719_AddSalaryAdvances`: [Finance §27.2](docs/spec/modules/finance.md#272-recording-and-applying-an-already-paid-salary-advance). No change to an applied migration.
+
+**Guarded PostgreSQL evidence** (`SalaryPeriodTests.Advances.cs`, independent synthetic fixtures):
+
+| Case | Verified result (AMD) |
+|---|---|
+| Advance before approval | From 200,000 cash, recording 100,000 left 100,000 cash, one outgoing movement, one unapplied advance and no obligation. Subsequent approval produced **300,000 due and 100,000 unapplied**. Explicit full application left **200,000 due and 0 unapplied**; approved salary remained 300,000, cash remained 100,000, and there was still only one movement. |
+| Partial and payment allocation | Applying 30,000 from 100,000 to the older 50,000 period left 70,000 unapplied and 20,000 due there. Applying 20,001 there, 70,001 to a different eligible period, or 1 to another employee's period failed in full. Explicit payment splits cannot use the old 50,000 due. A 100,000 oldest-first payment took **20,000 + 80,000**, leaving **0 + 120,000** due. |
+| Historical funds and rollback | An account funded on Nov 20 could not fund a Nov 19 recording. The failed command left only the funding transfer's two movements, no advance and no claim. A synthetic database constraint then failed a valid application during its epoch write: no application or claim survived, recovery returned `404`, and the same key succeeded after the fault was removed. |
+| Two applications, one advance | PostgreSQL reported two waiting HTTP commands before release. Each requested 75,000 of the same 100,000 against a **different** 100,000 period. Detailed focused run: one `200`, one `400`; 25,000 unapplied, dues **100,000 + 25,000**, cash 200,000, one issue movement and one application. No rejected-key claim. |
+| Application versus salary payment | Two waiting commands each requested 75,000 against the **same** 100,000 period. In the detailed focused run the application won: due 25,000, unapplied 25,000, cash 200,000, one issue movement, no payment/allocation or rejected-key claim. The test checks the alternate legal winner too: if payment wins, two movements, cash 125,000, due 25,000 and the full 100,000 still unapplied. |
+| Visibility and authority | A recorder found the subject before approval without People, M7 or preparation grants. Raw salary-only balance, application, eligible-period and settlement responses, and the account-less applicator's command/replay/recovery receipt contained no account name, ID, balance or movement ID. Account-only history said **Outgoing payment** and contained no salary purpose, subject, advance, application or period. Account-only salary discovery and recovery were denied. Test-only capabilities were not assigned by catalog sync. |
+| Lost responses | For each action the fixture discarded the POST response, recovered by actor/key and replayed the same request. One movement and one application; two non-expiring claims. Changed input returned `422`, another actor's recovery `404`. Removing any required grant, relinking to the subject, unlinking or deactivating the actor's employee denied fresh posting, replay and recovery. |
+
+**Validation commands** (Git Bash, beta worktree; no connection strings on the command line):
+
+```sh
+git fetch origin main
+git merge-base --is-ancestor 883ebe98a02d0daf9290d503a1160feae9978aef origin/main
+git switch -c feat/m8-salary-advance origin/main
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off LITHOGRAPH_MIGRATION_TARGET=Testing
+dotnet restore backend/Lithograph.slnx --locked-mode --nologo
+ef="$HOME/.nuget/packages/dotnet-ef/10.0.12/tools/net8.0/any/dotnet-ef.dll"
+(cd backend && dotnet build src/Lithograph.Infrastructure --no-restore --nologo)
+(cd backend && dotnet exec "$ef" migrations add AddSalaryAdvances --project src/Lithograph.Infrastructure --output-dir Persistence/Migrations --no-build)
+dotnet build backend/Lithograph.slnx --no-restore --nologo
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~SalaryPayment_PostgresWaitersCompeteAcrossTwoFundedAccounts --nologo
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~SalaryPeriodTests --nologo
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~SalaryPeriodTests --nologo --logger 'console;verbosity=detailed'
+(cd backend && dotnet exec "$ef" migrations has-pending-model-changes --project src/Lithograph.Infrastructure --no-build)
+cp -R '/d/Lithograph ERP Beta/frontend/dist' frontend/dist
+dotnet test backend/Lithograph.slnx --nologo
+git diff --check
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+The locked restore succeeded. The initial infrastructure build caught a `User`/`UserAccount` type error; the corrected build and EF generation passed. An intermediate solution build caught a nullable `CommittedResource` access; corrected before running tests. The existing payment-race smoke check passed 1/1; focused salary runs passed **13/13**, including the detailed run after adding the rollback fault and fresh-command denial checks. EF reported no pending model changes. The existing ignored **beta** `frontend/dist` was copied only as an input to the full suite's startup fixture; no frontend work, browser or Rehearsal migration.
+
+The first full run had two failures (355/356 unit, 351/352 integration). `CrossModuleForeignKeys_StayRestrictAndHaveNoNavigations` detected the four new references to Access users and People employees; its explicit inventory was extended without relaxing the restriction or navigation checks. Unchanged `PurchasePrice_CanBeSelectedManually_AndStaysInTheSavedResult` matched its forbidden price substring `9.5` in the timestamp `13:54:49.567685`, not in a price field. Its test and implementation were left unchanged.
+
+**Final results:** the full command passed on rerun: **356 unit + 352 integration = 708**, zero failed or skipped. `git diff --check`, `git diff --cached --check` and `git diff --check origin/main` passed. The last database operation was the guarded fresh-database reset, **1/1 passed**: `lithograph_beta_test` was setup-required, with zero users and only baseline permissions and role grants. No requested check remains unrun.
+
+`D:\Lithograph ERP` was untouched. No real grants, Development migrations, corrections, returns, period close, job allocation, rollout or operational use. Publication is limited to `origin/feat/m8-salary-advance`. No further slice or merge authorized.
+
 **M8 salary-advance policy — synthetic testing only.** Aram approved choices 1–4 in the [owner packet](docs/reviews/m8-salary-advance-decisions.md) at `87b6b08`; A-FIN-88…91 record the decisions. A-FIN-76 is unchanged. Salary-advance issue, application and return remain unimplemented; implementation needs separate authorization. Corrections and real returns remain deferred. Q-25 remains open for individual assignments and remaining grants. This is documentation only: no grants, migrations, database operations or operational use are authorized. No subsequent implementation slice is authorized.
 
 **M8 salary payment UI review fixes — synthetic testing only.** Aram authorized two frontend fixes on `feat/m8-salary-payment-ui` from `d421ce5`. Changes to payment-recording or account-view authority no longer remount the salary draft/approval workflow. An uncertain create or approval stays locked with its original same-user recovery key. Losing payment authority still drops payment drafts, account facts and writable requests, and ignores results arriving under the prior authority. Salary visibility and signed-in user boundaries still apply.

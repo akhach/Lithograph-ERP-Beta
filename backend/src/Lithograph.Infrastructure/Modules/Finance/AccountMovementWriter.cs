@@ -6,13 +6,13 @@ namespace Lithograph.Infrastructure.Modules.Finance;
 /// <summary>The only construction path for a posted movement. Callers must already hold the account lock.</summary>
 public static class AccountMovementWriter
 {
-    public static AccountMovement AddSalaryPayment(LithographDbContext db, Guid accountId, decimal amount,
+    public static AccountMovement AddSalaryOutflow(LithographDbContext db, string purpose, Guid accountId, decimal amount,
         DateOnly businessOn, int sequence, Guid actorId, DateTimeOffset recordedAt)
     {
         var movement = new AccountMovement
         {
             Id = Guid.CreateVersion7(), AccountId = accountId, Amount = amount, Currency = AccountRules.Amd,
-            Purpose = SalaryPayment.Purpose, Direction = AccountMovementDirection.Out, BusinessOn = businessOn,
+            Purpose = purpose, Direction = AccountMovementDirection.Out, BusinessOn = businessOn,
             PostingSequence = sequence, ActorUserId = actorId, RecordedAt = recordedAt,
         };
         db.Movements.Add(movement);

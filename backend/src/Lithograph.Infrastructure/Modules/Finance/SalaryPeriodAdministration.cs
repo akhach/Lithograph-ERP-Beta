@@ -154,10 +154,10 @@ public sealed partial class SalaryPeriodAdministration(LithographDbContext db, I
         var allowed = await db.Users.AsNoTracking().AnyAsync(u => u.Id == actor.UserId && u.IsActive &&
             u.RoleAssignments.Any(r => r.Role.PermissionAssignments.Any(g => g.Permission.Code == SalaryAccess.View)) &&
             u.RoleAssignments.Any(r => r.Role.PermissionAssignments.Any(g => g.Permission.Code == action)) &&
-            (action != SalaryAccess.RecordPayment || u.RoleAssignments.Any(r =>
+            ((action != SalaryAccess.RecordPayment && action != SalaryAccess.RecordAdvance) || u.RoleAssignments.Any(r =>
                 r.Role.PermissionAssignments.Any(g => g.Permission.Code == PermissionCatalog.ViewAccountsCode))), ct);
         if (!allowed) throw Denied();
-        if (action is not (SalaryAccess.Approve or SalaryAccess.RecordPayment)) return null;
+        if (action is not (SalaryAccess.Approve or SalaryAccess.RecordPayment or SalaryAccess.RecordAdvance or SalaryAccess.ApplyAdvance)) return null;
         return await db.Employees.AsNoTracking().Where(e => e.IsActive && e.UserId == actor.UserId)
             .Select(e => (Guid?)e.Id).SingleOrDefaultAsync(ct) ?? throw Denied();
     }

@@ -166,6 +166,8 @@ public sealed class LithographDbContext(DbContextOptions<LithographDbContext> op
     public DbSet<SalaryPeriod> SalaryPeriods => Set<SalaryPeriod>();
     public DbSet<SalaryObligation> SalaryObligations => Set<SalaryObligation>();
     public DbSet<SalaryPayment> SalaryPayments => Set<SalaryPayment>();
+    public DbSet<SalaryAdvance> SalaryAdvances => Set<SalaryAdvance>();
+    public DbSet<SalaryAdvanceApplication> SalaryAdvanceApplications => Set<SalaryAdvanceApplication>();
     public DbSet<SalaryPaymentAllocation> SalaryPaymentAllocations => Set<SalaryPaymentAllocation>();
 
     public DbSet<ReimbursementPayoutCorrection> ReimbursementPayoutCorrections => Set<ReimbursementPayoutCorrection>();

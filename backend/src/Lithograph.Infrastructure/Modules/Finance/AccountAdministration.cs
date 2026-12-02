@@ -211,7 +211,7 @@ public sealed class AccountAdministration(
             var expenseReturn = row.Entry.Source == ExpenseAdvanceReturnRules.Source;
             var receipt = row.Entry.Source == ReceiptRules.Source;
             var incoming = row.Entry.Direction == AccountMovementDirection.In;
-            var privatePayout = row.Entry.Source is ReimbursementPayoutRules.Purpose or SalaryPayment.Purpose;
+            var privatePayout = row.Entry.Source is ReimbursementPayoutRules.Purpose or SalaryPayment.Purpose or SalaryAdvance.Purpose;
             var label = privatePayout
                 ? "Outgoing payment"
                 : expenseReturn

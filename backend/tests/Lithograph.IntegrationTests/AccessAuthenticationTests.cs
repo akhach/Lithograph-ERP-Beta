@@ -56,7 +56,8 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         await scope.ServiceProvider.GetRequiredService<IAccessCatalog>().SynchronizeAsync();
         var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
         await db.Database.ExecuteSqlRawAsync("""
-            TRUNCATE finance.salary_payment_allocations, finance.salary_allocation_epochs, finance.salary_payments,
+            TRUNCATE finance.salary_advance_applications, finance.salary_advance_epochs, finance.salary_advances,
+                     finance.salary_payment_allocations, finance.salary_allocation_epochs, finance.salary_payments,
                      finance.salary_obligations, finance.salary_periods
             """);
         await db.Database.ExecuteSqlRawAsync(

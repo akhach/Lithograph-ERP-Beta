@@ -15,12 +15,10 @@ public sealed partial class SalaryPeriodAdministration
     private sealed record Due(Guid Id, DateOnly Month, decimal Approved, decimal Remaining);
 
     private IQueryable<Due> Dues(Guid employeeId) =>
-        from p in db.SalaryPeriods
-        join o in db.SalaryObligations on p.Id equals o.PeriodId
-        where p.EmployeeId == employeeId
-        orderby p.Month
-        select new Due(p.Id, p.Month, o.Amount, o.Amount -
-            db.SalaryPaymentAllocations.Where(a => a.PeriodId == p.Id).Sum(a => a.Amount));
+        db.Database.SqlQuery<Due>($"""
+            SELECT period_id AS "Id", month AS "Month", approved AS "Approved", remaining AS "Remaining"
+            FROM finance.salary_dues WHERE employee_id = {employeeId}
+            """).OrderBy(d => d.Month);
 
     public Task<SalarySettlement> SettlementAsync(Caller actor, Guid employeeId, CancellationToken ct) =>
         runner.ReadSnapshotAsync(async token =>
@@ -43,7 +41,7 @@ public sealed partial class SalaryPeriodAdministration
 
     public async Task<SalaryPaymentReceipt> RecordAsync(Caller actor, RecordSalaryPayment input, CancellationToken ct)
     {
-        var recorder = await RequireRecorder(actor, input.EmployeeId, ct);
+        var recorder = await RequireSalaryActor(actor, SalaryAccess.RecordPayment, input.EmployeeId, ct);
         var fields = new Dictionary<string, string?>
         {
             ["employeeId"] = input.EmployeeId.ToString("D"), ["accountId"] = input.AccountId.ToString("D"),
@@ -65,32 +63,16 @@ public sealed partial class SalaryPeriodAdministration
         var scope = Scope(actor, SalaryAccess.RecordPayment, input.IdempotencyKey, fields);
         return await runner.RunIdempotentAsync(scope, async (ctx, token) =>
         {
-            // Shares the People locks used by salary approval and login-link/active changes.
-            foreach (var item in new[] { recorder, input.EmployeeId }.Select(PeopleAdvisoryLocks.Employee).Distinct().OrderBy(l => l.Key2))
-                await ctx.AcquireAsync(item, token);
-            await ctx.AcquireAsync(FinanceAdvisoryLocks.Account(input.AccountId), token);
-            if (await RequireRecorder(actor, input.EmployeeId, token) != recorder) throw Denied();
-            await RequireActive(input.EmployeeId, token);
-            var zone = await db.CompanyProfiles.Select(p => p.TimeZone).SingleOrDefaultAsync(token);
-            var (accountId, amount, date) = SupplierPaymentValidation.RequireFunding(input.AccountId, input.Amount,
-                input.BusinessOn, Today(ctx.UtcNow, zone));
-            var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == accountId, token);
-            if (account is null || account.Currency != AccountRules.Amd || account.Kind is not (AccountRules.Cash or AccountRules.Bank))
-                throw RequestException.Validation("accountId", SupplierPaymentRules.AccountMessage);
-            if (date < account.OpeningOn) throw RequestException.Validation("businessOn", ReceiptRules.OpeningDateMessage);
-
+            await LockSalaryActors(ctx, actor, SalaryAccess.RecordPayment, recorder, input.EmployeeId, input.AccountId, token);
+            var (move, account) = await SalaryOutflow(ctx, actor, SalaryPayment.Purpose, input.AccountId, input.Amount, input.BusinessOn, token);
             var dues = await Dues(input.EmployeeId).ToListAsync(token);
-            var allocations = Allocate(dues, amount, split);
-            var last = await db.Movements.Where(m => m.AccountId == accountId).MaxAsync(m => (int?)m.PostingSequence, token);
-            var move = AccountMovementWriter.AddSalaryPayment(db, accountId, amount, date, (last ?? 0) + 1, actor.UserId, ctx.UtcNow);
+            var allocations = Allocate(dues, move.Amount, split);
             db.SalaryPayments.Add(new SalaryPayment { MovementId = move.Id, EmployeeId = input.EmployeeId, RecorderEmployeeId = recorder });
             foreach (var (period, allocated) in allocations)
                 db.SalaryPaymentAllocations.Add(new SalaryPaymentAllocation { MovementId = move.Id, PeriodId = period, Amount = allocated });
             await ctx.FlushAsync(ModuleNames.Finance, token);
 
-            var history = await FinanceLedger.LoadAsync(db, [accountId], token);
-            if (EffectiveHistory.FirstBreach(account.OpeningAmount, FinanceLedger.Entries(history, accountId)) is decimal breach)
-                throw RequestException.Validation("accountId", breach < 0 ? SupplierPaymentRules.BelowZeroMessage : SupplierPaymentRules.AboveCeilingMessage);
+            await CheckSalaryFunding(account, token);
             return new IdempotencyOutcome(SalaryPayment.Purpose, move.Id);
         }, (id, token) => PaymentReceipt(actor, id, token), ct);
     }
@@ -140,10 +122,40 @@ public sealed partial class SalaryPeriodAdministration
                 dues.Where(d => split.ContainsKey(d.Id)).Select(d => new SettledAllocation(d.Id, FormatWhole(split[d.Id]), FormatWhole(d.Remaining))).ToArray());
         }, ct);
 
-    private async Task<Guid> RequireRecorder(Caller actor, Guid employeeId, CancellationToken ct)
+    private async Task<Guid> RequireSalaryActor(Caller actor, string action, Guid employeeId, CancellationToken ct)
     {
-        var id = await RequireAccess(actor, SalaryAccess.RecordPayment, ct);
+        var id = await RequireAccess(actor, action, ct);
         return id.HasValue && id != employeeId ? id.Value : throw Denied();
+    }
+
+    private async Task LockSalaryActors(ICommandContext ctx, Caller actor, string action, Guid verified,
+        Guid employeeId, Guid? accountId, CancellationToken ct)
+    {
+        foreach (var item in new[] { verified, employeeId }.Select(PeopleAdvisoryLocks.Employee).Distinct().OrderBy(l => l.Key2))
+            await ctx.AcquireAsync(item, ct);
+        if (accountId.HasValue) await ctx.AcquireAsync(FinanceAdvisoryLocks.Account(accountId.Value), ct);
+        if (await RequireSalaryActor(actor, action, employeeId, ct) != verified) throw Denied();
+        await RequireActive(employeeId, ct);
+    }
+
+    private async Task<(AccountMovement, MoneyAccount)> SalaryOutflow(ICommandContext ctx, Caller actor,
+        string purpose, Guid accountId, string amountText, string dateText, CancellationToken ct)
+    {
+        var zone = await db.CompanyProfiles.Select(p => p.TimeZone).SingleOrDefaultAsync(ct);
+        var (_, amount, date) = SupplierPaymentValidation.RequireFunding(accountId, amountText, dateText, Today(ctx.UtcNow, zone));
+        var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == accountId, ct);
+        if (account is null || account.Currency != AccountRules.Amd || account.Kind is not (AccountRules.Cash or AccountRules.Bank))
+            throw RequestException.Validation("accountId", SupplierPaymentRules.AccountMessage);
+        if (date < account.OpeningOn) throw RequestException.Validation("businessOn", ReceiptRules.OpeningDateMessage);
+        var last = await db.Movements.Where(m => m.AccountId == accountId).MaxAsync(m => (int?)m.PostingSequence, ct);
+        return (AccountMovementWriter.AddSalaryOutflow(db, purpose, accountId, amount, date, (last ?? 0) + 1, actor.UserId, ctx.UtcNow), account);
+    }
+
+    private async Task CheckSalaryFunding(MoneyAccount account, CancellationToken ct)
+    {
+        var history = await FinanceLedger.LoadAsync(db, [account.Id], ct);
+        if (EffectiveHistory.FirstBreach(account.OpeningAmount, FinanceLedger.Entries(history, account.Id)) is decimal breach)
+            throw RequestException.Validation("accountId", breach < 0 ? SupplierPaymentRules.BelowZeroMessage : SupplierPaymentRules.AboveCeilingMessage);
     }
 
     private static RequestException InvalidSplit() =>

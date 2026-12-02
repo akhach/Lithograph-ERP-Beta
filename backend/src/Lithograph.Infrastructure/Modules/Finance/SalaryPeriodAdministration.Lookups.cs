@@ -13,11 +13,20 @@ public sealed partial class SalaryPeriodAdministration
 {
     public Task<SalaryLookupPage<SalaryEmployeeOption>> ListEmployeesAsync(
         Caller actor, string? search, int page, int pageSize, CancellationToken token) =>
+        EmployeeOptions(actor, SalaryAccess.Prepare, search, page, pageSize, token);
+
+    public Task<SalaryLookupPage<SalaryEmployeeOption>> RecipientsAsync(
+        Caller actor, string? search, int page, int pageSize, CancellationToken token) =>
+        EmployeeOptions(actor, SalaryAccess.RecordAdvance, search, page, pageSize, token);
+
+    private Task<SalaryLookupPage<SalaryEmployeeOption>> EmployeeOptions(
+        Caller actor, string action, string? search, int page, int pageSize, CancellationToken token) =>
         runner.ReadSnapshotAsync(async ct =>
         {
-            await RequireAccess(actor, SalaryAccess.Prepare, ct);
+            var verified = await RequireAccess(actor, action, ct);
             var list = PurchasingValidation.CleanPage(search, page, pageSize);
             var employees = ActiveEmployees(list.Pattern);
+            if (verified.HasValue) employees = employees.Where(e => e.Id != verified.Value);
             var total = await employees.CountAsync(ct);
             var items = await employees.OrderBy(e => e.FullName).ThenBy(e => e.Id)
                 .Skip(Offset(page, pageSize, total)).Take(pageSize)
