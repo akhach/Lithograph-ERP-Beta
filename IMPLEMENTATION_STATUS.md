@@ -1,5 +1,42 @@
 # Implementation status — Lithograph ERP beta
 
+**M8 salary payment staff UI — synthetic testing only.** Aram authorized this frontend slice after the backend landed at `fde778ebd4f9fd622d8b537ad1a50fc80394c71a`. The clean, isolated beta checkout fetched `origin/main`, verified that commit was an ancestor (and the exact fetched tip), and branched `feat/m8-salary-payment-ui` from it. `D:\Lithograph ERP` was not touched. Salary periods reuses period discovery and full employee references, reads approved settlement by employee, and gates the payment form and funding reads separately. The preview is separate from the server receipt; a reviewed explicit split is sent as entered. The page holds one original request for uncertainty, offers identical retry only after a receipt `404`, and keeps only the same user's read-only recovery key after denial. After confirmation, refreshing dues, balance and history does not repeat the write. Existing APIs only: [Finance §§27–27.1](docs/spec/modules/finance.md#27-manual-salary-draft-and-approval), A-FIN-16 and A-FIN-84…87.
+
+**Visible Chrome evidence:** Chrome `158.0.8127.107`, 1484×925 viewport, Vite at `127.0.0.1:5174`, Testing API at `127.0.0.1:5181`. A scratch fixture called `TestDatabaseGuard.Approve` before setup, API start or verification, checked that the database was empty and current, and used only `lithograph_beta_test`. It created six directly approved salary obligations, two AMD accounts opened at 300,000 AMD each, and synthetic identities. The browser recorder had salary view, account view and payment recording, but no prepare or approval grants. No salary advance was used.
+
+| Independent case | Chrome and guarded database result |
+|---|---|
+| 150,000 AMD, oldest first | Allocated **50,000 + 100,000**; remaining **0 + 100,000**. One outgoing movement; 150,000 AMD cash balance. |
+| 150,000 AMD, reviewed explicit split | Allocated **30,000 + 120,000**; remaining **20,000 + 80,000**. One outgoing movement; 150,000 AMD bank balance. |
+| 260,000 AMD against 250,000 due | Review blocked; **zero POST attempts** for this case. No payment or partial allocation; the original **50,000 + 200,000** remains due. |
+
+Chrome counted **3 salary-payment POST attempts**, separate from fixture setup: one blocked before HTTP, one byte-identical same-key retry that reached the API (`200`) with the response withheld from the UI, and one explicit-split POST that reached the API (`200`). The oldest-first receipt GETs returned `404` before retry and `200` after it. The first post-confirmation history read was intentionally blocked; the receipt stayed visible, and the read-only retry refreshed all figures with no extra POST. The guarded database read found **2 committed payments, 2 outgoing account movements, and 4 allocations** against the six unchanged obligations. Cash & Bank showed **Outgoing payment**, with no employee, salary purpose or allocation on the history entry. Permission denials and user switching were exercised in frontend tests, not by mutating grants in Chrome.
+
+- [Same-name employee discovery](frontend/evidence/m8/payment/01-same-name-discovery.png) · [Oldest-first review](frontend/evidence/m8/payment/02-oldest-first-review.png) · [Identical retry after receipt 404](frontend/evidence/m8/payment/03-explicit-retry-after-404.png) · [Recovered receipt with failed refresh](frontend/evidence/m8/payment/04-recovered-receipt-refresh-failed.png)
+- [Oldest-first confirmation](frontend/evidence/m8/payment/05-oldest-first-confirmation.png) · [Explicit split confirmation](frontend/evidence/m8/payment/06-explicit-split-confirmation.png) · [Excess blocked](frontend/evidence/m8/payment/07-excess-stopped.png) · [Generic cash account history](frontend/evidence/m8/payment/08-generic-cash-account-history.png)
+
+**Validation commands** (Git Bash, isolated beta checkout):
+
+```sh
+git fetch origin main
+git merge-base --is-ancestor fde778ebd4f9fd622d8b537ad1a50fc80394c71a origin/main
+git switch --no-track -c feat/m8-salary-payment-ui origin/main
+MSBUILDTERMINALLOGGER=off dotnet restore backend/Lithograph.slnx --locked-mode --nologo
+MSBUILDTERMINALLOGGER=off dotnet build backend/Lithograph.slnx --no-restore --nologo
+(cd frontend && npm ci --no-audit --no-fund)
+(cd frontend && CI=1 npm test -- src/app/finance/SalaryWorkspace.test.tsx src/app/finance/SalaryPayment.test.tsx --reporter=dot)
+(cd frontend && CI=1 npm test -- --reporter=dot --maxWorkers=4)
+(cd frontend && npm run typecheck && npm run lint && npm run build)
+git diff --check
+git diff --cached --check
+```
+
+Focused frontend: **21 passed**. Full frontend: **395 passed in 50 files**, none skipped. Typecheck, lint, build and both diff checks passed. Existing M6 duplicate-key and Vite chunk-size warnings remain. The initial typecheck caught a Material UI `gap` prop that needed to move to `sx`. Scratch fixture setup needed the application's migration-history configuration and a temporary image storage path; Chrome harness startup needed the Windows executable path and a required field label fix. No payment was attempted in those preliminary runs.
+
+With Chrome, Vite and the Testing API stopped, the last database operation was the guarded reset: `dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo`, with `ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off` and both connection-string overrides unset. **1 passed, none failed or skipped**. `lithograph_beta_test` was left setup-required, with zero users and only baseline permissions.
+
+No backend source, migration, real-user grant, salary advance, close, correction, return, job allocation or operational use. The full backend suite was not rerun. Publication target: `origin/feat/m8-salary-payment-ui` only; stop before merge. No subsequent slice is authorized.
+
 **M8 salary payment backend/API — synthetic testing only.** Aram separately authorized the API, migration and P-18 tests after the [decision packet](docs/reviews/m8-salary-payment-decisions.md) and A-FIN-84…87. The earlier authorization was policy-only. [Finance §27.1](docs/spec/modules/finance.md#271-recording-an-already-made-salary-payment) documents the request, receipt, settlement and recovery reads, account-history projection, and `20261130170510_AddSalaryPayments`. Test obligations are approved directly for 50,000 and 200,000 AMD; no salary advance is assumed. No named-user or existing-role grant, UI or browser work, Development/Rehearsal migration, or operational use. Q-25 assignments remain open. No subsequent slice or merge authorized.
 
 **Acceptance evidence** (`SalaryPeriodTests.Payments.cs`, signed-in HTTP clients and guarded PostgreSQL):

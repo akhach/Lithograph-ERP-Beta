@@ -1,8 +1,15 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Paper, Stack, TextField, Typography } from '@mui/material';
 import { ApiRequestError, failureMessage, fieldError, type CurrentUser } from '../api/client';
 import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
 import { useLeaveGuard } from '../work/useLeaveGuard';
+import { viewAccountsPermission, type AccountList } from './accountClient';
+import { EmployeeReference } from './SalaryEmployeeReference';
+import { recordSalaryPaymentLabel, SalaryPaymentConfirmation, SalaryPaymentForm, SalarySettlementPanel, type PaymentFigures } from './SalaryPaymentPanels';
+import {
+  salaryPaymentClient, salaryRecordPaymentPermission, type SalaryPaymentClient, type SalaryPaymentDraft,
+  type SalaryPaymentReceipt, type SalaryPaymentRequest, type SalarySettlement,
+} from './salaryPaymentClient';
 import {
   salaryApprovePermission, salaryClient, salaryComponents, salaryPreparePermission, salaryViewPermission,
   type SalaryClient, type SalaryComponents, type SalaryDetail, type SalaryEmployee, type SalaryIntent, type SalaryPage, type SalaryPeriod,
@@ -12,30 +19,47 @@ import {
 const emptyComponents: SalaryComponents = { basePay: '', overtimeHours: '0', overtimeRate: '0', jobPay: '0', bonus: '0', deductions: '0' };
 const unavailable = 'Salary access is unavailable. If you were approving, the server may have denied approval because it could not verify eligibility.';
 
-export function SalaryWorkspace({ user, client = salaryClient }: { user: CurrentUser; client?: SalaryClient }) {
-  return <SalarySession key={user.id} user={user} client={client} />;
+export function SalaryWorkspace({ user, client = salaryClient, paymentClient = salaryPaymentClient }: {
+  user: CurrentUser; client?: SalaryClient; paymentClient?: SalaryPaymentClient;
+}) {
+  return <SalarySession key={user.id} user={user} client={client} paymentClient={paymentClient} />;
 }
 
 // Keep only the opaque receipt address across a same-user permission refresh. The
 // workspace (including all loaded salary facts) unmounts if salary view is lost.
-function SalarySession({ user, client }: { user: CurrentUser; client: SalaryClient }) {
+function SalarySession({ user, client, paymentClient }: { user: CurrentUser; client: SalaryClient; paymentClient: SalaryPaymentClient }) {
   const [receiptOnly, setReceiptOnly] = useState<SalaryReceiptKey | null>(null);
+  const [paymentKey, setPaymentKey] = useState<string | null>(null);
   if (!user.permissions.includes(salaryViewPermission)) {
     return <Alert severity="warning" sx={{ m: 3 }}>Salary access is unavailable.</Alert>;
   }
-  return <Workspace client={client} canPrepare={user.permissions.includes(salaryPreparePermission)}
+  const canRecord = user.permissions.includes(salaryRecordPaymentPermission) && user.permissions.includes(viewAccountsPermission);
+  // A change in recording authority discards drafts, account facts and receipts.
+  // Any outstanding key stays in this user session, for reads only.
+  return <Workspace key={String(canRecord)} client={client} paymentClient={paymentClient} canRecord={canRecord}
+    paymentKey={paymentKey} setPaymentKey={setPaymentKey} canPrepare={user.permissions.includes(salaryPreparePermission)}
     canApprove={user.permissions.includes(salaryApprovePermission)} receiptOnly={receiptOnly} setReceiptOnly={setReceiptOnly} />;
 }
 
 type Held = { intent: SalaryIntent; retry: boolean };
 type Detail = { kind: 'loaded'; value: SalaryDetail } | { kind: 'readRequired'; id: string };
+type Settlement = { employee: SalaryEmployee; value: SalarySettlement };
+type Payment =
+  | { kind: 'draft'; accounts: AccountList | null }
+  | { kind: 'pending'; request: SalaryPaymentRequest; retry: boolean }
+  | { kind: 'receiptOnly'; key: string }
+  | { kind: 'confirmed'; key: string; receipt: SalaryPaymentReceipt; figures?: PaymentFigures };
 
-function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly }: {
+function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly, paymentClient, canRecord, paymentKey, setPaymentKey }: {
   client: SalaryClient;
   canPrepare: boolean;
   canApprove: boolean;
   receiptOnly: SalaryReceiptKey | null;
   setReceiptOnly: (receipt: SalaryReceiptKey | null) => void;
+  paymentClient: SalaryPaymentClient;
+  canRecord: boolean;
+  paymentKey: string | null;
+  setPaymentKey: (key: string | null) => void;
 }) {
   const [search, setSearch] = useState('');
   const [filterMonth, setFilterMonth] = useState('');
@@ -53,13 +77,17 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [settlement, setSettlement] = useState<Settlement | null>(null);
+  const [payment, setPayment] = useState<Payment | null>(() => paymentKey ? { kind: 'receiptOnly', key: paymentKey } : null);
   const inFlight = useRef(false);
-  const guard = useLeaveGuard(held !== null || receiptOnly !== null);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const guard = useLeaveGuard(held !== null || receiptOnly !== null || payment?.kind === 'pending' || payment?.kind === 'receiptOnly');
 
-  function handleDenial(caught: unknown, receipt?: SalaryReceiptKey) {
-    if (!(caught instanceof ApiRequestError) || (caught.status !== 401 && caught.status !== 403)) return false;
-    if (receipt) setReceiptOnly(receipt);
-    else setDenied(true);
+  function clearSalaryFacts() {
     setHeld(null);
     setDetail(null);
     setResults(null);
@@ -72,6 +100,17 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
     setMonth('');
     setComponents(emptyComponents);
     setReviewed(false);
+    setSettlement(null);
+    setMessage('');
+    setError('');
+  }
+
+  function handleDenial(caught: unknown, receipt?: SalaryReceiptKey) {
+    if (!accessDenied(caught)) return false;
+    clearSalaryFacts();
+    setPayment(null);
+    if (receipt) setReceiptOnly(receipt);
+    else setDenied(true);
     return true;
   }
 
@@ -84,7 +123,7 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
     try {
       await action();
     } catch (caught) {
-      if (!handleDenial(caught)) setError(failureMessage(caught));
+      if (mounted.current && !handleDenial(caught)) setError(failureMessage(caught));
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -108,6 +147,7 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
 
   function show(next: SalaryDetail) {
     setDetail({ kind: 'loaded', value: next });
+    setSettlement(null);
     setReviewed(false);
     setMode('read');
   }
@@ -115,6 +155,7 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
   async function read(id: string) {
     setMode('read');
     setDetail({ kind: 'readRequired', id });
+    setSettlement(null);
     setReviewed(false);
     show(await client.detail(id));
   }
@@ -203,12 +244,98 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
   function startCreate() {
     setMode('create');
     setDetail(null);
+    setSettlement(null);
     setEmployee(null);
     setEmployees(null);
     setMonth('');
     setComponents(emptyComponents);
     setError('');
     setMessage('');
+  }
+
+  async function readSettlement({ employeeId, employeeName }: SalaryEmployee) {
+    setSettlement(null);
+    const value = await paymentClient.settlement(employeeId);
+    setSettlement({ employee: { employeeId, employeeName }, value });
+  }
+
+  function findFundingAccounts(search: string) {
+    if (!canRecord) return;
+    void run(async () => {
+      setPayment({ kind: 'draft', accounts: null });
+      setPayment({ kind: 'draft', accounts: await paymentClient.accounts(search) });
+    });
+  }
+
+  function paymentReceiptOnly(key: string) {
+    clearSalaryFacts();
+    setPayment({ kind: 'receiptOnly', key });
+  }
+
+  async function refreshPayment(confirmed: Extract<Payment, { kind: 'confirmed' }>) {
+    if (!mounted.current || !canRecord) return;
+    const { receipt, key } = confirmed;
+    setPayment({ kind: 'confirmed', key, receipt });
+    const [dues, account, history] = await Promise.allSettled([
+      paymentClient.settlement(receipt.employeeId), paymentClient.account(receipt.accountId), paymentClient.history(receipt.accountId),
+    ]);
+    if (!mounted.current) return;
+    if ([dues, account, history].some((result) => result.status === 'rejected' && accessDenied(result.reason))) {
+      paymentReceiptOnly(key);
+    } else if (dues.status === 'fulfilled' && account.status === 'fulfilled' && history.status === 'fulfilled') {
+      setPayment({ kind: 'confirmed', key, receipt, figures: { settlement: dues.value, account: account.value, history: history.value } });
+    } else {
+      setError('The receipt is confirmed, but the latest salary dues or account figures could not be refreshed. Retry the reads only.');
+    }
+  }
+
+  async function postPayment(request: SalaryPaymentRequest) {
+    if (!canRecord) return;
+    const key = request.idempotencyKey;
+    setPaymentKey(key);
+    setPayment({ kind: 'pending', request, retry: false });
+    let receipt: SalaryPaymentReceipt;
+    try {
+      receipt = await paymentClient.record(request);
+    } catch (caught) {
+      if (!mounted.current) return;
+      if (accessDenied(caught) || (caught instanceof ApiRequestError && caught.status === 422)) {
+        paymentReceiptOnly(key);
+      } else if (caught instanceof ApiRequestError && caught.status === 400) {
+        setPayment(null);
+        setPaymentKey(null);
+        setSettlement(null);
+        const reason = ['allocations', 'amount', 'accountId', 'businessOn'].map((field) => fieldError(caught, field)).find(Boolean);
+        setError(`Payment was not recorded. ${reason ?? 'The server rejected the reviewed entry.'} Read the current settlement before reviewing another entry.`);
+      } else {
+        setError('The result is uncertain. Check the original receipt before trying again.');
+      }
+      return;
+    }
+    await refreshPayment({ kind: 'confirmed', key, receipt });
+  }
+
+  async function recoverPayment(key: string, request?: SalaryPaymentRequest) {
+    if (!canRecord) return;
+    if (request) setPayment({ kind: 'pending', request, retry: false });
+    let receipt: SalaryPaymentReceipt;
+    try {
+      receipt = await paymentClient.recover(key);
+    } catch (caught) {
+      if (!mounted.current) return;
+      if (accessDenied(caught)) {
+        paymentReceiptOnly(key);
+      } else if (caught instanceof ApiRequestError && caught.status === 404) {
+        if (request) setPayment({ kind: 'pending', request, retry: true });
+        setError(request
+          ? 'No receipt was found yet. Check again or explicitly retry the identical request.'
+          : 'No receipt was found yet. Check again; this request cannot be resubmitted here.');
+      } else {
+        setError('The receipt could not be checked. Check again before retrying.');
+      }
+      return;
+    }
+    await refreshPayment({ kind: 'confirmed', key, receipt });
   }
 
   if (denied) return <Alert severity="warning" sx={{ m: 3 }}>{unavailable}</Alert>;
@@ -224,7 +351,40 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
       </Box>
       {error && <Alert severity="warning">{error}</Alert>}
       {message && <Alert severity="success" role="status">{message}</Alert>}
-      {receiptOnly ? (
+      {payment ? (
+        <>
+          {payment.kind === 'draft' && canRecord && settlement && <SalaryPaymentForm
+            employee={settlement.employee} settlement={settlement.value} accounts={payment.accounts} busy={busy}
+            onSearch={findFundingAccounts} onCancel={() => { setPayment(null); setError(''); }}
+            onRecord={(draft: SalaryPaymentDraft) => void run(() => postPayment({ ...draft, idempotencyKey: crypto.randomUUID() }))} />}
+          {(payment.kind === 'pending' || payment.kind === 'receiptOnly') && <Paper variant="outlined" sx={{ p: 2 }}>
+            {payment.kind === 'receiptOnly'
+              ? <Alert severity="warning">Access to this request is unavailable. Only a read-only check of the original receipt is possible once authorized. The server checks recorder eligibility.</Alert>
+              : <Typography>Do not start another payment while this result is uncertain.</Typography>}
+            <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+              <Button variant="outlined" disabled={busy || !canRecord} onClick={() => {
+                void run(() => payment.kind === 'pending'
+                  ? recoverPayment(payment.request.idempotencyKey, payment.request)
+                  : recoverPayment(payment.key));
+              }}>Check original receipt</Button>
+              {payment.kind === 'pending' && payment.retry && canRecord && <Button disabled={busy}
+                onClick={() => void run(() => postPayment(payment.request))}>Retry identical request</Button>}
+            </Stack>
+          </Paper>}
+          {payment.kind === 'confirmed' && canRecord && <>
+            <SalaryPaymentConfirmation receipt={payment.receipt} figures={payment.figures} employeeName={settlement?.employee.employeeName}
+              months={Object.fromEntries((payment.figures?.settlement ?? settlement?.value)?.periods.map((period) => [period.periodId, period.month]) ?? [])} />
+            <Stack direction="row" spacing={1}>
+              {payment.figures ? <Button onClick={() => {
+                if (settlement && payment.figures) setSettlement({ ...settlement, value: payment.figures.settlement });
+                setPayment(null);
+                setPaymentKey(null);
+              }}>Back to salary periods</Button> : <Button variant="outlined" disabled={busy}
+                onClick={() => void run(() => refreshPayment(payment))}>Refresh salary dues and account history</Button>}
+            </Stack>
+          </>}
+        </>
+      ) : receiptOnly ? (
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Alert severity="warning">{unavailable}</Alert>
           <Typography variant="body2" sx={{ mt: 1 }}>You can check the original receipt again after access is restored. This check does not resend the request.</Typography>
@@ -323,6 +483,9 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
               </Typography>}
               <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
                 <Button variant="outlined" disabled={busy} onClick={() => void run(() => read(record.id))}>Refresh period</Button>
+                <Button variant="outlined" disabled={busy} onClick={() => void run(() => readSettlement(record))}>
+                  {settlement ? 'Refresh employee settlement' : 'View employee settlement'}
+                </Button>
                 {record.status === 'draft' && canPrepare && <Button disabled={busy} onClick={() => {
                   setComponents(record.components); setReviewed(false); setMode('edit'); setMessage(''); setError('');
                 }}>Edit draft</Button>}
@@ -340,6 +503,11 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
           )}
           {detail?.kind === 'readRequired' && <Button variant="outlined" disabled={busy}
             onClick={() => void run(() => read(detail.id))}>Read current version</Button>}
+          {!form && settlement && <>
+            <SalarySettlementPanel employee={settlement.employee} settlement={settlement.value} />
+            {canRecord && settlement.value.periods.some((period) => BigInt(period.remaining) > 0n) &&
+              <Box><Button variant="contained" disabled={busy} onClick={() => findFundingAccounts('')}>{recordSalaryPaymentLabel}</Button></Box>}
+          </>}
         </>
       )}
       <Dialog open={Boolean(guard.pendingTo)} onClose={guard.stay}>
@@ -355,11 +523,8 @@ function receiptKey(intent: SalaryIntent): SalaryReceiptKey {
   return { kind: intent.kind, idempotencyKey: intent.body.idempotencyKey };
 }
 
-function EmployeeReference({ id }: { id: string }) {
-  // A prefix or suffix can collide, including between employees on different pages.
-  return <Typography component="span" variant="caption" sx={{ display: 'block', overflowWrap: 'anywhere' }}>
-    Employee reference: <Box component="span" sx={{ fontFamily: 'monospace' }}>{id}</Box>
-  </Typography>;
+function accessDenied(error: unknown) {
+  return error instanceof ApiRequestError && (error.status === 401 || error.status === 403);
 }
 
 function MonthField({ label, value, onChange, disabled, required }: {
