@@ -1,5 +1,7 @@
 # Implementation status — Lithograph ERP beta
 
+**M8 salary-advance owner decision packet — NOT APPROVED.** [Review the proposed synthetic checkpoint and four choices for Aram](docs/reviews/m8-salary-advance-decisions.md). Salary-advance issue, application and return remain unimplemented; the already-approved explicit application rule is not reopened. This is documentation only: no implementation, grants, migration, database operations or operational use is authorized. The next step is Aram's policy decision, followed by separate authorization for any implementation.
+
 **M8 salary payment UI review fixes — synthetic testing only.** Aram authorized two frontend fixes on `feat/m8-salary-payment-ui` from `d421ce5`. Changes to payment-recording or account-view authority no longer remount the salary draft/approval workflow. An uncertain create or approval stays locked with its original same-user recovery key. Losing payment authority still drops payment drafts, account facts and writable requests, and ignores results arriving under the prior authority. Salary visibility and signed-in user boundaries still apply.
 
 The confirmed receipt matches the outgoing account-history entry by its exact movement ID. Confirmation reads page 1; staff can check one additional page at a time, retry the failed page by GET, or restart the search when no match was found. History pages are separate snapshots and can shift if other entries are posted between reads. A miss or failed read does not undo the confirmed payment. No new API or automatic history scan.
