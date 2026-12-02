@@ -93,17 +93,33 @@ public sealed partial class SalaryPeriodAdministration : ISalaryAdvances
         var subject = await db.SalaryAdvances.Where(a => a.Id == advanceId).Select(a => (Guid?)a.EmployeeId).SingleOrDefaultAsync(ct) ?? throw Missing();
         if (subject == applicator) throw Denied();
         var amount = SupplierPaymentValidation.ParseAmount(input.Amount);
-        var scope = Scope(actor, action, input.IdempotencyKey, new()
+        var fields = new Dictionary<string, string?>
         {
             ["advanceId"] = advanceId.ToString("D"), ["periodId"] = input.PeriodId.ToString("D"), ["amount"] = FormatWhole(amount),
-        });
+        };
+        // With neither field, keep the original fingerprint so the runner can replay a
+        // pre-change receipt. Its fresh-command delegate must never post that shape.
+        (decimal Unapplied, decimal RemainingDue)? review = null;
+        if (input.ExpectedUnapplied is not null || input.ExpectedRemainingDue is not null)
+        {
+            review = (ReviewedBalance(input.ExpectedUnapplied, "expectedUnapplied"), ReviewedBalance(input.ExpectedRemainingDue, "expectedRemainingDue"));
+            fields["expectedUnapplied"] = FormatWhole(review.Value.Unapplied);
+            fields["expectedRemainingDue"] = FormatWhole(review.Value.RemainingDue);
+        }
+        var scope = Scope(actor, action, input.IdempotencyKey, fields);
         return await runner.RunIdempotentAsync(scope, async (ctx, token) =>
         {
             // The subject lock also serializes salary payments, regardless of which account funded them.
             await LockSalaryActors(ctx, actor, action, applicator, subject, null, token);
+            if (review is not { } expected)
+                throw RequestException.Validation("expectedUnapplied", "Provide both reviewed balances: expectedUnapplied and expectedRemainingDue.");
             var advance = await Balances().SingleAsync(a => a.Id == advanceId, token);
             var period = await Dues(subject).SingleOrDefaultAsync(d => d.Id == input.PeriodId, token);
-            if (period is null || period.Remaining < amount || advance.Unapplied < amount)
+            if (period is null)
+                throw RequestException.Validation("periodId", "Select an approved period for this employee.");
+            if (advance.Unapplied != expected.Unapplied || period.Remaining != expected.RemainingDue)
+                throw new RequestException(ErrorCodes.ConcurrencyConflict, "Balances changed. Review the advance and period again before applying.", 409);
+            if (period.Remaining < amount || advance.Unapplied < amount)
                 throw RequestException.Validation("amount", "Select an approved period for this employee and an amount within both remaining balances.");
             var application = new SalaryAdvanceApplication
             {
@@ -117,6 +133,13 @@ public sealed partial class SalaryPeriodAdministration : ISalaryAdvances
     }
 
     private const string ApplicationResource = "salary_advance_application";
+
+    private static decimal ReviewedBalance(string? text, string field)
+    {
+        if (!decimal.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || FormatWhole(value) != text)
+            throw RequestException.Validation(field, "Use the reviewed whole-AMD balance as returned by the salary lookup.");
+        return value;
+    }
 
     public async Task<AdvanceReceipt> RecoverAdvanceAsync(Caller actor, Guid key, CancellationToken ct) =>
         await ReadAdvanceReceipt(actor, await RecoveryId(actor, SalaryAccess.RecordAdvance, SalaryAdvance.Purpose, key, ct), ct);

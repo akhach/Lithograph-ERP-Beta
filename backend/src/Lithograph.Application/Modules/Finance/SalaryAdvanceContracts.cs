@@ -7,7 +7,8 @@ namespace Lithograph.Application.Modules.Finance;
 public sealed record RecordSalaryAdvance(Guid EmployeeId, Guid AccountId, string Amount, string BusinessOn, Guid IdempotencyKey);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record ApplySalaryAdvance(Guid PeriodId, string Amount, Guid IdempotencyKey);
+public sealed record ApplySalaryAdvance(Guid PeriodId, string Amount, Guid IdempotencyKey,
+    string? ExpectedUnapplied, string? ExpectedRemainingDue);
 
 public sealed record AdvanceBalance(Guid AdvanceId, Guid EmployeeId, DateOnly BusinessOn, string Amount, string Unapplied);
 public sealed record AdvanceReceipt(AdvanceBalance Advance, Guid AccountId, Guid MovementId);

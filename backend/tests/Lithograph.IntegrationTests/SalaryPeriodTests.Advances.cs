@@ -57,7 +57,7 @@ public sealed partial class SalaryPeriodTests
         Assert.Equal((period, "300000"), (Assert.Single(before!.Items).PeriodId, before.Items[0].Remaining));
         var available = await s.Actor.GetFromJsonAsync<SalaryLookupPage<AdvanceBalance>>(Advances, Ct);
         Assert.Equal(receipt.Advance, Assert.Single(available!.Items));
-        var apply = new ApplySalaryAdvance(period, "100000", Guid.NewGuid());
+        var apply = new ApplySalaryAdvance(period, "100000", Guid.NewGuid(), "100000", "300000");
         var recovery = $"{Advances}/application-recoveries/{apply.IdempotencyKey}";
         (await Apply(s.Actor, id, apply)).EnsureSuccessStatusCode(); // lost response
         var recovered = await s.Actor.GetStringAsync(recovery, Ct);
@@ -156,7 +156,7 @@ public sealed partial class SalaryPeriodTests
         Assert.Equal(2, await s.Db.Movements.CountAsync(Ct));
         Assert.False(await s.Db.IdempotencyRecords.AnyAsync(i => i.IdempotencyKey == issue.IdempotencyKey, Ct));
         var advance = (await Success<AdvanceReceipt>(Issue(s.Actor, issue with { BusinessOn = "2026-11-20" }))).Advance.AdvanceId;
-        var apply = new ApplySalaryAdvance(old, "30000", Guid.NewGuid());
+        var apply = new ApplySalaryAdvance(old, "30000", Guid.NewGuid(), "100000", "50000");
         // Fail the epoch write inside the application trigger, after inserting the application row.
         await s.Db.Database.ExecuteSqlRawAsync("ALTER TABLE finance.salary_advance_epochs ADD CONSTRAINT synthetic_epoch_failure CHECK (epoch <> 1)", Ct);
         try
@@ -174,7 +174,8 @@ public sealed partial class SalaryPeriodTests
         Assert.Equal(("70000", "20000"), (partial.Unapplied, partial.RemainingDue));
         var key = Guid.NewGuid();
         foreach (var (period, amount) in new[] { (old, "20001"), (current, "70001"), (foreign, "1"), (old, "0"), (old, "1.5") })
-            Assert.Equal(HttpStatusCode.BadRequest, (await Apply(s.Actor, advance, new(period, amount, key))).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Apply(s.Actor, advance,
+                new(period, amount, key, "70000", period == old ? "20000" : "200000"))).StatusCode);
         Assert.False(await s.Db.IdempotencyRecords.AnyAsync(i => i.IdempotencyKey == key, Ct));
         Assert.Equal(1, await s.Db.SalaryAdvanceApplications.CountAsync(Ct));
         Assert.Equal(3, await s.Db.Movements.CountAsync(Ct));
@@ -197,14 +198,14 @@ public sealed partial class SalaryPeriodTests
         await s.Grants([.. IssueGrants, SalaryAccess.ApplyAdvance, SalaryAccess.RecordPayment]);
         var issue = new RecordSalaryAdvance(s.Subject, cash, "100000", "2026-11-28", Guid.NewGuid());
         var id = (await Success<AdvanceReceipt>(Issue(s.Actor, issue))).Advance.AdvanceId;
-        var a = new ApplySalaryAdvance(period, "75000", Guid.NewGuid());
-        var b = new ApplySalaryAdvance(secondPeriod, "75000", Guid.NewGuid());
+        var a = new ApplySalaryAdvance(period, "75000", Guid.NewGuid(), "100000", "100000");
+        var b = new ApplySalaryAdvance(secondPeriod, "75000", Guid.NewGuid(), "100000", "100000");
         var results = await Race(s, () => Apply(s.Actor, id, a), () => versusPayment
             ? Pay(s.Peer, new(s.Subject, cash, "75000", "2026-11-28", b.IdempotencyKey, [new(period, "75000")]))
             : Apply(s.Peer, id, b));
         Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
-        Assert.Single(results, r => r.StatusCode == HttpStatusCode.BadRequest);
         var firstWon = results[0].IsSuccessStatusCode;
+        Assert.Single(results, r => r.StatusCode == (versusPayment && firstWon ? HttpStatusCode.BadRequest : HttpStatusCode.Conflict));
         var paymentWon = versusPayment && !firstWon;
         var committedKey = firstWon ? a.IdempotencyKey : b.IdempotencyKey;
         var rejectedKey = firstWon ? b.IdempotencyKey : a.IdempotencyKey;

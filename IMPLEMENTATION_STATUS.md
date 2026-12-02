@@ -5,6 +5,46 @@
 **API gap:** [Finance §27.2](docs/spec/modules/finance.md#272-recording-and-applying-an-already-paid-salary-advance) supplies the salary-side discovery and both receipt recovery routes. But `POST /api/finance/salary-advances/{advanceId}/applications` accepts only `periodId`, `amount` and `idempotencyKey`, with no reviewed balances or version precondition. It checks the two caps against current balances under lock and accepts the exact amount if it still fits. For example, staff can review applying 60,000 AMD against 100,000 unapplied and 300,000 due; another application of 10,000 AMD to the same period after the final UI read leaves 90,000 unapplied and 290,000 due, and the original 60,000 AMD still commits without fresh review. A pre-submit GET can catch changes already visible at the time of that read, but cannot close the gap between the read and the POST. The success receipt is already after commitment. To guarantee fresh review on any balance change, the API needs a write precondition that compares both reviewed balances inside the application transaction before posting. No backend changes were authorized.
 
 **Checks and evidence:** `(cd frontend && npm ci --no-audit --no-fund)`, `MSBUILDTERMINALLOGGER=off dotnet restore backend/Lithograph.slnx --locked-mode --nologo`, and `git diff --check` passed. No UI was implemented. Focused/full frontend tests, lint, typecheck, build and visible Chrome verification were not run; no screenshots. No test database access, POST attempts, fixtures, or committed records were created by this slice; the guarded reset was not run because the database was not used. No migration, grant, push, or merge was performed.
+**M8 reviewed salary-advance balances — Testing API only.** Aram authorized the backend review check on top of `11cc7b4ff812a67b1d3bf80c5cc32609a4a83c36` (exact fetched `origin/main`). A fresh application requires the balances the caller reviewed; see [Finance §27.2](docs/spec/modules/finance.md#272-recording-and-applying-an-already-paid-salary-advance). No schema, migration, grant or UI change. This work used the clean, isolated backend checkout only.
+**M8 reviewed salary-advance balances — Testing API only.** Aram authorized the backend review check on top of `11cc7b4ff812a67b1d3bf80c5cc32609a4a83c36` (exact fetched `origin/main`). A fresh application requires the balances the caller reviewed; see [Finance §27.2](docs/spec/modules/finance.md#272-recording-and-applying-an-already-paid-salary-advance). No schema, migration, grant or UI change. This work used the clean, isolated backend checkout only.
+
+Guarded PostgreSQL results (`SalaryPeriodTests.ReviewedBalances.cs`): both cases reviewed **100,000 unapplied / 300,000 due** and requested **60,000 AMD**. The test held the subject lock, observed the intervening command waiting in PostgreSQL, then observed both HTTP commands waiting before releasing the lock.
+
+| Intervening commit | Waiting application | After fresh review |
+|---|---|---|
+| Apply 10,000 from the same advance to another period | `409`; 90,000 unapplied / 300,000 due; only the intervening application and original movement | **30,000 unapplied / 240,000 due**; two applications total, one movement |
+| Pay 10,000 against the selected period | `409`; 100,000 unapplied / 290,000 due; no application, only the issue and payment movements | **40,000 unapplied / 230,000 due**; one application, two movements |
+
+Neither stale request committed a claim (`404` on recovery). After rereading both balances, the corrected request could reuse the uncommitted key; replay and recovery returned the one committed receipt. Changing either reviewed value with that key returned `422`. The legacy fixture used the old three-field fingerprint with a real posted application and durable claim: its original POST and actor-scoped GET both returned the receipt, another actor's GET returned `404`, and revocation denied replay/recovery. A fresh legacy request, partial review or invalid balance did not write or consume the key. Existing matched-review cap, eligibility, identity, funding privacy and rollback cases remained in the focused set.
+
+Commands (Git Bash; P-18 fixture, `lithograph_beta_test` only):
+
+```sh
+git fetch origin main
+git merge-base --is-ancestor 11cc7b4ff812a67b1d3bf80c5cc32609a4a83c36 origin/main
+git switch --no-track -c feat/m8-salary-advance-reviewed-balances origin/main
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~SalaryPeriodTests --nologo
+dotnet test backend/Lithograph.slnx --nologo
+git diff --check
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+**Initial validation:** focused salary tests **16/16**; full suite **356/356 unit, 354/355 integration**, none skipped. `StartupConfigurationTests.RehearsalDevelopmentDatabase_PreventsStartup_WithoutEchoingThePassword` failed because the clean checkout lacked `frontend/dist/index.html`: startup stopped before reaching the expected database-configuration error. Both diff checks and the guarded reset passed.
+
+**Full-suite rerun at `0166c76`: 711/711 passed** (356 unit, 355 integration; zero failures or skips). The unchanged frontend was built from this isolated backend checkout using its existing lockfile, not copied from the UI checkout. Vite generated the ignored `dist/index.html` and JS bundle, with a chunk-size warning. No frontend source, dependency file or test changed. The exact commands were:
+
+```sh
+(cd frontend && npm ci --no-audit --no-fund && npm run build)
+test -s frontend/dist/index.html && git check-ignore frontend/dist/index.html && git diff --exit-code HEAD -- frontend
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+dotnet test backend/Lithograph.slnx --nologo
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+The final P-18 reset passed **1/1** and was the last database operation: `lithograph_beta_test` was setup-required with zero users and baseline grants. No requested checks remain unrun. No operational use or merge.
 
 **M8 salary advances — backend/API, synthetic testing only.** After approving A-FIN-88…91, Aram separately authorized recording and application, their schema changes, and P-18 verification on `lithograph_beta_test` only. The earlier policy-only checkpoint below is historical. The isolated `feat/m8-salary-advance` checkout started from fetched `origin/main`, exactly `883ebe98a02d0daf9290d503a1160feae9978aef`. API contracts, access, serialization and migration `20261202134719_AddSalaryAdvances`: [Finance §27.2](docs/spec/modules/finance.md#272-recording-and-applying-an-already-paid-salary-advance). No change to an applied migration.
 

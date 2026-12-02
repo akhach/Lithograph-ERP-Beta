@@ -171,14 +171,23 @@ public sealed partial class SalaryPeriodTests(AccessDatabaseFixture fixture)
     }
 
     // Release only after PostgreSQL confirms that both independent HTTP commands are waiting.
-    private async Task<HttpResponseMessage[]> Race(Scenario s, Func<Task<HttpResponseMessage>> first, Func<Task<HttpResponseMessage>> second)
+    private async Task<HttpResponseMessage[]> Race(Scenario s, Func<Task<HttpResponseMessage>> first, Func<Task<HttpResponseMessage>> second,
+        bool queueFirst = false)
     {
         var runner = s.Services.GetRequiredService<ICommandRunner>();
         Task<HttpResponseMessage[]>? requests = null;
         await runner.RunAsync(async (ctx, ct) =>
         {
             await ctx.AcquireAsync(PeopleAdvisoryLocks.Employee(s.Subject), ct);
-            requests = Task.WhenAll(first(), second());
+            var firstRequest = first();
+            if (queueFirst) await WaitFor(1, ct);
+            requests = Task.WhenAll(firstRequest, second());
+            await WaitFor(2, ct);
+        }, Ct);
+        return await requests!;
+
+        async Task WaitFor(int count, CancellationToken ct)
+        {
             var until = DateTime.UtcNow.AddSeconds(4);
             while (true)
             {
@@ -186,12 +195,11 @@ public sealed partial class SalaryPeriodTests(AccessDatabaseFixture fixture)
                     SELECT count(*)::int AS "Value" FROM pg_locks WHERE locktype='advisory' AND NOT granted
                       AND classid=1300001 AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
                     """).SingleAsync(ct);
-                if (waiting == 2) break;
+                if (waiting == count) break;
                 Assert.True(DateTime.UtcNow < until, "Both salary commands must overlap at PostgreSQL locks.");
                 await Task.Delay(10, ct);
             }
-        }, Ct);
-        return await requests!;
+        }
     }
 
     private static async Task<SalaryDetail> Winner(HttpResponseMessage[] responses)
