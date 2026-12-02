@@ -1,5 +1,32 @@
 # Implementation status — Lithograph ERP beta
 
+**M8 reviewed salary-advance balances — Testing API only.** Aram authorized the backend review check on top of `11cc7b4ff812a67b1d3bf80c5cc32609a4a83c36` (exact fetched `origin/main`). A fresh application requires the balances the caller reviewed; see [Finance §27.2](docs/spec/modules/finance.md#272-recording-and-applying-an-already-paid-salary-advance). No schema, migration, grant or UI change. This work used the clean, isolated backend checkout only.
+
+Guarded PostgreSQL results (`SalaryPeriodTests.ReviewedBalances.cs`): both cases reviewed **100,000 unapplied / 300,000 due** and requested **60,000 AMD**. The test held the subject lock, observed the intervening command waiting in PostgreSQL, then observed both HTTP commands waiting before releasing the lock.
+
+| Intervening commit | Waiting application | After fresh review |
+|---|---|---|
+| Apply 10,000 from the same advance to another period | `409`; 90,000 unapplied / 300,000 due; only the intervening application and original movement | **30,000 unapplied / 240,000 due**; two applications total, one movement |
+| Pay 10,000 against the selected period | `409`; 100,000 unapplied / 290,000 due; no application, only the issue and payment movements | **40,000 unapplied / 230,000 due**; one application, two movements |
+
+Neither stale request committed a claim (`404` on recovery). After rereading both balances, the corrected request could reuse the uncommitted key; replay and recovery returned the one committed receipt. Changing either reviewed value with that key returned `422`. The legacy fixture used the old three-field fingerprint with a real posted application and durable claim: its original POST and actor-scoped GET both returned the receipt, another actor's GET returned `404`, and revocation denied replay/recovery. A fresh legacy request, partial review or invalid balance did not write or consume the key. Existing matched-review cap, eligibility, identity, funding privacy and rollback cases remained in the focused set.
+
+Commands (Git Bash; P-18 fixture, `lithograph_beta_test` only):
+
+```sh
+git fetch origin main
+git merge-base --is-ancestor 11cc7b4ff812a67b1d3bf80c5cc32609a4a83c36 origin/main
+git switch --no-track -c feat/m8-salary-advance-reviewed-balances origin/main
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~SalaryPeriodTests --nologo
+dotnet test backend/Lithograph.slnx --nologo
+git diff --check
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+**Results:** focused salary tests **16/16**; full suite **356/356 unit, 354/355 integration**, none skipped. The one failure was `StartupConfigurationTests.RehearsalDevelopmentDatabase_PreventsStartup_WithoutEchoingThePassword`: this clean checkout lacks the ignored build artifact `frontend/dist/index.html`, so startup stopped on the missing frontend before the expected database-configuration error. No placeholder was fabricated, no other checkout was accessed, and the test was not changed or skipped. Both diff checks passed. The fresh-database reset was the final database operation, **1/1 passed** (setup required, zero users, baseline grants). No requested check was omitted. No operational use or merge.
+
 **M8 salary advances — backend/API, synthetic testing only.** After approving A-FIN-88…91, Aram separately authorized recording and application, their schema changes, and P-18 verification on `lithograph_beta_test` only. The earlier policy-only checkpoint below is historical. The isolated `feat/m8-salary-advance` checkout started from fetched `origin/main`, exactly `883ebe98a02d0daf9290d503a1160feae9978aef`. API contracts, access, serialization and migration `20261202134719_AddSalaryAdvances`: [Finance §27.2](docs/spec/modules/finance.md#272-recording-and-applying-an-already-paid-salary-advance). No change to an applied migration.
 
 **Guarded PostgreSQL evidence** (`SalaryPeriodTests.Advances.cs`, independent synthetic fixtures):
