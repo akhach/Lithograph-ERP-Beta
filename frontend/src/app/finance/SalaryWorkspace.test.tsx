@@ -2,7 +2,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiRequestError, type CurrentUser } from '../api/client';
+import { viewAccountsPermission } from './accountClient';
 import { SalaryWorkspace } from './SalaryWorkspace';
+import { salaryRecordPaymentPermission } from './salaryPaymentClient';
 import {
   salaryApprovePermission, salaryPreparePermission, salaryViewPermission,
   type SalaryClient, type SalaryDetail, type SalaryPage,
@@ -143,6 +145,36 @@ describe('Salary workspace', () => {
     await screen.findByText(/Approved · Version 2/);
     expect(client.submit).toHaveBeenCalledTimes(1);
     expect(client.detail).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ['approve', salaryRecordPaymentPermission, false],
+    ['approve', viewAccountsPermission, true],
+    ['create', viewAccountsPermission, false],
+    ['create', salaryRecordPaymentPermission, true],
+  ] as const)('keeps an uncertain %s locked and recoverable when %s changes (grant added: %s)', async (kind, permission, gain) => {
+    const salaryGrants = kind === 'approve' ? approver : preparer;
+    const full = [...salaryGrants, salaryRecordPaymentPermission, viewAccountsPermission];
+    const partial = full.filter((grant) => grant !== permission);
+    const { client, setGrants } = workspace(gain ? partial : full);
+    client.submit.mockRejectedValueOnce(error(0));
+    client.recover.mockResolvedValueOnce(kind === 'approve' ? approved : draft);
+    if (kind === 'approve') {
+      await openDraft();
+      approve(1);
+    } else {
+      await fillDraft();
+      click('Save draft');
+    }
+    await screen.findByText(/result is uncertain/);
+    const original = client.submit.mock.calls[0][0];
+
+    setGrants(gain ? full : partial);
+    expect(screen.queryByRole('button', { name: /Approve reviewed draft|Save draft|New salary draft|Retry identical request|Find periods/ })).not.toBeInTheDocument();
+    click('Check original receipt');
+    await screen.findByText(kind === 'approve' ? /Salary approved/ : /Draft creation confirmed/);
+    expect(client.recover).toHaveBeenCalledExactlyOnceWith({ kind, idempotencyKey: original.body.idempotencyKey });
+    expect(client.submit).toHaveBeenCalledExactlyOnceWith(original);
   });
 
   it('a forbidden approval recovery removes facts and resubmission but keeps read-only recovery for the same user', async () => {

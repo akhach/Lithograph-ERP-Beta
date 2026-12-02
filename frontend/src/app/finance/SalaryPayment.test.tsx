@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiRequestError, type CurrentUser } from '../api/client';
@@ -274,6 +274,49 @@ describe('Salary payment staff UI', () => {
     expect(payment.settlement).toHaveBeenCalledTimes(3);
   });
 
+  it('checks one history page per action and retries a failed page 2 without reposting, matching the exact receipt ID', async () => {
+    const { payment } = workspace();
+    const [backdated] = history.entries;
+    // Same amount, date and label are deliberately not sufficient to match.
+    const unrelated = Array.from({ length: 50 }, (_, i) => ({ ...backdated, id: `unrelated-${i + 1}` }));
+    payment.history.mockResolvedValueOnce({ ...history, entries: unrelated, totalCount: 52 })
+      .mockRejectedValueOnce(rejected(503))
+      .mockResolvedValueOnce({ ...history, entries: [{ ...backdated, id: 'same-page-unrelated' }, backdated], page: 2, totalCount: 52 });
+    await openPayment();
+    submit();
+    await screen.findByText(/No movement matching the receipt.*through page 1/);
+    expect(payment.history.mock.calls).toEqual([[account.id]]);
+    expect(region('Funding account history').queryByText(/Outgoing payment/)).not.toBeInTheDocument();
+    click('Check next history page');
+    await screen.findByText('History page 2 could not be read.');
+    expect(region('Confirmed salary payment').getByText(/Salary payment recorded/)).toBeVisible();
+    expect(region('Funding account history').queryByText(/Outgoing payment/)).not.toBeInTheDocument();
+    click('Retry history page 2');
+    await screen.findByText('Movement reference: recorded · History page 2');
+    expect(region('Funding account history').getByText('2026-11-28 · Outgoing payment · 150,000 AMD')).toBeVisible();
+    expect(region('Funding account history').queryByText(/same-page-unrelated|Check next history page/)).not.toBeInTheDocument();
+    expect(payment.history.mock.calls).toEqual([[account.id], [account.id, 2], [account.id, 2]]);
+    expect(payment.account).toHaveBeenCalledTimes(1);
+    expect(payment.settlement).toHaveBeenCalledTimes(2);
+    expect(payment.record).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the receipt if all examined history pages miss and can restart the lookup', async () => {
+    const { payment } = workspace();
+    payment.history.mockResolvedValueOnce({ ...history, pageSize: 1, totalCount: 2, entries: [{ ...history.entries[0], id: 'not-this' }] })
+      .mockResolvedValueOnce({ ...history, page: 2, pageSize: 1, totalCount: 2, entries: [{ ...history.entries[0], id: 'not-this-either' }] });
+    await openPayment();
+    submit();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check next history page' }));
+    await screen.findByText(/No movement matching the receipt.*through page 2.*The payment is confirmed/);
+    expect(region('Confirmed salary payment').getByText(/Salary payment recorded/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Check next history page' })).not.toBeInTheDocument();
+    click('Recheck history from page 1');
+    await screen.findByText('Movement reference: recorded · History page 1');
+    expect(payment.history.mock.calls).toEqual([[account.id], [account.id, 2], [account.id, 1]]);
+    expect(payment.record).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['POST', 'recovery'] as const)('clears sensitive data and discards resubmission after forbidden %s', async (denial) => {
     const { payment, setGrants } = workspace();
     payment.record.mockRejectedValueOnce(rejected(denial === 'POST' ? 403 : 0));
@@ -318,6 +361,42 @@ describe('Salary payment staff UI', () => {
     expect(payment.history).not.toHaveBeenCalled();
     expect(payment.account).not.toHaveBeenCalled();
     expect(payment.recover).not.toHaveBeenCalled();
+  });
+
+  it('discards a payment draft when account visibility is lost and does not restore it with authority', async () => {
+    const { payment, setGrants } = workspace();
+    await openPayment();
+    setGrants([salaryViewPermission, salaryRecordPaymentPermission]);
+    expect(screen.queryByRole('combobox', { name: 'Funding account' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Desk cash/)).not.toBeInTheDocument();
+    expect(region('Salary settlement').getByText(refB)).toBeVisible();
+    setGrants(grants);
+    click(recordLabel);
+    expect(screen.getByLabelText('Payment amount (AMD)')).toHaveValue('');
+    expect(screen.getByLabelText('Business date')).toHaveValue('');
+    expect(payment.record).not.toHaveBeenCalled();
+    await screen.findByRole('combobox', { name: 'Funding account' });
+  });
+
+  it('keeps only the original read-only key after a recording grant changes during a POST', async () => {
+    const { payment, setGrants } = workspace();
+    let complete!: (value: SalaryPaymentReceipt) => void;
+    payment.record.mockReturnValueOnce(new Promise((resolve) => { complete = resolve; }));
+    payment.recover.mockRejectedValueOnce(rejected(404));
+    await openPayment();
+    submit();
+    setGrants([salaryViewPermission, viewAccountsPermission]);
+    expect(button(recoverLabel)).toBeDisabled();
+    expect(screen.queryByText(/Desk cash|Salary payment recorded/)).not.toBeInTheDocument();
+    setGrants(grants);
+    await act(async () => { complete(receipt); });
+    expect(payment.history).not.toHaveBeenCalled();
+    expect(payment.account).not.toHaveBeenCalled();
+    click(recoverLabel);
+    await screen.findByText(/cannot be resubmitted here/);
+    expect(screen.queryByRole('button', { name: 'Retry identical request' })).not.toBeInTheDocument();
+    expect(payment.recover).toHaveBeenCalledExactlyOnceWith(payment.record.mock.calls[0][0].idempotencyKey);
+    expect(payment.record).toHaveBeenCalledTimes(1);
   });
 
   it('clears a confirmed receipt when a refresh denies access, even if another read fails transiently', async () => {

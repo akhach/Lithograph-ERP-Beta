@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, Box, Button, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
 import { isWholeAmd } from '../purchasing/decimalText';
-import type { Account, AccountHistory, AccountList } from './accountClient';
+import type { Account, AccountHistoryEntry, AccountList } from './accountClient';
 import { EmployeeReference } from './SalaryEmployeeReference';
 import type { SalaryEmployee } from './salaryClient';
 import type { SalaryPaymentDraft, SalaryPaymentReceipt, SalarySettlement } from './salaryPaymentClient';
@@ -162,10 +162,15 @@ function AllocationPreview({ settlement, allocations, explicit }: {
   </Box>;
 }
 
-export type PaymentFigures = { settlement: SalarySettlement; account: Account; history: AccountHistory };
+export type PaymentFigures = {
+  settlement: SalarySettlement;
+  account: Account;
+  history: { page: number; hasNext: boolean; entry?: AccountHistoryEntry };
+};
 
-export function SalaryPaymentConfirmation({ receipt, figures, employeeName, months }: {
+export function SalaryPaymentConfirmation({ receipt, figures, employeeName, months, busy, failedHistoryPage, onHistoryPage }: {
   receipt: SalaryPaymentReceipt; figures?: PaymentFigures; employeeName?: string; months: Record<string, string>;
+  busy: boolean; failedHistoryPage?: number; onHistoryPage: (page: number) => void;
 }) {
   return <>
     <Paper component="section" aria-label="Confirmed salary payment" variant="outlined" sx={{ p: 2 }}>
@@ -184,9 +189,20 @@ export function SalaryPaymentConfirmation({ receipt, figures, employeeName, mont
       <Paper component="section" aria-label="Funding account history" variant="outlined" sx={{ p: 2 }}>
         <Typography component="h2" variant="h6">Funding account · {figures.account.name}</Typography>
         <Typography>Current balance: {money(figures.account.balance)}</Typography>
-        {figures.history.entries.filter((entry) => entry.id === receipt.paymentId).map((entry) => <Typography key={entry.id}>
-          {entry.businessOn} · {entry.label} · {money(entry.amount)}
-        </Typography>)}
+        {figures.history.entry ? <>
+          <Typography>{figures.history.entry.businessOn} · {figures.history.entry.label} · {money(figures.history.entry.amount)}</Typography>
+          <Typography variant="body2">Movement reference: {figures.history.entry.id} · History page {figures.history.page}</Typography>
+        </> : <>
+          <Typography variant="body2">
+            No movement matching the receipt was found in the pages checked through page {figures.history.page}. The payment is confirmed.
+          </Typography>
+          {failedHistoryPage !== undefined ? <>
+            <Alert severity="warning" sx={{ mt: 1 }}>History page {failedHistoryPage} could not be read.</Alert>
+            <Button disabled={busy} onClick={() => onHistoryPage(failedHistoryPage)}>Retry history page {failedHistoryPage}</Button>
+          </> : figures.history.hasNext
+            ? <Button disabled={busy} onClick={() => onHistoryPage(figures.history.page + 1)}>Check next history page</Button>
+            : <Button disabled={busy} onClick={() => onHistoryPage(1)}>Recheck history from page 1</Button>}
+        </>}
       </Paper>
     </>}
   </>;

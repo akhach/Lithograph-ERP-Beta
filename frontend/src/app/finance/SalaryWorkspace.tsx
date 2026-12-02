@@ -3,7 +3,7 @@ import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, Dia
 import { ApiRequestError, failureMessage, fieldError, type CurrentUser } from '../api/client';
 import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
 import { useLeaveGuard } from '../work/useLeaveGuard';
-import { viewAccountsPermission, type AccountList } from './accountClient';
+import { viewAccountsPermission, type AccountHistory, type AccountList } from './accountClient';
 import { EmployeeReference } from './SalaryEmployeeReference';
 import { recordSalaryPaymentLabel, SalaryPaymentConfirmation, SalaryPaymentForm, SalarySettlementPanel, type PaymentFigures } from './SalaryPaymentPanels';
 import {
@@ -34,9 +34,7 @@ function SalarySession({ user, client, paymentClient }: { user: CurrentUser; cli
     return <Alert severity="warning" sx={{ m: 3 }}>Salary access is unavailable.</Alert>;
   }
   const canRecord = user.permissions.includes(salaryRecordPaymentPermission) && user.permissions.includes(viewAccountsPermission);
-  // A change in recording authority discards drafts, account facts and receipts.
-  // Any outstanding key stays in this user session, for reads only.
-  return <Workspace key={String(canRecord)} client={client} paymentClient={paymentClient} canRecord={canRecord}
+  return <Workspace client={client} paymentClient={paymentClient} canRecord={canRecord}
     paymentKey={paymentKey} setPaymentKey={setPaymentKey} canPrepare={user.permissions.includes(salaryPreparePermission)}
     canApprove={user.permissions.includes(salaryApprovePermission)} receiptOnly={receiptOnly} setReceiptOnly={setReceiptOnly} />;
 }
@@ -44,11 +42,20 @@ function SalarySession({ user, client, paymentClient }: { user: CurrentUser; cli
 type Held = { intent: SalaryIntent; retry: boolean };
 type Detail = { kind: 'loaded'; value: SalaryDetail } | { kind: 'readRequired'; id: string };
 type Settlement = { employee: SalaryEmployee; value: SalarySettlement };
+type ConfirmedPayment = { kind: 'confirmed'; key: string; receipt: SalaryPaymentReceipt; figures?: PaymentFigures; failedHistoryPage?: number };
 type Payment =
   | { kind: 'draft'; accounts: AccountList | null }
   | { kind: 'pending'; request: SalaryPaymentRequest; retry: boolean }
   | { kind: 'receiptOnly'; key: string }
-  | { kind: 'confirmed'; key: string; receipt: SalaryPaymentReceipt; figures?: PaymentFigures };
+  | ConfirmedPayment;
+
+function matchHistory(history: AccountHistory, paymentId: string): PaymentFigures['history'] {
+  return {
+    page: history.page,
+    hasNext: history.page * history.pageSize < history.totalCount,
+    entry: history.entries.find((entry) => entry.id === paymentId && entry.direction === 'out'),
+  };
+}
 
 function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly, paymentClient, canRecord, paymentKey, setPaymentKey }: {
   client: SalaryClient;
@@ -79,12 +86,32 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
   const [error, setError] = useState('');
   const [settlement, setSettlement] = useState<Settlement | null>(null);
   const [payment, setPayment] = useState<Payment | null>(() => paymentKey ? { kind: 'receiptOnly', key: paymentKey } : null);
+  const [hadPaymentAccess, setHadPaymentAccess] = useState(canRecord);
+  if (hadPaymentAccess !== canRecord) {
+    setHadPaymentAccess(canRecord);
+    // Discard payment-only data without remounting the salary draft/approval workflow.
+    if (!canRecord && payment) {
+      setPayment(paymentKey ? { kind: 'receiptOnly', key: paymentKey } : null);
+      setError('');
+    }
+  }
   const inFlight = useRef(false);
   const mounted = useRef(false);
+  const paymentAccess = useRef<AbortSignal | null>(null);
   useLayoutEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  useLayoutEffect(() => {
+    if (!canRecord) return;
+    const access = new AbortController();
+    paymentAccess.current = access.signal;
+    // Disregard responses from the prior authority even if it is restored in the meantime.
+    return () => {
+      access.abort();
+      paymentAccess.current = null;
+    };
+  }, [canRecord]);
   const guard = useLeaveGuard(held !== null || receiptOnly !== null || payment?.kind === 'pending' || payment?.kind === 'receiptOnly');
 
   function clearSalaryFacts() {
@@ -260,10 +287,16 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
   }
 
   function findFundingAccounts(search: string) {
-    if (!canRecord) return;
+    const access = paymentAccess.current;
+    if (!access) return;
     void run(async () => {
       setPayment({ kind: 'draft', accounts: null });
-      setPayment({ kind: 'draft', accounts: await paymentClient.accounts(search) });
+      try {
+        const accounts = await paymentClient.accounts(search);
+        if (!access.aborted) setPayment({ kind: 'draft', accounts });
+      } catch (caught) {
+        if (!access.aborted) throw caught;
+      }
     });
   }
 
@@ -272,25 +305,43 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
     setPayment({ kind: 'receiptOnly', key });
   }
 
-  async function refreshPayment(confirmed: Extract<Payment, { kind: 'confirmed' }>) {
-    if (!mounted.current || !canRecord) return;
+  async function refreshPayment(confirmed: ConfirmedPayment, access: AbortSignal | null = paymentAccess.current) {
+    if (!access || access.aborted) return;
     const { receipt, key } = confirmed;
     setPayment({ kind: 'confirmed', key, receipt });
     const [dues, account, history] = await Promise.allSettled([
       paymentClient.settlement(receipt.employeeId), paymentClient.account(receipt.accountId), paymentClient.history(receipt.accountId),
     ]);
-    if (!mounted.current) return;
+    if (access.aborted) return;
     if ([dues, account, history].some((result) => result.status === 'rejected' && accessDenied(result.reason))) {
       paymentReceiptOnly(key);
     } else if (dues.status === 'fulfilled' && account.status === 'fulfilled' && history.status === 'fulfilled') {
-      setPayment({ kind: 'confirmed', key, receipt, figures: { settlement: dues.value, account: account.value, history: history.value } });
+      setPayment({ kind: 'confirmed', key, receipt, figures: {
+        settlement: dues.value, account: account.value, history: matchHistory(history.value, receipt.paymentId),
+      } });
     } else {
       setError('The receipt is confirmed, but the latest salary dues or account figures could not be refreshed. Retry the reads only.');
     }
   }
 
+  async function readHistoryPage(confirmed: ConfirmedPayment, page: number) {
+    const access = paymentAccess.current;
+    const { figures, receipt, key } = confirmed;
+    if (!access || !figures) return;
+    try {
+      const history = await paymentClient.history(receipt.accountId, page);
+      if (access.aborted) return;
+      setPayment({ ...confirmed, failedHistoryPage: undefined, figures: { ...figures, history: matchHistory(history, receipt.paymentId) } });
+    } catch (caught) {
+      if (access.aborted) return;
+      if (accessDenied(caught)) paymentReceiptOnly(key);
+      else setPayment({ ...confirmed, failedHistoryPage: page });
+    }
+  }
+
   async function postPayment(request: SalaryPaymentRequest) {
-    if (!canRecord) return;
+    const access = paymentAccess.current;
+    if (!access) return;
     const key = request.idempotencyKey;
     setPaymentKey(key);
     setPayment({ kind: 'pending', request, retry: false });
@@ -298,7 +349,7 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
     try {
       receipt = await paymentClient.record(request);
     } catch (caught) {
-      if (!mounted.current) return;
+      if (access.aborted) return;
       if (accessDenied(caught) || (caught instanceof ApiRequestError && caught.status === 422)) {
         paymentReceiptOnly(key);
       } else if (caught instanceof ApiRequestError && caught.status === 400) {
@@ -312,17 +363,18 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
       }
       return;
     }
-    await refreshPayment({ kind: 'confirmed', key, receipt });
+    await refreshPayment({ kind: 'confirmed', key, receipt }, access);
   }
 
   async function recoverPayment(key: string, request?: SalaryPaymentRequest) {
-    if (!canRecord) return;
+    const access = paymentAccess.current;
+    if (!access) return;
     if (request) setPayment({ kind: 'pending', request, retry: false });
     let receipt: SalaryPaymentReceipt;
     try {
       receipt = await paymentClient.recover(key);
     } catch (caught) {
-      if (!mounted.current) return;
+      if (access.aborted) return;
       if (accessDenied(caught)) {
         paymentReceiptOnly(key);
       } else if (caught instanceof ApiRequestError && caught.status === 404) {
@@ -335,7 +387,7 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
       }
       return;
     }
-    await refreshPayment({ kind: 'confirmed', key, receipt });
+    await refreshPayment({ kind: 'confirmed', key, receipt }, access);
   }
 
   if (denied) return <Alert severity="warning" sx={{ m: 3 }}>{unavailable}</Alert>;
@@ -373,9 +425,10 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
           </Paper>}
           {payment.kind === 'confirmed' && canRecord && <>
             <SalaryPaymentConfirmation receipt={payment.receipt} figures={payment.figures} employeeName={settlement?.employee.employeeName}
-              months={Object.fromEntries((payment.figures?.settlement ?? settlement?.value)?.periods.map((period) => [period.periodId, period.month]) ?? [])} />
+              months={Object.fromEntries((payment.figures?.settlement ?? settlement?.value)?.periods.map((period) => [period.periodId, period.month]) ?? [])}
+              busy={busy} failedHistoryPage={payment.failedHistoryPage} onHistoryPage={(page) => void run(() => readHistoryPage(payment, page))} />
             <Stack direction="row" spacing={1}>
-              {payment.figures ? <Button onClick={() => {
+              {payment.figures ? <Button disabled={busy} onClick={() => {
                 if (settlement && payment.figures) setSettlement({ ...settlement, value: payment.figures.settlement });
                 setPayment(null);
                 setPaymentKey(null);

@@ -1,5 +1,29 @@
 # Implementation status — Lithograph ERP beta
 
+**M8 salary payment UI review fixes — synthetic testing only.** Aram authorized two frontend fixes on `feat/m8-salary-payment-ui` from `d421ce5`. Changes to payment-recording or account-view authority no longer remount the salary draft/approval workflow. An uncertain create or approval stays locked with its original same-user recovery key. Losing payment authority still drops payment drafts, account facts and writable requests, and ignores results arriving under the prior authority. Salary visibility and signed-in user boundaries still apply.
+
+The confirmed receipt matches the outgoing account-history entry by its exact movement ID. Confirmation reads page 1; staff can check one additional page at a time, retry the failed page by GET, or restart the search when no match was found. History pages are separate snapshots and can shift if other entries are posted between reads. A miss or failed read does not undo the confirmed payment. No new API or automatic history scan.
+
+**Visible Chrome evidence:** Chrome `158.0.8127.107` at 1484×925, Vite `127.0.0.1:5174`, Testing API `127.0.0.1:5181`. A scratch fixture used `TestDatabaseGuard.Approve` before starting the API, seeding, and verifying against `lithograph_beta_test`. It refused a nonempty database or pending migrations. It used two approved obligations and 51 synthetic transfers: 50 dated November 20 and one dated November 29. The browser recorded one backdated 150,000 AMD payment for November 28. Page 1 returned 50 unrelated entries; the first page 2 GET was blocked before HTTP. The retry returned `200` and showed **Outgoing payment** on page 2 with the same ID as the receipt, ahead of the November 29 transfer. Chrome counted **one salary-payment POST attempt (`200`)**; the guarded database verified **one committed salary payment, one new outgoing movement**, and allocations of 50,000 and 100,000 AMD. The account had 52 movements including the fixture transfers. The previous explicit-split and excess browser cases were not repeated; permission changes were exercised in frontend regression tests.
+
+- [Page 1 has no match](frontend/evidence/m8/payment-review/01-confirmed-page-one-miss.png) · [Receipt stays visible when page 2 fails](frontend/evidence/m8/payment-review/02-receipt-preserved-page-two-failure.png) · [Exact backdated movement on page 2](frontend/evidence/m8/payment-review/03-exact-backdated-movement-on-page-two.png)
+
+**Validation commands** (Git Bash, isolated beta checkout):
+
+```sh
+(cd frontend && CI=1 npm test -- src/app/finance/SalaryWorkspace.test.tsx src/app/finance/SalaryPayment.test.tsx --reporter=dot)
+(cd frontend && CI=1 npm test -- --reporter=dot --maxWorkers=4)
+(cd frontend && npm run lint && npm run typecheck && npm run build)
+git diff --check
+git diff --cached --check
+```
+
+Focused frontend: **29 passed**. New cases recover lost draft/approval responses after payment grant changes with one submit and one same-key receipt lookup, discard writable payment state on revocation, and exercise exact history matching, page retry, and a no-match result. Lint, typecheck, build and both diff checks passed. The initial full run had 402 passes and one timeout in the unchanged Calculator Designer test “asks before replacing a dirty draft with the published version.” The same command passed on rerun: **403 tests in 50 files**, none skipped. Existing M6 duplicate-key and Vite chunk-size warnings remain.
+
+With Chrome, Vite and the Testing API stopped, the last database operation was the guarded reset: `dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo`, with `ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off` and both connection-string overrides unset. **1 passed**, none failed or skipped. `lithograph_beta_test` was left setup-required with zero users and the baseline permission catalog.
+
+No backend source, migrations, real-user grants or new salary workflows. `D:\Lithograph ERP` was not touched. The full backend suite was not rerun. Push only `origin/feat/m8-salary-payment-ui`; stop before merge.
+
 **M8 salary payment staff UI — synthetic testing only.** Aram authorized this frontend slice after the backend landed at `fde778ebd4f9fd622d8b537ad1a50fc80394c71a`. The clean, isolated beta checkout fetched `origin/main`, verified that commit was an ancestor (and the exact fetched tip), and branched `feat/m8-salary-payment-ui` from it. `D:\Lithograph ERP` was not touched. Salary periods reuses period discovery and full employee references, reads approved settlement by employee, and gates the payment form and funding reads separately. The preview is separate from the server receipt; a reviewed explicit split is sent as entered. The page holds one original request for uncertainty, offers identical retry only after a receipt `404`, and keeps only the same user's read-only recovery key after denial. After confirmation, refreshing dues, balance and history does not repeat the write. Existing APIs only: [Finance §§27–27.1](docs/spec/modules/finance.md#27-manual-salary-draft-and-approval), A-FIN-16 and A-FIN-84…87.
 
 **Visible Chrome evidence:** Chrome `158.0.8127.107`, 1484×925 viewport, Vite at `127.0.0.1:5174`, Testing API at `127.0.0.1:5181`. A scratch fixture called `TestDatabaseGuard.Approve` before setup, API start or verification, checked that the database was empty and current, and used only `lithograph_beta_test`. It created six directly approved salary obligations, two AMD accounts opened at 300,000 AMD each, and synthetic identities. The browser recorder had salary view, account view and payment recording, but no prepare or approval grants. No salary advance was used.
