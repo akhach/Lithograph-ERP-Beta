@@ -25,7 +25,20 @@ git diff --check
 dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
 ```
 
-**Results:** focused salary tests **16/16**; full suite **356/356 unit, 354/355 integration**, none skipped. The one failure was `StartupConfigurationTests.RehearsalDevelopmentDatabase_PreventsStartup_WithoutEchoingThePassword`: this clean checkout lacks the ignored build artifact `frontend/dist/index.html`, so startup stopped on the missing frontend before the expected database-configuration error. No placeholder was fabricated, no other checkout was accessed, and the test was not changed or skipped. Both diff checks passed. The fresh-database reset was the final database operation, **1/1 passed** (setup required, zero users, baseline grants). No requested check was omitted. No operational use or merge.
+**Initial validation:** focused salary tests **16/16**; full suite **356/356 unit, 354/355 integration**, none skipped. `StartupConfigurationTests.RehearsalDevelopmentDatabase_PreventsStartup_WithoutEchoingThePassword` failed because the clean checkout lacked `frontend/dist/index.html`: startup stopped before reaching the expected database-configuration error. Both diff checks and the guarded reset passed.
+
+**Full-suite rerun at `0166c76`: 711/711 passed** (356 unit, 355 integration; zero failures or skips). The unchanged frontend was built from this isolated backend checkout using its existing lockfile, not copied from the UI checkout. Vite generated the ignored `dist/index.html` and JS bundle, with a chunk-size warning. No frontend source, dependency file or test changed. The exact commands were:
+
+```sh
+(cd frontend && npm ci --no-audit --no-fund && npm run build)
+test -s frontend/dist/index.html && git check-ignore frontend/dist/index.html && git diff --exit-code HEAD -- frontend
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+dotnet test backend/Lithograph.slnx --nologo
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+The final P-18 reset passed **1/1** and was the last database operation: `lithograph_beta_test` was setup-required with zero users and baseline grants. No requested checks remain unrun. No operational use or merge.
 
 **M8 salary advances — backend/API, synthetic testing only.** After approving A-FIN-88…91, Aram separately authorized recording and application, their schema changes, and P-18 verification on `lithograph_beta_test` only. The earlier policy-only checkpoint below is historical. The isolated `feat/m8-salary-advance` checkout started from fetched `origin/main`, exactly `883ebe98a02d0daf9290d503a1160feae9978aef`. API contracts, access, serialization and migration `20261202134719_AddSalaryAdvances`: [Finance §27.2](docs/spec/modules/finance.md#272-recording-and-applying-an-already-paid-salary-advance). No change to an applied migration.
 
