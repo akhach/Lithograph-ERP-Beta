@@ -1,5 +1,7 @@
 # Implementation status — Lithograph ERP beta
 
+**M9 owner decisions — documentation only.** The [balance-check decision packet](docs/reviews/m9-balance-check-decisions.md) asks Aram to decide cutoff and comparison, changed history, visibility and authority, and the adjustment boundary. Its recommendations are NOT APPROVED; Q-20 reconciliation granularity remains open. No M9 implementation or operational use is authorized by this packet.
+
 **M8 Scenario E — passed in visible Chrome (synthetic only).** Resumed `evidence/m8-salary-scenario-e` at `a35ecfa`; the first attempt is preserved below. This was one continuous run for one synthetic salary recipient and one AMD cash account. The temporary harness used the repository’s `TestSettings` and `TestDatabaseGuard.Approve` in `Testing` before opening `lithograph_beta_test`. The read-only preflight found all 57 migrations already applied and no fixture or business records. Chrome `158.0.8127.107` (1484×925, fresh profile) loaded the ERP setup screen through Vite `127.0.0.1:15174` and the Testing API `127.0.0.1:15181`; readiness was healthy and setup status returned `200`, setup required, before any fixture writes. Only users, employees, explicit test grants and the opening account were provisioned. Five separate Chrome sign-ins verified the exact grants for preparation, approval, recording, application and account-only viewing. All salary writes were through the staff UI.
 
 | Checkpoint | October 2026 due | November 2026 due | Unapplied advance | Cash | Outgoing movements |
