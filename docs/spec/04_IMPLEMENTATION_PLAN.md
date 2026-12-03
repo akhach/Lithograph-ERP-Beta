@@ -598,7 +598,7 @@ The fourth M7 checkpoint corrects an already-made reimbursement payout (A-FIN-70
 - **Evidence:** tests.
 
 ### M10 — Other money purposes
-- **Prerequisites:** the movement foundation. The immediate-transfer checkpoint supplies it. A-FIN-96 through A-FIN-99 decide a loan-only synthetic checkpoint; Q-21 remains open for deferred subjects. Loan recording is not implemented and requires separate authorization.
+- **Prerequisites:** the movement foundation. The immediate-transfer checkpoint supplies it. A-FIN-96 through A-FIN-99 decide a loan-only synthetic checkpoint; the separately authorized backend contract is [Finance §29](modules/finance.md#29-m10-loan-event-api-testing-only). Q-21 remains open for deferred subjects.
 - **Scope:** the first checkpoint is limited by A-FIN-96 through A-FIN-99. The broader M10 purposes remain subject to their outstanding decisions.
 - **Exclusions:** the deferred subjects in Q-21, including schedules and overlap/linking, and a general ledger.
 - **Acceptance:** verify A-FIN-96 through A-FIN-99 and A-FIN-17, including the documented split, duplicate-event boundary and access separation.

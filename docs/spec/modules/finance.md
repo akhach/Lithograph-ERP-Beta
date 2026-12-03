@@ -651,3 +651,40 @@ Dates use `YYYY-MM-DD`; amounts are canonical whole-AMD **strings**, not JSON fl
 Preview and detail use repeatable-read snapshots. The fresh-save path uses the command runner’s durable claim, the **same account advisory lock as posting**, a fresh database authority query, and `FinanceLedger.Entries` filtered by effective business date. The committed replay path reads the immutable observation under current authority, without executing the fresh-save precondition. Detail recomputes only the ledger side: `comparedAt` is not an observation time. No endpoint returns movement rows.
 
 Migration `20261203171648_AddBalanceChecks` adds only `finance.balance_checks`, its constraints, indexes and update/delete seal. Foreign keys to the account and actor are restrictive; `(actor_user_id, idempotency_key)` is unique. No existing ledger table, role, permission or business row changes.
+
+## 29. M10 loan event API (Testing only)
+
+Rule home: A-FIN-17, A-FIN-96…99. Aram separately authorized the loan-only backend, its schema changes, and synthetic verification under P-18 on `lithograph_beta_test`. This is a record of cash that **already moved**, not an instruction to a bank.
+
+| Authenticated route | Required current permissions | Success (`200`) |
+|---|---|---|
+| `POST /api/finance/loan-events` | `finance.view_accounts`, `finance.view_loan_details`, `finance.record_loan_event` | `{id}` — immutable private fact ID, **not** the movement ID |
+| `GET /api/finance/loan-events/recoveries/{idempotencyKey}` | Same three, same recorder | Same `{id}`; no write |
+| `GET /api/finance/loan-events/{id}` | `finance.view_loan_details` | `{id, kind, lender, businessOn, currency, amount, principalPaid, interestPaid}`; no account or movement identifier |
+
+Use a signed-in session and the standard CSRF header on POST. The two loan capabilities are explicit role permissions, not synchronized catalog defaults. Only guarded fixtures provision them. No Director override. Outside `Testing`, the service denies all three routes.
+
+Example payment body (use actual synthetic fixture UUIDs):
+
+```json
+{
+  "idempotencyKey": "277d04eb-b65f-4536-9b92-854b342a07a9",
+  "accountId": "35f26825-6ac6-48ac-9685-16eaa801ec80",
+  "kind": "payment",
+  "lender": "Synthetic test lender",
+  "businessOn": "2026-11-23",
+  "amount": "110000",
+  "principalPaid": "100000",
+  "interestPaid": "10000",
+  "completed": true,
+  "recordedElsewhere": false
+}
+```
+
+For the preceding receipt use a new key, `kind: "receipt"`, `businessOn: "2026-11-22"`, `amount: "1000000"` and no paid portions. Receipt kind identifies the total as principal received. For a payment, send only the documented positive portions; omit or use `null` for an absent portion. Each supplied figure is a whole-AMD string in the movement range (1–999,999,999,999); no rounding, zero placeholders, estimated split or remainder calculation. The date must be within account opening through company today. Lender is a required name (up to 200 characters), not an account reference. No notes, external references, cross-workflow IDs, arbitrary purpose fields or currency conversion are accepted.
+
+**Recorder's overlap check:** establish from the underlying evidence that this event happened, the split is complete, and the cash event has not already been posted (including a supplier payment or Paid now). If that cannot be established, stop. The server requires `completed: true` and an explicit `recordedElsewhere: false`. It rejects a declared overlap, not an equal date and amount. It cannot independently verify the declaration. A durable key protects only one actor's retry of this command; neither the key nor the lender name identifies a bank event across workflows.
+
+The runner claims the key, locks the account, rechecks current authority and validates the complete dated history including the staged movement. Out-of-range history or bad input returns `400`; nothing persists. Identical valid replay returns the original ID; a changed valid payload on that key returns `422 IDEMPOTENCY_KEY_REUSED`. After a lost response, recover by key, or retry the same request and key (also after a retryable lock conflict). No matching committed key for this actor returns `404`. Missing session/authority returns `401`/`403`. A denied recovery is not evidence that the original request failed: do not switch keys or post through another workflow. There is no loan listing, filtering, balance, report or export route.
+
+Migration `20261203224145_AddLoanEvents` adds `finance.loan_events` with a restrictive, unique movement FK. Two nullable numeric columns represent the only supported payment classifications; the originating movement owns the currency, direction, date, total and actor. A guard checks the split against that movement and seals the fact; a deferred trigger also prevents a loan movement committing without its fact. Two existing movement checks admit the new purpose without admitting any other workflow's parent link. No seeds or historical data changes. Account history reads only the cash fact under a generic label; M9 and ordinary posting use the same effective history, never the portion columns.

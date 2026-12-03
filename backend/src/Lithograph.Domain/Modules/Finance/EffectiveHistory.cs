@@ -116,7 +116,7 @@ public static class EffectiveHistory
                 continue;
             }
 
-            if (movement.Purpose is not (TransferRules.Purpose or CorrectionRules.Purpose or ReceiptRules.Purpose or ReceiptCorrectionRules.Purpose or SupplierPaymentRules.Purpose or SupplierPaymentCorrectionRules.Purpose or SupplierAdvanceRules.Purpose or SupplierAdvanceCorrectionRules.Purpose or SupplierRefundRules.Purpose or SupplierRefundCorrectionRules.Purpose or CustomerRefundRules.Purpose or CustomerRefundCorrectionRules.Purpose or ExpenseAdvanceRules.Purpose or ExpenseAdvanceReturnRules.Purpose or ReimbursementPayoutRules.Purpose or ReimbursementPayoutCorrectionRules.Purpose or SalaryPayment.Purpose or SalaryAdvance.Purpose))
+            if (movement.Purpose is not (TransferRules.Purpose or CorrectionRules.Purpose or ReceiptRules.Purpose or ReceiptCorrectionRules.Purpose or SupplierPaymentRules.Purpose or SupplierPaymentCorrectionRules.Purpose or SupplierAdvanceRules.Purpose or SupplierAdvanceCorrectionRules.Purpose or SupplierRefundRules.Purpose or SupplierRefundCorrectionRules.Purpose or CustomerRefundRules.Purpose or CustomerRefundCorrectionRules.Purpose or ExpenseAdvanceRules.Purpose or ExpenseAdvanceReturnRules.Purpose or ReimbursementPayoutRules.Purpose or ReimbursementPayoutCorrectionRules.Purpose or SalaryPayment.Purpose or SalaryAdvance.Purpose or LoanEvent.Purpose))
             {
                 throw new InvalidOperationException("An account movement has an unsupported purpose.");
             }
@@ -208,7 +208,7 @@ public static class EffectiveHistory
         results.AddRange(SupplierRefundEntries(accountId, movements, supplierRefunds, supplierRefundCorrections));
         results.AddRange(CustomerRefundEntries(accountId, movements, customerRefunds, customerRefundCorrections));
         results.AddRange(ExpenseAdvanceEntries(accountId, movements));
-        results.AddRange(movements.Where(m => m.AccountId == accountId && m.Purpose is SalaryPayment.Purpose or SalaryAdvance.Purpose)
+        results.AddRange(movements.Where(m => m.AccountId == accountId && m.Purpose is SalaryPayment.Purpose or SalaryAdvance.Purpose or LoanEvent.Purpose)
             .Select(m => new EconomicEntry(m.Id, m.AccountId, m.Purpose, m.Id, null, m.Direction, m.Amount,
                 m.BusinessOn, m.PostingSequence, null)));
         results.AddRange(ReimbursementPayoutEntries(accountId, movements, reimbursementPayouts, reimbursementPayoutCorrections));

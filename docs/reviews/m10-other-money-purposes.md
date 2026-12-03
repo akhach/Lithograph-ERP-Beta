@@ -1,6 +1,6 @@
 # M10 / Q-21: other money purposes — owner decision packet
 
-**Disposition:** Aram approved choices 1–4 as written in this packet at `556dd25` for the loan-only synthetic checkpoint. [A-FIN-96 through A-FIN-99](../spec/03_DECISION_REGISTER.md) are the authoritative rules; the original recommendations and alternatives below are retained as decision history. [Q-21](../spec/03_DECISION_REGISTER.md) remains open for deferred subjects. Loan recording is not implemented and requires separate authorization; no codes, roles or grants are assigned and no operational use is authorized.
+**Disposition:** Aram approved choices 1–4 as written in this packet at `556dd25` for the loan-only synthetic checkpoint. [A-FIN-96 through A-FIN-99](../spec/03_DECISION_REGISTER.md) are the authoritative rules; the original recommendations and alternatives below are retained as decision history. [Q-21](../spec/03_DECISION_REGISTER.md) remains open for deferred subjects. This packet assigned no grants. The subsequent separate authorization is limited to the [synthetic backend/API](../spec/modules/finance.md#29-m10-loan-event-api-testing-only), not operational use.
 
 [A-FIN-17](../spec/03_DECISION_REGISTER.md) already requires these purposes to be distinguishable from sales and ordinary expenses; it is not up for reconsideration and does not authorize a general ledger. See also A-FIN-02, A-FIN-03 and A-FIN-13, and the [financial blueprint, Other money purposes](../beta-blueprint/03_FINANCIAL_RULES.md#other-money-purposes). This packet proposes how to start, not statutory accounting, tax treatment, depreciation, lease classification or a repayment schedule.
 
@@ -63,6 +63,6 @@ The recommendation in choice 2 is the first approach, only for documented portio
 
 **Approval would authorize:** this proposed visibility boundary, including separate purpose/counterparty authority, for a future checkpoint design; it assigns no permission or user. It does not change existing workflows' approved visibility rules.
 
-## Next step
+## Next step at the time of the decision
 
 The approval is policy direction only: Q-21 remains open for deferred subjects and implementation requires a separate explicit authorization. Any later implementation should verify the one-payment example, unknown-split rejection, duplicate-event boundary and access separation with synthetic data before review.

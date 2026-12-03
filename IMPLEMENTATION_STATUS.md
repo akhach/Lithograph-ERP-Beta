@@ -1,6 +1,39 @@
 # Implementation status — Lithograph ERP beta
 
-**M10 / Q-21 owner decisions — documentation only.** Aram approved choices 1–4 in the [packet](docs/reviews/m10-other-money-purposes.md) at `556dd25` for the loan-only synthetic checkpoint. [A-FIN-96 through A-FIN-99](docs/spec/03_DECISION_REGISTER.md) are the authoritative rules; Q-21 remains open for deferred subjects. Loan recording is not implemented and requires separate authorization. No grants, migration, database work or operational use is authorized.
+**M10 loan-only backend/API — synthetic testing only.** Following the [policy decision](docs/reviews/m10-other-money-purposes.md), Aram separately authorized this backend slice, the necessary additive schema change and P-18-guarded tests on `lithograph_beta_test` only. The clean isolated feature branch started at fetched `origin/main`, exactly `2b81a3d62d3c4af744d62692aefbcdac77b08487`. [Finance §29](docs/spec/modules/finance.md#29-m10-loan-event-api-testing-only) documents the API, access boundaries, recorder's overlap declaration and migration `20261203224145_AddLoanEvents`. No UI, real-user grants, operational use, or authorization for any deferred part of Q-21.
+
+`LoanEventTests` used signed-in HTTP clients, a separate database context on the guarded PostgreSQL fixture and an independent SQL sum. The account started at zero:
+
+| Evidence | Observed result |
+|---|---|
+| Worked example | Exactly two movements: 1,000,000 AMD in on Nov 22 and 110,000 AMD out on Nov 23. Two immutable loan facts; only the outgoing fact had paid portions (100,000 principal, 10,000 interest). Two non-expiring financial claims. Net account change **+890,000 AMD**. No debt balance calculated. |
+| Dated integration | M9 cutoffs before, on and after the receipt returned 0, 1,000,000 and 890,000. A later ordinary transfer backdated to Nov 22 could not spend 900,000 because of the Nov 23 payment; it could spend 890,000. |
+| Complete split and overlap | Single-portion payments with identical date and total but different documented classifications both posted. Unknown, absent, short, excessive, zero, negative and fractional portions, declared overlap, attempted supplier link, unconfirmed completion, a missing date and insufficient funds left no extra movement, fact or claim. |
+| Access and privacy | All seven incomplete grant combinations denied fresh write, replay and recovery. A default Director could not record. Account-only raw JSON contained generic cash labels and totals, not the lender, split or private fact ID. Purpose-only raw JSON contained the documented split and lender, not a funding account or movement ID. PostgreSQL lock observation proved that losing purpose authority while queued aborted the claim and posting. |
+| Concurrency and recovery | Two concurrent identical submissions succeeded with one receipt posting. Discarding the bodies and recovering by key returned the replay ID; changed lender returned `422`, another authorized recorder's lookup `404`. Of two distinct 600,000 AMD payments against the same 1,000,000 receipt, exactly one committed. |
+
+Commands (Git Bash in the attached Beta worktree):
+
+```sh
+git fetch origin main
+git merge-base --is-ancestor 2b81a3d62d3c4af744d62692aefbcdac77b08487 origin/main
+git switch --no-track -c feat/m10-loan-recording origin/main
+MSBUILDTERMINALLOGGER=off dotnet restore backend/Lithograph.slnx --locked-mode --nologo
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing LITHOGRAPH_MIGRATION_TARGET=Testing MSBUILDTERMINALLOGGER=off
+ef="$HOME/.nuget/packages/dotnet-ef/10.0.12/tools/net8.0/any/dotnet-ef.dll"
+(cd backend && dotnet build src/Lithograph.Infrastructure --no-restore --nologo && dotnet exec "$ef" migrations add AddLoanEvents --project src/Lithograph.Infrastructure --output-dir Persistence/Migrations --no-build)
+dotnet build backend/Lithograph.slnx --no-restore --nologo
+test -d frontend/dist || cp -R '/d/Lithograph ERP Beta/frontend/dist' frontend/dist
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~LoanEventTests --nologo
+dotnet test backend/Lithograph.slnx --nologo
+(cd backend && dotnet exec "$ef" migrations has-pending-model-changes --project src/Lithograph.Infrastructure --no-build)
+git diff --check
+```
+
+The locked restore, build and migration generation passed. No applied migration was edited. The pre-existing ignored Beta frontend bundle was used only as input to existing startup tests. `rg` and global `dotnet ef` were unavailable; Git/grep and the cached pinned EF tool were used instead. The initial focused run passed 4/4; an intermediate expanded run failed to compile due to a missing test namespace import. After repair the expanded focused run passed **5/5**. The full solution passed **356 unit and 366 integration tests**, zero failed or skipped. EF reported no pending model changes; `git diff --check` and `git diff --cached --check` passed.
+
+Final database operation (same Testing environment): `dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo` — **1/1 passed**. The guard approved only `lithograph_beta_test`; after reset it required setup, with zero users, loan facts, movements and M10 claims, and the baseline permission catalog and grants. No requested checks remain unrun. No UI/browser checks or Development/Rehearsal migrations were run; `D:\Lithograph ERP` was untouched. Next step: review the feature branch, not merge or rollout.
 
 **M9 check-only staff UI — synthetic testing only.** In the clean, isolated beta worktree, `git fetch origin main` succeeded, `git merge-base --is-ancestor 518bb71dfa4f57a3a2971d74ae7d253297219409 origin/main` passed, and `git switch -c feat/m9-balance-check-ui origin/main` started at that exact SHA. Cash & Bank → Accounts → selected account → **Balance checks** uses only [Finance §28](docs/spec/modules/finance.md#28-m9-check-only-api-testing-only), under A-FIN-18 and A-FIN-92…95. The UI separates an unsaved preview, the original saved check and a later comparison. It exposes no ledger write or check correction action.
 

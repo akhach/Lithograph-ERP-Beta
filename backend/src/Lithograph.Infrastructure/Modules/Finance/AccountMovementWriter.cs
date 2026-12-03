@@ -7,12 +7,20 @@ namespace Lithograph.Infrastructure.Modules.Finance;
 public static class AccountMovementWriter
 {
     public static AccountMovement AddSalaryOutflow(LithographDbContext db, string purpose, Guid accountId, decimal amount,
-        DateOnly businessOn, int sequence, Guid actorId, DateTimeOffset recordedAt)
+        DateOnly businessOn, int sequence, Guid actorId, DateTimeOffset recordedAt) =>
+        AddStandalone(db, purpose, AccountMovementDirection.Out, accountId, amount, businessOn, sequence, actorId, recordedAt);
+
+    public static AccountMovement AddLoan(LithographDbContext db, string direction, Guid accountId, decimal amount,
+        DateOnly businessOn, int sequence, Guid actorId, DateTimeOffset recordedAt) =>
+        AddStandalone(db, LoanEvent.Purpose, direction, accountId, amount, businessOn, sequence, actorId, recordedAt);
+
+    private static AccountMovement AddStandalone(LithographDbContext db, string purpose, string direction, Guid accountId,
+        decimal amount, DateOnly businessOn, int sequence, Guid actorId, DateTimeOffset recordedAt)
     {
         var movement = new AccountMovement
         {
             Id = Guid.CreateVersion7(), AccountId = accountId, Amount = amount, Currency = AccountRules.Amd,
-            Purpose = purpose, Direction = AccountMovementDirection.Out, BusinessOn = businessOn,
+            Purpose = purpose, Direction = direction, BusinessOn = businessOn,
             PostingSequence = sequence, ActorUserId = actorId, RecordedAt = recordedAt,
         };
         db.Movements.Add(movement);
