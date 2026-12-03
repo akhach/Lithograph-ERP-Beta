@@ -1,5 +1,43 @@
 # Implementation status — Lithograph ERP beta
 
+**M9 check-only backend/API — synthetic testing only.** Aram separately authorized this slice, its additive migration and P-18-guarded testing on `lithograph_beta_test` under A-FIN-18 and A-FIN-92…95. The clean isolated beta worktree started at fetched `origin/main` (`98f173605ef5df9267c20c7de464015d995ca8ff`). [Finance §28](docs/spec/modules/finance.md#28-m9-check-only-api-testing-only) documents the routes, review precondition, recovery and migration `20261203171648_AddBalanceChecks`. No UI, real-user grants, operational rollout, investigation, adjustment, transaction matching or ledger freeze. Further scope requires a new authorization.
+
+**Guarded acceptance evidence** (`BalanceCheckTests`, real HTTP requests; independent no-tracking PostgreSQL reads):
+
+| Case | Persisted outcome |
+|---|---|
+| Desk cash: reviewed 250,000 AMD, counted 247,000 | One original check at −3,000 with the actor, timestamp and one non-expiring claim. Opening and account balance 250,000; zero movement rows. PostgreSQL rejected direct update and delete. |
+| Backdated 3,000 debit queued before fresh save | The test observed one, then two PostgreSQL waiters for the specific Desk cash advisory key. The transfer committed its pair; save returned `409`, with **zero checks and zero claims for the save key**. A fresh preview showed 247,000 / 0 and could be saved. |
+| Same waiters, save queued before debit | The transfer still committed. Identical POST and actor-scoped recovery returned the same original ID, actor, time and −3,000. Detail separately compared the original count against 247,000 for a zero difference. A new reviewed intent created a different check, not a new movement. |
+| Authority | All eight combinations of account visibility, check-view and check-save exercised through HTTP. Catalog sync granted neither capability. Losing save authority while already waiting on the account lock returned `403` and left no check/claim. Detail exposes only original observation and separately labeled balance comparison. |
+
+Validation commands (Git Bash, isolated beta checkout; connection strings read inside guarded tooling, never printed):
+
+```sh
+git fetch origin main
+git merge-base --is-ancestor 98f173605ef5df9267c20c7de464015d995ca8ff origin/main
+git switch --no-track -c feat/m9-balance-checks origin/main
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing LITHOGRAPH_MIGRATION_TARGET=Testing MSBUILDTERMINALLOGGER=off
+dotnet restore backend/Lithograph.slnx --locked-mode --nologo
+ef="$HOME/.nuget/packages/dotnet-ef/10.0.12/tools/net8.0/any/dotnet-ef.dll"
+(cd backend && dotnet build src/Lithograph.Infrastructure --no-restore --nologo && dotnet exec "$ef" migrations add AddBalanceChecks --project src/Lithograph.Infrastructure --output-dir Persistence/Migrations --no-build)
+dotnet build backend/Lithograph.slnx --no-restore --nologo
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~BalanceCheckTests --nologo
+cp -R '/d/Lithograph ERP Beta/frontend/dist' frontend/dist
+dotnet test backend/Lithograph.slnx --nologo
+(cd backend && dotnet exec "$ef" migrations has-pending-model-changes --project src/Lithograph.Infrastructure --no-build)
+git diff --check
+git diff --cached --check
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+The locked restore, build and additive migration generation passed. EF reported no pending model changes. The initial focused run passed 6/6; the first full run passed 356 unit and 361 integration tests, none skipped. The ignored beta `frontend/dist` was an input for the existing startup tests only. `rg` was unavailable and `dotnet ef` was not on the global PATH; inspection used Git/grep and EF used the already-installed pinned 10.0.12 DLL. No packages were installed, no browser or frontend tests were requested, and no Development or Rehearsal migration was run. `D:\Lithograph ERP` was not touched.
+
+When the access test was extended to a second synthetic login, an intermediate focused run passed 5/6: the fixture asked Director to assign a role already holding check capabilities, which correctly returned `403`. The fixture now assigns the empty synthetic role before explicitly installing its test grants; no production authority was relaxed. The strengthened cases also exercise a same-date effective debit/credit pair with zero net change and a replacement whose corrected date moves it beyond the cutoff.
+
+**Final results:** focused 6/6; `dotnet test backend/Lithograph.slnx --nologo` 356/356 unit and 361/361 integration, no skips. EF model consistency and `git diff --check` (also staged and against `origin/main`) passed. The guarded fresh-database reset was the **last database operation**: 1/1 passed, setup required, zero users, zero balance checks and baseline grants only. No requested checks remain unrun.
+
 **M9 owner decisions — documentation only.** Aram approved choices 1–4 in the [balance-check packet](docs/reviews/m9-balance-check-decisions.md) at `3ee7034`, clarifying choice 3. [A-FIN-92 through A-FIN-95](docs/spec/03_DECISION_REGISTER.md) record the decisions. Only balance-comparison granularity for the check-only checkpoint is decided in Q-20; other questions remain open. Implementation requires separate authorization; no operational use is authorized.
 
 **M8 Scenario E — passed in visible Chrome (synthetic only).** Resumed `evidence/m8-salary-scenario-e` at `a35ecfa`; the first attempt is preserved below. This was one continuous run for one synthetic salary recipient and one AMD cash account. The temporary harness used the repository’s `TestSettings` and `TestDatabaseGuard.Approve` in `Testing` before opening `lithograph_beta_test`. The read-only preflight found all 57 migrations already applied and no fixture or business records. Chrome `158.0.8127.107` (1484×925, fresh profile) loaded the ERP setup screen through Vite `127.0.0.1:15174` and the Testing API `127.0.0.1:15181`; readiness was healthy and setup status returned `200`, setup required, before any fixture writes. Only users, employees, explicit test grants and the opening account were provisioned. Five separate Chrome sign-ins verified the exact grants for preparation, approval, recording, application and account-only viewing. All salary writes were through the staff UI.

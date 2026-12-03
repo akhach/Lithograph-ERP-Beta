@@ -225,6 +225,7 @@ public sealed class AccessModelTests
                 $"finance.accounts.{nameof(MoneyAccount.ActorUserId)}->access.users",
                 $"finance.accounts.{nameof(MoneyAccount.ResponsibleEmployeeId)}->people.employees",
                 $"finance.approved_reimbursements.{nameof(ApprovedReimbursement.EmployeeId)}->people.employees",
+                $"finance.balance_checks.{nameof(BalanceCheck.ActorUserId)}->access.users",
                 $"finance.expense_advances.{nameof(ExpenseAdvance.EmployeeId)}->people.employees",
                 $"finance.movements.{nameof(AccountMovement.ActorUserId)}->access.users",
                 $"finance.obligation_adjustments.{nameof(ObligationAdjustment.ActorUserId)}->access.users",

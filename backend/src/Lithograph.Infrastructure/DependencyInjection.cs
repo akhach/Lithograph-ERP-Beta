@@ -94,6 +94,7 @@ public static class DependencyInjection
         services.AddSingleton<IAccountCreateFault, NoAccountCreateFault>();
         services.AddSingleton<IAccountReadFault, NoAccountReadFault>();
         services.AddScoped<IAccountAdministration, AccountAdministration>();
+        services.AddScoped<IBalanceChecks, BalanceCheckAdministration>();
         services.AddSingleton<ITransferRecordFault, NoTransferRecordFault>();
         services.AddScoped<ITransferAdministration, TransferAdministration>();
         services.AddSingleton<ICorrectionRecordFault, NoCorrectionRecordFault>();

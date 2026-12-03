@@ -2058,6 +2058,57 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.BalanceCheck", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<DateOnly>("Cutoff")
+                        .HasColumnType("date")
+                        .HasColumnName("cutoff");
+
+                    b.Property<decimal>("Difference")
+                        .HasColumnType("numeric")
+                        .HasColumnName("difference");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<decimal>("Observed")
+                        .HasColumnType("numeric")
+                        .HasColumnName("observed");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<decimal>("ReviewedLedger")
+                        .HasColumnType("numeric")
+                        .HasColumnName("reviewed_ledger");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("AccountId", "RecordedAt", "Id");
+
+                    b.ToTable("balance_checks", "finance", t =>
+                        {
+                            t.HasCheckConstraint("balance_checks_amounts_ck", "observed = trunc(observed) AND reviewed_ledger = trunc(reviewed_ledger) AND reviewed_ledger BETWEEN 0 AND 9999999999999999 AND difference = observed - reviewed_ledger");
+                        });
+                });
+
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.CancellationDecision", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6542,6 +6593,21 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("finance_approved_reimbursements_employee_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.BalanceCheck", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Finance.MoneyAccount", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.CancellationDecision", b =>

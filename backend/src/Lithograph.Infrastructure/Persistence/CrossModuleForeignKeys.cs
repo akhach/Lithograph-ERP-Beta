@@ -23,6 +23,12 @@ public static class CrossModuleForeignKeys
 {
     public static void Configure(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<BalanceCheck>()
+            .HasOne<UserAccount>()
+            .WithMany()
+            .HasForeignKey(check => check.ActorUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         modelBuilder.Entity<Employee>()
             .HasOne<UserAccount>()
             .WithMany()

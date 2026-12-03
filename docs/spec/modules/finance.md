@@ -632,3 +632,22 @@ On the wire, IDs/keys are UUIDs; amounts are positive whole-AMD strings on comma
 **Migration `20261202134719_AddSalaryAdvances`.** Finance owns two immutable posting tables: `salary_advances` uniquely links the salary recipient and recorder identity to one outgoing movement; `salary_advance_applications` links an advance to an approved obligation and stores amount, actor, verified employee and time. A deferred constraint rejects an advance movement without its extension. `salary_advance_balances` and `salary_dues` compute the two remainders from posted rows. The latter supplies settlement, payment receipts, explicit and oldest-first payment validation, application validation and the database's final period-cap check. No salary approval is updated.
 
 Both commands share the existing People lock order with payments and changes to employee identity. Only recording takes an account lock. Each command rechecks access after waiting; its financial idempotency claim, movement (record only) and Finance rows commit or roll back together. At database level, applications write a `salary_advance_epochs` row and the same `salary_allocation_epochs` row written by payments; even a stale snapshot cannot consume the same balance independently. The migration inserts no permissions, grants or business rows.
+
+## 28. M9 check-only API (Testing only)
+
+Rule home: A-FIN-18, A-FIN-92…95. All routes below are relative to `/api/finance/accounts/{accountId}/balance-checks`.
+Every route requires authentication, `finance.view_accounts` and `finance.view_balance_checks`. Save, identical POST replay and GET recovery additionally require `finance.save_balance_checks`. These policies are not synchronized catalog entries. Only guarded fixtures provision them. Nothing here grants movement, correction or adjustment access.
+
+| Method and suffix | Request | Success (`200`) |
+|---|---|---|
+| `POST /preview` | `{cutoff, observed}` | `{accountId, cutoff, currency, observed, reviewedLedger, difference, reviewToken}` |
+| `POST` | `{cutoff, observed, reviewedLedger, reviewToken, idempotencyKey}` | Original saved observation, including `id`, account, cutoff, currency, three amounts, `actorUserId`, `recordedAt` |
+| `GET ?page=1` | One account, 1-based page | Array of original observations, newest recorded first (ID breaks ties), up to 50 per page |
+| `GET /{id}` | One saved check on this account | `{original, laterComparison: {ledger, differenceFromOriginalObservation, comparedAt}}` |
+| `GET /recoveries/{idempotencyKey}` | Same actor, account and command | Original saved observation only |
+
+Dates use `YYYY-MM-DD`; amounts are canonical whole-AMD **strings**, not JSON floats. The observation is a count for cash, or a comparable statement **balance** for bank. A signed statement figure does not change the ledger's no-overdraft rule. The API must be able to represent the observation and its difference from a ledger figure exactly. Use preview's figures and token unchanged. The token fingerprints the four reviewed values, not a movement revision and not an authorization credential. A `409 CONCURRENCY_CONFLICT` requires a new preview and explicit review, not a blind retry. Invalid inputs or a mismatched review token return `400`. For a lost response, resend the identical bound request/key or use recovery; a different valid review on a committed key is `422`, and a new observation needs a new key. Missing login/grants are `401`/`403`; no matching check/actor-scoped recovery is `404`.
+
+Preview and detail use repeatable-read snapshots. The fresh-save path uses the command runner’s durable claim, the **same account advisory lock as posting**, a fresh database authority query, and `FinanceLedger.Entries` filtered by effective business date. The committed replay path reads the immutable observation under current authority, without executing the fresh-save precondition. Detail recomputes only the ledger side: `comparedAt` is not an observation time. No endpoint returns movement rows.
+
+Migration `20261203171648_AddBalanceChecks` adds only `finance.balance_checks`, its constraints, indexes and update/delete seal. Foreign keys to the account and actor are restrictive; `(actor_user_id, idempotency_key)` is unique. No existing ledger table, role, permission or business row changes.
