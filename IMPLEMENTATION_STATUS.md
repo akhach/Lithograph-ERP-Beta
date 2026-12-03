@@ -1,6 +1,6 @@
 # Implementation status — Lithograph ERP beta
 
-**M10 / Q-21 owner packet — documentation only.** [Decisions for Aram](docs/reviews/m10-other-money-purposes.md) compare the purposes, one documented loan payment and a bounded synthetic checkpoint. Recommendations are not approved; Q-21 remains open. No implementation or operational use is authorized.
+**M10 / Q-21 owner decisions — documentation only.** Aram approved choices 1–4 in the [packet](docs/reviews/m10-other-money-purposes.md) at `556dd25` for the loan-only synthetic checkpoint. [A-FIN-96 through A-FIN-99](docs/spec/03_DECISION_REGISTER.md) are the authoritative rules; Q-21 remains open for deferred subjects. Loan recording is not implemented and requires separate authorization. No grants, migration, database work or operational use is authorized.
 
 **M9 check-only staff UI — synthetic testing only.** In the clean, isolated beta worktree, `git fetch origin main` succeeded, `git merge-base --is-ancestor 518bb71dfa4f57a3a2971d74ae7d253297219409 origin/main` passed, and `git switch -c feat/m9-balance-check-ui origin/main` started at that exact SHA. Cash & Bank → Accounts → selected account → **Balance checks** uses only [Finance §28](docs/spec/modules/finance.md#28-m9-check-only-api-testing-only), under A-FIN-18 and A-FIN-92…95. The UI separates an unsaved preview, the original saved check and a later comparison. It exposes no ledger write or check correction action.
 
