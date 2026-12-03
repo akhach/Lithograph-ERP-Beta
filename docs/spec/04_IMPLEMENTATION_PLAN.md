@@ -592,9 +592,9 @@ The fourth M7 checkpoint corrects an already-made reimbursement payout (A-FIN-70
 - **Evidence:** tests.
 
 ### M9 — Balance checks
-- **Prerequisites:** the movement foundation through implemented M3a. The immediate-transfer checkpoint supplies the foundation. M3a does not start reconciliation. Q-20 (reconciliation granularity).
-- **Scope:** record counted/statement balance at a cutoff, compare, save; explicit authorized adjustment with reason as a separate action.
-- **Acceptance:** saving a discrepancy posts nothing; adjustment requires its own permission and reason.
+- **Prerequisites:** the movement foundation through implemented M3a. The immediate-transfer checkpoint supplies the foundation. M3a does not start reconciliation. A-FIN-92 decides balance-comparison granularity for the first checkpoint; the rest of Q-20 remains open. Implementation requires separate authorization.
+- **Scope:** first check-only checkpoint under A-FIN-92 through A-FIN-95; A-FIN-18 remains unchanged. Dedicated investigation, check correction/void, adjustments and transaction matching are deferred.
+- **Acceptance:** verify A-FIN-92 through A-FIN-95, including the clarified read and save authority and the stale-review boundary.
 - **Evidence:** tests.
 
 ### M10 — Other money purposes
