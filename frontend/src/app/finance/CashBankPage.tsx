@@ -4,6 +4,7 @@ import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
 import MenuItem from '@mui/material/MenuItem';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
@@ -60,6 +61,10 @@ import {
   uncertainAccountMessage,
   uncertainUncheckedMessage,
 } from './accountRecovery';
+import { BalanceChecksDialog } from './BalanceChecksDialog';
+import {
+  restrictBalanceCheckHolds, saveBalanceChecksPermission, viewBalanceChecksPermission, type BalanceCheckHold,
+} from './balanceCheckClient';
 
 const maximumOpening = 999_999_999_999n;
 const openingMessage = 'Enter a whole AMD opening amount from 0 through 999,999,999,999. Fractions are not rounded.';
@@ -82,7 +87,11 @@ function loadAllEmployees() {
   return employeesClient.list({ search: '', status: 'all' });
 }
 
-export function CashBankPage({
+export function CashBankPage(props: CashBankPageProps) {
+  return <CashBankWorkspace key={props.user.id} {...props} />;
+}
+
+function CashBankWorkspace({
   user,
   client = accountsClient,
   transferClient = transfersClient,
@@ -96,6 +105,8 @@ export function CashBankPage({
   loadEmployees = loadAllEmployees,
 }: CashBankPageProps) {
   const canView = user.permissions.includes(viewAccountsPermission);
+  const canReadChecks = canView && user.permissions.includes(viewBalanceChecksPermission);
+  const canSaveChecks = canReadChecks && user.permissions.includes(saveBalanceChecksPermission);
   const canSeeCustomerMoney = user.permissions.includes(viewCustomerMoneyPermission);
   const canManage = canView && user.permissions.includes(manageAccountsPermission);
   const canTransfer = canView && user.permissions.includes(transferBetweenAccountsPermission);
@@ -128,6 +139,26 @@ export function CashBankPage({
   const [depositVersion, setDepositVersion] = useState(0);
   const depositClose = useRef<DepositClose | null>(null);
   const pendingPanel = useRef<(() => void) | null>(null);
+  const [checkAccountId, setCheckAccountId] = useState<string | null>(null);
+  const [checkHolds, setCheckHolds] = useState(new Map<string, BalanceCheckHold>());
+  const checkAccess = canSaveChecks ? 'save' : canReadChecks ? 'read' : 'none';
+  const [previousCheckAccess, setPreviousCheckAccess] = useState(checkAccess);
+  if (previousCheckAccess !== checkAccess) {
+    setPreviousCheckAccess(checkAccess);
+    if (!canSaveChecks) setCheckHolds(restrictBalanceCheckHolds(checkHolds, canReadChecks));
+    if (!canReadChecks) setCheckAccountId(null);
+  }
+  const showChecks = canReadChecks && section === 'accounts' && selected && selected.id === checkAccountId;
+  const checkLeave = useLeaveGuard(Array.from(checkHolds.values()).some((hold) => hold.kind !== 'confirmed'));
+
+  function holdCheck(accountId: string, hold?: BalanceCheckHold) {
+    setCheckHolds((current) => {
+      const next = new Map(current);
+      if (hold) next.set(accountId, hold);
+      else next.delete(accountId);
+      return next;
+    });
+  }
 
   function requestPanel(next: () => void) {
     if ((depositing || openedDeposit) && depositClose.current) {
@@ -341,7 +372,8 @@ export function CashBankPage({
                 canNameEmployee={canNameEmployee}
                 client={client}
                 historyVersion={historyVersion}
-                onClose={() => setSelected(null)}
+                onClose={() => { setCheckAccountId(null); setSelected(null); }}
+                onBalanceChecks={canReadChecks ? () => setCheckAccountId(selected.id) : undefined}
               />
             ) : null}
           </Box>
@@ -406,6 +438,20 @@ export function CashBankPage({
           />
         </Box>
       ) : null}
+      {showChecks && (
+        <BalanceChecksDialog key={`${selected.id}:${canSaveChecks}`} account={selected} canSave={canSaveChecks}
+          hold={checkHolds.get(selected.id)} onHold={(hold) => holdCheck(selected.id, hold)}
+          onDenied={() => setCheckHolds((current) => restrictBalanceCheckHolds(current))}
+          onClose={() => setCheckAccountId(null)} />
+      )}
+      <Dialog open={!!checkLeave.pendingTo} onClose={checkLeave.stay}>
+        <DialogTitle>Leave before checking the save result?</DialogTitle>
+        <DialogContent>The original request is held in Cash & Bank for this signed-in user only.</DialogContent>
+        <DialogActions>
+          <Button onClick={checkLeave.leave}>Leave anyway</Button>
+          <Button onClick={checkLeave.stay}>Stay and check</Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }
@@ -416,12 +462,14 @@ function AccountDetails({
   client,
   historyVersion,
   onClose,
+  onBalanceChecks,
 }: {
   account: Account;
   canNameEmployee: boolean;
   client: AccountsClient;
   historyVersion: number;
   onClose: () => void;
+  onBalanceChecks?: () => void;
 }) {
   const [history, setHistory] = useState<AccountHistory | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -450,7 +498,10 @@ function AccountDetails({
   return (
     <DetailsActionPanel
       title={account.name}
-      actions={<Button variant="outlined" onClick={onClose}>Close</Button>}
+      actions={<>
+        {onBalanceChecks && <Button variant="outlined" onClick={onBalanceChecks}>Balance checks</Button>}
+        <Button variant="outlined" onClick={onClose}>Close</Button>
+      </>}
     >
       <Box sx={{ display: 'grid', gap: 1 }}>
         <KindLabel kind={account.kind} />

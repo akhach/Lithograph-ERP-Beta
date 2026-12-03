@@ -1,5 +1,47 @@
 # Implementation status — Lithograph ERP beta
 
+**M9 check-only staff UI — synthetic testing only.** In the clean, isolated beta worktree, `git fetch origin main` succeeded, `git merge-base --is-ancestor 518bb71dfa4f57a3a2971d74ae7d253297219409 origin/main` passed, and `git switch -c feat/m9-balance-check-ui origin/main` started at that exact SHA. Cash & Bank → Accounts → selected account → **Balance checks** uses only [Finance §28](docs/spec/modules/finance.md#28-m9-check-only-api-testing-only), under A-FIN-18 and A-FIN-92…95. The UI separates an unsaved preview, the original saved check and a later comparison. It exposes no ledger write or check correction action.
+
+Both view grants are required before the UI sends any check request or displays facts; saving needs the separate save grant. An uncertain save stays bound to its account, signed-in user and exact request in the open Cash & Bank workspace. Only a recovery `404` can enable a deliberate same-key retry. Denial or loss of write access removes the retry payload. For an uncertain request with no check ID, §28 recovery is a GET but still requires all three grants; only the same authorized user can check that original receipt. A known check ID can be refreshed with both read grants alone. A non-denial refresh failure leaves the confirmed original visible and does not enable another save.
+
+**Visible Chrome acceptance.** Chrome `158.0.8127.107` (1484×925) used Vite `127.0.0.1:15174` and the Testing API `127.0.0.1:15181`. The scratch harness called the repository's `TestSettings` and `TestDatabaseGuard.Approve` before accessing `lithograph_beta_test`. Preflight found 58 applied migrations (latest `20261203171648_AddBalanceChecks`), none pending, and zero users, accounts, checks or movements. Readiness and setup status returned `200` before fixture provisioning. Browser `/api/auth/me` confirmed exactly three grants for the synthetic counter, the two view grants for the synthetic reader, and only account view for the account-only synthetic user.
+
+| Checkpoint | Visible result (AMD) | Independent guarded database read |
+|---|---|---|
+| Desk cash preview, inclusive cutoff `2026-11-27` | Observed **247,000**, cutoff ledger **250,000**, difference **−3,000**, **Not saved** | 0 checks, 0 movements, 0 check claims |
+| Explicitly save that preview | Original remains **−3,000**; synthetic counter and save time shown | 1 check, 0 movements, 1 check claim. Check `01a23d02-02a4-78e8-ac06-82fc7ab9bfc7`, actor `01a23d01-e043-7182-8064-6bf3be61a5ce`, saved `2026-12-03T17:44:31.652358+00:00` |
+| Separate fixture transfer, reopen Desk cash check | Original **−3,000**; later ledger **247,000**, difference from original observation **0**, calculated `2026-12-03T17:46:10.5469824+00:00` | Same immutable check and claim; only the two transfer legs, including a **3,000** outgoing on `2026-11-26` |
+| Stale cash, separate account, same cutoff; another fixture debit after preview and before save | Save `409 CONCURRENCY_CONFLICT`; fresh explicit preview shows **247,000 / 0**, **Not saved** | No Stale cash check or claim. Totals still 1 check and 1 check claim, with 4 movements from the two transfers only |
+
+**Browser request accounting:** 4 preview POSTs (`200` each), **2 save POST attempts** (`200` Desk cash; `409` Stale cash), **1 committed check**, no automatic save or retry. The counter reopened the original through list and detail GETs. The reader previewed, opened and refreshed it without any save POST; the account-only user made **zero check requests**. The two synthetic Director fixture POSTs to `/api/finance/transfers` (`200` each) were separate from the browser, with transfer authority and no check-save grant. Each recorded a backdated 3,000 AMD outgoing and the corresponding incoming to City bank, not an adjustment. No other ledger writes were introduced by the UI.
+
+[Unsaved Desk cash preview](frontend/evidence/m9/balance-checks/01-desk-cash-unsaved.png) · [Confirmed save](frontend/evidence/m9/balance-checks/02-desk-cash-saved.png) · [Original and later comparison](frontend/evidence/m9/balance-checks/03-desk-cash-later-comparison.png) · [Stale save rejected](frontend/evidence/m9/balance-checks/04-stale-review-rejected.png) · [Fresh zero still unsaved](frontend/evidence/m9/balance-checks/05-fresh-zero-not-saved.png) · [Reader detail](frontend/evidence/m9/balance-checks/06-read-only-detail.png) · [Account-only view](frontend/evidence/m9/balance-checks/07-account-only-no-checks.png)
+
+**Checks** (Git Bash, isolated beta worktree):
+
+```sh
+MSBUILDTERMINALLOGGER=off dotnet restore backend/Lithograph.slnx --locked-mode --nologo
+MSBUILDTERMINALLOGGER=off dotnet build backend/Lithograph.slnx --no-restore --nologo
+(cd frontend && npm ci --no-audit --no-fund)
+(cd frontend && CI=1 npm test -- src/app/finance/BalanceChecks.test.tsx src/app/finance/CashBankPage.test.tsx --reporter=dot)
+(cd frontend && CI=1 npm test -- --reporter=dot --maxWorkers=4)
+(cd frontend && npm run lint && npm run typecheck && npm run build)
+git diff --check
+git diff --cached --check
+git diff --check origin/main
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+Locked restore, backend build, frontend install, lint, typecheck, build and all diff checks passed. Focused frontend **30/30**; full frontend **429/429 in 52 files**, no skips. The tests distinguish preview and save POSTs and cover missing grants, read-only detail and refresh, paging, account/user changes, invalidated and late previews, stale review, lost responses, exact same-key retry and denial. Lost responses and refresh faults were simulated in Vitest, not injected into Chrome. The full backend suite was not rerun for this frontend-only change. Existing duplicate-key test warnings and the Vite bundle-size warning remain.
+
+Intermediate issues: typecheck initially found incompatible MUI `Stack` props and a missing import; an exact required-label query left the first focused run at 29/30. Both checks passed after repair. The first API launch lacked a scratch file-storage path and the first Chrome launch misparsed its Windows path; neither reached fixture provisioning. The first valid browser session stopped after saving and posting the separate Desk cash transfer because the scratch assertion expected `Out` rather than the actual `out`. A separate build output resolved a scratch executable lock; the harness resumed the exact database state in a second visible Chrome session after rotating only the four synthetic fixture passwords. It did not recreate the fixture, repeat the Desk cash save or post that transfer again.
+
+**Final database operation: guarded fresh-database reset, 1/1 passed.** After Chrome, Vite and the Testing API stopped, the first reset cleared users and business rows but failed the baseline catalog assertion: its cleanup did not recognize the scratch browser fixture's module marker. The guarded harness verified the empty business state and removed only the two already unassigned permission rows it had created. Rerunning the unchanged reset test as the last database operation confirmed setup required, zero users, zero balance checks and baseline grants only. No requested checks remain unrun.
+
+No backend changes, new migrations, real-user grants, operational enablement or merge. `D:\Lithograph ERP` was untouched. Next step is review of the UI feature branch, not rollout.
+
 **M9 check-only backend/API — synthetic testing only.** Aram separately authorized this slice, its additive migration and P-18-guarded testing on `lithograph_beta_test` under A-FIN-18 and A-FIN-92…95. The clean isolated beta worktree started at fetched `origin/main` (`98f173605ef5df9267c20c7de464015d995ca8ff`). [Finance §28](docs/spec/modules/finance.md#28-m9-check-only-api-testing-only) documents the routes, review precondition, recovery and migration `20261203171648_AddBalanceChecks`. No UI, real-user grants, operational rollout, investigation, adjustment, transaction matching or ledger freeze. Further scope requires a new authorization.
 
 **Guarded acceptance evidence** (`BalanceCheckTests`, real HTTP requests; independent no-tracking PostgreSQL reads):
