@@ -1,6 +1,51 @@
 # Implementation status — Lithograph ERP beta
 
-**R1 pilot decision — documentation only.** Aram approved “Allocated purchase costs by order/project” as the first synthetic report pilot; the authoritative decisions are A-RPT-06…09 in the [decision register](docs/spec/03_DECISION_REGISTER.md), with disposition in the [pilot packet](docs/reviews/r1-pilot-report-decisions.md). Only the pilot portion of Q-16 is decided; broader relationships, shared-template behavior and print-layout depth remain open, and P-16 remains a proposal. No report is implemented or grants assigned. R1 implementation needs separate authorization; this decision authorizes documentation only.
+## R1 — Allocated purchase costs by order/project (synthetic Testing API only)
+
+Aram separately authorized this bounded read and P-18-guarded tests against `lithograph_beta_test` only. Base: fetched `origin/main` at `0823973e1e89c2ceb7d5bc44b1c9e1e243ab5009`; branch: `feat/r1-allocated-purchase-costs`. [A-RPT-06…09](docs/spec/03_DECISION_REGISTER.md) are the rule home; the [decision packet](docs/reviews/r1-pilot-report-decisions.md) is historical. No change to grants, packages, schema or migrations. No UI, export, template, Development/Rehearsal database work or operational use. `D:\Lithograph ERP` was not used. P-16 remains proposed; broader Q-16 remains open. Next step is branch review, not merge or a further report slice.
+
+**HTTP contract.** `GET /api/reports/allocated-purchase-costs` is mapped only in exact `Testing`. It requires a session with both `work.view_work` and `costs.view_actual`. The middleware checks both before parameter binding; the reader checks active-user role permissions again inside the command runner's repeatable-read snapshot, before reading costs. No Director exception.
+
+| Query parameter (optional, once each) | Meaning |
+|---|---|
+| `projectId`, `orderId`, `supplierId` | UUIDs; supplied filters intersect. Project includes direct and current-child targets. No work-status restriction. |
+| `purchasedFrom`, `purchasedTo` | Inclusive purchase-date bounds (`YYYY-MM-DD`), not an allocation-version cutoff. |
+| `page`, `pageSize` | One-based page (default 1); size 1–100 (default 50). The offset must fit a signed 32-bit integer. Purchase date descending, then allocation ID ascending. Each request has its own snapshot; pages do not pin a snapshot across requests. |
+
+`200` returns `totalCount`, `total` (whole AMD as a decimal string), `currency`, `page`, `pageSize`, and `rows`. Each row has `allocationId`, `purchaseId`, `purchasedOn`, `supplierId`, `supplierName`, `targetKind` (`order`/`project`), `targetReference`, `projectReference` (child orders only; otherwise null), `amount` and `currency`. An empty filtered set has `rows: []`, `totalCount: 0`, `total: "0"` and `currency: "AMD"`; an empty *page* retains the full filtered count and total. This is allocated purchase cost, not purchase total, overhead or money due. Invalid queries and unsupported currency in scope return `400`. Missing either view returns generic `403 FORBIDDEN`, not a partial or empty report; unauthenticated access is `401`.
+
+**Implementation and signed-in HTTP evidence.** B2 and R1 now compose the same `EffectivePurchaseAllocations.Query()` in PostgreSQL. `AllocatedPurchaseCosts` joins outward from each fact to at most one order and one project; it never expands a direct project fact across children. `JobCostTests.AllocatedPurchaseCosts.cs` runs cookie-authenticated requests against the Testing API:
+
+- A non-Director with just the two views saw one active direct project allocation (20,000 AMD), a finished child allocation (100,000) and a cancelled child allocation (140,000). The three one-row pages matched B2's exact allocation IDs, in deterministic order. Each page, including empty page four, reported **3 / 260,000 AMD**, not 280,000. An additional overhead allocation did not appear.
+- A separate revised order allocation and another purchase's equal-value allocation returned two distinct IDs at 100 each, total 200. The superseded 80 and removed project allocation of 20 did not appear even with a purchase-date upper bound. All four approved filters, inclusive date bounds, intersections, zero results and unsupported parameters were exercised.
+- A concurrent revision committed after totals and before page SQL execution. The in-flight HTTP response showed 35 for both total and row, the next request 50 for both.
+- The purchase schema supports only AMD. A test-only EF projection substituted USD for the second page's allocation ID, not a stored purchase. The first page was rejected without a total; an order filter excluding that ID succeeded. B2 order/project rejection was also checked. This replaces the old B2 fixture that dropped a constraint and disabled a seal to persist USD.
+- Work-only and actual-cost-only sessions got byte-identical raw `403` bodies for matching, absent, malformed, invalid-page-size and unsupported-filter requests: only the generic forbidden code/message, no report data or non-null error details. Anonymous malformed requests got `401`.
+
+**Commands** (Git Bash, isolated beta worktree):
+
+```sh
+git fetch origin main
+git merge-base --is-ancestor 0823973e1e89c2ceb7d5bc44b1c9e1e243ab5009 origin/main
+git rev-parse origin/main
+git switch -c feat/r1-allocated-purchase-costs origin/main
+export MSBUILDTERMINALLOGGER=off
+dotnet build backend/Lithograph.slnx --nologo
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter 'FullyQualifiedName~JobCostTests' --nologo
+dotnet test backend/Lithograph.slnx --nologo
+# First full run lacked the existing startup test's ignored frontend build:
+test -s '/d/Lithograph ERP Beta/frontend/dist/index.html' && git check-ignore frontend/dist/index.html && cp -R '/d/Lithograph ERP Beta/frontend/dist' frontend/dist && test -s frontend/dist/index.html && git diff --exit-code HEAD -- frontend
+dotnet test backend/Lithograph.slnx --nologo
+git diff --check
+git diff --cached --check
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+**Results.** Build: zero warnings/errors. Focused B2/R1: initially 7/7, then 8/8 including the concurrent snapshot test. First full run: 356/356 unit, 370/371 integration; `StartupConfigurationTests.RehearsalDevelopmentDatabase_PreventsStartup_WithoutEchoingThePassword` encountered missing `frontend/dist/index.html` before database-option validation. With the ignored beta build supplied, the exact full-suite rerun passed **356 unit + 371 integration**, none skipped. No UI build, browser check or frontend test was run.
+
+Both diff checks passed. The final database operation was the guarded fresh-database reset: **1/1 passed**; `lithograph_beta_test` required setup, with zero users and baseline grants. No requested checks remain unrun.
 
 **M10 staff UI review fixes — synthetic testing only.** Aram authorized two frontend fixes on the existing isolated `feat/m10-loan-recording-ui` checkout at `b07886bf15e71ee507a723f1ff1fa8887fdb84d0`. Changing any event fact now clears both declarations, even before the first review. Staff can complete the two declarations in either order. After a validation-rejected identical retry, the original key is held for a read only. If the next lookup finds no receipt, staff can check again or explicitly verify the event against underlying records and discard the held key to return to a blank entry. The lookup miss alone does not establish noncommit. Denial does not offer that path, and a confirmed save with a failed detail read remains confirmed and read-only. No backend, schema, permissions, or scope changes.
 

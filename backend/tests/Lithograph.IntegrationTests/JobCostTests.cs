@@ -14,7 +14,7 @@ namespace Lithograph.IntegrationTests;
 
 [Collection(nameof(AccessDatabaseCollection))]
 [Trait("Category", "Database")]
-public sealed class JobCostTests(AccessDatabaseFixture fixture)
+public sealed partial class JobCostTests(AccessDatabaseFixture fixture)
 {
     private const string Password = "Test-Director-1";
     private const string ClerkPassword = "Test-Clerk-1";
@@ -167,21 +167,6 @@ public sealed class JobCostTests(AccessDatabaseFixture fixture)
         Assert.Equal(beforeCreate.DirectTotal, afterCreate.DirectTotal);
         Assert.Equal(beforeCreate.ChildTotal, afterCreate.ChildTotal);
         Assert.DoesNotContain(extra.Id, afterCreate.Lines.Select(line => line.PurchaseId));
-
-        await SetCurrencyAsync(counted.Id, "USD");
-        try
-        {
-            var mixedBody = await ReadDeniedAsync(director, ProjectPath(project.Id), HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
-            Assert.Contains("another currency", mixedBody, StringComparison.Ordinal);
-            Assert.DoesNotContain("140000", mixedBody, StringComparison.Ordinal);
-            Assert.DoesNotContain("160000", mixedBody, StringComparison.Ordinal);
-            var mixedOrder = await ReadDeniedAsync(director, OrderPath(childOne.Id), HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
-            Assert.Contains("another currency", mixedOrder, StringComparison.Ordinal);
-        }
-        finally
-        {
-            await SetCurrencyAsync(counted.Id, PurchaseRules.Currency);
-        }
     }
 
     [Fact]
@@ -505,36 +490,6 @@ public sealed class JobCostTests(AccessDatabaseFixture fixture)
         Assert.DoesNotContain("7", json, StringComparison.Ordinal);
         Assert.DoesNotContain("USD", json, StringComparison.Ordinal);
         Assert.DoesNotContain("AMD", json, StringComparison.Ordinal);
-    }
-
-    private async Task SetCurrencyAsync(Guid purchaseId, string currency)
-    {
-        await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
-        await db.Database.ExecuteSqlRawAsync(
-            """
-            ALTER TABLE purchasing.purchases DROP CONSTRAINT IF EXISTS purchasing_purchases_currency_ck;
-            ALTER TABLE purchasing.purchases DISABLE TRIGGER purchasing_purchases_seal;
-            """);
-        try
-        {
-            var updated = await db.Purchases.Where(purchase => purchase.Id == purchaseId)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(purchase => purchase.Currency, currency), TestContext.Current.CancellationToken);
-            Assert.Equal(1, updated);
-        }
-        finally
-        {
-            await db.Database.ExecuteSqlRawAsync("ALTER TABLE purchasing.purchases ENABLE TRIGGER purchasing_purchases_seal");
-            var foreign = await db.Purchases.AsNoTracking().AnyAsync(purchase => purchase.Currency != PurchaseRules.Currency, TestContext.Current.CancellationToken);
-            if (!foreign)
-            {
-                await db.Database.ExecuteSqlRawAsync(
-                    """
-                    ALTER TABLE purchasing.purchases DROP CONSTRAINT IF EXISTS purchasing_purchases_currency_ck;
-                    ALTER TABLE purchasing.purchases ADD CONSTRAINT purchasing_purchases_currency_ck CHECK (currency = 'AMD');
-                    """);
-            }
-        }
     }
 
     private async Task<int> CountAsync(string table)

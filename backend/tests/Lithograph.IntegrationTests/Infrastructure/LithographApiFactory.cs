@@ -26,7 +26,8 @@ public sealed class LithographApiFactory(
     int? loginPermitLimit = null,
     int? loginWindowSeconds = null,
     string? storagePath = null,
-    string? environmentName = null) : WebApplicationFactory<Program>
+    string? environmentName = null,
+    Action<IServiceCollection>? configureTestServices = null) : WebApplicationFactory<Program>
 {
     /// <summary>A closed local port and no password: lets tests run the host without any database.</summary>
     public const string UnreachableDatabase =
@@ -180,6 +181,7 @@ public sealed class LithographApiFactory(
             services.AddSingleton(QuickClientFault);
             services.Replace(ServiceDescriptor.Singleton<IQuickClientFault>(QuickClientFault));
             services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
+            configureTestServices?.Invoke(services);
         });
     }
 
