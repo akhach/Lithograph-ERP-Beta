@@ -609,11 +609,12 @@ The fourth M7 checkpoint corrects an already-made reimbursement payout (A-FIN-70
 ## Stage R — Reports (split; no single "build designer" task)
 
 ### R1 — Report sources, field catalog and runner API
-- **Prerequisites:** M4, B1, C7; **Q-16 answered**; Q-06 for any cross-currency total; P-16.
+- **Prerequisites:** M4, B1, C7; the applicable portion of Q-16 answered; Q-06 for any cross-currency total. P-16 remains a proposal, not an approved rule. The first synthetic pilot's bounded decisions are A-RPT-06…09; broader Q-16 remains open. Implementation requires separate authorization.
 - **Scope:** declared sources with grain and safe relationships; field catalog with sensitivity classes, types, aggregatability and currency; runner API (filters, grouping, sorting, totals, pagination) enforcing permissions at execution.
 - **Exclusions:** designer UI, exports.
 - **Acceptance:** scenario H at API level; one-to-many join test proves no duplicated sums; mixed-currency total refused or split per currency; quantities of different units are not summed.
 - **Evidence:** integration tests.
+- **First pilot:** “Allocated purchase costs by order/project”; use A-RPT-06…09 as the rule home. The [owner packet](../reviews/r1-pilot-report-decisions.md) records its disposition. This plan does not authorize implementation.
 
 ### R2 — Report designer
 - **Prerequisites:** R1.

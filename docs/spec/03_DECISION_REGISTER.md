@@ -1,6 +1,8 @@
 # 03 — Decision register
 
-Status: Draft for user review, revision 3.49
+Status: Draft for user review, revision 3.50
+
+Revision 3.50: Aram approved “Allocated purchase costs by order/project” as the first R1 synthetic report pilot, as A-RPT-06 through A-RPT-09, following the [R1 packet](../reviews/r1-pilot-report-decisions.md) at `6e534722865a4e629d5743fd2f496d648133871a`. Only the pilot portion of Q-16 is decided; broader relationships, shared-template behavior and print-layout depth remain open. P-16 remains a proposal. This decision authorizes documentation only; R1 implementation requires separate authorization. No grants, packages, migrations, database access or operational use are authorized.
 
 Revision 3.49: Aram approved choices 1–4 as written in the [M10 packet](../reviews/m10-other-money-purposes.md) at `556dd25` for the loan-only synthetic checkpoint. A-FIN-96 through A-FIN-99 are the authoritative policies. Q-21 remains open for deferred subjects; A-FIN-17 is unchanged. That policy decision alone did not authorize implementation or operational use. See [Finance §29](modules/finance.md#29-m10-loan-event-api-testing-only) for the separately authorized synthetic backend.
 
@@ -419,6 +421,10 @@ When a module specification is written for a slice, the detailed rule moves ther
 | A-RPT-03 | Designer: fields, labels/formats, filters, grouping, sorting, totals, output/layout, template access. Runner: choose template, fill runtime filters, run, inspect, print/export PDF and Excel. | BP02 |
 | A-RPT-04 | Data and field permissions are enforced on backend execution **and** export. Template sharing never bypasses salary/cost restrictions. | BP02 |
 | A-RPT-05 | No duplicate sums from one-to-many joins, no mixed-currency totals, no meaningless aggregate quantities. | BP02 |
+| A-RPT-06 | **First R1 synthetic pilot: allocated purchase costs by order/project.** One row represents one current, effective, nonremoved purchase-cost allocation ID. Include active, finished, and cancelled work. An order filter selects that order's allocations; a project filter selects direct allocations and allocations to its current child orders. Count each allocation ID once. Two distinct allocations with equal amounts both count. | Aram, R1 pilot decision |
+| A-RPT-07 | **Pilot columns and filters.** Include allocation ID, purchase ID and date, supplier, target kind and reference, project reference for a child order, allocated amount, and currency. Allow project, order, supplier, and purchase-date filters. A purchase-date filter selects purchases; it does not turn the result into a historical as-of report. | Aram, R1 pilot decision |
+| A-RPT-08 | **Pilot totals.** Sum the entire authorized filtered set before pagination, in AMD only. Reject unsupported currency; do not convert it or silently omit it. An authorized empty result shows zero allocated purchase cost in scope—not zero total business cost. | Aram, R1 pilot decision |
+| A-RPT-09 | **Pilot access.** Require both `work.view_work` and `costs.view_actual` at execution. Without either, deny the report without disclosing rows, counts, totals, or metadata revealing protected values. Denial must not look like an authorized empty result. Assign no grants. | Aram, R1 pilot decision |
 
 ### A-FIN — Cash & Bank and money semantics
 
@@ -691,7 +697,7 @@ Stage F also needs P-04 and P-18…P-20 (F1) and P-24…P-26 (F3) accepted or am
 | Q-12 | Changing order type on an order with saved calculation results. | **Resolved by the C7a task** (A-CAL-22). See C0. |
 | Q-14 | Supplier quotation validity, quantity-break matching and price-basis conversions. | **C3 portion resolved by the C3 task** (A-PUR-12, A-PUR-13, A-PUR-14). **C7 portion resolved by the C7a task** (A-PUR-19): manual selection only. Quantity-break matching and basis conversion stay deferred. |
 | Q-15 | Beta formula function catalog, safe expression syntax, tables/conditionals, maximum complexity, behavior when a referenced parameter changes. | **Resolved by the calculator review task** (A-CAL-07…14). See C0. |
-| Q-16 | Report print-layout depth, supported cross-source relationships, aggregation rules. | R1 |
+| Q-16 | Report print-layout depth, supported cross-source relationships, aggregation rules and shared-template behavior. | **Partially decided:** the first synthetic pilot only is A-RPT-06…09. Broader relationships, shared-template behavior and print-layout depth remain open. P-16 remains a proposal. |
 | Q-17 | Client cash held by an employee: custody accounts and hand-over representation. | M7 (or M4 if needed earlier) |
 | Q-18 | Partial purchase settlement from multiple funding sources in one operation. | **Resolved by the M5a task** (A-FIN-26): one AMD account per payment. Several independent partial payments may settle the same payable. One command does not split its amount across accounts. |
 | Q-19 | **Partially resolved for the bounded first salary slice:** salary job allocation is deferred (A-FIN-75); advance application, close and post-close correction policy are A-FIN-76 through A-FIN-78. The future job-allocation cost basis and detailed policy remain open, including avoiding duplication of estimates or expenses. Decisions on authority and detailed workflows remain necessary before a slice that needs them. | Future salary job allocation; separately scoped M8 work |
