@@ -65,6 +65,8 @@ import { BalanceChecksDialog } from './BalanceChecksDialog';
 import {
   restrictBalanceCheckHolds, saveBalanceChecksPermission, viewBalanceChecksPermission, type BalanceCheckHold,
 } from './balanceCheckClient';
+import { LoanEventDialog } from './LoanEventDialog';
+import { recordLoanEventPermission, viewLoanDetailsPermission } from './loanEventClient';
 
 const maximumOpening = 999_999_999_999n;
 const openingMessage = 'Enter a whole AMD opening amount from 0 through 999,999,999,999. Fractions are not rounded.';
@@ -107,6 +109,8 @@ function CashBankWorkspace({
   const canView = user.permissions.includes(viewAccountsPermission);
   const canReadChecks = canView && user.permissions.includes(viewBalanceChecksPermission);
   const canSaveChecks = canReadChecks && user.permissions.includes(saveBalanceChecksPermission);
+  const canReadLoan = user.permissions.includes(viewLoanDetailsPermission);
+  const canRecordLoan = canView && canReadLoan && user.permissions.includes(recordLoanEventPermission);
   const canSeeCustomerMoney = user.permissions.includes(viewCustomerMoneyPermission);
   const canManage = canView && user.permissions.includes(manageAccountsPermission);
   const canTransfer = canView && user.permissions.includes(transferBetweenAccountsPermission);
@@ -134,6 +138,7 @@ function CashBankWorkspace({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Account | null>(null);
   const [creating, setCreating] = useState(false);
+  const [loanOpen, setLoanOpen] = useState(false);
   const [depositing, setDepositing] = useState(false);
   const [openedDeposit, setOpenedDeposit] = useState<string | null>(null);
   const [depositVersion, setDepositVersion] = useState(0);
@@ -290,6 +295,7 @@ function CashBankWorkspace({
               <Button variant="outlined" onClick={() => void load(search)}>Search</Button>
               {canManage ? <Button variant="contained" onClick={() => requestPanel(() => { setSelected(null); setOpenedDeposit(null); setDepositing(false); setCreating(true); })}>Add account</Button> : null}
               {canRecordAdvance ? <Button variant="contained" onClick={() => requestPanel(() => { setSelected(null); setCreating(false); setOpenedDeposit(null); setDepositing(true); })}>Record supplier deposit</Button> : null}
+              {canRecordLoan ? <Button variant="outlined" onClick={() => setLoanOpen(true)}>Record a loan event</Button> : null}
             </Box>
             <Typography sx={{ fontSize: tokens.size.body }}>AMD balance {formatStoredDecimal(total)}</Typography>
             {loading ? <LoadingState label="Loading accounts" /> : null}
@@ -444,6 +450,12 @@ function CashBankWorkspace({
           onDenied={() => setCheckHolds((current) => restrictBalanceCheckHolds(current))}
           onClose={() => setCheckAccountId(null)} />
       )}
+      <LoanEventDialog open={loanOpen} accounts={canView ? accounts : []} canRead={canReadLoan} canRecord={canRecordLoan}
+        onClose={() => setLoanOpen(false)}
+        onRecorded={() => {
+          setHistoryVersion((version) => version + 1);
+          void load(search);
+        }} />
       <Dialog open={!!checkLeave.pendingTo} onClose={checkLeave.stay}>
         <DialogTitle>Leave before checking the save result?</DialogTitle>
         <DialogContent>The original request is held in Cash & Bank for this signed-in user only.</DialogContent>

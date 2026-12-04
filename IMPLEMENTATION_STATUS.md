@@ -1,5 +1,46 @@
 # Implementation status — Lithograph ERP beta
 
+**M10 loan-only staff UI — synthetic testing only.** Aram authorized this UI slice and P-18-guarded synthetic verification, not operational recording or real-user grants. The clean, isolated Beta worktree fetched `origin/main`, verified it contained `b9a933a067070272f9db00892bd3e73a78efbe44`, and started `feat/m10-loan-recording-ui` at that exact commit. Cash & Bank → Accounts → **Record a loan event** uses the existing [Finance §29](docs/spec/modules/finance.md#29-m10-loan-event-api-testing-only) contract (A-FIN-17, A-FIN-96…99).
+
+`LoanEventDialog` uses the existing account results, treats the review as an unsaved snapshot, and requires a new review and attestations after editing. A confirmed record uses the returned private fact ID, not an account-history row. Uncertain saves are held in memory in the signed-in user's Cash & Bank workspace; there is no browser storage or persistence after leaving it. A same-actor receipt GET must return `404` before an explicit identical retry is available. Denials and grant loss discard the write body and private display state, retaining only a key or fact ID for an authorized read. Confirmed detail has no account fields and the existing account-history projection is unchanged.
+
+**Visible Chrome evidence.** Chrome `158.0.8127.107` (1484×925, no headless mode), Vite `127.0.0.1:15174`, Testing API `127.0.0.1:15181`. The scratch fixture called the repository's `TestSettings` and `TestDatabaseGuard.Approve` before any access to `lithograph_beta_test`. Preflight verified 59 already-applied migrations, latest `20261203224145_AddLoanEvents`, and zero users, accounts, movements, loan facts, loan claims, or loan test permissions. Readiness and setup status returned `200`; setup was required before provisioning. Only synthetic users, explicit test grants and one zero-opening AMD cash account were provisioned. Browser `/api/auth/me` confirmed the recorder had exactly `finance.view_accounts`, `finance.view_loan_details` and `finance.record_loan_event`. After logout, the separately signed-in account viewer had exactly `finance.view_accounts`.
+
+| Checkpoint | Visible result |
+|---|---|
+| [Confirmed receipt](frontend/evidence/m10/loan-events/01-confirmed-receipt.png) | November 22, 2026: **1,000,000 AMD** principal received, no paid portions. |
+| [Reviewed payment](frontend/evidence/m10/loan-events/02-reviewed-payment.png) | November 23, 2026: account, lender, date, **110,000 AMD** total, **100,000 principal + 10,000 interest**, not yet recorded. |
+| [Confirmed payment](frontend/evidence/m10/loan-events/03-confirmed-payment.png) | One payment; the private detail GET returned the documented split without an account or movement identifier. |
+| [Account-only history](frontend/evidence/m10/loan-events/04-account-only-history.png) | One generic **Incoming payment** and one generic **Outgoing payment**; closing cash **890,000 AMD**. No loan controls or private details in the view, and no lender, split or private fact IDs in the raw history response. |
+
+**Browser requests vs. committed rows.** Chrome issued exactly **2 loan POST attempts** (`200`, `200`), followed by **2 detail GETs** (`200`, `200`) addressed by their respective POST fact IDs. There were no recovery GETs, automatic POSTs or retries, and the account-only browser session made **zero loan requests**. The guarded independent PostgreSQL read found **2 loan facts, 2 movements and 2 durable recorder claims**. The fact IDs differed from their movement IDs. The outgoing movement alone had the 100,000 / 10,000 portions on its fact. A direct SQL sum of the two movements gave **+890,000 AMD** above zero opening cash.
+
+The initial scratch preflight miscounted migrations by counting only designer files and stopped before provisioning. Early Chrome automation attempts failed on the login field or click/selection helpers, with **zero loan POST attempts and zero committed movements/facts**. The successful run resumed the same guarded fixture after rotating only the two synthetic browser passwords; it did not recreate the account or repeat any loan post. No API change was needed.
+
+**Checks** (Git Bash in the isolated Beta worktree):
+
+```sh
+MSBUILDTERMINALLOGGER=off dotnet restore backend/Lithograph.slnx --locked-mode --nologo
+MSBUILDTERMINALLOGGER=off dotnet build backend/Lithograph.slnx --no-restore --nologo
+(cd frontend && npm ci --no-audit --no-fund)
+(cd frontend && CI=1 npm test -- src/app/finance/LoanEventDialog.test.tsx src/app/finance/CashBankPage.test.tsx src/app/finance/BalanceChecks.test.tsx --reporter=dot)
+(cd frontend && CI=1 npm test -- --reporter=dot --maxWorkers=4)
+(cd frontend && npm run lint && npm run typecheck)
+(cd frontend && npm run build)
+git diff --check
+git diff --cached --check
+git diff --check origin/main
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+Locked restore, backend build, frontend install, lint, typecheck, frontend build and diff checks passed. Focused frontend **43/43**; full frontend **442/442 in 53 files**, no skips. Incomplete or invalid splits, recording overlap, lost POST responses, recovery `404`, denial, grant/account visibility changes, and failed detail refresh were covered in Vitest. Network failures and denials were simulated in Vitest, not injected into Chrome. An early typecheck found a held-state narrowing error and the first focused run had an ambiguous account-name query; both were fixed before final runs. Vite reported the bundle-size warning and the full suite emitted existing duplicate-key warnings. The full backend suite was not rerun for this UI-only slice.
+
+**Final database operation: guarded fresh-database reset, 1/1 passed.** With Chrome, Vite and the Testing API stopped, the unchanged reset test verified setup required, zero users, balance checks, loan facts, movements or loan claims, and the baseline permission catalog and grants. No requested check remains unrun.
+
+No backend changes, migrations, loan discovery, registers, schedules, balances owed, reports, corrections, cross-workflow links, or other M10 purposes. `D:\Lithograph ERP` was untouched. Next step: review the UI feature branch, not merge or rollout.
+
 **M10 review follow-up — account-only incoming history (A-FIN-99).** On `feat/m10-loan-recording` at `b1f3720`, “Incoming payment” was a loan discriminator: every other purpose in that branch of `AccountAdministration` was outgoing. A customer receipt has an explicit label (A-FIN-20), a transfer has its own label and counterparty (Finance §15), and a supplier refund is labeled in §22. An actual return of unused employee cash is different: A-FIN-58 establishes the incoming movement and A-FIN-60 approves a generic account-only projection. “Expense advance return” in §23 described the implementation, not a label required by A-FIN-60.
 
 The changed [account history projection](backend/src/Lithograph.Infrastructure/Modules/Finance/AccountAdministration.cs) uses one generic incoming row for loan receipts and expense-advance returns. A viewer can distinguish the named employee return here only with **both** purpose views: distinguishing the return otherwise reveals either the employee purpose directly or the loan purpose by elimination. Separate employee-money and loan-detail reads still require only their own view; transfer, customer receipt and supplier refund projections are untouched. No changes to posting, ledger math, DTO fields, permissions, migrations or UI.
