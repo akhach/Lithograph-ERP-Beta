@@ -42,5 +42,7 @@ public static class ModuleNames
 
     public const string Calculation = "Calculation";
 
+    public const string Reporting = "Reporting";
+
     public const string Platform = "Platform";
 }

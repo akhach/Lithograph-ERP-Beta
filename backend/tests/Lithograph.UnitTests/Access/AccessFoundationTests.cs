@@ -12,6 +12,7 @@ using Lithograph.Domain.Modules.Partners;
 using Lithograph.Domain.Modules.People;
 using Lithograph.Domain.Modules.Platform;
 using Lithograph.Domain.Modules.Purchasing;
+using Lithograph.Domain.Modules.Reporting;
 using Lithograph.Domain.Modules.Work;
 using Lithograph.Infrastructure.Persistence;
 using Lithograph.Infrastructure.Platform;
@@ -267,6 +268,7 @@ public sealed class AccessModelTests
                 $"purchasing.purchases.{nameof(Purchase.SupplierId)}->partners.companies",
                 $"purchasing.supplier_quotations.{nameof(SupplierQuotation.CatalogItemId)}->catalog.catalog_items",
                 $"purchasing.supplier_quotations.{nameof(SupplierQuotation.SupplierId)}->partners.companies",
+                $"reporting.allocated_cost_shares.{nameof(AllocatedCostShare.UserId)}->access.users",
                 $"work.activity.{nameof(ActivityEntry.ActorUserId)}->access.users",
                 $"work.agreed_price_versions.{nameof(AgreedPriceVersion.ActorUserId)}->access.users",
                 $"work.agreed_price_versions.{nameof(AgreedPriceVersion.CalculationResultId)}->calculation.results",
@@ -286,6 +288,7 @@ public sealed class AccessModelTests
             described);
         Assert.All(cross, foreignKey => Assert.Equal(DeleteBehavior.Restrict, foreignKey.DeleteBehavior));
         Assert.DoesNotContain(typeof(Employee).GetProperties(), property => property.PropertyType == typeof(UserAccount));
+        Assert.DoesNotContain(typeof(AllocatedCostShare).GetProperties(), property => property.PropertyType == typeof(UserAccount));
         Assert.DoesNotContain(typeof(StoredFile).GetProperties(), property => property.PropertyType == typeof(UserAccount));
         Assert.DoesNotContain(typeof(CompanyProfile).GetProperties(), property => property.PropertyType == typeof(StoredFile));
         Assert.DoesNotContain(typeof(IdempotencyRecord).GetProperties(), property => property.PropertyType == typeof(UserAccount));

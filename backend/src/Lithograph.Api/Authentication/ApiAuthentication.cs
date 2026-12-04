@@ -4,6 +4,7 @@ using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Finance;
+using Lithograph.Domain.Modules.Reporting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
@@ -35,6 +36,7 @@ public static class ApiAuthentication
                 options.AddPolicy(code, policy => policy.Requirements.Add(new PermissionRequirement(code)));
             }
 
+            options.AddPolicy(PilotDesignAccess.Design, policy => policy.Requirements.Add(new PermissionRequirement(PilotDesignAccess.Design)));
             options.AddPolicy(AccessPolicies.Administration, policy => policy.Requirements.Add(new AnyPermissionRequirement(
                 PermissionCatalog.AdministerUsers.Code,
                 PermissionCatalog.AdministerRoles.Code)));
