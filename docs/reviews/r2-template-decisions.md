@@ -1,6 +1,8 @@
 # R2 / Q-16 — reusable report template owner decision packet
 
-**For Aram: decisions requested, NOT APPROVED.** This is documentation only. The sole example and proposed first scope is “Allocated purchase costs by order/project”. [A-RPT-01–09, Q-16 and P-16](../spec/03_DECISION_REGISTER.md) are the authority and decision context; the [R1 packet](r1-pilot-report-decisions.md) is historical except for its recorded disposition. Only the pilot part of Q-16 is decided. P-16 remains a proposal, not permission to strip fields and run. The [R2/R3 plan](../spec/04_IMPLEMENTATION_PLAN.md) is a proposal: its mixed-permission acceptance wording is not a decision for this pilot. [Scenario H](../beta-blueprint/05_IMPLEMENTATION_AND_ACCEPTANCE.md) requires protection against API/export access, not just hidden UI.
+**Disposition:** Aram approved choices 1–4 as written in this packet at `d15ff0366fa7f59d0e0094e799285d4f468859a2`, for the fixed “Allocated purchase costs by order/project” synthetic pilot only. [A-RPT-10–13](../spec/03_DECISION_REGISTER.md) are the authoritative rule home; A-RPT-01–09 remain unchanged. The proposal below is retained as historical text: its “NOT APPROVED” labels describe its original status, not the disposition of choices 1–4. The proposed first checkpoint is not implementation authorization. Broader Q-16 remains open and P-16 remains a proposal, not permission to strip fields and run. Implementation requires separate authorization. No grants, packages, migrations, database work, exports or operational use are authorized.
+
+The [R1 packet](r1-pilot-report-decisions.md) is historical except for its recorded disposition. The [R2/R3 plan](../spec/04_IMPLEMENTATION_PLAN.md) is a proposal; its broader mixed-permission behavior is not decided for this pilot. [Scenario H](../beta-blueprint/05_IMPLEMENTATION_AND_ACCEPTANCE.md) requires protection against API/export access, not just hidden UI.
 
 ## Fixed pilot boundary
 

@@ -618,8 +618,9 @@ The fourth M7 checkpoint corrects an already-made reimbursement payout (A-FIN-70
 
 ### R2 — Report designer
 - **Prerequisites:** R1.
+- **Fixed synthetic pilot decisions:** Aram approved [A-RPT-10…13](03_DECISION_REGISTER.md) for “Allocated purchase costs by order/project” only; see the [R2 packet](../reviews/r2-template-decisions.md). Implementation requires separate authorization. Broader Q-16 stays open; P-16 remains proposed.
 - **Scope:** template CRUD; field selection with labels/formats; filters and runtime filters; grouping, sorting, totals; reorder/remove controls (reference `12`, corrected); template access; versioning of templates.
-- **Acceptance:** a template shared with a restricted user runs without forbidden fields for that user; designer cannot select fields the designer cannot see.
+- **Acceptance:** for the fixed pilot, apply A-RPT-06…13, including denial rather than a partial run for an ineligible recipient. Broader mixed-permission template behavior remains undecided; the former partial-field acceptance is not approved. Designer cannot select fields the designer cannot see.
 - **Evidence:** tests; screenshots.
 
 ### R3 — Runner UI, print and export

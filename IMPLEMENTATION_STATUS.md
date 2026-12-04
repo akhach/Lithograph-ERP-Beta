@@ -1,8 +1,8 @@
 # Implementation status — Lithograph ERP beta
 
-## R2 / Q-16 — owner decisions requested
+## R2 / Q-16 — pilot template decisions approved
 
-The [reusable-template decision packet](docs/reviews/r2-template-decisions.md) proposes four bounded policies for Aram and a first R2 checkpoint. All new recommendations are **NOT APPROVED**; P-16 remains proposed and broader Q-16 remains open. Documentation only: no implementation, grants, packages, migrations, database work, exports or operational use. The next step is Aram's decisions, not R2 implementation.
+Aram approved choices 1–4 in the [reusable-template decision packet](docs/reviews/r2-template-decisions.md) at `d15ff0366fa7f59d0e0094e799285d4f468859a2` for the fixed synthetic pilot only; [A-RPT-10…13](docs/spec/03_DECISION_REGISTER.md) are the rule home. P-16 remains proposed and broader Q-16 remains open. Documentation only: no implementation, grants, packages, migrations, database work, exports or operational use. R2 implementation requires separate authorization; no implementation slice is authorized by this decision.
 
 ## R1 — Allocated purchase costs by order/project (synthetic Testing API only)
 
