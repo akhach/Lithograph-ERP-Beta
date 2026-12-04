@@ -159,7 +159,8 @@ public sealed class ExpenseAdvanceTests(AccessDatabaseFixture fixture)
 
             var history = await accountReader.GetStringAsync($"/api/finance/accounts/{cash.Id}/history?page=1&pageSize=50", TestContext.Current.CancellationToken);
             Assert.Contains(ExpenseAdvanceRules.Label, history, StringComparison.Ordinal);
-            Assert.Contains(ExpenseAdvanceReturnRules.Label, history, StringComparison.Ordinal);
+            Assert.Contains("Incoming payment", history, StringComparison.Ordinal);
+            Assert.DoesNotContain(ExpenseAdvanceReturnRules.Label, history, StringComparison.Ordinal);
             Assert.Contains("35000", history, StringComparison.Ordinal);
             Assert.DoesNotContain(employee.Id.ToString(), history, StringComparison.Ordinal);
             Assert.DoesNotContain("Nareh Buyer", history, StringComparison.Ordinal);

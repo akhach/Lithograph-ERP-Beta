@@ -160,6 +160,66 @@ public sealed class LoanEventTests(AccessDatabaseFixture fixture) : IAsyncLifeti
     }
 
     [Fact]
+    public async Task ReceiptAndExpenseReturn_HaveTheSamePublicClassification()
+    {
+        var receipt = Receipt();
+        var loan = await Ok<LoanReceipt>(Post(receipt));
+        var payment = await Ok<LoanReceipt>(Post(Payment()));
+
+        // Same date, amount, zero opening and first slot on each receiving account.
+        // Fund the actual advance from a third account, not from an injected movement.
+        var fund = await Ok<AccountResponse>(AuthClient.PostAsync(director, "/api/finance/accounts", new
+        {
+            idempotencyKey = Guid.NewGuid(), name = "Office float", kind = "cash", currency = "AMD",
+            openingOn = "2026-11-01", openingAmount = receipt.Amount,
+        }));
+        var employee = await Ok<JsonElement>(AuthClient.PostAsync(director, "/api/people/employees", new
+        {
+            fullName = "Synthetic Buyer", initials = "SB", avatarColor = "teal", isActive = true,
+        }));
+        var issue = await Ok<ExpenseAdvanceResponse>(AuthClient.PostAsync(director, "/api/finance/expense-advances", new
+        {
+            idempotencyKey = Guid.NewGuid(), employeeId = employee.GetProperty("id").GetGuid(), accountId = fund.Id,
+            receipt.Amount, businessOn = Day.AddDays(-1),
+        }));
+        var returned = await Ok<ExpenseAdvanceReturnResponse>(AuthClient.PostAsync(director, "/api/finance/expense-advances/returns", new
+        {
+            idempotencyKey = Guid.NewGuid(), issue.AdvanceId, accountId = cash, receipt.Amount, businessOn = Day,
+        }));
+        async Task<JsonObject> Incoming(Guid account)
+        {
+            var raw = await actor.GetStringAsync($"/api/finance/accounts/{account}/history", Ct);
+            return JsonNode.Parse(raw)!["entries"]!.AsArray().Single(e => (string?)e!["direction"] == "in")!.AsObject();
+        }
+        foreach (var codes in new string[][] {
+            [PermissionCatalog.ViewAccountsCode],
+            [PermissionCatalog.ViewAccountsCode, PermissionCatalog.ViewEmployeeMoneyCode],
+            [PermissionCatalog.ViewAccountsCode, LoanAccess.View],
+        })
+        {
+            await Grants(codes);
+            var a = await Incoming(bank);
+            var b = await Incoming(cash);
+            Assert.Equal("Incoming payment", (string?)a["label"]);
+            Assert.Equal(("1000000", "1000000", "2026-11-22", "AMD", 1), ((string?)a["amount"], (string?)a["balanceAfter"],
+                (string?)a["businessOn"], (string?)a["currency"], (int)a["postingSequence"]!));
+            // Only the ordinary movement identity may differ, never the private fact IDs.
+            Assert.NotEqual(loan.Id.ToString(), (string?)a["id"]);
+            Assert.NotEqual(returned.ReturnId.ToString(), (string?)b["id"]);
+            Assert.NotEqual((string?)a["id"], (string?)b["id"]);
+            Assert.True(a.Remove("id") && b.Remove("id"));
+            Assert.True(JsonNode.DeepEquals(a, b), $"Different account-history projections: {a} vs {b}");
+        }
+        await Grants([PermissionCatalog.ViewAccountsCode, PermissionCatalog.ViewEmployeeMoneyCode, LoanAccess.View]);
+        Assert.Equal(ExpenseAdvanceReturnRules.Label, (string?)(await Incoming(cash))["label"]);
+        await Grants([LoanAccess.View]);
+        var received = await Ok<LoanDetail>(actor.GetAsync($"{Route}/{loan.Id}", Ct));
+        Assert.Equal(("receipt", Lender, "1000000"), (received.Kind, received.Lender, received.Amount));
+        var paid = await Ok<LoanDetail>(actor.GetAsync($"{Route}/{payment.Id}", Ct));
+        Assert.Equal(("payment", Lender, "100000", "10000"), (paid.Kind, paid.Lender, paid.PrincipalPaid, paid.InterestPaid));
+    }
+
+    [Fact]
     public async Task PartialAuthorities_DoNotLeakOrReplay()
     {
         var receipt = Receipt();

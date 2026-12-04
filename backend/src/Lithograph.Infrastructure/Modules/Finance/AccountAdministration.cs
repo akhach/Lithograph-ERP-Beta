@@ -3,6 +3,7 @@ using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Finance;
 using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules;
+using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -170,10 +171,13 @@ public sealed class AccountAdministration(
     {
         RequireView(actor);
         var list = CleanPage(null, page, pageSize);
-        return runner.ReadSnapshotAsync(token => ReadHistoryAsync(accountId, list, token), cancellationToken);
+        // Naming only the employee return would identify a loan receipt by elimination.
+        var canDistinguishReturns = actor.Permissions.Contains(PermissionCatalog.ViewEmployeeMoneyCode)
+            && actor.Permissions.Contains(LoanAccess.View);
+        return runner.ReadSnapshotAsync(token => ReadHistoryAsync(accountId, list, canDistinguishReturns, token), cancellationToken);
     }
 
-    private async Task<AccountHistoryResponse> ReadHistoryAsync(Guid accountId, AccountPage list, CancellationToken cancellationToken)
+    private async Task<AccountHistoryResponse> ReadHistoryAsync(Guid accountId, AccountPage list, bool canDistinguishReturns, CancellationToken cancellationToken)
     {
         var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == accountId, cancellationToken);
         if (account is null)
@@ -211,7 +215,8 @@ public sealed class AccountAdministration(
             var expenseReturn = row.Entry.Source == ExpenseAdvanceReturnRules.Source;
             var receipt = row.Entry.Source == ReceiptRules.Source;
             var incoming = row.Entry.Direction == AccountMovementDirection.In;
-            var privatePurpose = row.Entry.Source is ReimbursementPayoutRules.Purpose or SalaryPayment.Purpose or SalaryAdvance.Purpose or LoanEvent.Purpose;
+            var privatePurpose = row.Entry.Source is ReimbursementPayoutRules.Purpose or SalaryPayment.Purpose or SalaryAdvance.Purpose or LoanEvent.Purpose
+                || (expenseReturn && !canDistinguishReturns);
             var label = privatePurpose
                 ? (incoming ? "Incoming payment" : "Outgoing payment")
                 : expenseReturn

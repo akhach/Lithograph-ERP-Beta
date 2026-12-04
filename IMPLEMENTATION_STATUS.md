@@ -1,5 +1,25 @@
 # Implementation status — Lithograph ERP beta
 
+**M10 review follow-up — account-only incoming history (A-FIN-99).** On `feat/m10-loan-recording` at `b1f3720`, “Incoming payment” was a loan discriminator: every other purpose in that branch of `AccountAdministration` was outgoing. A customer receipt has an explicit label (A-FIN-20), a transfer has its own label and counterparty (Finance §15), and a supplier refund is labeled in §22. An actual return of unused employee cash is different: A-FIN-58 establishes the incoming movement and A-FIN-60 approves a generic account-only projection. “Expense advance return” in §23 described the implementation, not a label required by A-FIN-60.
+
+The changed [account history projection](backend/src/Lithograph.Infrastructure/Modules/Finance/AccountAdministration.cs) uses one generic incoming row for loan receipts and expense-advance returns. A viewer can distinguish the named employee return here only with **both** purpose views: distinguishing the return otherwise reveals either the employee purpose directly or the loan purpose by elimination. Separate employee-money and loan-detail reads still require only their own view; transfer, customer receipt and supplier refund projections are untouched. No changes to posting, ledger math, DTO fields, permissions, migrations or UI.
+
+**Guarded HTTP evidence:** `ReceiptAndExpenseReturn_HaveTheSamePublicClassification` posted a loan receipt, a documented mixed loan payment, an employee advance from a third account, and its actual cash return. The two receiving accounts each started at zero. On 2026-11-22 their first incoming rows both showed **Incoming payment, 1,000,000 AMD, sequence 1, balance 1,000,000 AMD**. After excluding only the distinct movement UUID, the entire raw JSON rows compared equal, including the null transfer and counterparty fields. That comparison passed with account visibility alone and with either single additional purpose view. With all three views the named employee return was preserved. With only loan-detail visibility the signed-in reader could still read `Synthetic test lender` and the 100,000 principal / 10,000 interest payment. The separate M10 worked example again showed exactly two movements, two loan facts, two durable claims and **+890,000 AMD** net cash.
+
+Review validation commands (isolated Beta worktree, Git Bash):
+
+```sh
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~ReceiptAndExpenseReturn_HaveTheSamePublicClassification --nologo
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter 'FullyQualifiedName~LoanEventTests|FullyQualifiedName~ExpenseAdvanceTests' --nologo
+dotnet test backend/Lithograph.slnx --nologo
+git diff --check
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+The new test first failed on the original projection: the only difference after removing the movement UUID was `Incoming payment` versus `Expense advance return`. After the projection fix, the focused tests passed **9/9** (including the M10 worked example and M7 fixture). The full suite passed **356 unit and 367 integration tests**, none skipped. `git diff --check` passed. The final database operation was the P-18 fresh reset on `lithograph_beta_test`: **1/1 passed**; setup required, zero users, loan facts, movements and M10 claims, baseline permission catalog and grants. No requested check remains unrun. Review only; no merge or operational rollout.
+
 **M10 loan-only backend/API — synthetic testing only.** Following the [policy decision](docs/reviews/m10-other-money-purposes.md), Aram separately authorized this backend slice, the necessary additive schema change and P-18-guarded tests on `lithograph_beta_test` only. The clean isolated feature branch started at fetched `origin/main`, exactly `2b81a3d62d3c4af744d62692aefbcdac77b08487`. [Finance §29](docs/spec/modules/finance.md#29-m10-loan-event-api-testing-only) documents the API, access boundaries, recorder's overlap declaration and migration `20261203224145_AddLoanEvents`. No UI, real-user grants, operational use, or authorization for any deferred part of Q-21.
 
 `LoanEventTests` used signed-in HTTP clients, a separate database context on the guarded PostgreSQL fixture and an independent SQL sum. The account started at zero:
