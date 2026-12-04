@@ -17,18 +17,22 @@ const kindLabels = {
   receipt: 'Record loan principal already received',
   payment: 'Record loan payment already made',
 };
-const emptyDraft = {
+const emptyFacts = {
   accountId: '', kind: '' as LoanKind | '', lender: '', businessOn: '', amount: '',
-  principalPaid: '', interestPaid: '', completed: false, overlap: '',
+  principalPaid: '', interestPaid: '',
 };
+const emptyDeclarations = { completed: false, overlap: '' };
+const emptyDraft = { ...emptyFacts, ...emptyDeclarations };
 type Review = { request: LoanEventDraft; accountName: string };
 type Hold =
   | { kind: 'pending'; request: RecordLoanEvent; retry: boolean }
   | { kind: 'receiptOnly'; key: string }
+  | { kind: 'retryRejected'; key: string; receiptMissing: boolean }
   | { kind: 'confirmed'; id: string; detail?: LoanEventDetail };
 
 function addressOnly(hold: Hold | null): Hold | null {
   if (hold?.kind === 'pending') return { kind: 'receiptOnly', key: hold.request.idempotencyKey };
+  if (hold?.kind === 'retryRejected') return { kind: 'receiptOnly', key: hold.key };
   if (hold?.kind === 'confirmed') return { kind: 'confirmed', id: hold.id };
   return hold;
 }
@@ -74,10 +78,19 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
   const unresolved = hold?.kind === 'confirmed' ? null : hold;
   const visible = open && (canRecord || (canRead && !!confirmed));
 
-  function update<K extends keyof typeof emptyDraft>(field: K, value: (typeof emptyDraft)[K]) {
-    setDraft((current) => ({ ...current, [field]: value }));
+  function invalidateReview() {
     setReview(null);
     setMessage('');
+  }
+
+  function updateFact<K extends keyof typeof emptyFacts>(field: K, value: (typeof emptyFacts)[K]) {
+    setDraft((current) => current[field] === value ? current : { ...current, [field]: value, ...emptyDeclarations });
+    invalidateReview();
+  }
+
+  function updateDeclaration<K extends keyof typeof emptyDeclarations>(field: K, value: (typeof emptyDeclarations)[K]) {
+    setDraft((current) => ({ ...current, [field]: value }));
+    invalidateReview();
   }
 
   function reviewDraft(event: FormEvent) {
@@ -174,7 +187,10 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
       if (status === 400 && !retry) {
         setHold(null);
         setMessage(`Nothing was saved. ${fieldError(error, 'businessOn') ?? failureMessage(error)} Review again before saving.`);
-      } else if (status === 422 || (status === 400 && retry)) {
+      } else if (status === 400 && retry) {
+        setHold({ kind: 'retryRejected', key: request.idempotencyKey, receiptMissing: false });
+        setDraft(emptyDraft);
+      } else if (status === 422) {
         setHold({ kind: 'receiptOnly', key: request.idempotencyKey });
         setDraft(emptyDraft);
         setMessage('This request cannot be retried. Check the original receipt by read only.');
@@ -194,6 +210,7 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
     if (!canRecord) return; // §29 requires all three grants even for this GET.
     const key = saved.kind === 'pending' ? saved.request.idempotencyKey : saved.key;
     if (saved.kind === 'pending') setHold({ ...saved, retry: false });
+    if (saved.kind === 'retryRejected') setHold({ ...saved, receiptMissing: false });
     let id: string;
     try {
       ({ id } = await loanEventClient.recover(key));
@@ -205,6 +222,8 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
       if (status === 404 && saved.kind === 'pending') {
         setHold({ ...saved, retry: true });
         setMessage('No receipt found. Check again or explicitly retry the identical request with its original key.');
+      } else if (status === 404 && saved.kind === 'retryRejected') {
+        setHold({ ...saved, receiptMissing: true });
       } else {
         setMessage(status === 404 ? 'No receipt found. Only another read is possible.' : 'The receipt could not be checked. Try the read again.');
       }
@@ -246,11 +265,25 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
                   <Typography>{unresolved.kind === 'pending'
                     ? 'The original request is held for this signed-in user. Check its receipt first.'
                     : 'Only a read-only receipt check is possible. Checking the original receipt requires all three recording permissions.'}</Typography>
+                  {unresolved.kind === 'retryRejected' && (
+                    <Alert severity="warning">
+                      The identical retry was rejected by validation. {unresolved.receiptMissing
+                        ? 'No receipt has been found for the original request. A missing receipt does not prove it was not recorded.'
+                        : 'Check the original receipt again before deciding what to do next.'}
+                    </Alert>
+                  )}
                   <Button disabled={busy} onClick={() => void run((current) => recover(unresolved, current))}>Check original receipt</Button>
                   {unresolved.kind === 'pending' && unresolved.retry && !restricted && (
                     <Button variant="outlined" disabled={busy} onClick={() => void run((current) => post(unresolved.request, current, true))}>
                       Retry identical save
                     </Button>
+                  )}
+                  {unresolved.kind === 'retryRejected' && unresolved.receiptMissing && !restricted && !busy && (
+                    <LeaveRejectedRetry onReturn={() => {
+                      setHold(null);
+                      setDraft(emptyDraft);
+                      invalidateReview();
+                    }} />
                   )}
                 </>
               ) : restricted ? (
@@ -264,7 +297,7 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
                   <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
                     <Button onClick={() => {
                       setReview(null);
-                      setDraft((current) => ({ ...current, completed: false, overlap: '' }));
+                      setDraft((current) => ({ ...current, ...emptyDeclarations }));
                     }}>Edit reviewed facts</Button>
                     <Button variant="contained" onClick={() => void run((current) =>
                       post({ ...review.request, idempotencyKey: crypto.randomUUID() }, current))}>Save reviewed event</Button>
@@ -273,36 +306,36 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
               ) : (
                 <Stack component="form" spacing={2} onSubmit={reviewDraft}>
                   <Typography variant="body2">Record cash that already moved. Neither action sends money.</Typography>
-                  <TextField select label="Event" value={draft.kind} onChange={(event) => update('kind', event.target.value as LoanKind)}>
+                  <TextField select label="Event" value={draft.kind} onChange={(event) => updateFact('kind', event.target.value as LoanKind)}>
                     <MenuItem value="receipt">{kindLabels.receipt}</MenuItem>
                     <MenuItem value="payment">{kindLabels.payment}</MenuItem>
                   </TextField>
-                  <TextField select label="AMD account" value={selected?.id ?? ''} onChange={(event) => update('accountId', event.target.value)}
+                  <TextField select label="AMD account" value={selected?.id ?? ''} onChange={(event) => updateFact('accountId', event.target.value)}
                     helperText={eligibleAccounts.length ? undefined : 'No AMD accounts in the current account results.'}>
                     {eligibleAccounts.map((account) => <MenuItem key={account.id} value={account.id}>{account.name}</MenuItem>)}
                   </TextField>
                   <TextField label="Lender" value={draft.lender} slotProps={{ htmlInput: { maxLength: 200 } }}
-                    onChange={(event) => update('lender', event.target.value)} />
+                    onChange={(event) => updateFact('lender', event.target.value)} />
                   <TextField type="date" label="Business date" value={draft.businessOn}
                     slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: selected?.openingOn } }}
-                    onChange={(event) => update('businessOn', event.target.value)} />
+                    onChange={(event) => updateFact('businessOn', event.target.value)} />
                   <TextField label="Total (AMD)" value={draft.amount} slotProps={{ htmlInput: { inputMode: 'numeric' } }}
-                    onChange={(event) => update('amount', event.target.value)} />
+                    onChange={(event) => updateFact('amount', event.target.value)} />
                   {draft.kind === 'receipt' && <Typography variant="body2">The full total is principal received. There are no paid portions.</Typography>}
                   {draft.kind === 'payment' && <>
                     <Typography variant="body2">Enter only documented positive portions that together equal the total. Leave a portion blank only if none was paid.</Typography>
                     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
                       <TextField label="Principal paid (AMD)" value={draft.principalPaid} slotProps={{ htmlInput: { inputMode: 'numeric' } }}
-                        onChange={(event) => update('principalPaid', event.target.value)} />
+                        onChange={(event) => updateFact('principalPaid', event.target.value)} />
                       <TextField label="Interest paid (AMD)" value={draft.interestPaid} slotProps={{ htmlInput: { inputMode: 'numeric' } }}
-                        onChange={(event) => update('interestPaid', event.target.value)} />
+                        onChange={(event) => updateFact('interestPaid', event.target.value)} />
                     </Stack>
                   </>}
-                  <FormControlLabel control={<Checkbox checked={draft.completed} onChange={(event) => update('completed', event.target.checked)} />}
+                  <FormControlLabel control={<Checkbox checked={draft.completed} onChange={(event) => updateDeclaration('completed', event.target.checked)} />}
                     label="I confirm the cash event already happened." />
                   <TextField select label="Already recorded elsewhere?" value={draft.overlap}
                     helperText="Check the underlying evidence, including supplier payment or Paid now. Stop if you cannot establish that this is a new record."
-                    onChange={(event) => update('overlap', event.target.value)}>
+                    onChange={(event) => updateDeclaration('overlap', event.target.value)}>
                     <MenuItem value="new">No — I confirmed it was not recorded elsewhere</MenuItem>
                     <MenuItem value="overlap">Yes — it was already recorded</MenuItem>
                     <MenuItem value="unknown">I cannot establish that it is new</MenuItem>
@@ -325,6 +358,18 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
         </DialogActions>
       </Dialog>
     </>
+  );
+}
+
+function LeaveRejectedRetry({ onReturn }: { onReturn: () => void }) {
+  const [verified, setVerified] = useState(false);
+  return (
+    <Stack spacing={1}>
+      <Typography variant="body2">Verify the event against the underlying records before leaving. Returning to a blank entry discards this receipt key and does not save anything.</Typography>
+      <FormControlLabel control={<Checkbox checked={verified} onChange={(event) => setVerified(event.target.checked)} />}
+        label="I verified the event’s status against the underlying records." />
+      <Button variant="outlined" disabled={!verified} onClick={onReturn}>Return to blank entry</Button>
+    </Stack>
   );
 }
 

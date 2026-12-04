@@ -16,9 +16,12 @@ const newEvent = 'No — I confirmed it was not recorded elsewhere';
 const save = 'Save reviewed event';
 const check = 'Check original receipt';
 const retry = 'Retry identical save';
+const returnToEntry = 'Return to blank entry';
+const completion = /already happened/;
 const recorded = 'Loan event recorded';
 const fact = { id: 'private-fact', lender, businessOn: date, kind: 'payment', currency: 'AMD', amount: '110000', principalPaid: '100000', interestPaid: '10000' };
 const account = { id: 'cash', name: 'Synthetic cash', kind: 'cash', currency: 'AMD', openingOn: '2026-11-01', openingAmount: '0', balance: '890000' };
+const otherAccount = { ...account, id: 'bank', name: 'Synthetic bank', kind: 'bank', balance: '0' };
 const history = {
   entries: [
     { id: 'movement-in', label: 'Incoming payment', businessOn: '2026-11-22', amount: '1000000', currency: 'AMD', postingSequence: 1, balanceAfter: '1000000' },
@@ -40,7 +43,7 @@ function setup(override?: (call: Call) => Response | Promise<Response> | undefin
     const response = override?.(call);
     if (response) return response;
     if (path === '/api/auth/csrf') return json({});
-    if (path.startsWith('/api/finance/accounts?')) return json({ accounts: [account], balanceTotal: '890000' });
+    if (path.startsWith('/api/finance/accounts?')) return json({ accounts: [account, otherAccount], balanceTotal: '890000' });
     if (path.startsWith('/api/finance/accounts/cash/history?')) return json(history);
     if (path === endpoint && call.method === 'POST') return json({ id: fact.id });
     if (path === `${endpoint}/${fact.id}`) return json(fact);
@@ -70,7 +73,7 @@ async function choose(name: string, option: string) {
 }
 
 async function attest(overlap = newEvent) {
-  fireEvent.click(screen.getByRole('checkbox', { name: /already happened/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: completion }));
   await choose('Already recorded elsewhere?', overlap);
 }
 
@@ -96,7 +99,7 @@ async function reviewedPayment() {
 describe('Cash & Bank loan recording (Finance §29)', () => {
   it('requires every grant, leaves account history generic and never reads loan facts for other viewers', async () => {
     const s = setup(undefined, [viewAccountsPermission]);
-    await click('Open');
+    fireEvent.click(within((await screen.findByText(account.name)).closest('tr')!).getByRole('button', { name: 'Open' }));
     expect(await screen.findByText(/Incoming payment · 1,000,000 AMD/)).toBeVisible();
     expect(screen.getByText(/Outgoing payment · 110,000 AMD/)).toBeVisible();
     expect(screen.getByText('Balance 890,000 AMD')).toBeVisible();
@@ -134,6 +137,48 @@ describe('Cash & Bank loan recording (Finance §29)', () => {
     expect(dialog.queryByText(/account:|private-fact/i)).not.toBeInTheDocument();
   });
 
+  it.each(['kind', 'account', 'lender', 'date', 'total', 'principal', 'interest'])(
+    'clears both declarations when %s changes before the first review',
+    async (field) => {
+      const s = setup();
+      await draft();
+      fill('Principal paid (AMD)', '100000');
+      fill('Interest paid (AMD)', '10000');
+      await attest();
+      expect(screen.getByRole('checkbox', { name: completion })).toBeChecked();
+      expect(screen.getByRole('combobox', { name: 'Already recorded elsewhere?' })).toHaveTextContent(newEvent);
+
+      switch (field) {
+        case 'kind': await choose('Event', receipt); break;
+        case 'account': await choose('AMD account', otherAccount.name); break;
+        case 'lender': fill('Lender', 'Another synthetic lender'); break;
+        case 'date': fill('Business date', '2026-11-24'); break;
+        case 'total': fill('Total (AMD)', '110001'); break;
+        case 'principal': fill('Principal paid (AMD)', '100001'); break;
+        case 'interest': fill('Interest paid (AMD)', '10001'); break;
+      }
+      expect(screen.getByRole('checkbox', { name: completion })).not.toBeChecked();
+      expect(screen.getByRole('combobox', { name: 'Already recorded elsewhere?' })).not.toHaveTextContent(newEvent);
+
+      // Restore a complete split without restoring either declaration.
+      if (field === 'total') fill('Interest paid (AMD)', '10001');
+      if (field === 'principal' || field === 'interest') fill('Total (AMD)', '110001');
+      await click('Review loan event');
+      expect(await screen.findByText(/Stop unless/)).toBeVisible();
+      absent(save);
+      expect(s.loans()).toEqual([]);
+
+      // Choosing overlap first must not prevent completing the other declaration.
+      await choose('Already recorded elsewhere?', newEvent);
+      await click('Review loan event');
+      expect(await screen.findByText(/Stop unless/)).toBeVisible();
+      fireEvent.click(screen.getByRole('checkbox', { name: completion }));
+      await click('Review loan event');
+      expect(await screen.findByText('Review · Not recorded')).toBeVisible();
+      expect(s.loans()).toEqual([]);
+    },
+  );
+
   it('records a receipt as all principal received without any paid portions', async () => {
     const s = setup(({ path }) => path === `${endpoint}/${fact.id}`
       ? json({ ...fact, kind: 'receipt', amount: '1000000', principalPaid: null, interestPaid: null }) : undefined);
@@ -153,10 +198,10 @@ describe('Cash & Bank loan recording (Finance §29)', () => {
   it('blocks missing, incomplete, fractional, zero or excess portions without filling the remainder', async () => {
     const s = setup();
     await draft();
-    await attest();
     for (const [principal, interest] of [['', ''], ['100000', ''], ['100000', '10001'], ['100000.5', '10000'], ['110000', '0']]) {
       fill('Principal paid (AMD)', principal);
       fill('Interest paid (AMD)', interest);
+      await attest();
       await click('Review loan event');
       expect(await screen.findByText(/complete documented split/)).toBeVisible();
       expect(screen.getByLabelText('Interest paid (AMD)')).toHaveValue(interest);
@@ -167,7 +212,7 @@ describe('Cash & Bank loan recording (Finance §29)', () => {
 
   it('stops for overlap or uncertainty but does not infer overlap from the same account, date and total', async () => {
     const s = setup();
-    await click('Open');
+    fireEvent.click(within((await screen.findByText(account.name)).closest('tr')!).getByRole('button', { name: 'Open' }));
     expect(await screen.findByText(/Outgoing payment · 110,000 AMD/)).toBeVisible();
     await draft();
     fill('Interest paid (AMD)', '110000');
@@ -226,22 +271,76 @@ describe('Cash & Bank loan recording (Finance §29)', () => {
     expect(s.posts()[1].body).toBe(s.posts()[0].body);
   });
 
-  it.each(['post', 'recovery'] as const)('denial on %s drops writable state and only permits checking by read', async (phase) => {
-    let checks = 0;
+  it('explains a validation-rejected retry and missing receipt, then can deliberately return to a blank entry without a POST', async () => {
+    let posts = 0;
     const s = setup(({ method, path }) => {
-      if (method === 'POST') return phase === 'post' ? denied(401) : unavailable();
-      if (path.includes('/recoveries/')) return ++checks === 1 && phase === 'recovery' ? denied(403) : json({}, 404);
+      if (method === 'POST') return ++posts === 1 ? unavailable() : json({
+        code: 'VALIDATION_ERROR', errors: { amount: ['This entry would put the dated account balance outside its limits.'] },
+      }, 400);
+      if (path.includes('/recoveries/')) return json({}, 404);
     });
     await reviewedPayment();
     await click(save);
-    if (phase === 'recovery') await click(check);
+    await click(check);
+    await click(retry);
+    expect(await screen.findByText(/identical retry was rejected by validation/)).toBeVisible();
+    absent(retry);
+    absent(returnToEntry);
+    await click(check);
+    expect(await screen.findByText(/No receipt has been found.*does not prove it was not recorded/)).toBeVisible();
+    expect(screen.getByRole('button', { name: check })).toBeEnabled();
+    absent(retry);
+    const [first, second] = s.posts();
+    const key = JSON.parse(first.body!).idempotencyKey;
+    expect(second.body).toBe(first.body);
+    expect(s.loans()).toEqual([
+      first, { method: 'GET', path: `${endpoint}/recoveries/${key}`, body: undefined },
+      second, { method: 'GET', path: `${endpoint}/recoveries/${key}`, body: undefined },
+    ]);
+    const returnButton = screen.getByRole('button', { name: returnToEntry });
+    expect(returnButton).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /verified the event’s status/ }));
+    fireEvent.click(returnButton);
+    expect(screen.getByLabelText('Lender')).toHaveValue('');
+    expect(screen.getByLabelText('Business date')).toHaveValue('');
+    expect(screen.getByLabelText('Total (AMD)')).toHaveValue('');
+    expect(screen.getByRole('checkbox', { name: completion })).not.toBeChecked();
+    expect(screen.getByRole('combobox', { name: 'Already recorded elsewhere?' })).not.toHaveTextContent(newEvent);
+    absent(check);
+    absent(save);
+    expect(s.posts()).toEqual([first, second]);
+    expect(s.loans()).toHaveLength(4);
+  });
+
+  it.each(['post', 'recovery', 'after-rejection'] as const)('denial on %s drops writable state and only permits checking by read', async (phase) => {
+    let checks = 0;
+    let posts = 0;
+    const s = setup(({ method, path }) => {
+      if (method === 'POST') {
+        posts++;
+        return phase === 'post' ? denied(401) : posts === 2 ? json({}, 400) : unavailable();
+      }
+      if (path.includes('/recoveries/')) {
+        checks++;
+        return (phase === 'recovery' && checks === 1) || (phase === 'after-rejection' && checks === 2)
+          ? denied(403) : json({}, 404);
+      }
+    });
+    await reviewedPayment();
+    await click(save);
+    if (phase !== 'post') await click(check);
+    if (phase === 'after-rejection') {
+      await click(retry);
+      await click(check);
+    }
     expect(await screen.findByText(/Access was denied/)).toBeVisible();
     expect(screen.queryByText(lender, { exact: false })).not.toBeInTheDocument();
     await click(check);
     await screen.findByText(/Only another read is possible/);
     absent(retry);
     absent(save);
-    expect(s.posts()).toHaveLength(1);
+    absent(returnToEntry);
+    expect(s.posts()).toHaveLength(phase === 'after-rejection' ? 2 : 1);
   });
 
   it('keeps a successful POST confirmed through a failed detail read and refresh, then clears detail on denial', async () => {

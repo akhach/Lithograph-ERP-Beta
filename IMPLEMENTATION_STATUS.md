@@ -1,5 +1,37 @@
 # Implementation status — Lithograph ERP beta
 
+**M10 staff UI review fixes — synthetic testing only.** Aram authorized two frontend fixes on the existing isolated `feat/m10-loan-recording-ui` checkout at `b07886bf15e71ee507a723f1ff1fa8887fdb84d0`. Changing any event fact now clears both declarations, even before the first review. Staff can complete the two declarations in either order. After a validation-rejected identical retry, the original key is held for a read only. If the next lookup finds no receipt, staff can check again or explicitly verify the event against underlying records and discard the held key to return to a blank entry. The lookup miss alone does not establish noncommit. Denial does not offer that path, and a confirmed save with a failed detail read remains confirmed and read-only. No backend, schema, permissions, or scope changes.
+
+**Visible Chrome — rejected retry only.** Local Chrome `158.0.8127.107` (1484×925), Vite `127.0.0.1:15174`, and the existing API in `Testing` at `127.0.0.1:15181`. The scratch fixture used `TestSettings` and `TestDatabaseGuard.Approve` before accessing `lithograph_beta_test`. It found 59 already-applied migrations and an empty test fixture, then created a synthetic recorder with the three §29 test grants and one account with zero opening AMD and no movements. The worked example below was not repeated.
+
+| Action | Observed browser and API result |
+|---|---|
+| Save a documented 9,000 AMD principal-only payment dated November 24, 2026 | **POST attempt 1** was intentionally dropped by Chrome interception before reaching the API. The UI showed an uncertain result. |
+| Check original receipt | The real actor-scoped recovery GET returned `404`. No automatic POST followed. |
+| Explicitly retry the identical save | **POST attempt 2** was byte-identical, including the original key. The real API returned validation `400`: “This entry would put the dated account balance outside its limits.” |
+| Check the same key again | Real recovery `404`. [Rejected retry and missing receipt](frontend/evidence/m10/loan-events/05-retry-rejected-no-receipt.png) shows the read-only check and the verification required before leaving. |
+| Verify and return | [Blank entry](frontend/evidence/m10/loan-events/06-blank-entry-after-rejection.png) shows no reused facts or declarations; returning issued no additional requests or POSTs. |
+
+The passing Chrome run made **2 loan POST attempts, 1 POST reaching the API, 2 recovery GETs, and 0 committed loan events, movements, or loan claims**. Independent guarded PostgreSQL reads verified zero commitments before returning to entry and after Chrome exited. The first Chrome run reached the same actionable state, then its script falsely rejected an empty Material UI select's zero-width display placeholder. It likewise made 2 POST attempts and 2 recovery GETs, with zero commitments; the passing rerun checked the actual input value and reused the same test fixture after rotating only the synthetic recorder password. Only the first POST drop in each browser run was injected; the two `404`s and validation `400` were real. Denial and failed confirmed-detail reads were simulated in Vitest, not in Chrome.
+
+**Review-fix checks** (Git Bash):
+
+```sh
+(cd frontend && CI=1 npm test -- src/app/finance/LoanEventDialog.test.tsx src/app/finance/CashBankPage.test.tsx src/app/finance/BalanceChecks.test.tsx --reporter=dot)
+(cd frontend && CI=1 npm test -- --reporter=dot --maxWorkers=4)
+(cd frontend && npm run lint && npm run typecheck && npm run build)
+git diff --check
+git diff --cached --check
+git diff --check b07886b
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+Focused frontend **52/52**, full frontend **451/451 in 53 files**, lint, typecheck, build, and diff checks passed. The new tests cover each fact change after both declarations and before the first review, both declaration orders, the explicit rejected-retry exit, and denial after rejection. Existing duplicate-key and bundle-size warnings remain. The full backend suite was not rerun.
+
+The **final database operation** was the P-18 fresh reset: **1/1 passed**. It confirmed setup required, zero users, balance checks, loan events, movements, or loan claims, and baseline permissions and grants. All requested final checks passed. Next step: review the feature branch; no merge or operational use.
+
 **M10 loan-only staff UI — synthetic testing only.** Aram authorized this UI slice and P-18-guarded synthetic verification, not operational recording or real-user grants. The clean, isolated Beta worktree fetched `origin/main`, verified it contained `b9a933a067070272f9db00892bd3e73a78efbe44`, and started `feat/m10-loan-recording-ui` at that exact commit. Cash & Bank → Accounts → **Record a loan event** uses the existing [Finance §29](docs/spec/modules/finance.md#29-m10-loan-event-api-testing-only) contract (A-FIN-17, A-FIN-96…99).
 
 `LoanEventDialog` uses the existing account results, treats the review as an unsaved snapshot, and requires a new review and attestations after editing. A confirmed record uses the returned private fact ID, not an account-history row. Uncertain saves are held in memory in the signed-in user's Cash & Bank workspace; there is no browser storage or persistence after leaving it. A same-actor receipt GET must return `404` before an explicit identical retry is available. Denials and grant loss discard the write body and private display state, retaining only a key or fact ID for an authorized read. Confirmed detail has no account fields and the existing account-history projection is unchanged.
