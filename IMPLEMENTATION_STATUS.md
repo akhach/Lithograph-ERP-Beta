@@ -1,5 +1,9 @@
 # Implementation status — Lithograph ERP beta
 
+## R2 / Q-16 — owner decisions requested
+
+The [reusable-template decision packet](docs/reviews/r2-template-decisions.md) proposes four bounded policies for Aram and a first R2 checkpoint. All new recommendations are **NOT APPROVED**; P-16 remains proposed and broader Q-16 remains open. Documentation only: no implementation, grants, packages, migrations, database work, exports or operational use. The next step is Aram's decisions, not R2 implementation.
+
 ## R1 — Allocated purchase costs by order/project (synthetic Testing API only)
 
 Aram separately authorized this bounded read and P-18-guarded tests against `lithograph_beta_test` only. Base: fetched `origin/main` at `0823973e1e89c2ceb7d5bc44b1c9e1e243ab5009`; branch: `feat/r1-allocated-purchase-costs`. [A-RPT-06…09](docs/spec/03_DECISION_REGISTER.md) are the rule home; the [decision packet](docs/reviews/r1-pilot-report-decisions.md) is historical. No change to grants, packages, schema or migrations. No UI, export, template, Development/Rehearsal database work or operational use. `D:\Lithograph ERP` was not used. P-16 remains proposed; broader Q-16 remains open. Next step is branch review, not merge or a further report slice.
