@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Purchasing;
@@ -7,15 +8,17 @@ using Lithograph.Domain.Modules;
 using Lithograph.Domain.Modules.Reporting;
 using Lithograph.Infrastructure.Modules.Purchasing;
 using Lithograph.Infrastructure.Persistence;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 
 namespace Lithograph.Infrastructure.Modules.Reporting;
 
 public sealed class AllocatedCostTemplates(LithographDbContext db, ICommandRunner runner, IAllocatedPurchaseCosts costs,
-    IHostEnvironment environment) : IAllocatedCostTemplates
+    IHostEnvironment environment, IDataProtectionProvider protection) : IAllocatedCostTemplates
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private readonly IDataProtector receipts = protection.CreateProtector("Lithograph.Reporting.AllocatedCostTemplate.Open.v1");
 
     public Task<DraftState> CreateAsync(Guid actor, PilotSettings settings, CancellationToken ct) =>
         runner.RunAsync(async (ctx, token) =>
@@ -113,17 +116,35 @@ public sealed class AllocatedCostTemplates(LithographDbContext db, ICommandRunne
     public async Task<PublishedPilot> OpenAsync(Guid actor, Guid id, CancellationToken ct)
     {
         var v = await Visible(actor, latest: true).SingleOrDefaultAsync(v => v.TemplateId == id, ct) ?? throw Unavailable();
-        return new(id, v.Version, Decode(v.Definition));
+        return new(id, v.Version, Decode(v.Definition), receipts.Protect(ReceiptSubject(actor, id, v.Version)));
     }
 
-    public Task<PilotResult> RunAsync(Guid actor, Guid id, int version, IReadOnlyDictionary<string, string?[]> inputs, CancellationToken ct) =>
+    public Task<PilotResult> RunAsync(Guid actor, Guid id, int version, string? openReceipt, IReadOnlyDictionary<string, string?[]> inputs, CancellationToken ct) =>
         runner.ReadSnapshotAsync(async token =>
         {
+            RequireReceipt(openReceipt, actor, id, version);
             var v = await Visible(actor, latest: false).SingleOrDefaultAsync(v => v.TemplateId == id && v.Version == version, token)
                 ?? throw Unavailable();
             var filter = PilotFilters.Resolve(Decode(v.Definition).Settings, inputs);
             return new PilotResult(id, v.Version, await costs.ReadInSnapshotAsync(actor, filter, token));
         }, ct);
+
+    private static string ReceiptSubject(Guid actor, Guid id, int version) =>
+        FormattableString.Invariant($"{actor:N}:{id:N}:{version}");
+
+    private void RequireReceipt(string? receipt, Guid actor, Guid id, int version)
+    {
+        if (string.IsNullOrEmpty(receipt)) throw Unavailable();
+        try
+        {
+            if (receipts.Unprotect(receipt) == ReceiptSubject(actor, id, version)) return;
+        }
+        catch (CryptographicException)
+        {
+            // Invalid, modified, or no longer decryptable: same denial as a missing definition.
+        }
+        throw Unavailable();
+    }
 
     private static string Encode(PilotSettings settings) => JsonSerializer.Serialize(PilotFilters.Define(settings), Json);
     private static PilotDefinition Decode(string json) => JsonSerializer.Deserialize<PilotDefinition>(json, Json)!;

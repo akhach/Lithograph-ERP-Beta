@@ -16,7 +16,7 @@ public sealed record PilotLayout(string Source, string[] Columns, string[] Order
 
 public sealed record PilotDefinition(PilotLayout Layout, PilotSettings Settings);
 public sealed record DraftState(Guid Id, int Revision, int PublishedVersion, PilotDefinition Draft, Guid[] Recipients);
-public sealed record PublishedPilot(Guid Id, int Version, PilotDefinition Definition);
+public sealed record PublishedPilot(Guid Id, int Version, PilotDefinition Definition, string OpenReceipt);
 public sealed record ListedPilot(Guid Id, int Version, string Title);
 public sealed record PilotResult(Guid Id, int Version, AllocatedPurchaseCostReport Report);
 
@@ -36,5 +36,5 @@ public interface IAllocatedCostTemplates
     Task<DraftState> ShareAsync(Guid actor, Guid id, SharePilot share, CancellationToken ct);
     Task<ListedPilot[]> ListAsync(Guid actor, CancellationToken ct);
     Task<PublishedPilot> OpenAsync(Guid actor, Guid id, CancellationToken ct);
-    Task<PilotResult> RunAsync(Guid actor, Guid id, int version, IReadOnlyDictionary<string, string?[]> inputs, CancellationToken ct);
+    Task<PilotResult> RunAsync(Guid actor, Guid id, int version, string? openReceipt, IReadOnlyDictionary<string, string?[]> inputs, CancellationToken ct);
 }

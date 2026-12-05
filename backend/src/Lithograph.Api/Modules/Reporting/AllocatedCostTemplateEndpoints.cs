@@ -37,7 +37,7 @@ public static class AllocatedCostTemplateEndpoints
             await service.OpenAsync(await Actor(callers, ct), id, ct));
         templates.MapGet("/{id:guid}/versions/{version:int}/run", async (Guid id, int version, HttpRequest request,
             ICallerAccess callers, IAllocatedCostTemplates service, CancellationToken ct) =>
-            await service.RunAsync(await Actor(callers, ct), id, version,
+            await service.RunAsync(await Actor(callers, ct), id, version, request.Headers["X-Report-Open-Receipt"].ToString(),
                 request.Query.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal), ct));
     }
 

@@ -21,7 +21,7 @@ public sealed partial class JobCostTests
     private const string Work = PermissionCatalog.ViewWorkCode, Cost = PermissionCatalog.ViewActualCostCode;
 
     [Fact]
-    public async Task AllocatedCostTemplates_PinDefinitionNotFacts_AndIntersectRuntimeValues()
+    public async Task AllocatedCostTemplates_OnlyRunVersionsOpenedByThatRecipient_WithCurrentFactsAndConstraints()
     {
         await fixture.ResetAsync();
         using var director = await DirectorClientAsync();
@@ -46,48 +46,66 @@ public sealed partial class JobCostTests
         draft = await Publish(designer, draft);
         var path = $"{Templates}/{draft.Id}";
         async Task<PublishedPilot> Open() => (await recipient.GetFromJsonAsync<PublishedPilot>(path, Ct))!;
-        async Task<PilotResult> Run(int version, string query = "") =>
-            (await recipient.GetFromJsonAsync<PilotResult>($"{path}/versions/{version}/run?{query}", Ct))!;
-
         var first = await Open();
         Assert.Equal((draft.Id, 1, "Project P"), (first.Id, first.Version, first.Definition.Settings.Title));
         var direct = await RunReport(recipient, $"projectId={p.Id}");
-        var v1 = await Run(first.Version);
+        var v1 = await RunOpened(recipient, first);
         Assert.Equal((1, 3, "260000", "AMD"), (v1.Version, v1.Report.TotalCount, v1.Report.Total, v1.Report.Currency));
         Assert.Equal(direct.Total, v1.Report.Total);
         Assert.Equal(direct.Rows.ToArray(), v1.Report.Rows.ToArray());
-        var cleared = await Run(first.Version, "projectId=&pageSize=1");
+        var cleared = await RunOpened(recipient, first, "projectId=&pageSize=1");
         Assert.Equal(("260000", 3, 1), (cleared.Report.Total, cleared.Report.TotalCount, cleared.Report.Rows.Count));
-        Assert.Equal("100000", (await Run(first.Version, $"orderId={a.Id}")).Report.Total);
-        var miss = (await Run(first.Version, $"orderId={other.Id}")).Report;
+        Assert.Equal("100000", (await RunOpened(recipient, first, $"orderId={a.Id}")).Report.Total);
+        var miss = (await RunOpened(recipient, first, $"orderId={other.Id}")).Report;
         Assert.Empty(miss.Rows);
         Assert.Equal(("0", 0), (miss.Total, miss.TotalCount));
         foreach (var invalid in new[] { $"projectId={Guid.NewGuid()}", "supplierId=", "sort=amount", "pageSize=101", "orderId=&orderId=" })
-            await ReadDeniedAsync(recipient, $"{path}/versions/1/run?{invalid}", HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
+            await AssertRunError(recipient, $"{path}/versions/1/run?{invalid}", first.OpenReceipt, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
 
         var narrow = new PilotSettings("Child A", new() { ["projectId"] = p.Id.ToString(), ["orderId"] = a.Id.ToString(),
                 ["purchasedFrom"] = "2026-10-15", ["purchasedTo"] = "2026-10-18" },
             ["orderId", "supplierId", "purchasedFrom", "purchasedTo"], new() { ["supplierId"] = company.Id.ToString() });
         draft = await ChangeDraft(designer, draft, narrow);
         Assert.Equal("Project P", (await Open()).Definition.Settings.Title);
-        Assert.Equal("260000", (await Run(first.Version)).Report.Total);
+        Assert.Equal("260000", (await RunOpened(recipient, first)).Report.Total);
         draft = await Publish(designer, draft);
-        var second = await Open();
+        using var late = await UserClientAsync(director, "late-recipient", Work, Cost);
+        var lateId = (await late.GetFromJsonAsync<CurrentUserBody>("/api/auth/me", Ct))!.Id;
+        await SetRecipients(designer, draft, user.Id, lateId);
+        var listed = Assert.Single((await late.GetFromJsonAsync<ListedPilot[]>(Templates, Ct))!);
+        Assert.Equal(2, listed.Version);
+        var missing = await ReadDeniedAsync(late, $"{Templates}/{Guid.NewGuid()}", HttpStatusCode.NotFound, ErrorCodes.NotFound);
+        Assert.Equal(missing, await AssertRunError(late, $"{path}/versions/{listed.Version}/run", null));
+        var second = (await late.GetFromJsonAsync<PublishedPilot>(path, Ct))!;
         Assert.Equal((2, "Child A"), (second.Version, second.Definition.Settings.Title));
-        Assert.Equal("260000", (await Run(first.Version)).Report.Total);
-        Assert.Equal("100000", (await Run(second.Version)).Report.Total);
-        Assert.Equal("100000", (await Run(second.Version, "orderId=&supplierId=&purchasedFrom=2026-01-01")).Report.Total);
-        Assert.Equal("0", (await Run(second.Version, $"supplierId={Guid.NewGuid()}")).Report.Total);
-        Assert.Equal("0", (await Run(second.Version, "purchasedFrom=2026-10-16")).Report.Total);
+        var laterPage = (await RunOpened(recipient, first, "page=2&pageSize=1")).Report;
+        Assert.Equal(("260000", direct.Rows[1].AllocationId), (laterPage.Total, Assert.Single(laterPage.Rows).AllocationId));
+        Assert.Equal("100000", (await RunOpened(late, second)).Report.Total);
+
+        // Both actors have current shares and views. Only the first actually opened version 1.
+        foreach (var receipt in new[] { null, second.OpenReceipt, first.OpenReceipt, "not-an-open-receipt" })
+        foreach (var version in new[] { first.Version, 999 })
+            Assert.Equal(missing, await AssertRunError(late, $"{path}/versions/{version}/run?page=2&pageSize=1", receipt));
+        var receiptChars = second.OpenReceipt.ToCharArray();
+        var middle = receiptChars.Length / 2;
+        receiptChars[middle] = receiptChars[middle] == 'A' ? 'B' : 'A';
+        Assert.Equal(missing, await AssertRunError(late, RunPath(second), new string(receiptChars)));
+        var another = await Publish(designer, await CreatePilot(designer, settings));
+        await SetRecipients(designer, another, user.Id);
+        Assert.Equal(missing, await AssertRunError(recipient, RunPath(first with { Id = another.Id }), first.OpenReceipt));
+
+        Assert.Equal("100000", (await RunOpened(late, second, "orderId=&supplierId=&purchasedFrom=2026-01-01")).Report.Total);
+        Assert.Equal("0", (await RunOpened(late, second, $"supplierId={Guid.NewGuid()}")).Report.Total);
+        Assert.Equal("0", (await RunOpened(late, second, "purchasedFrom=2026-10-16")).Report.Total);
         foreach (var invalid in new[] { $"orderId={b.Id}", "purchasedTo=2026-10-14", "purchasedFrom=2026-10-19" })
-            await ReadDeniedAsync(recipient, $"{path}/versions/2/run?{invalid}", HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
+            await AssertRunError(late, $"{path}/versions/2/run?{invalid}", second.OpenReceipt, HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
 
         await SaveAsync(director, purchase.Id, allocations.AllocationSequence, allocations.Allocations.Select(row =>
             Target(row.TargetKind, row.OrderId, row.ProjectId, row.OrderId == a.Id ? "90000" : row.Amount, row.Id)).ToArray());
-        var changed = (await Run(first.Version)).Report;
+        var changed = (await RunOpened(recipient, first)).Report;
         Assert.Equal("250000", changed.Total);
         Assert.Equal(direct.Rows.Select(r => r.AllocationId), changed.Rows.Select(r => r.AllocationId));
-        Assert.Equal("90000", (await Run(second.Version)).Report.Total);
+        Assert.Equal("90000", (await RunOpened(late, second)).Report.Total);
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
         foreach (FormattableString mutation in new FormattableString[] {
@@ -120,14 +138,14 @@ public sealed partial class JobCostTests
                 await AuthClient.AssertErrorAsync(await AuthClient.SendAsync(nonDesigner, method, route, body), HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
         }
 
-        async Task<int> Open()
+        async Task<PublishedPilot> Open()
         {
             using var response = await reader.GetAsync($"{Templates}/{id}", Ct);
             Assert.True(response.Headers.CacheControl?.NoStore);
             Assert.Equal("Sensitive title", Assert.Single((await reader.GetFromJsonAsync<ListedPilot[]>(Templates, Ct))!).Title);
-            return (await response.Content.ReadFromJsonAsync<PublishedPilot>(Ct))!.Version;
+            return (await response.Content.ReadFromJsonAsync<PublishedPilot>(Ct))!;
         }
-        async Task Concealed(int pin)
+        async Task Concealed(PublishedPilot pin)
         {
             Assert.Equal("[]", await reader.GetStringAsync(Templates, Ct));
             var absent = $"{Templates}/{Guid.NewGuid()}";
@@ -135,9 +153,9 @@ public sealed partial class JobCostTests
             Assert.Equal("The requested resource was not found.", Read<ErrorBody>(expected).Message);
             Assert.Null(Read<ErrorBody>(expected).Errors);
             foreach (var target in new[] { absent, $"{Templates}/{id}" })
-            foreach (var suffix in new[] { "", $"/versions/{pin}/run", $"/versions/{pin}/run?orderId=invalid&pageSize=0",
+            foreach (var suffix in new[] { "", $"/versions/{pin.Version}/run", $"/versions/{pin.Version}/run?orderId=invalid&pageSize=0",
                          "/versions/999/run?unknown=value", "/versions/not-a-number/run" })
-                Assert.Equal(expected, await ReadDeniedAsync(reader, target + suffix, HttpStatusCode.NotFound, ErrorCodes.NotFound));
+                Assert.Equal(expected, await AssertRunError(reader, target + suffix, pin.OpenReceipt));
         }
 
         draft = await SetRecipients(designer, draft, readerId);
@@ -214,6 +232,30 @@ public sealed partial class JobCostTests
             settings.EnabledInputs, settings.ReplaceableDefaults, columns = new[] { "purchaseTotal" } });
         Assert.Equal(HttpStatusCode.BadRequest, unsupported.StatusCode);
         Assert.Equal(0, await CountAsync("reporting.allocated_cost_templates"));
+    }
+
+    private static string RunPath(PublishedPilot opened) => $"{Templates}/{opened.Id}/versions/{opened.Version}/run";
+
+    private static async Task<HttpResponseMessage> GetWithReceipt(HttpClient client, string path, string? receipt)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        if (receipt is not null) request.Headers.Add("X-Report-Open-Receipt", receipt);
+        return await client.SendAsync(request, Ct);
+    }
+
+    private static async Task<PilotResult> RunOpened(HttpClient client, PublishedPilot opened, string query = "")
+    {
+        using var response = await GetWithReceipt(client, $"{RunPath(opened)}?{query}", opened.OpenReceipt);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Ct));
+        return (await response.Content.ReadFromJsonAsync<PilotResult>(Ct))!;
+    }
+
+    private static async Task<string> AssertRunError(HttpClient client, string path, string? receipt,
+        HttpStatusCode status = HttpStatusCode.NotFound, string code = ErrorCodes.NotFound)
+    {
+        using var response = await GetWithReceipt(client, path, receipt);
+        await AuthClient.AssertErrorAsync(response, status, code);
+        return await response.Content.ReadAsStringAsync(Ct);
     }
 
     private async Task<HttpClient> DesignerClient(HttpClient director)
