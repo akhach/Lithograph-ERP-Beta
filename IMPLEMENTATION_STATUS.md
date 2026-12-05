@@ -1,5 +1,15 @@
 # Implementation status — Lithograph ERP beta
 
+## R2 recipient UI — synthetic Testing only
+
+The user authorized merging `c657126` into `main` and a synthetic Testing-only recipient UI, not a designer, grants, exports, operational use, or additional backend/schema work. The backend merge `85e6881` was pushed to GitHub `main`; the recipient UI is on a separate review branch. The recipient page is opt-in at frontend build time with `VITE_R2_SYNTHETIC_TESTING=true`; the default build retains the Reports placeholder. The backend itself maps the pilot routes only in exact Testing. A-RPT-06…13 govern the pilot.
+
+The page opens the latest shared definition, keeps its version and opaque receipt in memory for all runs and pages, exposes only enabled inputs, displays the returned totals, and clears the definition and report on access denial. It does not reopen automatically. Database-backed validation was not performed in this UI work. No further reporting slice is authorized.
+
+Checks in this worktree: `cd frontend && npm test -- src/app/reports/PilotReportsPage.test.tsx` passed 2 tests using mocked HTTP; `VITE_R2_SYNTHETIC_TESTING=true npm run build` and `npm run lint` passed. The initial build failed on two MUI Stack props and passed after correction. The build reported a large-chunk warning. Existing dependencies were used without package installation.
+
+Headless Chrome browser evidence uses a local **mock HTTP server**, not a database or the merged backend. It returned a synthetic 51-row set with a server total of 123 AMD, then an authorized empty set, then a 404 on the next run. The mock verified the receipt header on each of the four runs. Screenshots: [page 2](frontend/evidence/r2/paging.png), [authorized empty](frontend/evidence/r2/authorized-empty.png), and [access loss](frontend/evidence/r2/access-loss.png). The browser showed the same 123 AMD total on page 2, displayed the returned zero for the authorized empty result, and cleared the definition and total after the 404. Browser-to-real-backend integration and live permission revocation have not been checked in this UI slice; the backend's earlier guarded HTTP evidence is recorded below.
+
 ## R2 — shared allocated purchase cost definitions (synthetic Testing API only)
 
 Aram separately authorized the backend/API, its schema changes, and P-18-guarded PostgreSQL tests on `lithograph_beta_test` only. Branch `feat/r2-allocated-cost-templates` starts at fetched `origin/main`, `e4c4767aea3cfe88d546f4b471cced4461884047`. [A-RPT-06…13](docs/spec/03_DECISION_REGISTER.md) govern this fixed report. No UI, packages, other sources, exports, operational use or Development/Rehearsal migrations. P-16 is still proposed; this does not decide broader Q-16. `D:\Lithograph ERP` was not used.
