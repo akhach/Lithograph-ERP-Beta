@@ -1,5 +1,33 @@
 # Implementation status — Lithograph ERP beta
 
+## R2 recipient UI acceptance — real Testing backend
+
+**Passed on `test/r2-recipient-browser-evidence`.** Aram authorized test tooling and browser evidence only. The branch starts at UI commit `eec8d3b4367e9bea29bdf978aa7b115424d751c1`; its backend is identical to `origin/main` at `85e6881b4bbc1ea72c7444d0f904a06f06f444a1`. This check used the unchanged opt-in UI, a signed-in recipient in headless Chrome, real loopback Kestrel and PostgreSQL. The three earlier 123 AMD screenshots below are **mock-only**; none is evidence for this run.
+
+| Browser check | Real response and visible result |
+|---|---|
+| [Page one](frontend/evidence/r2/real-backend/01-page-one.png) | 50 DOM rows, all ten cells of each row matched the expected allocation/purchase IDs and facts from fixture writes. First: 2026-10-15, Synthetic paper mill, direct project `PRJ-2026-000001`, **1,001 AMD**. Server and UI: **51 allocations, 52,326 AMD**. |
+| [Page two](frontend/evidence/r2/real-backend/02-page-two.png) | Exactly the one remaining allocation, **1,051 AMD**, with its expected IDs. Server and UI still reported **51 allocations, 52,326 AMD**; Next disabled. |
+| [Authorized empty](frontend/evidence/r2/real-backend/03-authorized-empty.png) | A valid nonmatching supplier UUID returned `200`, zero rows, **0 allocations, 0 AMD**. The opened title, version and enabled supplier input remained visible. |
+| [Share removed](frontend/evidence/r2/real-backend/04-share-removed.png) | Clearing the supplier input and running again restored 50 populated rows. With that report open, the designer removed the recipient via the existing recipients `PUT`. The next run returned `404`. Title, version, input, table, paging and total disappeared; the UI showed the unavailable message, **not zero**. Across the interaction: one open, five runs (`200`, `200`, `200`, `200`, `404`); no automatic reopen. |
+
+**Fixture and repeat command** (Git Bash, repo root). Start with the already-migrated, setup-required test database and run the filtered check on its own. `R2RecipientBrowserTests` requires both environments to be `Testing`, then calls `TestDatabaseGuard.Approve` with `TestSettings`' separate test and application settings **before starting the host**. It refuses pending migrations and does not migrate, reset or provision users at startup. The fixture reuses the integration tests' synthetic designer grant, signs users in with per-run passwords and creates 51 purchases and direct project allocations through the supported write APIs (whole AMD amounts 1,001 through 1,051). The designer publishes and shares version 1 via HTTP. No raw SQL fixture writes or product changes.
+
+The browser driver builds with `VITE_R2_SYNTHETIC_TESTING=true` in a temporary directory using existing dependencies and proxies `/api` to that test's actual Kestrel address. There is no request interception. It compares rendered rows with independent write responses, checks the server count and total on each page, and saves only report screenshots. Credentials travel to the browser driver via a private pipe, not arguments or evidence. The opt-in test is skipped by default. `R2_NODE_MODULES` can point to an existing matching dependency tree; `R2_CHROME` can point to a local Chrome binary.
+
+```sh
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+export R2_BROWSER_ACCEPTANCE=1 R2_NODE_MODULES='D:/Lithograph ERP Beta/frontend/node_modules'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter 'FullyQualifiedName~R2RecipientBrowserTests.RealRecipientBrowser' --nologo
+node --check scripts/r2-recipient-browser.mjs
+git diff --check
+unset R2_BROWSER_ACCEPTANCE
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+Browser acceptance **1/1 passed**, none skipped (Node 24.21.0, Chrome executable 158.0.8127.107, viewport 2200×1000). The script syntax and diff checks passed. Chrome, Vite preview and Kestrel stopped before the final guard-protected reset. That reset **1/1 passed** and was the last database operation: `lithograph_beta_test` required setup, with zero users, templates, versions and shares, and only baseline permissions/grants. No failed acceptance checks. Full suites and CI were not rerun for this evidence-only slice. No package installation, Development/Rehearsal database work, operational use or merge.
+
 ## R2 recipient UI — synthetic Testing only
 
 The user authorized merging `c657126` into `main` and a synthetic Testing-only recipient UI, not a designer, grants, exports, operational use, or additional backend/schema work. The backend merge `85e6881` was pushed to GitHub `main`; the recipient UI is on a separate review branch. The recipient page is opt-in at frontend build time with `VITE_R2_SYNTHETIC_TESTING=true`; the default build retains the Reports placeholder. The backend itself maps the pilot routes only in exact Testing. A-RPT-06…13 govern the pilot.

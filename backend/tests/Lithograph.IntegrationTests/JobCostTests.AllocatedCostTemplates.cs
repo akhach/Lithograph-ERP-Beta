@@ -261,7 +261,13 @@ public sealed partial class JobCostTests
     private async Task<HttpClient> DesignerClient(HttpClient director)
     {
         var designer = await UserClientAsync(director, "designer", Work, Cost);
-        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        await GrantSyntheticDesigner(fixture.Factory.Services);
+        return designer;
+    }
+
+    private static async Task GrantSyntheticDesigner(IServiceProvider services)
+    {
+        await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
         await scope.ServiceProvider.GetRequiredService<ICommandRunner>().RunAsync(async (ctx, ct) =>
         {
@@ -274,7 +280,6 @@ public sealed partial class JobCostTests
         }, Ct);
         await scope.ServiceProvider.GetRequiredService<IAccessCatalog>().SynchronizeAsync(Ct);
         Assert.Equal(1, await db.RolePermissions.CountAsync(g => g.Permission.Code == PilotDesignAccess.Design, Ct));
-        return designer;
     }
 
     private static Task<DraftState> CreatePilot(HttpClient client, PilotSettings settings) =>

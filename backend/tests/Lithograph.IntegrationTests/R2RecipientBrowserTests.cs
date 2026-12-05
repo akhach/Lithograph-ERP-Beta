@@ -1,0 +1,121 @@
+using System.Diagnostics;
+using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Lithograph.Application.Modules.Reporting;
+using Lithograph.Infrastructure.Persistence;
+using Lithograph.IntegrationTests.Infrastructure;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Lithograph.IntegrationTests;
+
+// Not part of AccessDatabaseCollection: do not implicitly migrate, reset or start a test host.
+public sealed class R2RecipientBrowserTests
+{
+    public static bool Enabled => Environment.GetEnvironmentVariable("R2_BROWSER_ACCEPTANCE") == "1";
+
+    [Fact(SkipUnless = nameof(Enabled), Skip = "Opt-in real Chrome/Testing acceptance; see IMPLEMENTATION_STATUS.md.")]
+    public async Task RealRecipientBrowser()
+    {
+        var environment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
+        Assert.Equal("Testing", environment);
+        Assert.Equal(environment, Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT"));
+        var approved = TestDatabaseGuard.Approve(environment!, TestSettings.TestConnectionString, TestSettings.ApplicationConnectionString);
+        var storage = Directory.CreateTempSubdirectory("r2-browser-files-");
+        try
+        {
+            await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
+            {
+                web.UseEnvironment(environment!);
+                web.ConfigureLogging(log => log.ClearProviders());
+                web.ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    [TestSettings.ApplicationConnectionKey] = approved,
+                    ["Access:SynchronizeOnStartup"] = "false",
+                    ["Files:StoragePath"] = storage.FullName,
+                }));
+            });
+            factory.UseKestrel(0);
+            factory.StartServer();
+            var address = factory.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+            Assert.True(new Uri(address).IsLoopback);
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+            Assert.Equal(TestDatabaseGuard.AllowedDatabase, db.Database.GetDbConnection().Database);
+            Assert.Empty(await db.Database.GetPendingMigrationsAsync(TestContext.Current.CancellationToken));
+            await JobCostTests.CheckBrowserFixture(factory.Services, new Uri(address));
+        }
+        finally
+        {
+            storage.Delete(recursive: true);
+        }
+    }
+}
+
+public sealed partial class JobCostTests
+{
+    // Use the same HTTP writes and synthetic designer grant as the signed-in R2 tests.
+    internal static async Task CheckBrowserFixture(IServiceProvider services, Uri api, [CallerFilePath] string source = "")
+    {
+        HttpClient Client() => new() { BaseAddress = api };
+        static string PasswordForRun() => Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        using var director = Client();
+        Assert.True((await director.GetFromJsonAsync<SetupStatusBody>("/api/auth/setup-status", Ct))!.RequiresSetup);
+        var password = PasswordForRun();
+        (await AuthClient.PostAsync(director, "/api/auth/setup", new { password })).EnsureSuccessStatusCode();
+        (await AuthClient.PostAsync(director, "/api/auth/login", new { username = "director", password })).EnsureSuccessStatusCode();
+        using var designer = await CreateSignedInUser(director, Client, "designer", PasswordForRun(), Work, Cost);
+        await GrantSyntheticDesigner(services);
+        const string username = "browser-recipient", supplier = "Synthetic paper mill";
+        var recipientPassword = PasswordForRun();
+        using var reader = await CreateSignedInUser(director, Client, username, recipientPassword, Work, Cost);
+        var readerId = (await reader.GetFromJsonAsync<CurrentUserBody>("/api/auth/me", Ct))!.Id;
+        var company = await CreateCompanyAsync(director, supplier);
+        var project = await CreateProjectAsync(director, company.Id, "Synthetic browser run");
+        var rows = new List<string[]>();
+        for (var i = 1; i <= 51; i++)
+        {
+            var amount = (1000 + i).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var purchase = await CreatePurchaseAsync(director, company.Id, (amount, $"Paper {i}"));
+            var saved = await SaveAsync(director, purchase.Id, 0, Target("project", null, project.Id, amount));
+            rows.Add([Assert.Single(saved.Allocations).Id.ToString(), purchase.Id.ToString(), "2026-10-15",
+                company.Id.ToString(), supplier, "project", project.ReferenceNumber, "—", amount, "AMD"]);
+        }
+        const string title = "Synthetic project allocations";
+        var draft = await CreatePilot(designer, new PilotSettings(title, new() { ["projectId"] = project.Id.ToString() }, ["supplierId"], new()));
+        draft = await SetRecipients(designer, await Publish(designer, draft), readerId);
+
+        var root = Path.GetFullPath("../../..", Path.GetDirectoryName(source)!);
+        using var browser = Process.Start(new ProcessStartInfo("node")
+        {
+            WorkingDirectory = root, ArgumentList = { "scripts/r2-recipient-browser.mjs" },
+            UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
+        })!;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromMinutes(3));
+        try
+        {
+            await browser.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { api, username, password = recipientPassword, title,
+                rows = rows.OrderBy(r => r[0], StringComparer.Ordinal), total = "52326" }));
+            // Private pipes only: no credentials, tokens or session data in arguments, files or test output.
+            Assert.Equal("REVOKE", await browser.StandardOutput.ReadLineAsync(timeout.Token));
+            await SetRecipients(designer, draft);
+            await browser.StandardInput.WriteLineAsync("REVOKED");
+            await browser.WaitForExitAsync(timeout.Token);
+            Assert.Equal(0, browser.ExitCode);
+        }
+        finally
+        {
+            browser.StandardInput.Close();
+            if (!browser.HasExited) browser.Kill(entireProcessTree: true);
+        }
+    }
+}

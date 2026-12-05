@@ -523,16 +523,20 @@ public sealed partial class JobCostTests(AccessDatabaseFixture fixture)
     }
 
     private async Task<HttpClient> UserClientAsync(HttpClient director, string username, params string[] permissionCodes)
+        => await CreateSignedInUser(director, fixture.Factory.CreateClient, username, ClerkPassword, permissionCodes);
+
+    private static async Task<HttpClient> CreateSignedInUser(HttpClient director, Func<HttpClient> createClient,
+        string username, string password, params string[] permissionCodes)
     {
         var permissions = (await director.GetFromJsonAsync<PermissionRow[]>("/api/access/permissions", TestContext.Current.CancellationToken))!;
         var ids = permissionCodes.Select(code => permissions.Single(permission => permission.Code == code).Id).ToArray();
         var role = await AuthClient.PostAsync(director, "/api/access/roles", new { name = username + " role", permissionIds = ids });
         Assert.Equal(HttpStatusCode.Created, role.StatusCode);
         var roleId = (await role.Content.ReadFromJsonAsync<RoleRow>(TestContext.Current.CancellationToken))!.Id;
-        var user = await AuthClient.PostAsync(director, "/api/access/users", new { username, password = ClerkPassword, isActive = true, roleIds = new[] { roleId } });
+        var user = await AuthClient.PostAsync(director, "/api/access/users", new { username, password, isActive = true, roleIds = new[] { roleId } });
         Assert.Equal(HttpStatusCode.Created, user.StatusCode);
-        var client = fixture.Factory.CreateClient();
-        Assert.Equal(HttpStatusCode.OK, (await AuthClient.PostAsync(client, "/api/auth/login", new { username, password = ClerkPassword })).StatusCode);
+        var client = createClient();
+        Assert.Equal(HttpStatusCode.OK, (await AuthClient.PostAsync(client, "/api/auth/login", new { username, password })).StatusCode);
         return client;
     }
 
