@@ -3,6 +3,8 @@ namespace Lithograph.Application.Modules.Purchasing;
 public interface IAllocatedPurchaseCosts
 {
     Task<AllocatedPurchaseCostReport> ReadAsync(Guid actorId, AllocatedPurchaseCostFilter filter, CancellationToken ct);
+    // For Reporting: the caller already opened the snapshot to resolve the shared definition.
+    Task<AllocatedPurchaseCostReport> ReadInSnapshotAsync(Guid actorId, AllocatedPurchaseCostFilter filter, CancellationToken ct);
 }
 
 public sealed record AllocatedPurchaseCostFilter(

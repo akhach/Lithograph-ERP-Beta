@@ -3,6 +3,7 @@ using Lithograph.Api.Errors;
 using Lithograph.Api.Health;
 using Lithograph.Api.Hosting;
 using Lithograph.Api.Modules.Purchasing;
+using Lithograph.Api.Modules.Reporting;
 using Lithograph.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -24,6 +25,7 @@ app.UseAuthorization();
 app.MapLithographHealthEndpoints();
 app.MapControllers();
 app.MapAllocatedPurchaseCosts();
+app.MapAllocatedCostTemplates();
 RehearsalHost.MapFrontend(app);
 
 app.Run();

@@ -8,6 +8,7 @@ using Lithograph.Domain.Modules.People;
 using Lithograph.Domain.Modules.Platform;
 using Lithograph.Domain.Modules.Calculation;
 using Lithograph.Domain.Modules.Purchasing;
+using Lithograph.Domain.Modules.Reporting;
 using Lithograph.Domain.Modules.Work;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,6 +24,9 @@ public static class CrossModuleForeignKeys
 {
     public static void Configure(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<AllocatedCostShare>().HasOne<UserAccount>().WithMany()
+            .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+
         modelBuilder.Entity<BalanceCheck>()
             .HasOne<UserAccount>()
             .WithMany()

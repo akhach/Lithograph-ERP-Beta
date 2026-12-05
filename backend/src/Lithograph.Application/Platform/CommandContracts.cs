@@ -231,6 +231,8 @@ public static class AdvisoryLockKeys
 
     public const int CalculationTemplate = 1_800_001;
 
+    public const int ReportingTemplate = 2_100_001;
+
     public const int FinanceAccount = 2_000_001;
 
     public const int FinanceObligation = 2_000_002;

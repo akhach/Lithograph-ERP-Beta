@@ -1,5 +1,72 @@
 # Implementation status — Lithograph ERP beta
 
+## R2 — shared allocated purchase cost definitions (synthetic Testing API only)
+
+Aram separately authorized the backend/API, its schema changes, and P-18-guarded PostgreSQL tests on `lithograph_beta_test` only. Branch `feat/r2-allocated-cost-templates` starts at fetched `origin/main`, `e4c4767aea3cfe88d546f4b471cced4461884047`. [A-RPT-06…13](docs/spec/03_DECISION_REGISTER.md) govern this fixed report. No UI, packages, other sources, exports, operational use or Development/Rehearsal migrations. P-16 is still proposed; this does not decide broader Q-16. `D:\Lithograph ERP` was not used.
+
+**Authority and storage.** Routes exist only in exact `Testing`. All design operations require a signed-in caller with the explicit `reporting.design_allocated_cost_pilot` capability and **both** `work.view_work` and `costs.view_actual`; the handler checks these before binding a design body, and the service rechecks against current grants. No Director shortcut. The capability is absent from `PermissionCatalog`, migrations and startup data. Only the guarded integration fixture creates it and assigns it to a synthetic designer role. Recipient routes always require a current share, including when used by a designer.
+
+Migration `20261204195452_AddAllocatedCostTemplates` adds three tables to `reporting`: `allocated_cost_templates` (mutable draft, edit revision, latest published number), `allocated_cost_versions` (keyed by template and version), and `allocated_cost_shares` (keyed by template and `access.users` ID). Definition JSON stores the server-owned R1 layout plus the designer settings, **never result rows**. PostgreSQL rejects updates and deletes of version rows. Edits, publications and recipient replacement take the same per-template advisory lock through the command runner, check the expected revision and flush only Reporting rows. No previously applied migration changed.
+
+**API.** Base: `/api/reports/allocated-cost-templates`. Unsafe methods use the normal signed-in CSRF protocol. The design state returned by each design route is `{id, revision, publishedVersion, draft, recipients}`. `publishedVersion: 0` means not yet published.
+
+| Method and relative path | Request → result |
+|---|---|
+| `POST /design` | Settings → new private draft, revision 1 |
+| `GET /design/{id}` | Current design state, including the draft |
+| `PUT /design/{id}` | `{expectedRevision, settings}` → replace draft only |
+| `POST /design/{id}/publish` | `{expectedRevision}` → append an immutable copy, advance latest version |
+| `PUT /design/{id}/recipients` | `{expectedRevision, recipients: [userId, …]}` → replace current shares immediately; `[]` removes all. No data grants. |
+| `GET /` | Array of eligible published `{id, version, title}` entries; neither drafts nor a count of inaccessible definitions |
+| `GET /{id}` | Open latest published → `{id, version, definition, openReceipt}`. `definition` contains `layout` and `settings`; the receipt is opaque. Successful reads use `Cache-Control: no-store`. Listing does not issue a receipt. |
+| `GET /{id}/versions/{version}/run` | Send `X-Report-Open-Receipt: <openReceipt>` on **every** run, including each page. The authenticated actor, route template ID and route version must match that open. Returns `{id, version, report}` using the R1 reader. A version number alone is insufficient; there is no fallback or open-by-version endpoint. |
+
+Settings require `title` (1–200 characters, not blank), `constraints` (object), `enabledInputs` (array), and `replaceableDefaults` (object); use empty collections when not needed. Example shape: `{"title":"Project costs","constraints":{"projectId":"<project UUID>"},"enabledInputs":["orderId"],"replaceableDefaults":{}}`. The server supplies the source, columns, ordering and total. The five filter keys are `projectId`, `orderId`, `supplierId`, `purchasedFrom`, `purchasedTo`; values are UUID or `YYYY-MM-DD` strings. Run query keys are case-sensitive and may occur once. An omitted enabled key uses its default; an empty value clears **only** that default. Nonempty overrides replace defaults and intersect constraints. Invalid inputs, conflicting IDs, disabled inputs and inverted intersections are `400`; valid nonmatches are R1 zero results. `page` and `pageSize` are navigation only, with R1 defaults and limits. A stale design revision returns `409 CONCURRENCY_CONFLICT`.
+
+One eligibility query restricts list, open and run to shared, published definitions and active users with both views. An ineligible direct probe and a missing template/version receive the same generic `404 NOT_FOUND`, even with invalid run parameters; not a partial report or a zero total. Design policy denial is generic `403`; signed-out access requires authentication. Run resolves eligibility and the pinned version **before** input validation, in the same runner repeatable-read transaction as the existing Purchasing reader's permission recheck, AMD check, full filtered count and total, and ordered page. Direct R1 HTTP is unchanged; each new request, even on the same version, uses current facts.
+
+**Open-receipt review fix (base `f1e15d6`).** Previously any currently eligible recipient could supply a historical version number without having opened it. Open-latest now protects the actor ID, template ID and actual published version using the existing ASP.NET Core Data Protection key ring and a dedicated R2 purpose. There is no receipt table, package, migration or change to R1. Receipt verification precedes historical lookup and filter validation. Missing, unreadable, modified or mismatched receipts return the same `404 NOT_FOUND` as an unavailable template. A receipt can be reused for a matching interaction while the key remains usable and the actor has current access. It stores neither permissions nor results.
+
+**Signed-in HTTP evidence** (`JobCostTests.AllocatedCostTemplates.cs`, alongside the direct R1 tests):
+
+| Check | Observed result |
+|---|---|
+| Pinning and draft isolation | P had 20,000 direct + 100,000 child A + 140,000 child B; a fourth 10,000 allocation was outside P. Recipient v1 matched direct R1, including ordered allocation rows and **260,000 AMD**. The unpublished edit left v1 visible. After publication the old pin still returned 260,000; a new open selected v2, child A only, **100,000 AMD**. |
+| Two recipients | The second recipient was first shared in **after** v2 publication. The first recipient's genuine v1 receipt still paged the original three-row definition, total **260,000 AMD**. The second opened and ran v2 at **100,000 AMD**. Neither the v2 receipt with a v1 URL nor the first actor's v1 receipt allowed the second actor to run v1. Existing and absent historical probes returned identical raw `404` bodies. A receipt for a different currently shared template was also rejected. |
+| Current facts | Revising A from 100,000 to 90,000 without publishing again changed v1 to **250,000** with the same allocation IDs, and v2 to **90,000**. |
+| Filter enforcement | Clearing the project default with a one-row page still counted 3 rows / 260,000, excluding the outside 10,000. An outside order returned an authorized empty result. Conflicting project/order IDs, inverted date intersections, disabled or duplicate inputs and oversize pages were rejected. Replacing the supplier default with a nonmatching supplier yielded zero; clearing it retained the saved constraints. |
+| Revocation | Removed the share after open, then independently removed each view after open using the same signed-in session. List returned `[]`; detail and pinned, missing, malformed-version and invalid-input probes returned identical raw `404` bodies to nonexistent templates. A non-granted Director and a data-authorized recipient could not design, edit, publish or reshare. |
+| Competing writes | Two same-revision publishes, then two same-revision edits, each yielded one success and one `409`; no extra version or lost edit. |
+
+**Receipt-fix validation.** The focused `JobCostTests` command below passed **12/12** after extending the existing signed-in cases, including denial before open and denial of a modified receipt. The full `dotnet test backend/Lithograph.slnx --nologo` run passed **356 unit + 375 integration**, zero failed or skipped. EF reported no pending model changes; both diff checks passed. The P-18 `FreshDatabase_ReportsSetupRequired_AndHasNoUsers` command below was the final database operation: **1/1 passed** on `lithograph_beta_test`, with no users, templates, versions or shares and only baseline grants. No migrations were generated or applied for the fix. No requested checks failed or remain unrun.
+
+**Original slice validation commands** (Git Bash in the isolated Beta worktree; the ignored Beta frontend bundle is input only to the pre-existing startup test):
+
+```sh
+git fetch origin main
+git merge-base --is-ancestor e4c4767aea3cfe88d546f4b471cced4461884047 origin/main
+git switch --no-track -c feat/r2-allocated-cost-templates origin/main
+git rev-parse HEAD
+MSBUILDTERMINALLOGGER=off dotnet restore backend/Lithograph.slnx --locked-mode --nologo
+test -s '/d/Lithograph ERP Beta/frontend/dist/index.html' && git check-ignore frontend/dist/index.html && cp -R '/d/Lithograph ERP Beta/frontend/dist' frontend/dist
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing LITHOGRAPH_MIGRATION_TARGET=Testing MSBUILDTERMINALLOGGER=off
+ef="$HOME/.nuget/packages/dotnet-ef/10.0.12/tools/net8.0/any/dotnet-ef.dll"
+(cd backend && dotnet build src/Lithograph.Infrastructure --no-restore --nologo && dotnet exec "$ef" migrations add AddAllocatedCostTemplates --project src/Lithograph.Infrastructure --output-dir Persistence/Migrations --no-build)
+dotnet format whitespace backend/src/Lithograph.Infrastructure/Lithograph.Infrastructure.csproj --no-restore --include backend/src/Lithograph.Infrastructure/Modules/Purchasing/AllocatedPurchaseCosts.cs
+dotnet build backend/Lithograph.slnx --no-restore --nologo
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter 'FullyQualifiedName~JobCostTests' --nologo
+dotnet test backend/Lithograph.slnx --nologo
+(cd backend && dotnet exec "$ef" migrations has-pending-model-changes --project src/Lithograph.Infrastructure --no-build)
+git diff --check
+git diff --cached --check
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+**Results.** Locked restore, migration scaffolding and solution build succeeded (0 warnings/errors). The focused B2/R1/R2 run passed 11/11 initially and **12/12** after adding unsupported-design coverage and a PostgreSQL delete probe; PostgreSQL rejected both update and delete of the published row. The first full run passed 375/375 integration and 355/356 unit: `CrossModuleForeignKeys_StayRestrictAndHaveNoNavigations` detected the new share-to-user FK missing from its expected inventory. After recording that FK and asserting no user navigation, the exact full suite passed **356 unit + 375 integration**, none skipped. EF reported no pending model changes. Both diff checks passed. Environment discovery found neither `rg` nor a global `dotnet ef` shim; Git/grep and the already cached pinned EF CLI were used instead. No tool or package was installed.
+
+The final database operation was the guarded fresh-database reset (**1/1 passed**): `lithograph_beta_test` required setup, with zero users, drafts, versions and shares, and only the baseline permission catalog and grants. No requested check remains unrun. Browser/UI checks, Development/Rehearsal migration, operational deployment and merge were intentionally not run. Next step: review the feature branch, not a broader reporting slice.
+
 ## R2 / Q-16 — pilot template decisions approved
 
 Aram approved choices 1–4 in the [reusable-template decision packet](docs/reviews/r2-template-decisions.md) at `d15ff0366fa7f59d0e0094e799285d4f468859a2` for the fixed synthetic pilot only; [A-RPT-10…13](docs/spec/03_DECISION_REGISTER.md) are the rule home. P-16 remains proposed and broader Q-16 remains open. Documentation only: no implementation, grants, packages, migrations, database work, exports or operational use. R2 implementation requires separate authorization; no implementation slice is authorized by this decision.

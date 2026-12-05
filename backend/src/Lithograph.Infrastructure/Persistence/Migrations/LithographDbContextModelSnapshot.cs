@@ -5437,6 +5437,71 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Lithograph.Domain.Modules.Reporting.AllocatedCostShare", b =>
+                {
+                    b.Property<Guid>("TemplateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("TemplateId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("allocated_cost_shares", "reporting");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Reporting.AllocatedCostTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Draft")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("draft");
+
+                    b.Property<int>("PublishedVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("published_version");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("allocated_cost_templates", "reporting");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Reporting.AllocatedCostVersion", b =>
+                {
+                    b.Property<Guid>("TemplateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<string>("Definition")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("definition");
+
+                    b.HasKey("TemplateId", "Version");
+
+                    b.ToTable("allocated_cost_versions", "reporting", t =>
+                        {
+                            t.HasTrigger("immutable_version");
+                        });
+                });
+
             modelBuilder.Entity("Lithograph.Domain.Modules.Work.ActivityEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -7531,6 +7596,30 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("purchasing_supplier_quotation_versions_quotation_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Reporting.AllocatedCostShare", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Reporting.AllocatedCostTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("TemplateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Reporting.AllocatedCostVersion", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Reporting.AllocatedCostTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("TemplateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Work.ActivityEntry", b =>

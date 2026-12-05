@@ -6,6 +6,7 @@ using Lithograph.Domain.Modules;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Probe;
+using Lithograph.Domain.Modules.Reporting;
 using Lithograph.Infrastructure.Modules.Access;
 using Lithograph.Infrastructure.Persistence;
 using Lithograph.IntegrationTests.Infrastructure;
@@ -57,7 +58,8 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         await scope.ServiceProvider.GetRequiredService<IAccessCatalog>().SynchronizeAsync();
         var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
         await db.Database.ExecuteSqlRawAsync("""
-            TRUNCATE finance.loan_events, finance.balance_checks, finance.salary_advance_applications, finance.salary_advance_epochs, finance.salary_advances,
+            TRUNCATE reporting.allocated_cost_shares, reporting.allocated_cost_versions, reporting.allocated_cost_templates,
+                     finance.loan_events, finance.balance_checks, finance.salary_advance_applications, finance.salary_advance_epochs, finance.salary_advances,
                      finance.salary_payment_allocations, finance.salary_allocation_epochs, finance.salary_payments,
                      finance.salary_obligations, finance.salary_periods
             """);
@@ -427,7 +429,7 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         await db.Database.ExecuteSqlRawAsync(
             "DELETE FROM access.role_permissions WHERE role_id IN (SELECT id FROM access.roles WHERE is_system = false)");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.roles WHERE is_system = false");
-        await db.Database.ExecuteSqlRawAsync("DELETE FROM access.permissions WHERE module IN ('salary_test', 'balance_check_test', 'loan_test')");
+        await db.Database.ExecuteSqlRawAsync("DELETE FROM access.permissions WHERE module IN ('salary_test', 'balance_check_test', 'loan_test', 'reporting_test')");
         await db.Database.ExecuteSqlRawAsync(
             "DELETE FROM access.role_permissions WHERE permission_id IN (SELECT id FROM access.permissions WHERE code LIKE 'boundary.%')");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.permissions WHERE code LIKE 'boundary.%'");
@@ -459,6 +461,9 @@ public sealed class AccessAuthenticationTests(AccessDatabaseFixture fixture)
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
         Assert.Equal(0, await db.Users.CountAsync(TestContext.Current.CancellationToken));
+        Assert.False(await db.Set<AllocatedCostTemplate>().AnyAsync(TestContext.Current.CancellationToken));
+        Assert.False(await db.Set<AllocatedCostVersion>().AnyAsync(TestContext.Current.CancellationToken));
+        Assert.False(await db.Set<AllocatedCostShare>().AnyAsync(TestContext.Current.CancellationToken));
         Assert.False(await db.BalanceChecks.AnyAsync(TestContext.Current.CancellationToken));
         Assert.False(await db.LoanEvents.AnyAsync(TestContext.Current.CancellationToken));
         Assert.False(await db.Movements.AnyAsync(TestContext.Current.CancellationToken));
