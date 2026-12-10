@@ -59,9 +59,9 @@ Subject to separate authorization and a safely isolated beta environment, create
 
 **Repository fact:** P-17 proposes 1920×1080 and 1366×768 verification viewports until Q-24 is decided; it is not an approved office support matrix. The rehearsal used Chrome profiles on one host, not the office workstation fleet. Viewport dimensions are not necessarily screen resolution.
 
-**Recommendation:** Start with a deliberately narrow set of currently supported desktop browser versions and explicitly test the selected workflows at both P-17 viewport sizes, including the smallest usable window and normal display scaling on actual office workstations. Record browser/version, OS, scaling and viewport, not just monitor resolution. Expand only if office needs justify verification.
+**Owner-described planning setup:** For Option A, Chrome is expected to be the primary browser. Staff maximize Chrome on 16:9 monitors; on ultrawide monitors they keep its outer window at 16:9 rather than using the full width. Plan one normal working-window condition. Use 1920×1080 as the usual reference, not a guaranteed CSS viewport or a minimum supported resolution. This does not imply Chrome-only support or add a half-screen condition.
 
-**Decision needed:** Name supported browser families and version/update policy, minimum supported viewport/window dimensions and scaling expectations, and any larger reference viewport. Identify the actual office workstation configurations to verify and who accepts exceptions. No browser or size is approved by this recommendation.
+**Evidence and decision needed:** This setup is the owner's description, not a tested office configuration. Actual CSS viewport, zoom, display scaling and Chrome version remain to be verified in a separately authorized check; no workstation inspection or browser check is authorized here. Supported browser families, version/update policy and minimum supported viewport or window dimensions remain undecided. P-17's two sizes remain proposed; this planning choice does not approve them or answer Q-24.
 
 ## 4. Measurable performance targets
 

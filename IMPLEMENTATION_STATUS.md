@@ -6,6 +6,8 @@
 
 Aram selected the [primary operator plus separate verifier model](docs/reviews/z1-q24-owner-decision-packet.md#2-deployment-and-recovery-ownership) for planning. No one has been identified for any role or absence cover; no access is granted. Q-24 remains open.
 
+For Option A, the [browser planning choice](docs/reviews/z1-q24-owner-decision-packet.md#3-supported-office-browsers-and-windows) expects Chrome as primary: maximize on 16:9 monitors, or keep a 16:9 outer window on ultrawide monitors. Plan one normal working-window condition, using 1920×1080 as a usual reference, not a guaranteed CSS viewport or minimum. This is owner-described, not tested, and does not imply Chrome-only support. Actual viewport, zoom, scaling and browser version require a separately authorized check; P-17's sizes remain proposed and Q-24 open.
+
 ## R2 fixed pilot — accepted for synthetic testing only
 
 Aram accepted the fixed **“Allocated purchase costs by order/project”** R2 pilot at `b6665844075d2c802b6db9d9479415d063c13d1b` for **synthetic testing only**. This verdict does not authorize operational use, new grants, further implementation, R3 or a merge of this documentation branch. [A-RPT-06–13](docs/spec/03_DECISION_REGISTER.md) remain the governing rules; broader Q-16 remains open and P-16 remains proposed.
