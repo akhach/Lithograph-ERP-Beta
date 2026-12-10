@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 const input = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 const fixture = JSON.parse((await input.next()).value);
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'r2-browser-'));
-const evidence = path.resolve(fixture.createCheck ? 'frontend/evidence/r2/create-draft'
+const evidence = path.resolve(fixture.shareCheck ? 'frontend/evidence/r2/sharing' : fixture.createCheck ? 'frontend/evidence/r2/create-draft'
   : fixture.designerCheck ? 'frontend/evidence/r2/designer' : 'frontend/evidence/r2/real-backend');
 let stage = 'start unchanged opt-in UI', preview, chrome, closed, socket, designerChrome, designerClosed;
 const sockets = [];
@@ -95,7 +95,108 @@ try {
   await send('Network.enable');
   await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 2200, height: 1000, deviceScaleFactor: 1, mobile: false });
-  if (fixture.createCheck) {
+  if (fixture.shareCheck) {
+  async function fillLabel(label, value) {
+    const id = await js(`[...document.querySelectorAll('label')].find(e=>e.textContent===${JSON.stringify(label)}).htmlFor`);
+    await fill(`input[id="${id}"]`, value);
+  }
+  async function login(username, password) {
+    await wait(`!!document.querySelector('#login-password')`);
+    await fill('#login-username', username);
+    await fill('#login-password', password);
+    await click('Sign in');
+    await wait(`!!document.querySelector(${JSON.stringify('[aria-label="Signed in as ' + username + '"]')})`);
+  }
+  async function logout(username) {
+    await js(`document.querySelector(${JSON.stringify('[aria-label="Signed in as ' + username + '"]')}).click()`);
+    await wait(`!![...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent==='Logout')`);
+    await js(`[...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent==='Logout').click()`);
+    await wait(`!!document.querySelector('#login-password')`);
+  }
+  async function openAndRun(file) {
+    await wait(`document.querySelector('[role=combobox]:not([aria-disabled=true])') !== null`);
+    await js(`document.querySelector('[role=combobox]').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}))`);
+    await wait(`!!document.querySelector('[role=option]')`);
+    await js(`document.querySelector('[role=option]').click()`);
+    await wait(`document.body.innerText.includes(${JSON.stringify(fixture.title + ' — version 1')})`);
+    const previous = runs.length;
+    await click('Run report');
+    await until(() => runs.length > previous);
+    await wait(`document.body.innerText.includes('260000 AMD · 3 allocations')`);
+    assert.equal(runs.at(-1).status, 200);
+    const result = JSON.parse((await send('Network.getResponseBody', { requestId: runs.at(-1).id })).body);
+    assert.deepEqual([result.version, result.report.total, result.report.totalCount], [1, '260000', 3]);
+    assert.deepEqual(result.report.rows.map(r => r.amount).sort(), ['100000', '140000', '20000']);
+    await screenshot(file);
+  }
+  const designerSocket = socket;
+  stage = 'designer adds second and restricted recipients';
+  await send('Page.navigate', { url: origin + '/reports/pilot-designer' });
+  await login('designer', fixture.designerPassword);
+  await fillLabel('Template ID', fixture.templateId);
+  await click('Open template');
+  await wait(`document.body.innerText.includes('Recipients for published template')`);
+  await fillLabel('Recipient user ID', fixture.secondId);
+  await click('Add recipient');
+  await wait(`!!document.querySelector(${JSON.stringify('[aria-label="Remove recipient ' + fixture.secondId + '"]')})`);
+  await fillLabel('Recipient user ID', fixture.restrictedId);
+  await click('Add recipient');
+  await wait(`!!document.querySelector(${JSON.stringify('[aria-label="Remove recipient ' + fixture.restrictedId + '"]')})`);
+  await screenshot('01-recipients-added');
+
+  stage = 'start separate recipient browser session';
+  const profile2 = path.join(tmp, 'sharing-recipient-profile');
+  designerChrome = spawn(process.env.R2_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe', [
+    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-sync',
+    `--user-data-dir=${profile2}`, '--remote-debugging-port=0', '--window-size=2200,1000', 'about:blank',
+  ], { stdio: 'ignore' });
+  designerClosed = once(designerChrome, 'exit');
+  const port2 = await until(async () =>
+    (await fs.readFile(path.join(profile2, 'DevToolsActivePort'), 'utf8').catch(() => '')).split('\n')[0]);
+  const targets2 = await (await fetch(`http://127.0.0.1:${port2}/json/list`)).json();
+  const recipientSocket = await connect(targets2.find(t => t.type === 'page').webSocketDebuggerUrl);
+  socket = recipientSocket;
+  await send('Network.enable'); await send('Page.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: 2200, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await send('Page.navigate', { url: origin + '/reports' });
+  await login('browser-second', fixture.secondPassword);
+  stage = 'second recipient opens and runs';
+  await openAndRun('02-second-recipient-run');
+
+  socket = designerSocket;
+  stage = 'designer removes only second recipient';
+  await js(`document.querySelector(${JSON.stringify('[aria-label="Remove recipient ' + fixture.secondId + '"]')}).click()`);
+  await wait(`document.body.innerText.includes('Recipient removed.')`);
+  assert.ok(await js(`!!document.querySelector(${JSON.stringify('[aria-label="Remove recipient ' + fixture.restrictedId + '"]')})`));
+  await screenshot('03-recipient-removed');
+  socket = recipientSocket;
+  stage = 'revoked recipient rerun clears without reopen or zero';
+  const opensBefore = opens, runsBefore = runs.length;
+  await click('Run report');
+  await until(() => runs.length > runsBefore);
+  await wait(`document.body.innerText.includes('This template is unavailable. The report has been cleared.')`);
+  assert.equal(runs.at(-1).status, 404);
+  assert.equal(opens, opensBefore);
+  const revokedText = await js('document.body.innerText');
+  for (const text of [fixture.title, 'Allocated purchase cost in scope:', '0 AMD', 'Run report']) assert.ok(!revokedText.includes(text));
+  await screenshot('04-revoked-cleared');
+
+  stage = 'shared recipient missing cost view remains unable to discover template';
+  await logout('browser-second');
+  const oldLists = lists.length;
+  await login('browser-restricted', fixture.restrictedPassword);
+  await until(() => lists.length > oldLists);
+  await wait(`document.body.innerText.includes('No eligible shared templates.')`);
+  assert.equal(lists.at(-1).status, 200);
+  assert.deepEqual(JSON.parse((await send('Network.getResponseBody', { requestId: lists.at(-1).id })).body), []);
+  assert.ok(!(await js('document.body.innerText')).includes(fixture.title));
+  await screenshot('05-restricted-list');
+
+  stage = 'original recipient still opens and runs';
+  await logout('browser-restricted');
+  await login(fixture.username, fixture.password);
+  await openAndRun('06-original-recipient-run');
+  } else if (fixture.createCheck) {
   async function fillLabel(label, value) {
     const id = await js(`[...document.querySelectorAll('label')].find(e=>e.textContent===${JSON.stringify(label)}).htmlFor`);
     await fill(`input[id="${id}"]`, value);

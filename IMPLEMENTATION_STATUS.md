@@ -1,5 +1,37 @@
 # Implementation status — Lithograph ERP beta
 
+## R2 pilot template sharing — synthetic Testing only
+
+The opt-in designer shows server-confirmed recipient IDs for a loaded published pilot template and allows an explicit single-ID add or removal. Each recipients PUT derives the entire set from the latest confirmed state and uses its revision; a successful response becomes the new state. Sharing is blocked for unsaved draft edits, a mismatched lookup, an outstanding write or a conflict. A 409 requires reopening; denial clears the loaded state. An uncertain failure also requires reopening rather than retrying an obsolete set. Sharing does not change the draft, publish, run or grant data views. A-RPT-10–13 govern the pilot. No user directory or search, product backend, schema, new permission codes or grants, package, R3 or operational use. Default build remains unchanged.
+
+**P-18 browser evidence.** With a published project template containing **20,000 + 100,000 + 140,000 = 260,000 AMD**, the guarded Testing fixture started with an existing shared recipient. In a separate designer session the UI [added a second recipient and a recipient missing the cost view](frontend/evidence/r2/sharing/01-recipients-added.png). The second recipient [opened version 1 and ran 260,000 AMD](frontend/evidence/r2/sharing/02-second-recipient-run.png). The designer [removed only that recipient](frontend/evidence/r2/sharing/03-recipient-removed.png); their next run received 404 and [cleared the open report without zero or reopening](frontend/evidence/r2/sharing/04-revoked-cleared.png). The separately shared user missing the cost view saw [an empty list](frontend/evidence/r2/sharing/05-restricted-list.png); the driver verified `200` with `[]`. The original recipient [still opened version 1 and ran 260,000 AMD](frontend/evidence/r2/sharing/06-original-recipient-run.png). The fixture verified final recipients were the original and the restricted user, the project constraint remained, and published version stayed 1. Screenshots contain only synthetic data and identifiers, not credentials or receipts.
+
+**Commands and results** (Git Bash; existing dependencies):
+
+```sh
+git --no-optional-locks status -sb
+git fetch origin main
+git merge-base --is-ancestor 493dca9f4ebe872747e349e08ccb1e40f40fb371 origin/main
+git switch --no-track -c feat/r2-pilot-template-sharing-ui origin/main
+git rev-parse HEAD
+cd frontend
+npm test -- src/app/reports/PilotDesignerPage.test.tsx src/app/reports/PilotReportsPage.test.tsx
+npm run lint
+npm run build
+VITE_R2_SYNTHETIC_TESTING=true npm run build
+cd ..
+node --check scripts/r2-recipient-browser.mjs
+git diff --check
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest R2_CREATE_ACCEPTANCE R2_DESIGNER_ACCEPTANCE
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+export R2_BROWSER_ACCEPTANCE=1 R2_SHARE_ACCEPTANCE=1 R2_NODE_MODULES='D:/Lithograph ERP Beta/frontend/node_modules'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter 'FullyQualifiedName~R2RecipientBrowserTests.RealRecipientBrowser' --nologo
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest R2_BROWSER_ACCEPTANCE R2_CREATE_ACCEPTANCE R2_DESIGNER_ACCEPTANCE R2_SHARE_ACCEPTANCE
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+The checkout was clean, fetched `origin/main` contained `493dca9f4ebe872747e349e08ccb1e40f40fb371`, and that was the branch base. Focused frontend tests **10/10**, lint, default and opt-in builds, script syntax and diff checks passed. Both builds reported a large-chunk warning. The guarded browser check **1/1 passed**. Hosts stopped before the guarded fresh-database reset, the final database operation, which passed **1/1**. No requested check failed. Full suites, CI and a live browser conflict race were not run. Next: review the branch; merge is not authorized.
+
 ## R2 create project-scoped draft — synthetic Testing only
 
 The opt-in designer now creates a fixed-pilot draft from a nonblank title and project ID using the existing design POST, with only the project constraint and empty runtime inputs/defaults. A pending creation cannot be resubmitted. A successful response replaces the lookup and loaded editor with the returned ID and revision; a failed request does not claim success. Known-ID editing, explicit publication, conflict and denial behavior remain in place. A-RPT-06–13 govern the pilot. The default build retains the Reports placeholder and omits the designer route. No product backend, schema, grant, package, recipient-management or R3 changes.

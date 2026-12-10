@@ -83,9 +83,16 @@ public sealed partial class JobCostTests
         var project = await CreateProjectAsync(director, company.Id, "Synthetic browser run");
         var designerCheck = Environment.GetEnvironmentVariable("R2_DESIGNER_ACCEPTANCE") == "1";
         var createCheck = Environment.GetEnvironmentVariable("R2_CREATE_ACCEPTANCE") == "1";
+        var shareCheck = Environment.GetEnvironmentVariable("R2_SHARE_ACCEPTANCE") == "1";
+        var secondPassword = PasswordForRun();
+        var restrictedPassword = PasswordForRun();
+        using var second = shareCheck ? await CreateSignedInUser(director, Client, "browser-second", secondPassword, Work, Cost) : null;
+        using var restricted = shareCheck ? await CreateSignedInUser(director, Client, "browser-restricted", restrictedPassword, Work) : null;
+        var secondId = second is null ? (Guid?)null : (await second.GetFromJsonAsync<CurrentUserBody>("/api/auth/me", Ct))!.Id;
+        var restrictedId = restricted is null ? (Guid?)null : (await restricted.GetFromJsonAsync<CurrentUserBody>("/api/auth/me", Ct))!.Id;
         string? orderId = null;
         var rows = new List<string[]>();
-        if (!createCheck && designerCheck)
+        if (!createCheck && (designerCheck || shareCheck))
         {
             var type = await CreateOrderTypeAsync(director, "Synthetic browser print");
             var a = await CreateChildAsync(director, project.Id, type.Id, "Child A");
@@ -122,7 +129,8 @@ public sealed partial class JobCostTests
         try
         {
             await browser.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { api, username, password = recipientPassword, title,
-                designerCheck, createCheck, designerPassword, templateId = draft?.Id, projectId = project.Id, orderId,
+                designerCheck, createCheck, shareCheck, designerPassword, templateId = draft?.Id, projectId = project.Id, orderId,
+                secondId, secondPassword, restrictedId, restrictedPassword,
                 rows = rows.OrderBy(r => r[0], StringComparer.Ordinal), total = "52326" }));
             if (createCheck)
             {
@@ -145,6 +153,17 @@ public sealed partial class JobCostTests
                 return;
             }
             Assert.NotNull(draft);
+            if (shareCheck)
+            {
+                await browser.WaitForExitAsync(timeout.Token);
+                Assert.True(browser.ExitCode == 0, await browser.StandardError.ReadToEndAsync(timeout.Token));
+                var saved = (await designer.GetFromJsonAsync<DraftState>($"{Design}/{draft.Id}", Ct))!;
+                Assert.Equal(1, saved.PublishedVersion);
+                Assert.Equal(new[] { readerId, restrictedId!.Value }.Order(), saved.Recipients.Order());
+                Assert.Equal(project.Id.ToString(), saved.Draft.Settings.Constraints["projectId"]);
+                Assert.Empty((await restricted!.GetFromJsonAsync<ListedPilot[]>(Templates, Ct))!);
+                return;
+            }
             if (designerCheck)
             {
                 Assert.Equal("DRAFT", await browser.StandardOutput.ReadLineAsync(timeout.Token));

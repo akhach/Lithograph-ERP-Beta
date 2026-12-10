@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PilotDesignerPage } from './PilotDesignerPage';
 
@@ -150,4 +150,63 @@ it('does not report a created draft when creation fails', async () => {
   await screen.findByText(/Draft creation could not be confirmed/);
   expect(screen.queryByText('Project-scoped draft created; it is not published.')).not.toBeInTheDocument();
   expect(screen.queryByText(/Loaded template ID/)).not.toBeInTheDocument();
+});
+
+it('adds and removes one recipient using server-confirmed sets and revisions', async () => {
+  const writes: { url: string; body: unknown }[] = [];
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { finish = resolve; });
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url === '/api/auth/csrf') return new Response(null, { status: 204, headers: { 'X-CSRF-Token': 'test' } });
+    if (options.method === 'GET') return Response.json(design);
+    writes.push({ url, body: JSON.parse(options.body as string) });
+    if (writes.length === 1) return pending;
+    return Response.json({ ...design, revision: 5, recipients: ['recipient'] });
+  }));
+  render(<PilotDesignerPage />);
+  await open();
+  fireEvent.change(screen.getByLabelText('Recipient user ID'), { target: { value: 'second' } });
+  fireEvent.change(screen.getByLabelText('Draft title'), { target: { value: 'Unsaved' } });
+  expect(screen.getByRole('button', { name: 'Add recipient' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Remove recipient recipient' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Draft title'), { target: { value: 'Original' } });
+  fireEvent.change(screen.getByLabelText('Template ID'), { target: { value: 'other' } });
+  expect(screen.getByRole('button', { name: 'Add recipient' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Template ID'), { target: { value: 'known' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add recipient' }));
+  expect(screen.getByRole('button', { name: 'Add recipient' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Add recipient' }));
+  expect(writes).toEqual([{ url: '/api/reports/allocated-cost-templates/design/known/recipients',
+    body: { expectedRevision: 3, recipients: ['recipient', 'second'] } }]);
+  finish(Response.json({ ...design, revision: 4, recipients: ['recipient', 'second'] }));
+  await screen.findByText('Recipient added.');
+  fireEvent.click(screen.getByRole('button', { name: 'Remove recipient second' }));
+  await screen.findByText('Recipient removed.');
+  expect(writes[1]).toEqual({ url: '/api/reports/allocated-cost-templates/design/known/recipients',
+    body: { expectedRevision: 4, recipients: ['recipient'] } });
+  expect(screen.getByText('recipient')).toBeInTheDocument();
+});
+
+it('blocks sharing after conflict without claiming success, and clears recipients on denial', async () => {
+  let status = 409;
+  const writes = vi.fn();
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, options: RequestInit) => {
+    if (options.method === 'GET') return Response.json(design);
+    writes();
+    return new Response('', { status });
+  }));
+  render(<PilotDesignerPage />);
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove recipient recipient' }));
+  await screen.findByText(/Stale revision/);
+  expect(screen.queryByText('Recipient removed.')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Remove recipient recipient' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Open template' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Remove recipient recipient' })).toBeEnabled());
+  status = 403;
+  fireEvent.click(screen.getByRole('button', { name: 'Remove recipient recipient' }));
+  await screen.findByText('Template is unavailable or access was denied.');
+  expect(screen.queryByText('recipient')).not.toBeInTheDocument();
+  expect(screen.queryByText('Recipient removed.')).not.toBeInTheDocument();
+  expect(writes).toHaveBeenCalledTimes(2);
 });

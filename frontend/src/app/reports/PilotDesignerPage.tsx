@@ -27,7 +27,9 @@ export function PilotDesignerPage() {
   const [message, setMessage] = useState('');
   const [newTitle, setNewTitle] = useState('');
   const [projectId, setProjectId] = useState('');
+  const [recipientId, setRecipientId] = useState('');
   const creating = useRef(false);
+  const sharing = useRef(false);
   const matchesLookup = design !== null && id.trim().toLowerCase() === design.id.toLowerCase();
   const dirty = design !== null && (title !== design.draft.settings.title ||
     order !== (design.draft.settings.constraints.orderId ?? ''));
@@ -98,6 +100,39 @@ export function PilotDesignerPage() {
     } finally { setBusy(false); }
   }
 
+  async function changeRecipient(recipient: string, add: boolean) {
+    if (!design || !matchesLookup || dirty || conflict || busy || sharing.current || !design.publishedVersion) return;
+    const normalized = recipient.trim().toLowerCase();
+    const alreadyPresent = design.recipients.some((item) => item.toLowerCase() === normalized);
+    if (!normalized || alreadyPresent === add) return;
+    sharing.current = true;
+    setBusy(true); setMessage('');
+    try {
+      const recipients = add ? [...design.recipients, recipient.trim()]
+        : design.recipients.filter((item) => item.toLowerCase() !== normalized);
+      const result = await apiRequest<Design>(`${base}/${design.id}/recipients`, 'PUT',
+        { expectedRevision: design.revision, recipients });
+      accept(result);
+      if (add) setRecipientId('');
+      setMessage(add ? 'Recipient added.' : 'Recipient removed.');
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 409) {
+        setConflict(true);
+        setMessage('Stale revision. Reopen the template before changing recipients or writing the draft.');
+      } else if (error instanceof ApiRequestError && [401, 403, 404].includes(error.status)) {
+        setDesign(null);
+        setRecipientId('');
+        setMessage('Template is unavailable or access was denied.');
+      } else {
+        setMessage('Recipient change could not be confirmed. Reopen the template before trying again.');
+        setConflict(true);
+      }
+    } finally {
+      sharing.current = false;
+      setBusy(false);
+    }
+  }
+
   return <Box sx={{ p: 3 }}>
     <Typography component="h1" variant="h5">Report designer — synthetic Testing pilot</Typography>
     <Typography sx={{ my: 1 }}>For synthetic testing only. Not for operational use. Create a project-scoped draft or open an existing fixed-pilot template by ID.</Typography>
@@ -124,6 +159,24 @@ export function PilotDesignerPage() {
         <Button variant="outlined" disabled={busy || conflict || !matchesLookup || dirty} onClick={() => { void write(true); }}>Publish draft</Button>
       </Stack>
       {dirty && <Typography>Save your changes before publishing.</Typography>}
+      {design.publishedVersion > 0 && <>
+        <Typography variant="h6">Recipients for published template</Typography>
+        <Typography>Sharing does not grant the required work and actual-cost views.</Typography>
+        {design.recipients.length === 0 ? <Typography>No recipients.</Typography> : design.recipients.map((recipient) =>
+          <Stack key={recipient} direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+            <Typography>{recipient}</Typography>
+            <Button aria-label={`Remove recipient ${recipient}`} disabled={busy || conflict || !matchesLookup || dirty}
+              onClick={() => { void changeRecipient(recipient, false); }}>Remove</Button>
+          </Stack>)}
+        <Stack direction="row" spacing={2}>
+          <TextField label="Recipient user ID" value={recipientId} disabled={busy || conflict}
+            onChange={(event) => setRecipientId(event.target.value)} />
+          <Button disabled={busy || conflict || !matchesLookup || dirty || !recipientId.trim() ||
+            design.recipients.some((item) => item.toLowerCase() === recipientId.trim().toLowerCase())}
+            onClick={() => { void changeRecipient(recipientId, true); }}>Add recipient</Button>
+        </Stack>
+        {dirty && <Typography>Save draft changes before changing recipients.</Typography>}
+      </>}
     </Stack>}
   </Box>;
 }
