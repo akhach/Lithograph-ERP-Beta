@@ -1,5 +1,21 @@
 # Implementation status — Lithograph ERP beta
 
+## R2 sharing review correction — pending recipient isolation
+
+The designer clears an unsubmitted recipient ID when a different template is loaded or created, and when the loaded design is discarded. Server-confirmed recipient sets are unchanged. A focused mocked-HTTP regression opens published A, types an unsubmitted ID, opens published B, verifies B's confirmed recipients and an empty disabled add field with no recipients PUT, then explicitly adds a B recipient using B's revision and preserving its existing recipient. A second test covers discarding and creating a new template.
+
+Checks on `feat/r2-pilot-template-sharing-ui` (Git Bash, existing dependencies):
+
+```sh
+cd frontend
+npm test -- src/app/reports/PilotDesignerPage.test.tsx src/app/reports/PilotReportsPage.test.tsx
+npm run lint
+cd ..
+git diff --check
+```
+
+Frontend tests **12/12**, lint and diff check passed. No database or browser check was run for this correction; the guarded browser evidence in the preceding sharing slice below predates it and does not demonstrate this regression. Builds, full suites and CI were not rerun. No backend, schema, grant or package changes. Next: review the branch; merge is not authorized.
+
 ## R2 pilot template sharing — synthetic Testing only
 
 The opt-in designer shows server-confirmed recipient IDs for a loaded published pilot template and allows an explicit single-ID add or removal. Each recipients PUT derives the entire set from the latest confirmed state and uses its revision; a successful response becomes the new state. Sharing is blocked for unsaved draft edits, a mismatched lookup, an outstanding write or a conflict. A 409 requires reopening; denial clears the loaded state. An uncertain failure also requires reopening rather than retrying an obsolete set. Sharing does not change the draft, publish, run or grant data views. A-RPT-10–13 govern the pilot. No user directory or search, product backend, schema, new permission codes or grants, package, R3 or operational use. Default build remains unchanged.

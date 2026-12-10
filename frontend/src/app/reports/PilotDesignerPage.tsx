@@ -35,10 +35,16 @@ export function PilotDesignerPage() {
     order !== (design.draft.settings.constraints.orderId ?? ''));
 
   function accept(next: Design) {
+    if (!design || design.id.toLowerCase() !== next.id.toLowerCase()) setRecipientId('');
     setDesign(next);
     setTitle(next.draft.settings.title);
     setOrder(next.draft.settings.constraints.orderId ?? '');
     setConflict(false);
+  }
+
+  function discardDesign() {
+    setDesign(null);
+    setRecipientId('');
   }
 
   async function create() {
@@ -54,7 +60,7 @@ export function PilotDesignerPage() {
       accept(next);
       setMessage('Project-scoped draft created; it is not published.');
     } catch (error) {
-      if (error instanceof ApiRequestError && [401, 403].includes(error.status)) setDesign(null);
+      if (error instanceof ApiRequestError && [401, 403].includes(error.status)) discardDesign();
       setMessage('Draft creation could not be confirmed. Check your access and inputs before trying again.');
     } finally {
       creating.current = false;
@@ -68,7 +74,7 @@ export function PilotDesignerPage() {
       const next = await apiRequest<Design>(`${base}/${encodeURIComponent(id.trim())}`, 'GET');
       accept(next);
     } catch {
-      setDesign(null);
+      discardDesign();
       setMessage('Template could not be opened. Check the ID and your access.');
     } finally { setBusy(false); }
   }
@@ -92,7 +98,7 @@ export function PilotDesignerPage() {
         setConflict(true);
         setMessage('Stale revision. Your edits remain here but cannot be saved or published. Reopen the template to load the current draft; reopening discards these edits.');
       } else if (error instanceof ApiRequestError && [401, 403, 404].includes(error.status)) {
-        setDesign(null);
+        discardDesign();
         setMessage('Template is unavailable or access was denied.');
       } else {
         setMessage('The request failed. Check the title and order ID, then try again.');
@@ -120,8 +126,7 @@ export function PilotDesignerPage() {
         setConflict(true);
         setMessage('Stale revision. Reopen the template before changing recipients or writing the draft.');
       } else if (error instanceof ApiRequestError && [401, 403, 404].includes(error.status)) {
-        setDesign(null);
-        setRecipientId('');
+        discardDesign();
         setMessage('Template is unavailable or access was denied.');
       } else {
         setMessage('Recipient change could not be confirmed. Reopen the template before trying again.');

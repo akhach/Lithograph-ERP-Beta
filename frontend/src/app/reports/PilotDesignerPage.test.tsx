@@ -210,3 +210,63 @@ it('blocks sharing after conflict without claiming success, and clears recipient
   expect(screen.queryByText('Recipient removed.')).not.toBeInTheDocument();
   expect(writes).toHaveBeenCalledTimes(2);
 });
+
+it('clears an unsubmitted recipient when opening a different published template', async () => {
+  const writes: { url: string; body: unknown }[] = [];
+  const a = { ...design, id: 'A', recipients: ['a-confirmed'] };
+  const b = { ...design, id: 'B', revision: 12, recipients: ['b-confirmed'] };
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url === '/api/auth/csrf') return new Response(null, { status: 204, headers: { 'X-CSRF-Token': 'test' } });
+    if (options.method === 'GET') return Response.json(url.endsWith('/A') ? a : b);
+    writes.push({ url, body: JSON.parse(options.body as string) });
+    return Response.json({ ...b, revision: 13, recipients: ['b-confirmed', 'b-new'] });
+  }));
+  render(<PilotDesignerPage />);
+  fireEvent.change(screen.getByLabelText('Template ID'), { target: { value: 'A' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Open template' }));
+  await screen.findByText('Loaded template ID: A');
+  fireEvent.change(screen.getByLabelText('Recipient user ID'), { target: { value: 'a-pending' } });
+  fireEvent.change(screen.getByLabelText('Template ID'), { target: { value: 'B' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Open template' }));
+  await screen.findByText('Loaded template ID: B');
+  expect(screen.getByText('b-confirmed')).toBeInTheDocument();
+  expect(screen.queryByText('a-confirmed')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Recipient user ID')).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Add recipient' })).toBeDisabled();
+  expect(writes).toEqual([]);
+  fireEvent.change(screen.getByLabelText('Recipient user ID'), { target: { value: 'b-new' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add recipient' }));
+  await screen.findByText('Recipient added.');
+  expect(writes).toEqual([{ url: '/api/reports/allocated-cost-templates/design/B/recipients',
+    body: { expectedRevision: 12, recipients: ['b-confirmed', 'b-new'] } }]);
+});
+
+it('clears a pending recipient when a design is discarded or a new draft is created', async () => {
+  let failOpen = false;
+  const created = { ...design, id: 'B', revision: 1, publishedVersion: 0, recipients: [] };
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url === '/api/auth/csrf') return new Response(null, { status: 204, headers: { 'X-CSRF-Token': 'test' } });
+    if (options.method === 'GET') return failOpen ? new Response('', { status: 403 }) : Response.json(design);
+    if (url.endsWith('/publish')) return Response.json({ ...created, revision: 2, publishedVersion: 1 });
+    return Response.json(created);
+  }));
+  render(<PilotDesignerPage />);
+  await open();
+  fireEvent.change(screen.getByLabelText('Recipient user ID'), { target: { value: 'discarded' } });
+  failOpen = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Open template' }));
+  await screen.findByText(/Template could not be opened/);
+  failOpen = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Open template' }));
+  await screen.findByText('Loaded template ID: known');
+  expect(screen.getByLabelText('Recipient user ID')).toHaveValue('');
+  fireEvent.change(screen.getByLabelText('Recipient user ID'), { target: { value: 'old-template' } });
+  fireEvent.change(screen.getByLabelText('New draft title'), { target: { value: 'New' } });
+  fireEvent.change(screen.getByLabelText('Project ID'), { target: { value: 'project' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+  await screen.findByText('Loaded template ID: B');
+  fireEvent.click(screen.getByRole('button', { name: 'Publish draft' }));
+  await screen.findByText('Draft published.');
+  expect(screen.getByLabelText('Recipient user ID')).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Add recipient' })).toBeDisabled();
+});
