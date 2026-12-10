@@ -2,7 +2,9 @@
 
 ## Z1 / Q-24 owner decision packet
 
-[The Z1 / Q-24 packet](docs/reviews/z1-q24-owner-decision-packet.md) records Aram's selection of **Option A, work tracking only**, as the first Z1 planning scope: customer selection or creation, standalone order, artwork image, finding the order, status update and work finished. Work finished does not mean customer paid. Pricing, M4 receipts and allocations, project pricing, purchasing and reports are excluded from this exercise. This selection does not answer Q-24, waive the full A–J gate or authorize rehearsal, real users or operational use. The packet separates earlier one-host evidence from the remaining current-build, workstation, LAN and recovery gaps; its proposed synthetic AMD recovery check is outside this scope and has not been run. Z1 remains incomplete, broader Q-16 open and P-16 proposed. Next unanswered choice: deployment and recovery ownership; no one is assigned.
+[The Z1 / Q-24 packet](docs/reviews/z1-q24-owner-decision-packet.md) records Aram's selection of **Option A, work tracking only**, as the first Z1 planning scope: customer selection or creation, standalone order, artwork image, finding the order, status update and work finished. Work finished does not mean customer paid. Pricing, M4 receipts and allocations, project pricing, purchasing and reports are excluded from this exercise. This selection does not answer Q-24, waive the full A–J gate or authorize rehearsal, real users or operational use. The packet separates earlier one-host evidence from the remaining current-build, workstation, LAN and recovery gaps; its proposed synthetic AMD recovery check is outside this scope and has not been run. Z1 remains incomplete, broader Q-16 open and P-16 proposed.
+
+Aram selected the [primary operator plus separate verifier model](docs/reviews/z1-q24-owner-decision-packet.md#2-deployment-and-recovery-ownership) for planning. No one has been identified for any role or absence cover; no access is granted. Q-24 remains open.
 
 ## R2 fixed pilot — accepted for synthetic testing only
 

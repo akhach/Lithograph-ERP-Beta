@@ -1,6 +1,6 @@
 # Z1 / Q-24 — owner decision packet
 
-**Planning scope selected; remaining choices for Aram's decision.** The original packet was based on GitHub `main` at `c25bfbe6d13dc974f59ae0f2d0799bc19b5dc0ff`. [Q-24](../spec/03_DECISION_REGISTER.md) remains open. Except for the planning-scope selection below, recommendations are not approvals, rules, assignments, commitments or authorization to execute anything.
+**Planning scope and ownership model selected.** The original packet was based on GitHub `main` at `c25bfbe6d13dc974f59ae0f2d0799bc19b5dc0ff`. [Q-24](../spec/03_DECISION_REGISTER.md) remains open. These selections do not assign people, grant access or authorize execution.
 
 ## Evidence boundary
 
@@ -34,11 +34,20 @@ This exercise excludes S1 agreed pricing, M4 receipts and allocations, project p
 
 **Recommendation:** Assign accountable primary and backup coverage by role or named person only when Aram chooses them. Treat the database and files as one recoverable point, protect and retain copies separately from the source host, and restore to an isolated target before verification. Define how writes are quiesced or otherwise made consistent, how failures are reported, and how secrets and access are controlled. Do not expose PostgreSQL to office clients as a shortcut.
 
-**Next unanswered choice:** Deployment and recovery ownership and policy. In one choice, specify:
+**Owner selection for planning only:** A primary operator performs the restore; a separate verifier checks the recovered work. No person or access grant is implied by the role descriptions.
+
+| Role | Responsibility | Person or coverage |
+| --- | --- | --- |
+| Primary operator | Deploy, monitor paired database and artwork-file backups, and perform an isolated restore only after authorization. | not yet identified |
+| Restore approver | Authorize the isolated restore. Operator status alone does not confer approval authority. | not yet identified |
+| Independent verifier | Someone other than the person who performed the restore signs in, checks the expected order, customer and work status, and compares the downloaded artwork's hash with the recorded original. | not yet identified |
+| Absence cover | Identify qualified coverage for each role without assuming another role inherits its authority. | not yet identified |
+
+**Still open:** Staffing and the deployment and recovery policy. Specify:
 
 1. Who deploys and maintains the application, host, updates, LAN name, trusted HTTPS certificate and access controls; who can authorize changes and who covers absence.
 2. Who creates and monitors paired database/file backups; where protected copies are stored, retention, frequency, consistency method, and the maximum acceptable data loss (RPO).
-3. Who can authorize and perform an isolated restore, who independently verifies data and files, where recovery can occur, the maximum acceptable recovery time (RTO), how often a restore is rehearsed, and who receives failures. State whether independent verification is feasible or choose an alternative control.
+3. Who fills the restore and verification roles above, where recovery can occur, the maximum acceptable recovery time (RTO), how often a restore is rehearsed, and who receives failures. If independent coverage is unavailable, record the gap rather than treating a self-check as independent verification.
 
 No hardware, personnel, frequency, RPO or RTO is assumed by this packet. The chosen method must be validated against the current build and actual office environment before any operational commitment.
 
@@ -64,4 +73,4 @@ Subject to separate authorization and a safely isolated beta environment, create
 
 ## Next checkpoint
 
-Aram's next unanswered choice is deployment and recovery ownership; no one is assigned here. Q-24 answers require approval and authoritative recording. Assess selected prerequisites and request separate authorization for any implementation, current-build validation, configuration, rehearsal or real-user pilot. This packet does not close Q-24 or broader Q-16, approve P-16, start R3, complete Z1 or authorize operational use.
+The ownership model is selected; staffing, absence cover and policy targets remain open. Q-24 answers require approval and authoritative recording. Assess selected prerequisites and request separate authorization for any implementation, current-build validation, configuration, rehearsal or real-user pilot. This packet does not close Q-24 or broader Q-16, approve P-16, start R3, complete Z1 or authorize operational use.
