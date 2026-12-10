@@ -1,5 +1,9 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1 / Q-24 owner decision packet
+
+[The Z1 / Q-24 packet](docs/reviews/z1-q24-owner-decision-packet.md) separates the earlier one-host synthetic rehearsal from current-build, office workstation, LAN and paired recovery evidence still needed, and asks Aram to select pilot slices and decide ownership, browser support and measurable targets. Documentation only: Q-24 remains open, Z1 incomplete, broader Q-16 open and P-16 proposed. The proposed synthetic AMD recovery check has not been run. Next: owner review and decisions; any subsequent implementation or rehearsal requires separate authorization.
+
 ## R2 fixed pilot — accepted for synthetic testing only
 
 Aram accepted the fixed **“Allocated purchase costs by order/project”** R2 pilot at `b6665844075d2c802b6db9d9479415d063c13d1b` for **synthetic testing only**. This verdict does not authorize operational use, new grants, further implementation, R3 or a merge of this documentation branch. [A-RPT-06–13](docs/spec/03_DECISION_REGISTER.md) remain the governing rules; broader Q-16 remains open and P-16 remains proposed.
