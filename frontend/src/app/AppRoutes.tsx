@@ -18,6 +18,7 @@ import { CashBankPage } from './finance/CashBankPage';
 import { SalaryWorkspace } from './finance/SalaryWorkspace';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { PilotReportsPage } from './reports/PilotReportsPage';
+import { PilotDesignerPage } from './reports/PilotDesignerPage';
 import { NewOrderPage } from './work/NewOrderPage';
 import { NewProjectPage } from './work/NewProjectPage';
 import { OrderDetailsPage } from './work/OrderDetailsPage';
@@ -68,6 +69,8 @@ export function AppRoutes({
         <Route path="salaries" element={<SalaryWorkspace user={user} />} />
         <Route path="reports" element={import.meta.env.VITE_R2_SYNTHETIC_TESTING === 'true'
           ? <PilotReportsPage /> : <PlaceholderPage title="Reports" />} />
+        {import.meta.env.VITE_R2_SYNTHETIC_TESTING === 'true'
+          ? <Route path="reports/pilot-designer" element={<PilotDesignerPage />} /> : null}
         <Route path="settings" element={<SettingsFrame />}>
           <Route index element={<UsersPermissionsPage user={user} onAccessChanged={onAccessChanged} />} />
           <Route path="employees" element={<EmployeesPage user={user} onAccessChanged={onAccessChanged} />} />

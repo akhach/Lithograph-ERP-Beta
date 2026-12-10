@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 const input = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 const fixture = JSON.parse((await input.next()).value);
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'r2-browser-'));
-const evidence = path.resolve('frontend/evidence/r2/real-backend');
+const evidence = path.resolve(fixture.designerCheck ? 'frontend/evidence/r2/designer' : 'frontend/evidence/r2/real-backend');
 let stage = 'start unchanged opt-in UI', preview, chrome, closed, socket;
 async function until(check) {
   for (let i = 0; i < 200; i++) {
@@ -86,6 +86,52 @@ try {
   await send('Network.enable');
   await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 2200, height: 1000, deviceScaleFactor: 1, mobile: false });
+  if (fixture.designerCheck) {
+  stage = 'sign in as designer and open known template';
+  await send('Page.navigate', { url: origin + '/reports/pilot-designer' });
+  await wait(`!!document.querySelector('#login-password')`);
+  await fill('#login-username', 'designer');
+  await fill('#login-password', fixture.designerPassword);
+  await click('Sign in');
+  await wait(`document.body.innerText.includes('Report designer — synthetic Testing pilot')`);
+  // MUI connects labels to generated IDs; resolve the association in the page.
+  async function fillLabel(label, value) {
+    const id = await js(`[...document.querySelectorAll('label')].find(e=>e.textContent===${JSON.stringify(label)}).htmlFor`);
+    await fill(`input[id="${id}"]`, value);
+  }
+  await fillLabel('Template ID', fixture.templateId);
+  await click('Open template');
+  await wait(`document.body.innerText.includes('Latest published version 1')`);
+  await fillLabel('Draft title', 'Edited synthetic allocations');
+  await fillLabel('Order constraint ID (optional)', fixture.orderId);
+  await click('Save draft');
+  await wait(`document.body.innerText.includes('Draft saved; it is not published.')`);
+  await screenshot('01-draft-saved');
+  console.log('DRAFT');
+  assert.equal((await input.next()).value, 'CHECKED');
+  stage = 'publish saved draft';
+  await click('Publish draft');
+  await wait(`document.body.innerText.includes('Latest published version 2')`);
+  await screenshot('02-published');
+  stage = 'sign out and open latest as recipient';
+  await js(`document.querySelector('[aria-label="Signed in as designer"]').click()`);
+  await wait(`!![...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent==='Logout')`);
+  await js(`[...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent==='Logout').click()`);
+  await wait(`!!document.querySelector('#login-password')`);
+  await fill('#login-username', fixture.username);
+  await fill('#login-password', fixture.password);
+  await click('Sign in');
+  await wait(`!!document.querySelector('[aria-label="Signed in as browser-recipient"]')`);
+  await send('Page.navigate', { url: origin + '/reports' });
+  await wait(`document.querySelector('[role=combobox]:not([aria-disabled=true])') !== null`);
+  await js(`document.querySelector('[role=combobox]').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}))`);
+  await wait(`!!document.querySelector('[role=option]')`);
+  await js(`document.querySelector('[role=option]').click()`);
+  await wait(`document.body.innerText.includes('Edited synthetic allocations — version 2')`);
+  await click('Run report');
+  await wait(`document.body.innerText.includes('0 AMD · 0 allocations')`);
+  await screenshot('03-recipient-version-two');
+  } else {
   stage = 'sign in and open shared definition';
   await send('Page.navigate', { url: origin + '/reports' });
   await wait(`!!document.querySelector('#login-password')`);
@@ -137,6 +183,7 @@ try {
   assert.equal(opens, 1);
   assert.deepEqual(runs.map(r => r.status), [200, 200, 200, 200, 404]);
   await screenshot('04-share-removed');
+  }
 } catch {
   // No protocol dumps, headers, login expressions or response bodies in evidence.
   console.error(`R2 browser acceptance failed: ${stage}`);

@@ -72,7 +72,8 @@ public sealed partial class JobCostTests
         var password = PasswordForRun();
         (await AuthClient.PostAsync(director, "/api/auth/setup", new { password })).EnsureSuccessStatusCode();
         (await AuthClient.PostAsync(director, "/api/auth/login", new { username = "director", password })).EnsureSuccessStatusCode();
-        using var designer = await CreateSignedInUser(director, Client, "designer", PasswordForRun(), Work, Cost);
+        var designerPassword = PasswordForRun();
+        using var designer = await CreateSignedInUser(director, Client, "designer", designerPassword, Work, Cost);
         await GrantSyntheticDesigner(services);
         const string username = "browser-recipient", supplier = "Synthetic paper mill";
         var recipientPassword = PasswordForRun();
@@ -97,20 +98,45 @@ public sealed partial class JobCostTests
         using var browser = Process.Start(new ProcessStartInfo("node")
         {
             WorkingDirectory = root, ArgumentList = { "scripts/r2-recipient-browser.mjs" },
-            UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
+            UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
         })!;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(3));
         try
         {
+            var designerCheck = Environment.GetEnvironmentVariable("R2_DESIGNER_ACCEPTANCE") == "1";
+            var orderId = Guid.NewGuid().ToString();
             await browser.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { api, username, password = recipientPassword, title,
+                designerCheck, designerPassword, templateId = draft.Id, orderId,
                 rows = rows.OrderBy(r => r[0], StringComparer.Ordinal), total = "52326" }));
+            if (designerCheck)
+            {
+                Assert.Equal("DRAFT", await browser.StandardOutput.ReadLineAsync(timeout.Token));
+                var saved = (await designer.GetFromJsonAsync<DraftState>($"{Design}/{draft.Id}", Ct))!;
+                Assert.Equal("Edited synthetic allocations", saved.Draft.Settings.Title);
+                Assert.Equal(orderId, saved.Draft.Settings.Constraints["orderId"]);
+                Assert.Equal(project.Id.ToString(), saved.Draft.Settings.Constraints["projectId"]);
+                Assert.Equal(new[] { "supplierId" }, saved.Draft.Settings.EnabledInputs);
+                Assert.Empty(saved.Draft.Settings.ReplaceableDefaults);
+                Assert.Equal(new[] { readerId }, saved.Recipients);
+                Assert.Equal(1, saved.PublishedVersion);
+                var opened = (await reader.GetFromJsonAsync<PublishedPilot>($"/api/reports/allocated-cost-templates/{draft.Id}", Ct))!;
+                Assert.Equal(title, opened.Definition.Settings.Title);
+                Assert.Equal(1, opened.Version);
+                await browser.StandardInput.WriteLineAsync("CHECKED");
+                await browser.WaitForExitAsync(timeout.Token);
+                Assert.Equal(0, browser.ExitCode);
+                var published = (await designer.GetFromJsonAsync<DraftState>($"{Design}/{draft.Id}", Ct))!;
+                Assert.Equal(2, published.PublishedVersion);
+                Assert.Equal(new[] { readerId }, published.Recipients);
+                return;
+            }
             // Private pipes only: no credentials, tokens or session data in arguments, files or test output.
             Assert.Equal("REVOKE", await browser.StandardOutput.ReadLineAsync(timeout.Token));
             await SetRecipients(designer, draft);
             await browser.StandardInput.WriteLineAsync("REVOKED");
             await browser.WaitForExitAsync(timeout.Token);
-            Assert.Equal(0, browser.ExitCode);
+            Assert.True(browser.ExitCode == 0, await browser.StandardError.ReadToEndAsync(timeout.Token));
         }
         finally
         {

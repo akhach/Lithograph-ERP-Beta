@@ -1,5 +1,32 @@
 # Implementation status — Lithograph ERP beta
 
+## R2 fixed-pilot designer UI — synthetic Testing only
+
+The opt-in build (`VITE_R2_SYNTHETIC_TESTING=true`) exposes `/reports/pilot-designer` for an existing known template ID. It displays the draft revision and latest published version number; the design API does not expose a published definition to the designer. It edits only title and optional order constraint, preserving the remaining settings and recipients, saves a draft separately from explicit publication, and disables writes after a stale-revision conflict until reopened. Design authority remains entirely backend-enforced under A-RPT-10–13; no grant is added. The default build keeps the Reports placeholder and does not register this route. No creation, inventory, recipient management, backend behavior, schema, packages, R3 or operational use is included.
+
+**Real browser evidence.** With the P-18 guard, loopback Testing host, existing synthetic fixture grant and `lithograph_beta_test`, Chrome opened a known shared template as designer, [saved the edited draft](frontend/evidence/r2/designer/01-draft-saved.png), then [explicitly published version 2](frontend/evidence/r2/designer/02-published.png). Before publication, the fixture verified the saved title and order constraint, unchanged project constraint, inputs, defaults and recipient, and confirmed the recipient still opened the original version 1. After publication the recipient signed in and [opened version 2 and ran its empty constrained result](frontend/evidence/r2/designer/03-recipient-version-two.png). The order ID is synthetic and nonmatching. This does not test a live stale-revision race in the browser; the focused frontend test simulates a 409.
+
+**Checks** (Git Bash; existing dependencies; no package installation):
+
+```sh
+cd frontend
+npm test -- src/app/reports/PilotDesignerPage.test.tsx src/app/reports/PilotReportsPage.test.tsx
+npm run lint
+VITE_R2_SYNTHETIC_TESTING=true npm run build
+npm run build
+cd ..
+node --check scripts/r2-recipient-browser.mjs
+git diff --check
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+export R2_BROWSER_ACCEPTANCE=1 R2_DESIGNER_ACCEPTANCE=1 R2_NODE_MODULES='D:/Lithograph ERP Beta/frontend/node_modules'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter 'FullyQualifiedName~R2RecipientBrowserTests.RealRecipientBrowser' --nologo
+unset R2_BROWSER_ACCEPTANCE R2_DESIGNER_ACCEPTANCE
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+Frontend tests **5/5**, lint, both builds, script syntax and diff checks passed; both builds warned about a large chunk. The first browser attempt saved and published successfully but failed while switching to the recipient because navigation raced login; after waiting for sign-in, the guarded browser test **1/1 passed**. A guarded reset preceded the retry and the final database operation was the guarded fresh-database test **1/1 passed**. Initial local dependency-junction creation and a PowerShell npm attempt failed; a corrected junction and Git Bash used the existing dependency tree. Full suites and CI were not run. Next: review this feature branch; no further slice or merge is authorized.
+
 ## R2 recipient UI acceptance — real Testing backend
 
 **Passed on `test/r2-recipient-browser-evidence`.** Aram authorized test tooling and browser evidence only. The branch starts at UI commit `eec8d3b4367e9bea29bdf978aa7b115424d751c1`; its backend is identical to `origin/main` at `85e6881b4bbc1ea72c7444d0f904a06f06f444a1`. This check used the unchanged opt-in UI, a signed-in recipient in headless Chrome, real loopback Kestrel and PostgreSQL. The three earlier 123 AMD screenshots below are **mock-only**; none is evidence for this run.
