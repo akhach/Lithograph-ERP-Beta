@@ -96,3 +96,58 @@ it('cannot write the loaded template after changing the lookup, and writes the n
   expect(requests[1]).toEqual({ url: '/api/reports/allocated-cost-templates/design/B/publish', method: 'POST',
     body: { expectedRevision: 10 } });
 });
+
+it('requires both creation inputs and replaces A with the returned B, without implicit writes', async () => {
+  const requests: { url: string; method: string; body: unknown }[] = [];
+  let resolveCreate!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { resolveCreate = resolve; });
+  const createdSettings = { title: 'New project', constraints: { projectId: 'project-b' }, enabledInputs: [], replaceableDefaults: {} };
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url === '/api/auth/csrf') return new Response(null, { status: 204, headers: { 'X-CSRF-Token': 'test' } });
+    if (options.method === 'GET') return Response.json({ ...design, id: 'A' });
+    requests.push({ url, method: options.method!, body: JSON.parse(options.body as string) });
+    if (url.endsWith('/design')) return pending;
+    return Response.json({ id: 'B', revision: 2, publishedVersion: 0,
+      draft: { settings: { ...createdSettings, title: 'Edited B' } }, recipients: [] });
+  }));
+  render(<PilotDesignerPage />);
+  const create = screen.getByRole('button', { name: 'Create draft' });
+  expect(create).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('New draft title'), { target: { value: '   ' } });
+  fireEvent.change(screen.getByLabelText('Project ID'), { target: { value: 'project-b' } });
+  expect(create).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('New draft title'), { target: { value: ' New project ' } });
+  fireEvent.change(screen.getByLabelText('Project ID'), { target: { value: ' ' } });
+  expect(create).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Project ID'), { target: { value: ' project-b ' } });
+  fireEvent.change(screen.getByLabelText('Template ID'), { target: { value: 'A' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Open template' }));
+  await screen.findByText('Loaded template ID: A');
+  fireEvent.click(create);
+  expect(create).toBeDisabled();
+  fireEvent.click(create);
+  expect(requests).toEqual([{ url: '/api/reports/allocated-cost-templates/design', method: 'POST', body: createdSettings }]);
+  resolveCreate(Response.json({ id: 'B', revision: 1, publishedVersion: 0, draft: { settings: createdSettings }, recipients: [] }));
+  await screen.findByText('Loaded template ID: B');
+  expect(screen.getByLabelText('Template ID')).toHaveValue('B');
+  expect(screen.getByText('Draft revision 1 · Latest published version none')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Draft title'), { target: { value: 'Edited B' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+  await screen.findByText('Draft saved; it is not published.');
+  expect(requests[1]).toEqual({ url: '/api/reports/allocated-cost-templates/design/B', method: 'PUT',
+    body: { expectedRevision: 1, settings: { ...createdSettings, title: 'Edited B' } } });
+  expect(requests).toHaveLength(2);
+});
+
+it('does not report a created draft when creation fails', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/api/auth/csrf'
+    ? new Response(null, { status: 204, headers: { 'X-CSRF-Token': 'test' } })
+    : new Response('', { status: 400 })));
+  render(<PilotDesignerPage />);
+  fireEvent.change(screen.getByLabelText('New draft title'), { target: { value: 'Title' } });
+  fireEvent.change(screen.getByLabelText('Project ID'), { target: { value: 'invalid' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+  await screen.findByText(/Draft creation could not be confirmed/);
+  expect(screen.queryByText('Project-scoped draft created; it is not published.')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Loaded template ID/)).not.toBeInTheDocument();
+});

@@ -13,7 +13,8 @@ import { pathToFileURL } from 'node:url';
 const input = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 const fixture = JSON.parse((await input.next()).value);
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'r2-browser-'));
-const evidence = path.resolve(fixture.designerCheck ? 'frontend/evidence/r2/designer' : 'frontend/evidence/r2/real-backend');
+const evidence = path.resolve(fixture.createCheck ? 'frontend/evidence/r2/create-draft'
+  : fixture.designerCheck ? 'frontend/evidence/r2/designer' : 'frontend/evidence/r2/real-backend');
 let stage = 'start unchanged opt-in UI', preview, chrome, closed, socket, designerChrome, designerClosed;
 const sockets = [];
 async function until(check) {
@@ -50,7 +51,7 @@ try {
     (await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '')).split('\n')[0]);
   const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   let seq = 0, opens = 0;
-  const pending = new Map(), runs = [];
+  const pending = new Map(), runs = [], lists = [], designReads = [];
   async function connect(url) {
     const ws = new WebSocket(url);
     sockets.push(ws);
@@ -62,6 +63,8 @@ try {
       const p = new URL(m.params.response.url).pathname;
       if (/\/api\/reports\/allocated-cost-templates\/[^/]+$/.test(p)) opens++;
       if (p.endsWith('/run')) runs.push({ id: m.params.requestId, status: m.params.response.status });
+      if (p === '/api/reports/allocated-cost-templates') lists.push({ id: m.params.requestId, status: m.params.response.status, ws });
+      if (/\/api\/reports\/allocated-cost-templates\/design\/[^/]+$/.test(p)) designReads.push(m.params.response.status);
     };
     return ws;
   }
@@ -92,7 +95,78 @@ try {
   await send('Network.enable');
   await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 2200, height: 1000, deviceScaleFactor: 1, mobile: false });
-  if (fixture.designerCheck) {
+  if (fixture.createCheck) {
+  async function fillLabel(label, value) {
+    const id = await js(`[...document.querySelectorAll('label')].find(e=>e.textContent===${JSON.stringify(label)}).htmlFor`);
+    await fill(`input[id="${id}"]`, value);
+  }
+  const designerSocket = socket;
+  stage = 'designer creates and reopens project-scoped draft';
+  await send('Page.navigate', { url: origin + '/reports/pilot-designer' });
+  await wait(`!!document.querySelector('#login-password')`);
+  await fill('#login-username', 'designer');
+  await fill('#login-password', fixture.designerPassword);
+  await click('Sign in');
+  await wait(`document.body.innerText.includes('Create project-scoped draft')`);
+  await fillLabel('New draft title', 'Synthetic created project draft');
+  await fillLabel('Project ID', fixture.projectId);
+  await click('Create draft');
+  await wait(`document.body.innerText.includes('Project-scoped draft created; it is not published.')`);
+  await wait(`document.body.innerText.includes('Draft revision 1 · Latest published version none')`);
+  const createdId = await js(`[...document.querySelectorAll('label')].find(e=>e.textContent==='Template ID').control.value`);
+  assert.match(createdId, /^[0-9a-f-]{36}$/i);
+  assert.ok(await js(`document.body.innerText.includes(${JSON.stringify('Loaded template ID: ' + createdId)})`));
+  await screenshot('01-created');
+  await click('Open template');
+  await until(() => designReads.length > 0);
+  assert.equal(designReads.at(-1), 200);
+  await wait(`document.body.innerText.includes('Draft revision 1 · Latest published version none')`);
+  await screenshot('02-reopened');
+  console.log(createdId);
+  assert.equal((await input.next()).value, 'CHECKED');
+
+  stage = 'start separate unshared recipient session';
+  const profile2 = path.join(tmp, 'recipient-chrome-profile');
+  designerChrome = spawn(process.env.R2_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe', [
+    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-sync',
+    `--user-data-dir=${profile2}`, '--remote-debugging-port=0', '--window-size=2200,1000', 'about:blank',
+  ], { stdio: 'ignore' });
+  designerClosed = once(designerChrome, 'exit');
+  const port2 = await until(async () =>
+    (await fs.readFile(path.join(profile2, 'DevToolsActivePort'), 'utf8').catch(() => '')).split('\n')[0]);
+  const targets2 = await (await fetch(`http://127.0.0.1:${port2}/json/list`)).json();
+  const recipientSocket = await connect(targets2.find(t => t.type === 'page').webSocketDebuggerUrl);
+  socket = recipientSocket;
+  await send('Network.enable'); await send('Page.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: 2200, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await send('Page.navigate', { url: origin + '/reports' });
+  await wait(`!!document.querySelector('#login-password')`);
+  await fill('#login-username', fixture.username);
+  await fill('#login-password', fixture.password);
+  await click('Sign in');
+  async function verifyEmptyList(file, previous) {
+    await until(() => lists.length > previous);
+    await wait(`document.body.innerText.includes('No eligible shared templates.')`);
+    const result = lists.at(-1);
+    assert.equal(result.ws, recipientSocket);
+    assert.equal(result.status, 200);
+    assert.deepEqual(JSON.parse((await send('Network.getResponseBody', { requestId: result.id })).body), []);
+    assert.ok(!(await js('document.body.innerText')).includes('Synthetic created project draft'));
+    await screenshot(file);
+  }
+  stage = 'verify unshared draft absent from recipient list';
+  await verifyEmptyList('03-recipient-before-publish', 0);
+  socket = designerSocket;
+  stage = 'explicitly publish the unshared draft';
+  await click('Publish draft');
+  await wait(`document.body.innerText.includes('Latest published version 1')`);
+  await screenshot('04-published');
+  socket = recipientSocket;
+  stage = 'verify fresh recipient list remains empty after publish';
+  const previousLists = lists.length;
+  await send('Page.navigate', { url: origin + '/reports' });
+  await verifyEmptyList('05-recipient-after-publish', previousLists);
+  } else if (fixture.designerCheck) {
   const recipientSocket = socket;
   async function fillLabel(label, value) {
     const id = await js(`[...document.querySelectorAll('label')].find(e=>e.textContent===${JSON.stringify(label)}).htmlFor`);

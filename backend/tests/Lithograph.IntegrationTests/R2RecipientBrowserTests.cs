@@ -82,9 +82,10 @@ public sealed partial class JobCostTests
         var company = await CreateCompanyAsync(director, supplier);
         var project = await CreateProjectAsync(director, company.Id, "Synthetic browser run");
         var designerCheck = Environment.GetEnvironmentVariable("R2_DESIGNER_ACCEPTANCE") == "1";
+        var createCheck = Environment.GetEnvironmentVariable("R2_CREATE_ACCEPTANCE") == "1";
         string? orderId = null;
         var rows = new List<string[]>();
-        if (designerCheck)
+        if (!createCheck && designerCheck)
         {
             var type = await CreateOrderTypeAsync(director, "Synthetic browser print");
             var a = await CreateChildAsync(director, project.Id, type.Id, "Child A");
@@ -94,7 +95,7 @@ public sealed partial class JobCostTests
                 Target("order", a.Id, null, "100000"), Target("order", b.Id, null, "140000"));
             orderId = a.Id.ToString();
         }
-        else for (var i = 1; i <= 51; i++)
+        else if (!createCheck) for (var i = 1; i <= 51; i++)
         {
             var amount = (1000 + i).ToString(System.Globalization.CultureInfo.InvariantCulture);
             var purchase = await CreatePurchaseAsync(director, company.Id, (amount, $"Paper {i}"));
@@ -103,8 +104,12 @@ public sealed partial class JobCostTests
                 company.Id.ToString(), supplier, "project", project.ReferenceNumber, "—", amount, "AMD"]);
         }
         const string title = "Synthetic project allocations";
-        var draft = await CreatePilot(designer, new PilotSettings(title, new() { ["projectId"] = project.Id.ToString() }, ["supplierId"], new()));
-        draft = await SetRecipients(designer, await Publish(designer, draft), readerId);
+        DraftState? draft = null;
+        if (!createCheck)
+        {
+            draft = await CreatePilot(designer, new PilotSettings(title, new() { ["projectId"] = project.Id.ToString() }, ["supplierId"], new()));
+            draft = await SetRecipients(designer, await Publish(designer, draft), readerId);
+        }
 
         var root = Path.GetFullPath("../../..", Path.GetDirectoryName(source)!);
         using var browser = Process.Start(new ProcessStartInfo("node")
@@ -117,8 +122,29 @@ public sealed partial class JobCostTests
         try
         {
             await browser.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { api, username, password = recipientPassword, title,
-                designerCheck, designerPassword, templateId = draft.Id, orderId,
+                designerCheck, createCheck, designerPassword, templateId = draft?.Id, projectId = project.Id, orderId,
                 rows = rows.OrderBy(r => r[0], StringComparer.Ordinal), total = "52326" }));
+            if (createCheck)
+            {
+                var created = await browser.StandardOutput.ReadLineAsync(timeout.Token);
+                Assert.True(Guid.TryParse(created, out var createdId));
+                var saved = (await designer.GetFromJsonAsync<DraftState>($"{Design}/{createdId}", Ct))!;
+                Assert.Equal((1, 0, "Synthetic created project draft"), (saved.Revision, saved.PublishedVersion, saved.Draft.Settings.Title));
+                Assert.Single(saved.Draft.Settings.Constraints);
+                Assert.Equal(project.Id.ToString(), saved.Draft.Settings.Constraints["projectId"]);
+                Assert.Empty(saved.Draft.Settings.EnabledInputs);
+                Assert.Empty(saved.Draft.Settings.ReplaceableDefaults);
+                Assert.Empty(saved.Recipients);
+                await browser.StandardInput.WriteLineAsync("CHECKED");
+                await browser.WaitForExitAsync(timeout.Token);
+                Assert.True(browser.ExitCode == 0, await browser.StandardError.ReadToEndAsync(timeout.Token));
+                var published = (await designer.GetFromJsonAsync<DraftState>($"{Design}/{createdId}", Ct))!;
+                Assert.Equal(1, published.PublishedVersion);
+                Assert.Empty(published.Recipients);
+                Assert.Empty((await reader.GetFromJsonAsync<ListedPilot[]>(Templates, Ct))!);
+                return;
+            }
+            Assert.NotNull(draft);
             if (designerCheck)
             {
                 Assert.Equal("DRAFT", await browser.StandardOutput.ReadLineAsync(timeout.Token));

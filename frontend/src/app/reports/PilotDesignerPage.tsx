@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Box, Button, Stack, TextField, Typography } from '@mui/material';
 import { ApiRequestError, apiRequest } from '../api/client';
 
@@ -25,6 +25,9 @@ export function PilotDesignerPage() {
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [message, setMessage] = useState('');
+  const [newTitle, setNewTitle] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const creating = useRef(false);
   const matchesLookup = design !== null && id.trim().toLowerCase() === design.id.toLowerCase();
   const dirty = design !== null && (title !== design.draft.settings.title ||
     order !== (design.draft.settings.constraints.orderId ?? ''));
@@ -34,6 +37,27 @@ export function PilotDesignerPage() {
     setTitle(next.draft.settings.title);
     setOrder(next.draft.settings.constraints.orderId ?? '');
     setConflict(false);
+  }
+
+  async function create() {
+    if (creating.current || busy || !newTitle.trim() || !projectId.trim()) return;
+    creating.current = true;
+    setBusy(true); setMessage('');
+    try {
+      const next = await apiRequest<Design>(base, 'POST', {
+        title: newTitle.trim(), constraints: { projectId: projectId.trim() },
+        enabledInputs: [], replaceableDefaults: {},
+      });
+      setId(next.id);
+      accept(next);
+      setMessage('Project-scoped draft created; it is not published.');
+    } catch (error) {
+      if (error instanceof ApiRequestError && [401, 403].includes(error.status)) setDesign(null);
+      setMessage('Draft creation could not be confirmed. Check your access and inputs before trying again.');
+    } finally {
+      creating.current = false;
+      setBusy(false);
+    }
   }
 
   async function open() {
@@ -76,8 +100,14 @@ export function PilotDesignerPage() {
 
   return <Box sx={{ p: 3 }}>
     <Typography component="h1" variant="h5">Report designer — synthetic Testing pilot</Typography>
-    <Typography sx={{ my: 1 }}>For synthetic testing only. Not for operational use. Open an existing fixed-pilot template by ID.</Typography>
+    <Typography sx={{ my: 1 }}>For synthetic testing only. Not for operational use. Create a project-scoped draft or open an existing fixed-pilot template by ID.</Typography>
     {message && <Alert severity={conflict ? 'warning' : 'info'} sx={{ my: 2 }}>{message}</Alert>}
+    <Typography variant="h6">Create project-scoped draft</Typography>
+    <Stack direction="row" sx={{ gap: 2, my: 2, flexWrap: 'wrap' }}>
+      <TextField label="New draft title" value={newTitle} disabled={busy} onChange={(e) => setNewTitle(e.target.value)} />
+      <TextField label="Project ID" value={projectId} disabled={busy} onChange={(e) => setProjectId(e.target.value)} />
+      <Button variant="outlined" disabled={busy || !newTitle.trim() || !projectId.trim()} onClick={() => { void create(); }}>Create draft</Button>
+    </Stack>
     <Stack direction="row" sx={{ gap: 2, my: 2 }}>
       <TextField label="Template ID" value={id} disabled={busy} onChange={(e) => setId(e.target.value)} />
       <Button disabled={busy || !id.trim()} onClick={() => { void open(); }}>Open template</Button>

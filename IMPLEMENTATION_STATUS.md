@@ -1,5 +1,37 @@
 # Implementation status — Lithograph ERP beta
 
+## R2 create project-scoped draft — synthetic Testing only
+
+The opt-in designer now creates a fixed-pilot draft from a nonblank title and project ID using the existing design POST, with only the project constraint and empty runtime inputs/defaults. A pending creation cannot be resubmitted. A successful response replaces the lookup and loaded editor with the returned ID and revision; a failed request does not claim success. Known-ID editing, explicit publication, conflict and denial behavior remain in place. A-RPT-06–13 govern the pilot. The default build retains the Reports placeholder and omits the designer route. No product backend, schema, grant, package, recipient-management or R3 changes.
+
+**Guarded real-browser evidence.** The existing P-18 fixture approved `lithograph_beta_test` before starting its Testing host. Using separate designer and unshared recipient browser sessions, the designer [created](frontend/evidence/r2/create-draft/01-created.png) and [reopened](frontend/evidence/r2/create-draft/02-reopened.png) a draft at revision 1 with no published version. The fixture read the returned ID through the unchanged design API and verified exactly the project constraint, empty enabled inputs, empty defaults and no recipients. A fresh recipient list was empty [before publication](frontend/evidence/r2/create-draft/03-recipient-before-publish.png) and [after explicit publication](frontend/evidence/r2/create-draft/05-recipient-after-publish.png); [the designer published version 1](frontend/evidence/r2/create-draft/04-published.png), with no share added. The driver verified both list responses were `200` and `[]`. Screenshots contain synthetic identifiers, not credentials, cookies or receipts.
+
+**Commands and results** (Git Bash; existing dependencies):
+
+```sh
+git --no-optional-locks status -sb
+git fetch origin main
+git merge-base --is-ancestor 884e234512f407e11d37d32064af3dab7b40856e origin/main
+git switch --no-track -c feat/r2-create-project-draft-ui origin/main
+git rev-parse HEAD
+cd frontend
+npm test -- src/app/reports/PilotDesignerPage.test.tsx src/app/reports/PilotReportsPage.test.tsx
+npm run lint
+npm run build
+VITE_R2_SYNTHETIC_TESTING=true npm run build
+cd ..
+node --check scripts/r2-recipient-browser.mjs
+git diff --check
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest R2_DESIGNER_ACCEPTANCE
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+export R2_BROWSER_ACCEPTANCE=1 R2_CREATE_ACCEPTANCE=1 R2_NODE_MODULES='D:/Lithograph ERP Beta/frontend/node_modules'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter 'FullyQualifiedName~R2RecipientBrowserTests.RealRecipientBrowser' --nologo
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest R2_BROWSER_ACCEPTANCE R2_DESIGNER_ACCEPTANCE R2_CREATE_ACCEPTANCE
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+The checkout was clean; fetched `origin/main` contained `884e234512f407e11d37d32064af3dab7b40856e`, and that was the new branch base. Focused frontend tests **8/8**, lint, both builds, script syntax and diff checks passed. Both builds reported a large-chunk warning. The guarded browser check **1/1 passed**. The hosts stopped, and the guarded fresh-database reset **1/1 passed** as the final database operation. No requested check failed. Full suites and CI were not run. Next: review this branch; merge and operational use are not authorized.
+
 ## R2 designer review corrections — synthetic Testing only
 
 On `feat/r2-pilot-designer-ui`, the editor identifies the loaded template ID and blocks both write actions whenever the lookup differs from that ID. A focused regression opens A, changes the lookup to B without opening it, verifies that neither write can be sent, then opens B and verifies its own revision and ID are used for save and publish. The stale-revision and access-denial checks still pass.
