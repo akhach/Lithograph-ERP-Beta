@@ -1,6 +1,6 @@
 # Z1 / Q-24 — owner decision packet
 
-**For Aram's decision; not an approval or readiness report.** Based on GitHub `main` at `c25bfbe6d13dc974f59ae0f2d0799bc19b5dc0ff`. [Q-24](../spec/03_DECISION_REGISTER.md) remains open. Recommendations below are not rules, assignments, commitments or authorization to execute anything.
+**Planning scope selected; remaining choices for Aram's decision.** The original packet was based on GitHub `main` at `c25bfbe6d13dc974f59ae0f2d0799bc19b5dc0ff`. [Q-24](../spec/03_DECISION_REGISTER.md) remains open. Except for the planning-scope selection below, recommendations are not approvals, rules, assignments, commitments or authorization to execute anything.
 
 ## Evidence boundary
 
@@ -9,21 +9,24 @@
 - **Repository fact:** The [current status](../../IMPLEMENTATION_STATUS.md) records the fixed R2 report as accepted for **synthetic testing only**. Its routes are exact-Testing-only and its UI is build-time opt-in; the default build has a Reports placeholder. It is not an office-ready report merely because the synthetic pilot was accepted. Broader Q-16 remains open and P-16 proposed.
 - **Repository fact:** [Z1](../spec/04_IMPLEMENTATION_PLAN.md) requires all owner-selected pilot slices and an answer to Q-24; its scope includes clean and populated beta database migrations, paired database and file recovery, full browser scenarios A–J including concurrent edit J, a real-user pilot, and written limitations. Each scenario requires a recorded pass and restore must reproduce data and files. This packet does not execute or waive any of these.
 
-## 1. Select the office pilot scope
+## 1. Scope disposition — Option A: work tracking only
 
-**Repository fact:** Implemented or synthetically exercised does not mean selected or approved for office use. The [implementation status](../../IMPLEMENTATION_STATUS.md) is the inventory of current slices and limitations; the [plan](../spec/04_IMPLEMENTATION_PLAN.md) supplies their dependencies and Z1's A–J gate.
+**Owner selection:** Aram selected Option A, work tracking only, as the first Z1 **planning** scope. The intended staff workflow is to select or create a customer, create a standalone order, attach an artwork image, find the order, update its status, and mark the work finished.
 
-**Recommendation:** Select the smallest coherent end-to-end workflow and its dependencies, then explicitly include or exclude the following groups rather than treating every synthetic checkpoint as an office pilot:
-
-| Slice group for Aram to select | Scope question |
+| Mapping | Role in this planning scope |
 | --- | --- |
-| Foundation and work: F1–F7, P1–P3, W1–W9; optional W10 | Which setup, partner, order, project, file and checklist workflows are actually needed? Is the optional folder helper excluded? |
-| Pricing and calculation: S1–S2, C1–C7 | Manual order and/or project prices? Which calculator capabilities and prerequisites, if any? |
-| Purchasing and actual costs: B1–B2 | Purchase entry, allocation and cost visibility needed? |
-| Money: M1–M10, including the separately bounded M5–M8 checkpoints | Which account, transfer, receipt, supplier, cancellation/refund, employee expense, salary, balance-check and other-money workflows are needed? Identify exact checkpoints, corrections and known gaps, not just a stage name. |
-| Reports: R1–R2 fixed synthetic report; R3 | Exclude the Testing-only fixed report from office use unless a separately authorized path makes it available and validates it. Do not infer general reports, export or R3 from R2 acceptance. |
+| P1, P2 | Customer selection or creation, including quick creation when needed. |
+| W1 | Standalone order and work-state foundation, including finish work. |
+| W2 | Find the order on the orders dashboard. |
+| W4 | Order details, status update and work-completion action. |
+| W5 | Attach the artwork image. |
+| W7 | Create the standalone order with its selected or newly created customer. |
+| W6 | Checklist dependency of W7, not an additional required staff demonstration. |
+| F1–F6 | Supporting foundation dependencies, including application, UI, access and file storage; not a requirement for staff to demonstrate every feature in these slices. |
 
-**Decision needed:** Name the included slice IDs/checkpoints, their necessary dependencies and explicit exclusions; identify any missing workflow or unresolved decision before proposing implementation. Also identify who will supply the pilot's real-user participants later, without assigning anyone here. Selection does not change Z1's full A–J requirement; if the selected scope cannot support a scenario, resolve that conflict explicitly rather than silently omitting it.
+This exercise excludes S1 agreed pricing, M4 receipts and allocations, project pricing, purchasing and reports. **Work finished does not mean customer paid.** The separately proposed synthetic AMD recovery check below is outside this work-tracking exercise and remains unrun; it is not part of the selected scope.
+
+**Boundary:** Implemented or synthetically exercised does not mean approved for office use. This selection does not answer Q-24, waive Z1's full A–J gate, or authorize a rehearsal, real users or operational use. If the selected scope cannot support a required scenario, resolve that conflict explicitly rather than silently omitting it. The [implementation status](../../IMPLEMENTATION_STATUS.md) and [plan](../spec/04_IMPLEMENTATION_PLAN.md) retain the inventory and dependencies.
 
 ## 2. Deployment and recovery ownership
 
@@ -31,7 +34,7 @@
 
 **Recommendation:** Assign accountable primary and backup coverage by role or named person only when Aram chooses them. Treat the database and files as one recoverable point, protect and retain copies separately from the source host, and restore to an isolated target before verification. Define how writes are quiesced or otherwise made consistent, how failures are reported, and how secrets and access are controlled. Do not expose PostgreSQL to office clients as a shortcut.
 
-**Decision needed:** In one ownership and policy choice, specify:
+**Next unanswered choice:** Deployment and recovery ownership and policy. In one choice, specify:
 
 1. Who deploys and maintains the application, host, updates, LAN name, trusted HTTPS certificate and access controls; who can authorize changes and who covers absence.
 2. Who creates and monitors paired database/file backups; where protected copies are stored, retention, frequency, consistency method, and the maximum acceptable data loss (RPO).
@@ -61,4 +64,4 @@ Subject to separate authorization and a safely isolated beta environment, create
 
 ## Next checkpoint
 
-Aram's selections and Q-24 answers need to be recorded in the authoritative decision register only after approval. Then assess selected prerequisites and request separate authorization for any implementation, current-build validation, configuration, rehearsal or real-user pilot. This packet does not close Q-24 or broader Q-16, approve P-16, start R3, complete Z1 or authorize operational use.
+Aram's next unanswered choice is deployment and recovery ownership; no one is assigned here. Q-24 answers require approval and authoritative recording. Assess selected prerequisites and request separate authorization for any implementation, current-build validation, configuration, rehearsal or real-user pilot. This packet does not close Q-24 or broader Q-16, approve P-16, start R3, complete Z1 or authorize operational use.

@@ -2,7 +2,7 @@
 
 ## Z1 / Q-24 owner decision packet
 
-[The Z1 / Q-24 packet](docs/reviews/z1-q24-owner-decision-packet.md) separates the earlier one-host synthetic rehearsal from current-build, office workstation, LAN and paired recovery evidence still needed, and asks Aram to select pilot slices and decide ownership, browser support and measurable targets. Documentation only: Q-24 remains open, Z1 incomplete, broader Q-16 open and P-16 proposed. The proposed synthetic AMD recovery check has not been run. Next: owner review and decisions; any subsequent implementation or rehearsal requires separate authorization.
+[The Z1 / Q-24 packet](docs/reviews/z1-q24-owner-decision-packet.md) records Aram's selection of **Option A, work tracking only**, as the first Z1 planning scope: customer selection or creation, standalone order, artwork image, finding the order, status update and work finished. Work finished does not mean customer paid. Pricing, M4 receipts and allocations, project pricing, purchasing and reports are excluded from this exercise. This selection does not answer Q-24, waive the full A–J gate or authorize rehearsal, real users or operational use. The packet separates earlier one-host evidence from the remaining current-build, workstation, LAN and recovery gaps; its proposed synthetic AMD recovery check is outside this scope and has not been run. Z1 remains incomplete, broader Q-16 open and P-16 proposed. Next unanswered choice: deployment and recovery ownership; no one is assigned.
 
 ## R2 fixed pilot — accepted for synthetic testing only
 
