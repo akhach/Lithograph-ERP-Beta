@@ -1,5 +1,19 @@
 # Implementation status — Lithograph ERP beta
 
+## R2 fixed pilot — accepted for synthetic testing only
+
+Aram accepted the fixed **“Allocated purchase costs by order/project”** R2 pilot at `b6665844075d2c802b6db9d9479415d063c13d1b` for **synthetic testing only**. This verdict does not authorize operational use, new grants, further implementation, R3 or a merge of this documentation branch. [A-RPT-06–13](docs/spec/03_DECISION_REGISTER.md) remain the governing rules; broader Q-16 remains open and P-16 remains proposed.
+
+**Evidence and its limits.** The detailed runs and commands remain in the entries below:
+
+- P-18-guarded Testing-browser checks exercised [creation and reopening](frontend/evidence/r2/create-draft/02-reopened.png), [draft publication and version pinning](frontend/evidence/r2/designer/06-original-v1-after-publish.png), and [sharing and revocation](frontend/evidence/r2/sharing/04-revoked-cleared.png). They used synthetic fixtures against `lithograph_beta_test`, not operational data. The sharing check confirmed the original recipient retained access and a shared user missing a required view could not discover the template.
+- Earlier signed-in backend tests covered the pilot's authorization, filter and version behavior, including competing writes, as recorded in the R2 API entry below. The latest focused frontend correction passed **12/12** tests and lint. The pending-recipient isolation regression was mocked HTTP, not a new real-browser or database check; the guarded browser evidence predates that correction.
+- The designer and recipient interfaces remain build-time opt-in for the fixed pilot. The default build retains the Reports placeholder; pilot backend routes exist only in exact Testing. Synthetic fixture authority is not an operational grant.
+
+**Not the broader R2 designer.** This acceptance does not approve a general report designer, arbitrary sources or relationships, field selection, grouping, sorting, formulas, mixed-permission templates, designer inventory, user search or recipient directory. It does not approve exports or R3. Broader requirements and unresolved decisions are not completed by this fixed-pilot verdict.
+
+Documentation-only acceptance record: no tests or database operations were run for this record. Next: review this documentation branch; any further slice requires separate authorization.
+
 ## R2 sharing review correction — pending recipient isolation
 
 The designer clears an unsubmitted recipient ID when a different template is loaded or created, and when the loaded design is discarded. Server-confirmed recipient sets are unchanged. A focused mocked-HTTP regression opens published A, types an unsubmitted ID, opens published B, verifies B's confirmed recipients and an empty disabled add field with no recipients PUT, then explicitly adds a B recipient using B's revision and preserving its existing recipient. A second test covers discarding and creating a new template.
