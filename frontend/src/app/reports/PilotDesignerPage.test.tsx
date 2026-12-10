@@ -63,3 +63,36 @@ it('clears the draft on a design access denial', async () => {
   expect(screen.queryByLabelText('Draft title')).not.toBeInTheDocument();
   expect(screen.queryByText(/Draft revision/)).not.toBeInTheDocument();
 });
+
+it('cannot write the loaded template after changing the lookup, and writes the newly opened template', async () => {
+  const requests: { url: string; method: string; body: unknown }[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url === '/api/auth/csrf') return new Response(null, { status: 204, headers: { 'X-CSRF-Token': 'test' } });
+    if (options.method === 'GET') return Response.json(url.endsWith('/B')
+      ? { ...design, id: 'B', revision: 9 } : { ...design, id: 'A' });
+    requests.push({ url, method: options.method!, body: JSON.parse(options.body as string) });
+    return Response.json({ ...design, id: 'B', revision: 10, draft: { settings: { ...settings, title: 'B edit' } } });
+  }));
+  render(<PilotDesignerPage />);
+  fireEvent.change(screen.getByLabelText('Template ID'), { target: { value: 'A' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Open template' }));
+  await screen.findByText('Loaded template ID: A');
+  fireEvent.change(screen.getByLabelText('Draft title'), { target: { value: 'A edit' } });
+  fireEvent.change(screen.getByLabelText('Template ID'), { target: { value: 'B' } });
+  expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Publish draft' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Publish draft' }));
+  expect(requests).toEqual([]);
+  fireEvent.click(screen.getByRole('button', { name: 'Open template' }));
+  await screen.findByText('Loaded template ID: B');
+  fireEvent.change(screen.getByLabelText('Draft title'), { target: { value: 'B edit' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+  await screen.findByText('Draft saved; it is not published.');
+  expect(requests[0]).toEqual({ url: '/api/reports/allocated-cost-templates/design/B', method: 'PUT',
+    body: { expectedRevision: 9, settings: { ...settings, title: 'B edit' } } });
+  fireEvent.click(screen.getByRole('button', { name: 'Publish draft' }));
+  await screen.findByText('Draft published.');
+  expect(requests[1]).toEqual({ url: '/api/reports/allocated-cost-templates/design/B/publish', method: 'POST',
+    body: { expectedRevision: 10 } });
+});

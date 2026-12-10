@@ -81,8 +81,20 @@ public sealed partial class JobCostTests
         var readerId = (await reader.GetFromJsonAsync<CurrentUserBody>("/api/auth/me", Ct))!.Id;
         var company = await CreateCompanyAsync(director, supplier);
         var project = await CreateProjectAsync(director, company.Id, "Synthetic browser run");
+        var designerCheck = Environment.GetEnvironmentVariable("R2_DESIGNER_ACCEPTANCE") == "1";
+        string? orderId = null;
         var rows = new List<string[]>();
-        for (var i = 1; i <= 51; i++)
+        if (designerCheck)
+        {
+            var type = await CreateOrderTypeAsync(director, "Synthetic browser print");
+            var a = await CreateChildAsync(director, project.Id, type.Id, "Child A");
+            var b = await CreateChildAsync(director, project.Id, type.Id, "Child B");
+            var purchase = await CreatePurchaseAsync(director, company.Id, ("260000", "Synthetic paper"));
+            await SaveAsync(director, purchase.Id, 0, Target("project", null, project.Id, "20000"),
+                Target("order", a.Id, null, "100000"), Target("order", b.Id, null, "140000"));
+            orderId = a.Id.ToString();
+        }
+        else for (var i = 1; i <= 51; i++)
         {
             var amount = (1000 + i).ToString(System.Globalization.CultureInfo.InvariantCulture);
             var purchase = await CreatePurchaseAsync(director, company.Id, (amount, $"Paper {i}"));
@@ -104,8 +116,6 @@ public sealed partial class JobCostTests
         timeout.CancelAfter(TimeSpan.FromMinutes(3));
         try
         {
-            var designerCheck = Environment.GetEnvironmentVariable("R2_DESIGNER_ACCEPTANCE") == "1";
-            var orderId = Guid.NewGuid().ToString();
             await browser.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { api, username, password = recipientPassword, title,
                 designerCheck, designerPassword, templateId = draft.Id, orderId,
                 rows = rows.OrderBy(r => r[0], StringComparer.Ordinal), total = "52326" }));

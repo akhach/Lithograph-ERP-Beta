@@ -1,5 +1,32 @@
 # Implementation status — Lithograph ERP beta
 
+## R2 designer review corrections — synthetic Testing only
+
+On `feat/r2-pilot-designer-ui`, the editor identifies the loaded template ID and blocks both write actions whenever the lookup differs from that ID. A focused regression opens A, changes the lookup to B without opening it, verifies that neither write can be sent, then opens B and verifies its own revision and ID are used for save and publish. The stale-revision and access-denial checks still pass.
+
+The P-18-guarded browser fixture now creates one project with **20,000 AMD** direct and actual child orders A and B with **100,000** and **140,000 AMD** allocations. Separate Chrome profiles keep designer and recipient sessions independent. The recipient was [denied a writable designer draft](frontend/evidence/r2/designer/01-recipient-design-denied.png), then [opened and ran version 1 at 260,000 AMD](frontend/evidence/r2/designer/02-recipient-v1.png). The designer [saved the title and child A constraint](frontend/evidence/r2/designer/03-draft-saved.png); the fixture checked the unchanged project constraint, runtime inputs, defaults and recipient. A [fresh recipient browser tab before publication](frontend/evidence/r2/designer/04-fresh-before-publish.png) still opened and ran version 1 at 260,000 AMD. The designer [explicitly published](frontend/evidence/r2/designer/05-published.png). The [original, still-open interaction reran version 1 at 260,000 AMD without reopening](frontend/evidence/r2/designer/06-original-v1-after-publish.png); a [fresh open ran version 2 at 100,000 AMD](frontend/evidence/r2/designer/07-fresh-v2.png). The driver checked the response version, totals, row amounts and rendered amounts; fixture costs were unchanged. Screenshots contain synthetic report data, not credentials or receipts.
+
+**Checks** (Git Bash, existing dependencies):
+
+```sh
+cd frontend
+npm test -- src/app/reports/PilotDesignerPage.test.tsx src/app/reports/PilotReportsPage.test.tsx
+npm run lint
+VITE_R2_SYNTHETIC_TESTING=true npm run build
+npm run build
+cd ..
+node --check scripts/r2-recipient-browser.mjs
+git diff --check
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+export R2_BROWSER_ACCEPTANCE=1 R2_DESIGNER_ACCEPTANCE=1 R2_NODE_MODULES='D:/Lithograph ERP Beta/frontend/node_modules'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter 'FullyQualifiedName~R2RecipientBrowserTests.RealRecipientBrowser' --nologo
+unset R2_BROWSER_ACCEPTANCE R2_DESIGNER_ACCEPTANCE
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --filter FullyQualifiedName~FreshDatabase_ReportsSetupRequired_AndHasNoUsers --nologo
+```
+
+Focused frontend tests **6/6**, lint, both builds, script syntax and diff checks passed; both builds warned about a large chunk. The real-browser check **1/1 passed** on `lithograph_beta_test`; the guarded fresh-database reset was the final database operation and **1/1 passed**. Full suites and CI were not run; a live browser stale-revision race was not part of this check. No product backend or schema change, grant, package, R3 or operational use. Next: review the branch; merge is not authorized.
+
 ## R2 fixed-pilot designer UI — synthetic Testing only
 
 The opt-in build (`VITE_R2_SYNTHETIC_TESTING=true`) exposes `/reports/pilot-designer` for an existing known template ID. It displays the draft revision and latest published version number; the design API does not expose a published definition to the designer. It edits only title and optional order constraint, preserving the remaining settings and recipients, saves a draft separately from explicit publication, and disables writes after a stale-revision conflict until reopened. Design authority remains entirely backend-enforced under A-RPT-10–13; no grant is added. The default build keeps the Reports placeholder and does not register this route. No creation, inventory, recipient management, backend behavior, schema, packages, R3 or operational use is included.

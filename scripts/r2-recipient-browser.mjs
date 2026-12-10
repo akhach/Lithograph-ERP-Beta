@@ -14,7 +14,8 @@ const input = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 const fixture = JSON.parse((await input.next()).value);
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'r2-browser-'));
 const evidence = path.resolve(fixture.designerCheck ? 'frontend/evidence/r2/designer' : 'frontend/evidence/r2/real-backend');
-let stage = 'start unchanged opt-in UI', preview, chrome, closed, socket;
+let stage = 'start unchanged opt-in UI', preview, chrome, closed, socket, designerChrome, designerClosed;
+const sockets = [];
 async function until(check) {
   for (let i = 0; i < 200; i++) {
     const result = await check();
@@ -48,18 +49,23 @@ try {
   const port = await until(async () =>
     (await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '')).split('\n')[0]);
   const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  socket = new WebSocket(targets.find(t => t.type === 'page').webSocketDebuggerUrl);
-  await once(socket, 'open');
   let seq = 0, opens = 0;
   const pending = new Map(), runs = [];
-  socket.onmessage = ({ data }) => {
-    const m = JSON.parse(data);
-    if (m.id) { pending.get(m.id)?.(m); pending.delete(m.id); }
-    if (m.method !== 'Network.responseReceived') return;
-    const p = new URL(m.params.response.url).pathname;
-    if (/\/api\/reports\/allocated-cost-templates\/[^/]+$/.test(p)) opens++;
-    if (p.endsWith('/run')) runs.push({ id: m.params.requestId, status: m.params.response.status });
-  };
+  async function connect(url) {
+    const ws = new WebSocket(url);
+    sockets.push(ws);
+    await once(ws, 'open');
+    ws.onmessage = ({ data }) => {
+      const m = JSON.parse(data);
+      if (m.id) { pending.get(m.id)?.(m); pending.delete(m.id); }
+      if (m.method !== 'Network.responseReceived') return;
+      const p = new URL(m.params.response.url).pathname;
+      if (/\/api\/reports\/allocated-cost-templates\/[^/]+$/.test(p)) opens++;
+      if (p.endsWith('/run')) runs.push({ id: m.params.requestId, status: m.params.response.status });
+    };
+    return ws;
+  }
+  socket = await connect(targets.find(t => t.type === 'page').webSocketDebuggerUrl);
   function send(method, params = {}) {
     const id = ++seq;
     return new Promise((resolve, reject) => {
@@ -87,18 +93,72 @@ try {
   await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 2200, height: 1000, deviceScaleFactor: 1, mobile: false });
   if (fixture.designerCheck) {
-  stage = 'sign in as designer and open known template';
+  const recipientSocket = socket;
+  async function fillLabel(label, value) {
+    const id = await js(`[...document.querySelectorAll('label')].find(e=>e.textContent===${JSON.stringify(label)}).htmlFor`);
+    await fill(`input[id="${id}"]`, value);
+  }
+  async function selectTemplate(title, version) {
+    await wait(`document.querySelector('[role=combobox]:not([aria-disabled=true])') !== null`);
+    await js(`document.querySelector('[role=combobox]').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}))`);
+    await wait(`!!document.querySelector('[role=option]')`);
+    await js(`document.querySelector('[role=option]').click()`);
+    await wait(`document.body.innerText.includes(${JSON.stringify(title + ' — version ' + version)})`);
+  }
+  async function runAndCheck(total, amounts, file) {
+    const previous = runs.length;
+    await click('Run report');
+    await until(() => runs.length > previous);
+    await wait(`document.body.innerText.includes(${JSON.stringify(total + ' AMD · ' + amounts.length + ' allocations')})`);
+    assert.equal(runs.at(-1).status, 200);
+    const { report, version } = JSON.parse((await send('Network.getResponseBody', { requestId: runs.at(-1).id })).body);
+    assert.equal(report.total, total);
+    assert.equal(report.totalCount, amounts.length);
+    assert.deepEqual(report.rows.map(r => r.amount).sort(), amounts.slice().sort());
+    assert.deepEqual((await js(`[...document.querySelectorAll('tbody tr')].map(r=>r.cells[8].textContent)`)).sort(), amounts.slice().sort());
+    await screenshot(file);
+    return version;
+  }
+  stage = 'recipient cannot open a writable draft';
+  await send('Page.navigate', { url: origin + '/reports/pilot-designer' });
+  await wait(`!!document.querySelector('#login-password')`);
+  await fill('#login-username', fixture.username);
+  await fill('#login-password', fixture.password);
+  await click('Sign in');
+  await wait(`document.body.innerText.includes('Report designer — synthetic Testing pilot')`);
+  await fillLabel('Template ID', fixture.templateId);
+  await click('Open template');
+  await wait(`document.body.innerText.includes('Template could not be opened.')`);
+  assert.equal(await js(`!![...document.querySelectorAll('button')].find(b=>b.textContent==='Save draft' || b.textContent==='Publish draft')`), false);
+  await screenshot('01-recipient-design-denied');
+
+  stage = 'recipient opens and runs version one';
+  await send('Page.navigate', { url: origin + '/reports' });
+  await selectTemplate(fixture.title, 1);
+  assert.equal(await runAndCheck('260000', ['20000', '100000', '140000'], '02-recipient-v1'), 1);
+
+  stage = 'start separate designer browser session';
+  const designerProfile = path.join(tmp, 'designer-chrome-profile');
+  designerChrome = spawn(process.env.R2_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe', [
+    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-sync',
+    `--user-data-dir=${designerProfile}`, '--remote-debugging-port=0', '--window-size=2200,1000', 'about:blank',
+  ], { stdio: 'ignore' });
+  designerClosed = once(designerChrome, 'exit');
+  const designerPort = await until(async () =>
+    (await fs.readFile(path.join(designerProfile, 'DevToolsActivePort'), 'utf8').catch(() => '')).split('\n')[0]);
+  const designerTargets = await (await fetch(`http://127.0.0.1:${designerPort}/json/list`)).json();
+  const designerSocket = await connect(designerTargets.find(t => t.type === 'page').webSocketDebuggerUrl);
+  socket = designerSocket;
+  await send('Network.enable');
+  await send('Page.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: 2200, height: 1000, deviceScaleFactor: 1, mobile: false });
+  stage = 'designer opens known template and saves child A constraint';
   await send('Page.navigate', { url: origin + '/reports/pilot-designer' });
   await wait(`!!document.querySelector('#login-password')`);
   await fill('#login-username', 'designer');
   await fill('#login-password', fixture.designerPassword);
   await click('Sign in');
   await wait(`document.body.innerText.includes('Report designer — synthetic Testing pilot')`);
-  // MUI connects labels to generated IDs; resolve the association in the page.
-  async function fillLabel(label, value) {
-    const id = await js(`[...document.querySelectorAll('label')].find(e=>e.textContent===${JSON.stringify(label)}).htmlFor`);
-    await fill(`input[id="${id}"]`, value);
-  }
   await fillLabel('Template ID', fixture.templateId);
   await click('Open template');
   await wait(`document.body.innerText.includes('Latest published version 1')`);
@@ -106,31 +166,32 @@ try {
   await fillLabel('Order constraint ID (optional)', fixture.orderId);
   await click('Save draft');
   await wait(`document.body.innerText.includes('Draft saved; it is not published.')`);
-  await screenshot('01-draft-saved');
+  await screenshot('03-draft-saved');
   console.log('DRAFT');
   assert.equal((await input.next()).value, 'CHECKED');
+
+  stage = 'fresh recipient browser open before publish';
+  const newTarget = await (await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(origin + '/reports')}`, { method: 'PUT' })).json();
+  socket = await connect(newTarget.webSocketDebuggerUrl);
+  await send('Network.enable');
+  await send('Page.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: 2200, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await selectTemplate(fixture.title, 1);
+  assert.equal(await runAndCheck('260000', ['20000', '100000', '140000'], '04-fresh-before-publish'), 1);
+
+  socket = designerSocket;
   stage = 'publish saved draft';
   await click('Publish draft');
   await wait(`document.body.innerText.includes('Latest published version 2')`);
-  await screenshot('02-published');
-  stage = 'sign out and open latest as recipient';
-  await js(`document.querySelector('[aria-label="Signed in as designer"]').click()`);
-  await wait(`!![...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent==='Logout')`);
-  await js(`[...document.querySelectorAll('[role=menuitem]')].find(e=>e.textContent==='Logout').click()`);
-  await wait(`!!document.querySelector('#login-password')`);
-  await fill('#login-username', fixture.username);
-  await fill('#login-password', fixture.password);
-  await click('Sign in');
-  await wait(`!!document.querySelector('[aria-label="Signed in as browser-recipient"]')`);
-  await send('Page.navigate', { url: origin + '/reports' });
-  await wait(`document.querySelector('[role=combobox]:not([aria-disabled=true])') !== null`);
-  await js(`document.querySelector('[role=combobox]').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}))`);
-  await wait(`!!document.querySelector('[role=option]')`);
-  await js(`document.querySelector('[role=option]').click()`);
-  await wait(`document.body.innerText.includes('Edited synthetic allocations — version 2')`);
-  await click('Run report');
-  await wait(`document.body.innerText.includes('0 AMD · 0 allocations')`);
-  await screenshot('03-recipient-version-two');
+  await screenshot('05-published');
+  stage = 'rerun original recipient interaction without reopening';
+  socket = recipientSocket;
+  const opensBeforeRerun = opens;
+  assert.equal(await runAndCheck('260000', ['20000', '100000', '140000'], '06-original-v1-after-publish'), 1);
+  assert.equal(opens, opensBeforeRerun);
+  stage = 'fresh recipient open after publish';
+  await selectTemplate('Edited synthetic allocations', 2);
+  assert.equal(await runAndCheck('100000', ['100000'], '07-fresh-v2'), 2);
   } else {
   stage = 'sign in and open shared definition';
   await send('Page.navigate', { url: origin + '/reports' });
@@ -189,7 +250,9 @@ try {
   console.error(`R2 browser acceptance failed: ${stage}`);
   process.exitCode = 1;
 } finally {
-  socket?.close();
+  for (const ws of sockets) ws.close();
+  if (designerChrome && designerChrome.exitCode === null) designerChrome.kill();
+  if (designerClosed) await designerClosed;
   if (chrome && chrome.exitCode === null) chrome.kill();
   if (closed) await closed;
   await preview?.close();

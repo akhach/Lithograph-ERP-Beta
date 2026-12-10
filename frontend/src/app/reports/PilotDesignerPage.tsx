@@ -25,6 +25,7 @@ export function PilotDesignerPage() {
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [message, setMessage] = useState('');
+  const matchesLookup = design !== null && id.trim().toLowerCase() === design.id.toLowerCase();
   const dirty = design !== null && (title !== design.draft.settings.title ||
     order !== (design.draft.settings.constraints.orderId ?? ''));
 
@@ -47,7 +48,7 @@ export function PilotDesignerPage() {
   }
 
   async function write(publish: boolean) {
-    if (!design) return;
+    if (!design || !matchesLookup) return;
     setBusy(true); setMessage('');
     try {
       const constraints = { ...design.draft.settings.constraints };
@@ -82,13 +83,15 @@ export function PilotDesignerPage() {
       <Button disabled={busy || !id.trim()} onClick={() => { void open(); }}>Open template</Button>
     </Stack>
     {design && <Stack spacing={2} sx={{ maxWidth: 700 }}>
+      <Typography>Loaded template ID: {design.id}</Typography>
+      {!matchesLookup && <Alert severity="warning">The lookup ID differs from the loaded template. Open the lookup ID before saving or publishing.</Alert>}
       <Typography>Draft revision {design.revision} · Latest published version {design.publishedVersion || 'none'}</Typography>
       <Typography>Only the title and order constraint can be edited here. Other draft settings and recipients are preserved. Constraints are not access controls.</Typography>
       <TextField label="Draft title" value={title} disabled={busy || conflict} onChange={(e) => setTitle(e.target.value)} />
       <TextField label="Order constraint ID (optional)" value={order} disabled={busy || conflict} onChange={(e) => setOrder(e.target.value)} />
       <Stack direction="row" spacing={2}>
-        <Button variant="contained" disabled={busy || conflict || !dirty} onClick={() => { void write(false); }}>Save draft</Button>
-        <Button variant="outlined" disabled={busy || conflict || dirty} onClick={() => { void write(true); }}>Publish draft</Button>
+        <Button variant="contained" disabled={busy || conflict || !matchesLookup || !dirty} onClick={() => { void write(false); }}>Save draft</Button>
+        <Button variant="outlined" disabled={busy || conflict || !matchesLookup || dirty} onClick={() => { void write(true); }}>Publish draft</Button>
       </Stack>
       {dirty && <Typography>Save your changes before publishing.</Typography>}
     </Stack>}
