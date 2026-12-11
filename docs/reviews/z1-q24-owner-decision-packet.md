@@ -75,7 +75,9 @@ This is an estimate, not measured capacity, a load-test requirement or a respons
 
 **Owner priority:** Aram considers waiting for artwork to attach the most disruptive of the Option A delays discussed during a busy period, and prioritizes it for future measurement. This is not a claim that slowness has been observed.
 
-**Proposed measurement boundary:** From file selection confirmed to the artwork shown as successfully attached to the order. This boundary is a proposal, not an approved response-time target or authorization to benchmark; no file size or network condition is assumed.
+**Owner-described artwork paths:** Staff either paste a cropped screenshot from the clipboard into the order's artwork preview box, or save the cropped screenshot to a drive and select it for upload into that box. Aram estimates the image is **typically well under 2 MB**; this is not a measured size, upload limit, file-format requirement or benchmark.
+
+**Proposed measurement boundaries:** Start at paste for the clipboard path, or at confirmed file selection for the upload path. For both, stop when the order shows the artwork as successfully attached, not merely when a local preview appears. Exclude time spent cropping or saving the source image. Neither boundary nor any response-time target has been approved or measured; this does not authorize a benchmark or assume network conditions.
 
 **Recommendation:** Define targets before measurement for the selected workflows using an agreed representative dataset and office hardware/network. Measure browser-perceived elapsed time from action to usable result, distinguish cold and warm operations, and record sample count, concurrency, percentile and failures. Include at least sign-in, order list/search, opening and saving an order, selected financial commands, file upload/download and any selected report. Measure backup and restore separately from interactive performance; do not confuse their targets with RPO/RTO.
 
