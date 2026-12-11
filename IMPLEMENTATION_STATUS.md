@@ -28,6 +28,8 @@ Aram clarified the [Option A order-search expectation](docs/reviews/z1-q24-owner
 
 Aram prioritizes [artwork attachment for future measurement](docs/reviews/z1-q24-owner-decision-packet.md#4-measurable-performance-targets), considering that wait the most disruptive of the Option A delays discussed during a busy period. Staff either paste a cropped screenshot into the order's artwork preview box or save the crop to a drive and select it for upload into that box. Aram estimates images are typically well under 2 MB; this is not a measured size, upload limit, file-format requirement or benchmark. Proposed timing starts at paste or confirmed file selection respectively and ends when the order shows artwork successfully attached, not merely locally previewed; cropping and saving time are excluded. Neither boundary nor a response-time target is approved or measured. This is not observed slowness or authorization to benchmark; network conditions are not assumed. Option A remains unchanged and Q-24 open.
 
+The acceptable wait for a typical artwork attachment is **not yet known** for either clipboard paste or saved-file upload. Attachment remains the measurement priority, not a claim of an observed delay; the timing boundaries above remain proposals and no threshold is set.
+
 ## R2 fixed pilot — accepted for synthetic testing only
 
 Aram accepted the fixed **“Allocated purchase costs by order/project”** R2 pilot at `b6665844075d2c802b6db9d9479415d063c13d1b` for **synthetic testing only**. This verdict does not authorize operational use, new grants, further implementation, R3 or a merge of this documentation branch. [A-RPT-06–13](docs/spec/03_DECISION_REGISTER.md) remain the governing rules; broader Q-16 remains open and P-16 remains proposed.

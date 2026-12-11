@@ -93,6 +93,8 @@ This is an estimate, not measured capacity, a load-test requirement or a respons
 
 **Proposed measurement boundaries:** Start at paste for the clipboard path, or at confirmed file selection for the upload path. For both, stop when the order shows the artwork as successfully attached, not merely when a local preview appears. Exclude time spent cropping or saving the source image. Neither boundary nor any response-time target has been approved or measured; this does not authorize a benchmark or assume network conditions.
 
+**Acceptable wait:** Not yet known for a typical artwork attachment by either clipboard paste or saved-file upload. The priority above does not imply staff have observed a delay; no threshold is set. Option A remains unchanged and Q-24 open.
+
 **Recommendation:** Define targets before measurement for the selected workflows using an agreed representative dataset and office hardware/network. Measure browser-perceived elapsed time from action to usable result, distinguish cold and warm operations, and record sample count, concurrency, percentile and failures. Include at least sign-in, order list/search, opening and saving an order, selected financial commands, file upload/download and any selected report. Measure backup and restore separately from interactive performance; do not confuse their targets with RPO/RTO.
 
 **Decision needed:** For each selected operation, set dataset size and file sizes, simultaneous active users and workload mix, acceptable response-time percentile and limit, error/timeout rate and observation period. Set backup duration and restore/verification time limits alongside the recovery policy above, plus who measures and accepts results. No numeric thresholds or office capacity are approved here.
