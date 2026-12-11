@@ -1,5 +1,14 @@
 # Implementation status — Lithograph ERP beta
 
+## Option A work tracking — accepted for synthetic testing only
+
+Aram accepted the demonstrated Option A work-tracking workflow at `d806439b0340cf5875f407e51ecc871ef25dce6c` for **synthetic testing only**. The verdict relies on two separate browser records, not one combined run:
+
+- **W5:** On an existing order, two clipboard pastes and one file-picker addition survived one save. A fresh authorized session retrieved all three files in order with matching hashes. The [W5 record and evidence](#w5--two-clipboard-pastes-and-a-disk-image-survive-one-order-save) are below.
+- **Option A:** Staff selected an existing customer, created a standalone order, attached one file, found the order, changed its status and finished work. A fresh authorized session searched with **In progress** turned off and reopened the same order with the expected customer, finished-work marker and matching artwork hash. The [Option A record and evidence](#option-a--synthetic-work-tracking-through-finished-order-search) are below. This run did not create a customer or record a price or receipt. **Awaiting payment** and **Price not set** neither negated the finished-work marker nor established payment.
+
+This verdict is not office acceptance, a performance result, recovery evidence or completion of Z1. Q-24 remains open and Z1's wider requirements are unchanged. This acceptance record is documentation only; no tests or database access were performed for it. Next: review this documentation branch; further work requires separate authorization.
+
 ## Option A — synthetic work tracking through finished-order search
 
 **Passed in headless Chrome against the real loopback Testing backend, not an office pilot.** Earlier evidence did not establish the requested sequence on one order: the [one-host rehearsal](docs/reviews/office-rehearsal.md) finished a paid synthetic order but did not record a fresh-session full-history search, while the [W5 check below](#w5--two-clipboard-pastes-and-a-disk-image-survive-one-order-save) started with an API-created order and did not finish it. W7, W2 and W4 screenshot evidence did not join those transitions on the same order.
