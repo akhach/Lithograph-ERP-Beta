@@ -12,6 +12,8 @@ Aram describes a [busy-period workload](docs/reviews/z1-q24-owner-decision-packe
 
 Aram clarified the [Option A order-search expectation](docs/reviews/z1-q24-owner-decision-packet.md#1-scope-disposition--option-a-work-tracking-only): search covers the full authorized order history, active and finished, not only the current page or recent orders. The expected order count is **not yet known**. This is a planning expectation, not a test against office data, a retention policy, broader access, global ERP search or a benchmark. Option A is unchanged and Q-24 remains open.
 
+Aram prioritizes [artwork attachment for future measurement](docs/reviews/z1-q24-owner-decision-packet.md#4-measurable-performance-targets), considering that wait the most disruptive of the Option A delays discussed during a busy period. A proposed boundary runs from confirmed file selection to artwork shown as successfully attached. This is not observed slowness, an approved target or authorization to benchmark; file sizes and network conditions are not assumed. Option A remains unchanged and Q-24 open.
+
 ## R2 fixed pilot — accepted for synthetic testing only
 
 Aram accepted the fixed **“Allocated purchase costs by order/project”** R2 pilot at `b6665844075d2c802b6db9d9479415d063c13d1b` for **synthetic testing only**. This verdict does not authorize operational use, new grants, further implementation, R3 or a merge of this documentation branch. [A-RPT-06–13](docs/spec/03_DECISION_REGISTER.md) remain the governing rules; broader Q-16 remains open and P-16 remains proposed.

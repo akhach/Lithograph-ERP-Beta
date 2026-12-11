@@ -73,6 +73,10 @@ Subject to separate authorization and a safely isolated beta environment, create
 
 This is an estimate, not measured capacity, a load-test requirement or a response-time target. It does not expand the selected pilot scope or answer Q-24.
 
+**Owner priority:** Aram considers waiting for artwork to attach the most disruptive of the Option A delays discussed during a busy period, and prioritizes it for future measurement. This is not a claim that slowness has been observed.
+
+**Proposed measurement boundary:** From file selection confirmed to the artwork shown as successfully attached to the order. This boundary is a proposal, not an approved response-time target or authorization to benchmark; no file size or network condition is assumed.
+
 **Recommendation:** Define targets before measurement for the selected workflows using an agreed representative dataset and office hardware/network. Measure browser-perceived elapsed time from action to usable result, distinguish cold and warm operations, and record sample count, concurrency, percentile and failures. Include at least sign-in, order list/search, opening and saving an order, selected financial commands, file upload/download and any selected report. Measure backup and restore separately from interactive performance; do not confuse their targets with RPO/RTO.
 
 **Decision needed:** For each selected operation, set dataset size and file sizes, simultaneous active users and workload mix, acceptable response-time percentile and limit, error/timeout rate and observation period. Set backup duration and restore/verification time limits alongside the recovery policy above, plus who measures and accepts results. No numeric thresholds or office capacity are approved here.
