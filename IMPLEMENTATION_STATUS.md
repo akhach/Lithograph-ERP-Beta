@@ -10,6 +10,8 @@ For Option A, the [browser planning choice](docs/reviews/z1-q24-owner-decision-p
 
 Aram describes a [busy-period workload](docs/reviews/z1-q24-owner-decision-packet.md#4-measurable-performance-targets) of 4–5 concurrent staff, superseding the earlier 3–4 estimate. They usually work on different orders; rare same-order collaboration involves at most two. An example mixes order entry, artwork and a different order's status update, with a fourth person possibly running reports and a fifth using a price calculator. Those last two are office context outside Option A, not fixed staffing or a choice of application or implementation. The estimate is not measured capacity, a load-test requirement or a response-time target; it does not expand the pilot or answer Q-24.
 
+Aram clarified the [Option A order-search expectation](docs/reviews/z1-q24-owner-decision-packet.md#1-scope-disposition--option-a-work-tracking-only): search covers the full authorized order history, active and finished, not only the current page or recent orders. The expected order count is **not yet known**. This is a planning expectation, not a test against office data, a retention policy, broader access, global ERP search or a benchmark. Option A is unchanged and Q-24 remains open.
+
 ## R2 fixed pilot — accepted for synthetic testing only
 
 Aram accepted the fixed **“Allocated purchase costs by order/project”** R2 pilot at `b6665844075d2c802b6db9d9479415d063c13d1b` for **synthetic testing only**. This verdict does not authorize operational use, new grants, further implementation, R3 or a merge of this documentation branch. [A-RPT-06–13](docs/spec/03_DECISION_REGISTER.md) remain the governing rules; broader Q-16 remains open and P-16 remains proposed.

@@ -13,6 +13,8 @@
 
 **Owner selection:** Aram selected Option A, work tracking only, as the first Z1 **planning** scope. The intended staff workflow is to select or create a customer, create a standalone order, attach an artwork image, find the order, update its status, and mark the work finished.
 
+**Owner clarification — order search:** Search should cover the full authorized order history, including active and finished orders, not just the current page or recent orders. The expected order count is **not yet known**. This is a scope expectation, not evidence that the current build was tested against office data; it does not define retention, broaden access, introduce global ERP search or set a benchmark.
+
 | Mapping | Role in this planning scope |
 | --- | --- |
 | P1, P2 | Customer selection or creation, including quick creation when needed. |
