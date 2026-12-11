@@ -53,6 +53,8 @@ This exercise excludes S1 agreed pricing, M4 receipts and allocations, project p
 
 No hardware, personnel, frequency, RPO or RTO is assumed by this packet. The chosen method must be validated against the current build and actual office environment before any operational commitment.
 
+**Owner-reported planning input on lost work:** After a busy-period failure, Aram estimates staff could reasonably re-enter **10–30 minutes** of recent order and artwork changes. This is not a measured result, an approved maximum data-loss target (RPO), a backup interval, or an acceptable downtime or recovery-time target (RTO). Option A remains unchanged and Q-24 open.
+
 ### Proposed synthetic AMD recovery check — **not run**
 
 Subject to separate authorization and a safely isolated beta environment, create a synthetic order with a file, a 150,000 AMD customer receipt allocated in full, and a 100,000 AMD purchase allocated to the order with 60,000 AMD paid and 40,000 AMD outstanding. Record the displayed amounts, account movement/balance, order identifier and original file SHA-256 before a consistent paired backup. Restore database and files together to an isolated target; use a fresh authorized session to compare the order, receipt and allocation, purchase payable/payment/remaining and actual cost, account movement/balance, and authenticated file download hash with the recorded source. Confirm source remains unchanged and record discrepancies and elapsed restore/verification time. The check is synthetic, does not establish an RPO/RTO, and **has not been run**. It does not replace Z1's complete recovery exercise.
