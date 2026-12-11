@@ -65,7 +65,11 @@ Subject to separate authorization and a safely isolated beta environment, create
 
 ## 4. Measurable performance targets
 
-**Repository fact:** The one-host rehearsal shows functional outcomes, not a benchmark or approved latency, throughput or concurrency threshold. The actual office hardware, network, dataset and concurrent workload are unknown.
+**Repository fact:** The one-host rehearsal shows functional outcomes, not a benchmark or approved latency, throughput or concurrency threshold. The actual office hardware, network and dataset are unknown; the workload estimate below has not been measured.
+
+**Owner-described workload context:** Aram estimates 4–5 concurrent staff in a busy period, superseding the earlier conversational estimate of 3–4. Staff usually work on different orders; same-order collaboration is rare and involves at most two people. For example, one person might enter a new order, another attach artwork, and a third update a different order's status. A fourth might run reports and a fifth might use a price calculator. These are examples, not fixed staffing; reports and the calculator are office workload context outside Option A. No particular report, calculator implementation or application is assumed.
+
+This is an estimate, not measured capacity, a load-test requirement or a response-time target. It does not expand the selected pilot scope or answer Q-24.
 
 **Recommendation:** Define targets before measurement for the selected workflows using an agreed representative dataset and office hardware/network. Measure browser-perceived elapsed time from action to usable result, distinguish cold and warm operations, and record sample count, concurrency, percentile and failures. Include at least sign-in, order list/search, opening and saving an order, selected financial commands, file upload/download and any selected report. Measure backup and restore separately from interactive performance; do not confuse their targets with RPO/RTO.
 
