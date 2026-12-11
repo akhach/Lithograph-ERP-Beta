@@ -1,5 +1,32 @@
 # Implementation status — Lithograph ERP beta
 
+## W5 — two clipboard pastes and a disk image survive one order save
+
+**Passed on real headless Chrome against the loopback Testing API.** On synthetic standalone order `ORD-2026-000001`, the editor clicked Images once. Chrome delivered trusted Ctrl+V paste events for red A and green B; writing B to the clipboard did not move focus. No second click, intervening control selection or save was needed. [B showed 2 of 2](frontend/evidence/w5/three-images/01-second-paste.png); Previous displayed A again. Add opened the file picker, which supplied blue C from disk. There was exactly one order-save PUT (200).
+
+A fresh Chrome profile signed in as the authorized editor, searched by order number and reopened the result. The order detail contained exactly three image references. Each carousel position matched the corresponding file endpoint. All three authorized, uncached downloads matched the submitted SHA-256 values in A–B–C order. For A/B the baseline was the PNG supplied by Chrome's trusted paste event (also checked against the expected pixel colour); for C it was the disk file. See the [focus, save count and hash pairs](frontend/evidence/w5/three-images/result.json) and [reopened third image](frontend/evidence/w5/three-images/02-reopened-third.png). The previews alone are not the persistence evidence.
+
+**Isolation and cleanup.** The opt-in fixture checks both Testing environment variables and runs P-18 before starting a host. A no-database browser preflight checks that the frontend builds and Chrome can paste twice and select a disk file. The fixture requires the existing, current `lithograph_beta_test` schema, setup-required state and zero users. Setup uses ordinary synthetic HTTP fixtures and grants the editor only work view, work edit and file upload. No reports, report grants, migrations, raw SQL setup, product changes or new packages. After Chrome, Vite and Kestrel stopped, the fixture ran the existing guarded reset without the migration initializer and confirmed setup-required with zero users as the final database check.
+
+**Commands and results** (Git Bash; base: fetched `origin/main` at `5175c488b5355650a6767018bfe26a1c47271bc9`):
+
+```sh
+git switch --no-track -c test/w5-browser-images origin/main
+cd backend
+dotnet restore tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --locked-mode --source "$(cygpath -w "$USERPROFILE/.nuget/packages")" -p:NuGetAudit=false
+dotnet build tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-restore --nologo
+cd ..
+node --check scripts/w5-order-images-browser.mjs
+W5_NODE_MODULES='D:/Lithograph ERP Beta/frontend/node_modules' node scripts/w5-order-images-browser.mjs --preflight
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest VITE_R2_SYNTHETIC_TESTING
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing W5_BROWSER_ACCEPTANCE=1 W5_NODE_MODULES='D:/Lithograph ERP Beta/frontend/node_modules' MSBUILDTERMINALLOGGER=off
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter FullyQualifiedName~W5OrderImagesBrowserTests.PasteTwiceAddAndReopen --logger 'console;verbosity=normal' --nologo
+git diff --check
+git diff --cached --check
+```
+
+Locked NuGet restore used only the local cache; the baseline build and rebuild with the fixture succeeded. Driver syntax and standalone browser preflight passed. The first real run stopped before persistence verification: the driver opened `/orders` instead of the dashboard index `/` in the fresh profile. It recorded both pastes with focus retained, Previous showing A, and one save, but no verified downloads. After correcting the test driver only, the same focused command passed **1/1**, including final guarded cleanup. No full suite, office files, benchmark or recovery rehearsal. Option A is unchanged and Q-24 remains open.
+
 ## Z1 / Q-24 owner decision packet
 
 [The Z1 / Q-24 packet](docs/reviews/z1-q24-owner-decision-packet.md) records Aram's selection of **Option A, work tracking only**, as the first Z1 planning scope: customer selection or creation, standalone order, artwork image, finding the order, status update and work finished. Work finished does not mean customer paid. Pricing, M4 receipts and allocations, project pricing, purchasing and reports are excluded from this exercise. This selection does not answer Q-24, waive the full A–J gate or authorize rehearsal, real users or operational use. The packet separates earlier one-host evidence from the remaining current-build, workstation, LAN and recovery gaps; its proposed synthetic AMD recovery check is outside this scope and has not been run. Z1 remains incomplete, broader Q-16 open and P-16 proposed.

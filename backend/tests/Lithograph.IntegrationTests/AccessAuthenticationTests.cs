@@ -51,6 +51,22 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
 
     public async ValueTask DisposeAsync() => await Factory.DisposeAsync();
 
+    // Cleanup for an already-current browser fixture, without the collection initializer's MigrateAsync.
+    internal static async Task ResetExistingBrowserDatabaseAsync()
+    {
+        var approved = TestDatabaseGuard.Approve(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "",
+            TestSettings.TestConnectionString, TestSettings.ApplicationConnectionString);
+        await using var cleanup = new AccessDatabaseFixture { Factory = new LithographApiFactory(approved) };
+        using var client = cleanup.Factory.CreateClient();
+        await using var scope = cleanup.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+        Assert.Equal(TestDatabaseGuard.AllowedDatabase, db.Database.GetDbConnection().Database);
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync(TestContext.Current.CancellationToken));
+        await cleanup.ResetAsync();
+        Assert.True((await client.GetFromJsonAsync<SetupStatusBody>("/api/auth/setup-status", TestContext.Current.CancellationToken))!.RequiresSetup);
+        Assert.Equal(0, await db.Users.CountAsync(TestContext.Current.CancellationToken));
+    }
+
     public async Task ResetAsync()
     {
         Factory.Clock.Reset();

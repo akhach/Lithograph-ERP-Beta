@@ -1,0 +1,32 @@
+{
+  "order": "ORD-2026-000001",
+  "steps": [
+    "deliver Ctrl+V A",
+    "deliver Ctrl+V B",
+    "Previous shows A",
+    "search by number in fresh editor profile",
+    "three fresh authorized downloads match A, B, C"
+  ],
+  "focus": [
+    {
+      "beforeWrite": true,
+      "afterWrite": true
+    },
+    {
+      "beforeWrite": true,
+      "afterWrite": true
+    }
+  ],
+  "submitted": [
+    "ff03d9aaeeb3e60d453e2f95ffa28b8eac0bb32eba60afc512500de7eb578f23",
+    "06434c5820b8d0012ce8415e2b7e4f6ab8948428aeddf489afdb2809dea5cec8",
+    "a4cf4735d40b81a3e95951c0c9b1707320d554e0a35e4771566e57584476eb6d"
+  ],
+  "downloaded": [
+    "ff03d9aaeeb3e60d453e2f95ffa28b8eac0bb32eba60afc512500de7eb578f23",
+    "06434c5820b8d0012ce8415e2b7e4f6ab8948428aeddf489afdb2809dea5cec8",
+    "a4cf4735d40b81a3e95951c0c9b1707320d554e0a35e4771566e57584476eb6d"
+  ],
+  "saveRequests": 1,
+  "result": "pass"
+}
