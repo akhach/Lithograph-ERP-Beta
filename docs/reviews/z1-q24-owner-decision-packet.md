@@ -45,6 +45,8 @@ This exercise excludes S1 agreed pricing, M4 receipts and allocations, project p
 | Independent verifier | Someone other than the person who performed the restore signs in, checks the expected order, customer and work status, and compares the downloaded artwork's hash with the recorded original. | not yet identified |
 | Absence cover | Identify qualified coverage for each role without assuming another role inherits its authority. | not yet identified |
 
+**Approved planning prerequisite — not yet met:** Before an Option A recovery rehearsal may be proposed for execution, the plan must identify the operator, restore approver and independent verifier, and document absence cover. The verifier must be different from the person performing the restore. All four staffing entries above remain not yet identified. This approval assigns nobody, grants no access and does not turn the recovery estimates into targets. Meeting the prerequisite would not itself authorize a rehearsal; Q-24 remains open and Z1's wider requirements remain unchanged.
+
 **Still open:** Staffing and the deployment and recovery policy. Specify:
 
 1. Who deploys and maintains the application, host, updates, LAN name, trusted HTTPS certificate and access controls; who can authorize changes and who covers absence.

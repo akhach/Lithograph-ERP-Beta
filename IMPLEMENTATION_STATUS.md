@@ -6,6 +6,8 @@
 
 Aram selected the [primary operator plus separate verifier model](docs/reviews/z1-q24-owner-decision-packet.md#2-deployment-and-recovery-ownership) for planning. No one has been identified for any role or absence cover; no access is granted. Q-24 remains open.
 
+Aram approved a [rehearsal staffing prerequisite](docs/reviews/z1-q24-owner-decision-packet.md#2-deployment-and-recovery-ownership), **not yet met**: before an Option A recovery rehearsal may be proposed for execution, its plan must identify the operator, restore approver and independent verifier, and document absence cover. The verifier must differ from the restore operator. All four staffing entries remain not yet identified; no access is granted and meeting the prerequisite would not itself authorize a rehearsal. Recovery estimates are not targets, Q-24 remains open and Z1's wider requirements are unchanged.
+
 Aram estimates staff could reasonably re-enter **10–30 minutes** of recent order and artwork changes after a busy-period failure. This [lost-work planning input](docs/reviews/z1-q24-owner-decision-packet.md#2-deployment-and-recovery-ownership) is not measured, an approved RPO, a backup interval, or an acceptable downtime or RTO. Option A is unchanged and Q-24 remains open.
 
 Separately, Aram estimates that during a busy period, assuming no work is lost, the office could keep working for **about two days** without orders or artwork before jobs would have to wait. [This downtime estimate](docs/reviews/z1-q24-owner-decision-packet.md#2-deployment-and-recovery-ownership) is not specified as business or calendar days. Neither it nor the 10–30 minute re-entry estimate is measured restore performance, an approved recovery target or a backup schedule.
