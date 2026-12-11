@@ -22,7 +22,14 @@ public sealed class W5OrderImagesBrowserTests
     public static bool Enabled => Environment.GetEnvironmentVariable("W5_BROWSER_ACCEPTANCE") == "1";
 
     [Fact(SkipUnless = nameof(Enabled), Skip = "Opt-in Chrome W5 check on the existing guarded Testing schema.")]
-    public async Task PasteTwiceAddAndReopen()
+    public async Task PasteTwiceAddAndReopen() => await RunAsync(false);
+
+    public static bool OptionAEnabled => Environment.GetEnvironmentVariable("OPTION_A_BROWSER_ACCEPTANCE") == "1";
+
+    [Fact(SkipUnless = nameof(OptionAEnabled), Skip = "Opt-in Option A Chrome check on guarded Testing.")]
+    public async Task CreateFindFinishAndFindAgain() => await RunAsync(true);
+
+    private static async Task RunAsync(bool optionA)
     {
         var env = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
         Assert.Equal("Testing", env);
@@ -56,7 +63,9 @@ public sealed class W5OrderImagesBrowserTests
             Assert.True((await director.GetFromJsonAsync<SetupStatusBody>("/api/auth/setup-status", TestContext.Current.CancellationToken))!.RequiresSetup);
             Assert.False(await db.Users.AnyAsync(TestContext.Current.CancellationToken));
             needsReset = true;
-            var seed = await JobCostTests.CreateW5BrowserOrderAsync(director, api);
+            var seed = optionA
+                ? await JobCostTests.CreateOptionABrowserSeedAsync(director, api)
+                : await JobCostTests.CreateW5BrowserOrderAsync(director, api);
             await DriverAsync(seed);
         }
         finally
@@ -91,6 +100,21 @@ public sealed class W5OrderImagesBrowserTests
 
 public sealed partial class JobCostTests
 {
+    internal static async Task<object> CreateOptionABrowserSeedAsync(HttpClient director, Uri api)
+    {
+        var directorPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        (await AuthClient.PostAsync(director, "/api/auth/setup", new { password = directorPassword })).EnsureSuccessStatusCode();
+        (await AuthClient.PostAsync(director, "/api/auth/login", new { username = "director", password = directorPassword })).EnsureSuccessStatusCode();
+        var company = await CreateCompanyAsync(director, "Synthetic Option A customer");
+        var type = await CreateOrderTypeAsync(director, "Synthetic Option A type");
+        const string username = "option-a-editor";
+        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        using var editor = await CreateSignedInUser(director, () => new HttpClient { BaseAddress = api },
+            username, password, "partners.view_partners", "work.view_work", "work.create_work",
+            "work.edit_work", "work.finish_work", "files.upload");
+        return new { api, username, password, optionA = true, customer = "Synthetic Option A customer", typeId = type.Id, companyId = company.Id };
+    }
+
     // Only ordinary HTTP setup, order and least-privilege user helpers; no reporting fixture.
     internal static async Task<object> CreateW5BrowserOrderAsync(HttpClient director, Uri api)
     {

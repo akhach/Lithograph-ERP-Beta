@@ -18,7 +18,7 @@ if (!preflight) {
   assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(new URL(seed.api).hostname));
 }
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'w5-browser-'));
-const evidence = path.resolve('frontend/evidence/w5/three-images');
+const evidence = path.resolve(seed?.optionA ? 'frontend/evidence/w5/option-a-workflow' : 'frontend/evidence/w5/three-images');
 const record = { order: seed?.number, steps: [], focus: [], submitted: [], downloaded: [], saveRequests: 0 };
 let stage, preview, origin, chrome, closed, ws;
 const box = `document.querySelector('[tabindex="0"][aria-label^="Order images"]')`;
@@ -185,6 +185,116 @@ try {
     await chooseC();
     await wait(`document.querySelector('input').files[0]?.name==='synthetic-blue.png'`);
     console.log('W5 preflight: build, isolated Chrome, two trusted Ctrl+V pastes without refocus, and disk picker passed.');
+  } else if (seed.optionA) {
+    await fs.mkdir(evidence,{recursive:true});
+    stage = 'select customer and create standalone order';
+    await login('/orders/new');
+    stage = 'enter order title';
+    await fill(`document.querySelector('[aria-label="Order title"]')`, 'Synthetic Option A work');
+    stage = 'open client selector';
+    await click(textButton('Choose client'));
+    stage = 'select synthetic customer';
+    await click(textButton(`Select company ${seed.customer}`));
+    await wait(`document.body.innerText.includes('Client ${seed.customer}')`);
+    stage = 'choose order type and create';
+    await wait(`[...document.querySelectorAll('select[aria-label="Order type"] option')].some(e=>e.value===${JSON.stringify(seed.typeId)})`);
+    await js(`(() => {const e=document.querySelector('select[aria-label="Order type"]');e.value=${JSON.stringify(seed.typeId)};
+      e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await wait(`document.querySelector('select[aria-label="Order type"]')?.value===${JSON.stringify(seed.typeId)}`);
+    await delay(300);
+    stage = 'submit new order';
+    await click(textButton('Create order'));
+    stage = 'await created order navigation';
+    await wait(`/^\\/orders\\/[0-9a-f-]+$/.test(location.pathname) && !!document.querySelector('[data-header="order"]')`);
+    seed.id = await js(`location.pathname.split('/').pop()`);
+    const readDetail = async () => await js(`(async()=>{const r=await fetch('/api/work/orders/${seed.id}',{cache:'no-store'});
+      if(!r.ok) throw Error(); return r.json();})()`);
+    let detail = await readDetail();
+    seed.number = record.order = detail.referenceNumber;
+    assert.equal(detail.kind,'standalone');
+    assert.equal(detail.customer.id,seed.companyId);
+    assert.equal(detail.customer.name,seed.customer);
+    assert.equal(detail.workState,'needs_clarification');
+    await wait(`document.querySelector('[data-header="order"]').innerText.includes(${JSON.stringify(seed.number)})`);
+    await screenshot('01-created');
+    record.steps.push('selected customer and created standalone order');
+
+    stage = 'attach and save one synthetic artwork';
+    await chooseC();
+    await wait(displayed(1,1));
+    savedStatus = undefined;
+    await click(textButton('Save'));
+    await until(()=>savedStatus);
+    assert.equal(savedStatus,200);
+    await wait(`${textButton('Save')}?.disabled`);
+    record.steps.push('attached and saved artwork');
+
+    async function searchOrder(fullHistory) {
+      foundByNumber = false;
+      await click(`document.querySelector('[data-header="order"] a')`);
+      await wait(`!!document.querySelector('input[aria-label="Search orders"]') || !![...document.querySelectorAll('label')].find(e=>e.textContent==='Search orders')`);
+      if (fullHistory) {
+        const toggle = `document.querySelector('input[type="checkbox"][aria-label="In progress"]') ?? [...document.querySelectorAll('label')].find(e=>e.textContent==='In progress')?.querySelector('input')`;
+        assert.equal(await js(`${toggle}?.checked`),true);
+        await click(toggle);
+        await wait(`${toggle}?.checked===false`);
+      }
+      const search = `document.getElementById([...document.querySelectorAll('label')].find(e=>e.textContent==='Search orders')?.htmlFor)`;
+      await fill(search,seed.number);
+      await until(()=>foundByNumber);
+      if (fullHistory) assert.ok(await js(`location.search.includes('inProgress=false')`));
+      await click(`document.querySelector('a[href="/orders/${seed.id}"]')`);
+      await wait(`document.querySelector('[data-header="order"]')?.innerText.includes(${JSON.stringify(seed.number)})`);
+    }
+    stage = 'find active order by number';
+    await searchOrder(false);
+    detail = await readDetail();
+    assert.equal(detail.customer.name,seed.customer);
+    assert.equal(detail.workState,'needs_clarification');
+    assert.equal(detail.images.length,1);
+    await wait(displayed(1,1));
+    await screenshot('02-found-active');
+    record.steps.push('found active order by number with customer, artwork and Needs clarification');
+
+    stage = 'update work status to In production';
+    await js(`(() => {const e=document.querySelector('select[aria-label="Work status"]');e.value='in_production';
+      e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    savedStatus = undefined;
+    await click(textButton('Save'));
+    await until(()=>savedStatus);
+    assert.equal(savedStatus,200);
+    detail = await readDetail();
+    assert.equal(detail.workState,'in_production');
+    await wait(`${textButton('Finish work')} && !${textButton('Finish work')}.disabled`);
+    stage = 'finish work';
+    await click(textButton('Finish work'));
+    await wait(`!${textButton('Finish work')}`);
+    detail = await readDetail();
+    assert.ok(detail.workFinishedAt);
+    record.steps.push('changed work status to In production and finished work');
+    await stopChrome();
+    stage = 'find finished order in full history in fresh session';
+    await startChrome('fresh');
+    await login('/orders/'+seed.id);
+    await wait(`document.querySelector('[data-header="order"]')?.innerText.includes(${JSON.stringify(seed.number)})`);
+    await searchOrder(true);
+    detail = await readDetail();
+    assert.equal(detail.referenceNumber,seed.number);
+    assert.equal(detail.customer.name,seed.customer);
+    assert.ok(detail.workFinishedAt);
+    assert.equal(detail.images.length,1);
+    await wait(displayed(1,1));
+    const image = `/api/files/${detail.images[0].fileId}/content`;
+    const hash = await js(`(async()=>{const r=await fetch(${JSON.stringify(image)},{cache:'no-store'});if(!r.ok)throw Error();
+      return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await r.arrayBuffer())),n=>n.toString(16).padStart(2,'0')).join('');})()`);
+    assert.equal(hash,record.submitted[0]);
+    record.downloaded.push(hash);
+    record.finished = {workState:detail.workState, workFinishedAt:!!detail.workFinishedAt,
+      derivedStatus:detail.derivedStatus, settlementState:detail.settlementState,
+      headerText:await js(`document.querySelector('[data-header="order"]').innerText`)};
+    await screenshot('03-found-finished');
+    record.steps.push('fresh session searched full history and verified finished order and artwork');
+    record.result = 'pass';
   } else {
     await fs.mkdir(evidence,{recursive:true});
     stage = 'sign in to existing standalone order';
@@ -247,8 +357,13 @@ try {
   }
 } catch (err) {
   record.result = 'incomplete'; record.firstMismatch = stage;
+  if (seed?.optionA && stage === 'choose order type and create')
+    record.typeDiagnostic = await js(`({value:document.querySelector('select[aria-label="Order type"]')?.value,
+      options:[...document.querySelectorAll('select[aria-label="Order type"] option')].map(e=>({value:e.value,text:e.textContent}))})`).catch(()=>null);
   // No protocol dumps, request bodies, login expressions or credentials.
   console.error(`W5 ${preflight?'preflight':'browser'} stopped: ${stage} (${err.name})`);
+  if (seed?.optionA && ws && await js(`!!document.querySelector('[aria-label="Signed in as ${seed.username}"]')`).catch(()=>false))
+    await screenshot('failure').catch(()=>{});
   process.exitCode = 1;
 } finally {
   await stopChrome();

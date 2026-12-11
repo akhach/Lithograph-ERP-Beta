@@ -1,0 +1,26 @@
+{
+  "order": "ORD-2026-000001",
+  "steps": [
+    "selected customer and created standalone order",
+    "attached and saved artwork",
+    "found active order by number with customer, artwork and Needs clarification",
+    "changed work status to In production and finished work",
+    "fresh session searched full history and verified finished order and artwork"
+  ],
+  "focus": [],
+  "submitted": [
+    "a4cf4735d40b81a3e95951c0c9b1707320d554e0a35e4771566e57584476eb6d"
+  ],
+  "downloaded": [
+    "a4cf4735d40b81a3e95951c0c9b1707320d554e0a35e4771566e57584476eb6d"
+  ],
+  "saveRequests": 2,
+  "finished": {
+    "workState": "in_production",
+    "workFinishedAt": true,
+    "derivedStatus": "awaiting_payment",
+    "settlementState": "not_priced",
+    "headerText": "Orders\nSynthetic Option A customer\n\nSynthetic Option A work\n\nStandalone\n\nORD-2026-000001\n\nSynthetic Option A type\n\nAwaiting payment\n\nPrice not set\n\nQuantity 1\n\nNo deadline\n\nNot urgent"
+  },
+  "result": "pass"
+}

@@ -1,5 +1,30 @@
 # Implementation status — Lithograph ERP beta
 
+## Option A — synthetic work tracking through finished-order search
+
+**Passed in headless Chrome against the real loopback Testing backend, not an office pilot.** Earlier evidence did not establish the requested sequence on one order: the [one-host rehearsal](docs/reviews/office-rehearsal.md) finished a paid synthetic order but did not record a fresh-session full-history search, while the [W5 check below](#w5--two-clipboard-pastes-and-a-disk-image-survive-one-order-save) started with an API-created order and did not finish it. W7, W2 and W4 screenshot evidence did not join those transitions on the same order.
+
+Using the existing W5 opt-in guarded host and Chrome driver, an editor with synthetic partner/work/upload permissions selected **Synthetic Option A customer** in the UI and created standalone `ORD-2026-000001`. The editor attached one synthetic blue PNG via Add and saved, then searched for that number from the dashboard and reopened it: customer and image matched and work status was **Needs clarification**. The editor changed status to **In production**, saved, and chose **Finish work**. A fresh authorized Chrome profile turned off **In progress**, searched by the same number across the full history and reopened it. The order retained the customer and artwork; an authorized file download matched the submitted PNG SHA-256. Its `workFinishedAt` was set, underlying work state was `in_production`, and the displayed derived status was **Awaiting payment** with settlement **Price not set**. No price or receipt was recorded; finished work is not a claim of payment.
+
+[Created order](frontend/evidence/w5/option-a-workflow/01-created.png), [active order found](frontend/evidence/w5/option-a-workflow/02-found-active.png), [finished order found](frontend/evidence/w5/option-a-workflow/03-found-finished.png), and [sanitized observations and hashes](frontend/evidence/w5/option-a-workflow/result.json). This is one synthetic order, not a performance or office-data check.
+
+**Commands and results** (Git Bash; verified `origin/main` at `41cabb43ad5dccfa0126b850213f2974adc989fc`):
+
+```sh
+git switch --no-track -c test/option-a-workflow origin/main
+node --check scripts/w5-order-images-browser.mjs
+cd backend
+dotnet build tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-restore --nologo
+cd ..
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest VITE_R2_SYNTHETIC_TESTING
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing OPTION_A_BROWSER_ACCEPTANCE=1 W5_NODE_MODULES='D:/Lithograph ERP Beta/frontend/node_modules' MSBUILDTERMINALLOGGER=off
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter FullyQualifiedName~W5OrderImagesBrowserTests.CreateFindFinishAndFindAgain --logger 'console;verbosity=normal' --nologo
+git diff --check
+git diff --cached --check
+```
+
+Build and syntax check passed. Initial driver attempts timed out selecting the customer because the harness searched for an `aria-label` where the selector used button text, and selecting the order type before its options loaded; the latter [failure screenshot](frontend/evidence/w5/option-a-workflow/failure.png) is retained. The harness was corrected without changing product code; the focused run then passed **1/1**, including a rerun after explicitly waiting for the order-type option. Each database-using run stopped Chrome, Vite and the Testing host before the existing P-18-guarded reset; the reset and setup-required/zero-users check were the final database operations. No migrations, new packages, office files, full test suite, performance measurement or recovery rehearsal. Q-24 remains open; Z1 is not declared ready.
+
 ## W5 — two clipboard pastes and a disk image survive one order save
 
 **Passed on real headless Chrome against the loopback Testing API.** On synthetic standalone order `ORD-2026-000001`, the editor clicked Images once. Chrome delivered trusted Ctrl+V paste events for red A and green B; writing B to the clipboard did not move focus. No second click, intervening control selection or save was needed. [B showed 2 of 2](frontend/evidence/w5/three-images/01-second-paste.png); Previous displayed A again. Add opened the file picker, which supplied blue C from disk. There was exactly one order-save PUT (200).
