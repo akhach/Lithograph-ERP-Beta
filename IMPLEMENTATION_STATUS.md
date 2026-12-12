@@ -1,5 +1,48 @@
 # Implementation status — Lithograph ERP beta
 
+## M5c — simultaneous void and replacement of one supplier payment
+
+**Both winning orders passed** in `JobCostTests.ConcurrentSupplierPaymentCorrections_OnlyFirstCanCorrectOriginal` (A-FIN-30…35, Finance §20). Each theory case started fresh. Signed-in HTTP created the synthetic parties, standalone order, cash account (100,000 AMD opening), unpaid purchase and full order allocation, then recorded a separate M5a payment on 2026-11-18. Two distinct synthetic Directors in separate cookie sessions targeted that same current payment with different keys and reasons. A requested a void; B requested 40,000 AMD on the original account and date. Both used `POST /api/finance/supplier-payment-corrections` with the declaration confirmed.
+
+| Observed state (AMD) | Effective payment | Whole purchase remaining | Cash balance | B2 order cost | Account history |
+|---|---:|---:|---:|---:|---|
+| Before either race | 60,000 | 40,000 | 40,000 | 100,000 | One outgoing 60,000 |
+| A won (void) | 0 | 100,000 | 100,000 | 100,000 | Empty |
+| B won (replace) | 40,000 | 60,000 | 60,000 | 100,000 | One outgoing 40,000 at the original economic sequence |
+
+**Overlap evidence.** A test `ICommandRunner` transaction held the purchase's payable advisory lock. Before starting the rival, the test observed the first request waiting on that lock. Before releasing it, the test observed the rival waiting on the account lock held by the first request. `pg_locks` was filtered to this database and the exact two-part keys; `pg_blocking_pids` identified each blocker. Both HTTP requests were still outstanding. The 10 ms polling interval was not the overlap criterion. The observed PostgreSQL PID chains were:
+
+- **B first:** A `25260` → B `26656` → test `17284`. Payment `01a26afc-f969-7917-83f1-2bf0d57a7205`, correction `01a26afc-fbe7-75c0-9a6e-64caa6de6410`, unchanged allocation `01a26afc-f90e-7a09-84ac-e393a3a2c38b`. A received HTTP 400, `targetPaymentId`: “Only the current record can be corrected, and only once.”
+- **A first:** B `17284` → A `26656` → test `25260`. Payment `01a26afc-fefb-726b-91d3-201581089fa2`, correction `01a26afc-ffc0-70b1-beed-1bf4fee5103d`, unchanged allocation `01a26afc-fee3-793b-8be5-2bd888dc5509`. B received HTTP 400, `targetPaymentId`: “A voided record cannot be corrected.”
+
+In each case only the winner returned HTTP 200. Its exact retry returned the same correction; the losing key again returned the same validation rejection. After the race and again after retries, purchase detail and B2 showed the same purchase, original payable, one allocation and 100,000 AMD each for supplier total, purchase cost, payable face and order cost. The original payment remained visible as voided or superseded. Read-only EF checks verified one original payment and application, its completed command, one winning correction and command, and the winning reason, declaration, Director ID, key and timestamp. The audit movements were exactly the original 60,000 debit and its 60,000 offset, plus one 40,000 debit only for replacement. Authorized history showed neither audit offsets nor a second effective debit.
+
+**Commands and preparation** (Git Bash, isolated Beta worktree, SDK 10.0.401). Fetched `origin/main` equaled `4692acc16dd3c861ac00c8c15af0feb778485dd2`; ancestry check passed. Before the integration builds, temporarily replaced `await db.Database.MigrateAsync();` in `AccessDatabaseFixture.InitializeAsync` (`AccessAuthenticationTests.cs`) with `Assert.Empty(await db.Database.GetPendingMigrationsAsync(TestContext.Current.CancellationToken));`. This step is required to reproduce the no-migration run. P-18 was unchanged; explicit Testing, the separate test setting and exactly `lithograph_beta_test` were used. No pending or applied migrations in this run. All three database runs used the same prepared binary. Restored the initializer after reset; it is not part of the change.
+
+```sh
+git fetch origin main
+git merge-base --is-ancestor 4692acc16dd3c861ac00c8c15af0feb778485dd2 origin/main && git rev-parse origin/main
+git switch --no-track -c test/m5c-concurrent-payment-corrections origin/main
+(cd backend && dotnet restore tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --locked-mode --source "$(cygpath -w "$USERPROFILE/.nuget/packages")" -p:NuGetAudit=false)
+# Temporary initializer substitution above; built twice, including after final test edits.
+(cd backend && MSBUILDTERMINALLOGGER=off dotnet build tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-restore --nologo)
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~JobCostTests.ConcurrentSupplierPaymentCorrections_OnlyFirstCanCorrectOriginal' --logger 'console;verbosity=detailed' --nologo
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~SupplierPaymentCorrectionTests.Correction_' --logger 'console;verbosity=normal' --nologo
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~AccessAuthenticationTests.FreshDatabase_ReportsSetupRequired_AndHasNoUsers' --logger 'console;verbosity=normal' --nologo
+# Final database operation above. Restore original initializer before the final build.
+git diff --exit-code -- backend/tests/Lithograph.IntegrationTests/AccessAuthenticationTests.cs
+(cd backend && MSBUILDTERMINALLOGGER=off dotnet restore tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj --locked-mode --source "$(cygpath -w "$USERPROFILE/.nuget/packages")" -p:NuGetAudit=false)
+(cd backend && MSBUILDTERMINALLOGGER=off dotnet test tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj --no-restore --filter 'FullyQualifiedName~EffectiveHistoryTests.SupplierPaymentCorrection_' --logger 'console;verbosity=normal' --nologo)
+(cd backend && MSBUILDTERMINALLOGGER=off dotnet build tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-restore --nologo)
+git diff --check
+git add -- IMPLEMENTATION_STATUS.md backend/tests/Lithograph.IntegrationTests/JobCostTests.ConcurrentSupplierPaymentCorrections.cs backend/tests/Lithograph.IntegrationTests/SupplierPaymentCorrectionTests.cs
+git diff --cached --check
+```
+
+**Results and limits:** locked local restores and builds passed, including a compile-only check with the original initializer. Focused **2/2**, existing M5c integration **4/4**, effective-history unit **1/1**, guarded final reset **1/1** (setup required, zero users and movements, baseline catalog and grants). Both diff checks passed. No failing or skipped checks. Only the normal HTTP command transaction configuration was exercised; no isolation level was forced or independently measured. No general stress, full-suite, browser, recovery rehearsal or operational verification. No product or schema changes. Next: review this test and evidence; no merge or acceptance implied.
+
 ## M5b Paid now — accepted for synthetic testing only
 
 Aram approved a separate **synthetic-only acceptance checkpoint**: one AMD purchase and one immediate supplier payment against its payable, recorded by a single atomic purchase command with Paid now enabled. The applicable approved rules include [A-PUR-07, A-FIN-13, A-FIN-26 and A-FIN-29](docs/spec/03_DECISION_REGISTER.md).

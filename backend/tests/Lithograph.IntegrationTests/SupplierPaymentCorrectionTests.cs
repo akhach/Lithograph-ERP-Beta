@@ -510,7 +510,7 @@ public sealed class SupplierPaymentCorrectionTests(AccessDatabaseFixture fixture
         return await AuthClient.PostAsync(client, "/api/purchasing/purchases", body);
     }
 
-    private static Task<HttpResponseMessage> PostCorrectionAsync(
+    internal static Task<HttpResponseMessage> PostCorrectionAsync(
         HttpClient client,
         Guid key,
         string action,
