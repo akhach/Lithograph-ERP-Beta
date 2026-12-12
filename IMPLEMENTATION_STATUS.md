@@ -1,5 +1,15 @@
 # Implementation status — Lithograph ERP beta
 
+## B1/B2 + M5a — accepted for synthetic testing only
+
+Aram approved a separate **synthetic-only acceptance checkpoint**: one AMD purchase fully allocated to one standalone order, followed by one separate M5a supplier payment against its existing payable. **Paid now was off.**
+
+The [previously recorded signed-in integration evidence](#b1b2--m5a--standalone-order-cost-after-a-later-supplier-payment) shows a 100,000 AMD supplier total and original supplier payable. The effective allocation and B2 order actual cost were each 100,000 AMD both before and after a separate 60,000 AMD supplier payment. The payment left 40,000 AMD payable, created exactly one outgoing supplier-payment movement, and reduced the funding account balance from 100,000 to 40,000 AMD. Paying a supplier does **not** create additional job cost: purchase cost, money paid and remaining payable are distinct.
+
+The linked record describes the prior P-18-guarded run and its validation limits: the focused test and selected regressions passed, but full suites, browser checks, correction-dependent and raw-SQL-fixture cases, including the mixed B2 correction test and M5a database backstop, were not run. No new tests, database access or browser verification were performed for this documentation record.
+
+This checkpoint does not accept M5b Paid now, supplier advances, refunds, corrections, other money workflows or operational use. Option A remains work-tracking-only; Q-24 is open and Z1's wider acceptance requirements remain unchanged. Next: review this documentation branch.
+
 ## B1/B2 + M5a — standalone order cost after a later supplier payment
 
 **Passed on synthetic PostgreSQL data.** `JobCostTests.StandaloneOrder_ActualCostStaysAllocatedOnce_AfterLaterSupplierPayment` used one signed-in Director session, two distinct synthetic companies, one standalone order and one AMD cash account. Earlier M5a checks used overhead or unallocated cost; the earlier standalone walkthrough used M5b. Here the purchase POST omitted payment fields (Paid now off), with unconfirmed recoverable tax and no deduction. After posting, only the order received an allocation. The test read B2 and account history **before** calling `POST /api/finance/supplier-payments` for money already paid, then reread the purchase including its payable, B2 and history (A-PUR-06, A-PUR-08, A-PUR-20…24, A-FIN-13, A-FIN-26…29).
