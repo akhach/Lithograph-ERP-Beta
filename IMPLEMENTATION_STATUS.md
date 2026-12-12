@@ -1,5 +1,51 @@
 # Implementation status — Lithograph ERP beta
 
+## M7 — employee reimbursement, correction and standalone order cost
+
+**Passed on synthetic PostgreSQL data** (A-FIN-58–74, Finance §§23–26). `PersonalContributionTests.OrderCost.cs` connects the advance, purchase, allocation, personal contribution, approval, payouts and correction through one signed-in Director session. The cash opening was 80,000 AMD. The issue on 10 October 2026 preceded the purchase on 15 October in both posting order and business date. Paid now was off; recoverable tax was unconfirmed, with no deduction.
+
+| Main case (AMD) | Cash | Held by employee | Supplier remaining | Reimbursement paid / due | B2 actual cost |
+|---|---:|---:|---:|---:|---:|
+| Issue 50,000 | 30,000 | 50,000 | No purchase or payable | No approval | 0 |
+| Post and fully allocate 60,000 | 30,000 | — | 60,000 | — | 60,000 |
+| Apply 50,000 | 30,000 | 0 | 10,000 | No approval | 60,000 |
+| Confirm personal 10,000 | 30,000 | 0 | 0 | 0 / 10,000 | 60,000 |
+| Record 6,000 | 24,000 | 0 | 0 | 6,000 / 4,000 | 60,000 |
+| Replace with 4,000 | 26,000 | 0 | 0 | 4,000 / 6,000 | 60,000 |
+| Replay each original command with its own key, checked separately | 26,000 | 0 | 0 | 4,000 / 6,000 | 60,000 |
+| New 6,000 payout on the same approval | 20,000 | 0 | 0 | 10,000 / 0 | 60,000 |
+
+The purchase total, actual cost and original payable face were each 60,000 AMD. One effective order allocation retained its ID and sequence. The issue was the only cash movement through confirmation. One personal contribution settled the supplier remainder and linked to one approved reimbursement. On 28 November the replacement retained the original cash account, business date and economic sequence. Audit identities preserved the superseded debit and linked offset and replacement. The original payout POST replay returned its original 6,000 receipt with **current** 4,000 paid and 6,000 due. Replaying the correction POST returned the identical correction. Neither replay added an audit row or revived the superseded debit. Final effective history showed only 50,000 issued, 4,000 replaced and 6,000 newly paid: **10,000 reimbursed, not 16,000**.
+
+**Main run IDs:** order `01a26c31-479b-74e5-9324-7b69b8016bf4`, purchase `01a26c31-48ad-7d5c-b926-a946bb389897`, payable `01a26c31-48af-75af-88c3-39c27c04181e`, allocation `01a26c31-48e9-78d0-bd46-785c7c05aa52`, advance `01a26c31-4860-7260-9b8c-62d348b4fb62`, contribution `01a26c31-497e-7227-b269-eff8deb405f4`, approval `01a26c31-497f-774f-9bad-dec765ee0022`, original payout `01a26c31-49e0-7a7e-904c-d9a6bea168b7`, correction `01a26c31-4a55-7149-b5c5-f6d8891be014`, final payout `01a26c31-4b34-7801-b5de-a88cfdeaa759`.
+
+**Independent non-netting case:** a fresh fixture issued 50,000 and applied 30,000 to one purchase. The same employee personally settled a separate 10,000 purchase. Signed-in reads then showed both **20,000 held** and **10,000 owed**, not one net balance. Cash stayed at 30,000 with one outgoing movement. Both cases used HTTP for business commands and financial figures; supplementary read-only EF checks covered global counts, identities and audit links not exposed together by those reads.
+
+**Commands and preparation** (Git Bash, isolated Beta worktree, SDK 10.0.401). Fetched `origin/main` equaled `0a1852d9d1664538134179a0e2079765deb13652`; ancestry passed. For the no-migration build only, temporarily replaced `await db.Database.MigrateAsync();` in `AccessDatabaseFixture.InitializeAsync` (`AccessAuthenticationTests.cs`) with `Assert.Empty(await db.Database.GetPendingMigrationsAsync(TestContext.Current.CancellationToken));`. This substitution is required to reproduce the run without migration. P-18 remained unchanged. All database commands used the same prepared binary, explicit Testing and the separate test setting for exactly `lithograph_beta_test`. No migrations were pending or applied.
+
+```sh
+git fetch origin main
+git merge-base --is-ancestor 0a1852d9d1664538134179a0e2079765deb13652 origin/main && git rev-parse origin/main
+git switch --no-track -c test/m7-employee-reimbursement-order-cost origin/main
+(cd backend && dotnet restore tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --locked-mode --source "$(cygpath -w "$USERPROFILE/.nuget/packages")" -p:NuGetAudit=false)
+# Apply the temporary initializer substitution above. Built twice, including after final test edits.
+(cd backend && MSBUILDTERMINALLOGGER=off dotnet build tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-restore --nologo)
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~PersonalContributionTests.M7_' --logger 'console;verbosity=detailed' --nologo
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~ExpenseAdvanceTests.Lookup_PagesOutstandingAdvancesWithoutTheFundingAccount|FullyQualifiedName~PersonalContributionTests.AlreadySettledPurchase_RejectsTheContribution_AndKeepsTheAdvance|FullyQualifiedName~PersonalContributionTests.Payout_TwoApprovalsAndHistoricalFunds_RollbackThenRecover|FullyQualifiedName~PersonalContributionTests.PayoutHistory_TransferAndExpenseAdvanceUseEffectiveCash|FullyQualifiedName~PersonalContributionTests.ReimbursementPayoutCorrection_' --logger 'console;verbosity=normal' --nologo
+git diff --check
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~AccessAuthenticationTests.FreshDatabase_ReportsSetupRequired_AndHasNoUsers' --logger 'console;verbosity=normal' --nologo
+# Final database operation above. Restore original initializer, verify no fixture diff, compile only.
+git diff --exit-code -- backend/tests/Lithograph.IntegrationTests/AccessAuthenticationTests.cs
+(cd backend && MSBUILDTERMINALLOGGER=off dotnet build tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-restore --nologo)
+git diff --check
+git add -- IMPLEMENTATION_STATUS.md backend/tests/Lithograph.IntegrationTests/PersonalContributionTests.OrderCost.cs backend/tests/Lithograph.IntegrationTests/PersonalContributionTests.cs
+git diff --cached --check
+```
+
+**Results and limits:** locked local restore and builds passed (0 warnings, 0 errors), including the compile-only build after restoring the initializer. Focused **2/2**; selected existing regressions **11/11** (advance lookup, settled-purchase rejection, separate approvals and historical funds, two effective-history cases and six correction checks). Final guarded fresh reset **1/1**: setup required, zero users and movements, baseline catalog and grants. Both diff checks passed. No failed or skipped selected checks. Not run: full suites, regressions requiring raw SQL fixture or permission writes, concurrency, alternate isolation, browser, performance or recovery rehearsal. No product, schema or operational changes. Next: review the evidence branch; no acceptance or merge implied.
+
 ## M6 cancellation and customer refunds — accepted for synthetic testing only
 
 Aram approved the implemented M6 workflow as a separate **synthetic-only acceptance checkpoint** under [A-FIN-48–57](docs/spec/03_DECISION_REGISTER.md), the [M6 plan](docs/spec/04_IMPLEMENTATION_PLAN.md#m6--cancellation-and-refunds) and [Finance §17](docs/spec/modules/finance.md#17-customer-receipts--m4a-through-m4d-implemented).

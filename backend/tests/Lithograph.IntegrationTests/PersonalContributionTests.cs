@@ -858,7 +858,8 @@ public sealed partial class PersonalContributionTests(AccessDatabaseFixture fixt
         await ReadAsync<PurchaseRow>(response);
     }
 
-    private static async Task<IssueRow> IssueAsync(HttpClient client, Guid employeeId, Guid accountId, string amount)
+    private static async Task<IssueRow> IssueAsync(
+        HttpClient client, Guid employeeId, Guid accountId, string amount, string businessOn = "2026-11-28")
     {
         var response = await AuthClient.PostAsync(client, "/api/finance/expense-advances", new
         {
@@ -866,7 +867,7 @@ public sealed partial class PersonalContributionTests(AccessDatabaseFixture fixt
             employeeId,
             accountId,
             amount,
-            businessOn = "2026-11-28",
+            businessOn,
         });
         return await ReadAsync<IssueRow>(response);
     }
