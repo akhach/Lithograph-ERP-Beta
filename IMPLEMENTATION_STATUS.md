@@ -1,5 +1,23 @@
 # Implementation status — Lithograph ERP beta
 
+## M5d supplier advances — accepted for synthetic testing only
+
+Aram accepted M5d as a separate synthetic-only checkpoint under [A-FIN-13 and A-FIN-36–39](docs/spec/03_DECISION_REGISTER.md) and [Finance §21](docs/spec/modules/finance.md#21-supplier-advances--m5d). The scope includes recording one supplier advance before a purchase, its one outgoing deposit movement, and partial or full application to eligible purchases without another account movement. It includes advance-balance and payable limits, supplier identity and eligibility enforcement, application release and deposit-correction safeguards, separated permissions, protected account information and retry recovery. Purchase cost and allocated standalone-order cost are preserved.
+
+**Previously recorded dedicated integration verification:** In the separate [standalone-order test at `2c50d53`](#m5d--advance-applied-to-a-fully-allocated-standalone-order-purchase), a 100,000 AMD advance preceded a 70,000 AMD purchase. Cash opened at 200,000 and closed at 100,000 AMD; 70,000 AMD was applied, leaving 0 payable and 30,000 unused advance. B2 standalone-order actual cost was 70,000 AMD, with exactly one original outgoing movement. Identical application replay did not duplicate effects; an extra 1 AMD application was rejected without changing financial records.
+
+The dedicated run used the documented temporary pending-migrations check in place of the fixture's migration initializer; it was restored after the final guarded reset. It did not verify concurrency, alternate isolation levels, releases, corrections or a browser. The separate [earlier M5d integration and browser record](#previous-slice--supplier-advances) covers additional advance behavior; neither record establishes additional deterministic transaction overlap, alternative-isolation coverage or general stress testing.
+
+## M5e supplier refunds — accepted for synthetic testing only
+
+Aram accepted M5e as a separate synthetic-only checkpoint under [A-FIN-13 and A-FIN-40–43](docs/spec/03_DECISION_REGISTER.md) and [Finance §22](docs/spec/modules/finance.md#22-supplier-refunds--m5e), limited to genuine money returned by a supplier against an existing supplier advance and the approved correction safeguards. A refund produces one incoming movement to an eligible account, which may differ from the funding account. The original deposit, purchase actual cost, existing applications and supplier payable remain; the refund cannot exceed the available advance. The scope includes authorized recording, restricted financial visibility and active-Director correction authority, preserved history, rollback, lost-response recovery and duplicate protection. A deposit correction cannot reduce the deposit below the amount still applied plus effective refunds.
+
+**Previously recorded evidence:** The [M5e signed-in integration tests](#previous-slice--supplier-refunds) and the separate historical browser session in that record are distinct. In the browser example, a 50,000 AMD advance had 20,000 AMD net applied to a purchase costing 100,000 AMD; a genuine 15,000 AMD supplier refund left 15,000 AMD available and 80,000 AMD payable. Funding cash was 150,000 AMD; receiving bank increased from 100,000 to 115,000 AMD. There was one original outgoing advance movement and one incoming refund movement. This is not the 100,000 AMD M5d example above.
+
+The M5e integration record covers correction and competing-request cases not exercised in that browser session. Competing-request tests showed safe observed outcomes, but did not independently establish deterministic PostgreSQL transaction overlap or general stress-test coverage. No new verification is claimed.
+
+**Common boundaries:** These are documentation records of previously approved synthetic checkpoints. Neither acceptance extends to refunds of direct supplier payments, customer refunds, supplier-settlement card acceptance or operational use. Option A remains work-tracking-only; Q-24 and broader Q-16 remain open, P-16 remains proposed and Z1's wider gates are unchanged. No tests or database access were performed for this record. Next: review this branch.
+
 ## M5d — advance applied to a fully allocated standalone-order purchase
 
 **Passed on synthetic data.** `JobCostTests.StandaloneOrder_AdvanceSettlesPurchaseWithoutAnotherMovementOrCost` used signed-in Director HTTP commands and reads on PostgreSQL (A-FIN-13, A-FIN-36–39, Finance §21). The cash account opened at 200,000 AMD. The 10 October 2026 deposit preceded the purchase in both posting order and business date. The only movement throughout was the original **100,000 AMD outgoing supplier advance**.
