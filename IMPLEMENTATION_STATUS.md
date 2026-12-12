@@ -1,5 +1,13 @@
 # Implementation status — Lithograph ERP beta
 
+## S1 standalone AMD pricing — accepted for synthetic testing only
+
+Aram accepted **S1 manual agreed pricing and its linked customer receivable for standalone AMD orders** as a separate synthetic checkpoint. [A-PRC-07–18](docs/spec/03_DECISION_REGISTER.md) govern the applicable rules. Approving an agreed price records what the customer owes; it does **not** record money received.
+
+**Previously recorded evidence, not new runs:** The [S1 browser record](#s1-checks) covered Director approval and restricted price visibility; its screenshots include the [Director](frontend/evidence/s1/director-1920.png), [selling-price user](frontend/evidence/s1/seller-1920.png) and [user without price visibility](frontend/evidence/s1/hidden-1920.png). The same [S1 checks](#s1-checks) record guarded integration coverage of one receivable, later adjustments, rollback and duplicate protection. These are distinct forms of evidence. The separate Option A browser run below left its order unpriced; it did not demonstrate S1 pricing.
+
+Option A remains work-tracking-only. This verdict grants no access and does not authorize M4 receipts, S2 project pricing, calculator-based approval or operational use. Q-24 remains open and Z1's wider gates unchanged. This acceptance record is documentation only: no tests or database access were performed for it. Next: review this branch; further work requires separate authorization.
+
 ## Option A work tracking — accepted for synthetic testing only
 
 Aram accepted the demonstrated Option A work-tracking workflow at `d806439b0340cf5875f407e51ecc871ef25dce6c` for **synthetic testing only**. The verdict relies on two separate browser records, not one combined run:
