@@ -1,5 +1,17 @@
 # Implementation status — Lithograph ERP beta
 
+## M4a–M4c single receipt — accepted for synthetic testing only
+
+Aram accepted **one AMD customer receipt and its allocation to one S1-priced standalone order** as a synthetic checkpoint. The agreed price is what the customer owes; the receipt records money received. The receipt's **unapplied** amount is the part not allocated, while the **allocated** amount is the part applied to the order; the order **balance due** is what remains owed after allocation. Recording one receipt creates one incoming account movement; allocating it creates no second movement. Settlement does not finish production.
+
+**Previously recorded evidence, not new verification:**
+
+- The separate signed-in, guarded API checks recorded under [M4b](#m4b--customer-receipt-allocations) and [M4c](#m4c--per-record-customer-settlement) cover receipt/allocation movement counts and settlement, including unfinished work. These are API checks, not the browser sessions below.
+- In the [M4b browser session](#m4b--customer-receipt-allocations), a 250 AMD receipt with 40 AMD initially allocated showed 210 AMD unapplied; the account rose by 250 AMD and allocation added no further movement. That session used the Cash & Bank receipt draft, not the order panel.
+- In a separate [one-host synthetic walkthrough](docs/reviews/office-rehearsal.md#four-independent-users-on-one-host), one 150,000 AMD receipt was allocated in full to one 150,000 AMD standalone order: unapplied and remaining were zero and the order showed Settled. The later production finish was a separate action. This is not the multi-receipt M4c browser session.
+
+Option A remains work-tracking-only. This verdict grants no access and does not accept credit reuse, refunds, project settlement or operational use. Q-24 stays open and Z1's wider gates remain unchanged. This acceptance record is documentation only; no tests or database access were performed for it. Next: review this branch; further work requires separate authorization.
+
 ## S1 standalone AMD pricing — accepted for synthetic testing only
 
 Aram accepted **S1 manual agreed pricing and its linked customer receivable for standalone AMD orders** as a separate synthetic checkpoint. [A-PRC-07–18](docs/spec/03_DECISION_REGISTER.md) govern the applicable rules. Approving an agreed price records what the customer owes; it does **not** record money received.
