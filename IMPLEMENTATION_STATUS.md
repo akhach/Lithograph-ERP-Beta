@@ -1,5 +1,15 @@
 # Implementation status — Lithograph ERP beta
 
+## M5b Paid now — accepted for synthetic testing only
+
+Aram approved a separate **synthetic-only acceptance checkpoint**: one AMD purchase and one immediate supplier payment against its payable, recorded by a single atomic purchase command with Paid now enabled. The applicable approved rules include [A-PUR-07, A-FIN-13, A-FIN-26 and A-FIN-29](docs/spec/03_DECISION_REGISTER.md).
+
+**Previously demonstrated example:** supplier total and original payable **100,000 AMD**; immediate payment **60,000 AMD**; remaining payable **40,000 AMD**; purchase actual cost **100,000 AMD**, not 160,000 AMD. The funding account opened at **100,000 AMD** and closed at **40,000 AMD**; the payment produced exactly one outgoing supplier-payment movement.
+
+**Prior evidence, not new verification:** The [signed-in M5b integration record](#previous-slice--paid-now-on-record-purchase) covers atomic rollback, permanent duplicate protection, recovery after a lost response, rejection of changed retry payloads and invalid payments, and permission enforcement. Its historical browser session separately observed the example above and **one purchase POST without a second public supplier-payment POST**; it recorded observations without screenshots. The [one-host synthetic walkthrough](docs/reviews/office-rehearsal.md#four-independent-users-on-one-host) is a different run, not part of that browser session. The dedicated [B1/B2 + M5a test](#b1b2--m5a--standalone-order-cost-after-a-later-supplier-payment) concerns a later supplier payment with Paid now off, not M5b. No dedicated M5b-to-B2 standalone-order cost verification beyond the existing evidence is claimed.
+
+This acceptance does not extend to M5c corrections, supplier advances, supplier refunds, other money workflows or operational use. Option A remains work-tracking-only, Q-24 remains open and Z1's wider acceptance requirements are unchanged. This record is documentation only; no new tests, database access or browser verification were performed. Next: review this branch.
+
 ## B1/B2 + M5a — accepted for synthetic testing only
 
 Aram approved a separate **synthetic-only acceptance checkpoint**: one AMD purchase fully allocated to one standalone order, followed by one separate M5a supplier payment against its existing payable. **Paid now was off.**
