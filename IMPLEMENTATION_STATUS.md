@@ -1,5 +1,44 @@
 # Implementation status — Lithograph ERP beta
 
+## M5d — advance applied to a fully allocated standalone-order purchase
+
+**Passed on synthetic data.** `JobCostTests.StandaloneOrder_AdvanceSettlesPurchaseWithoutAnotherMovementOrCost` used signed-in Director HTTP commands and reads on PostgreSQL (A-FIN-13, A-FIN-36–39, Finance §21). The cash account opened at 200,000 AMD. The 10 October 2026 deposit preceded the purchase in both posting order and business date. The only movement throughout was the original **100,000 AMD outgoing supplier advance**.
+
+| Checkpoint (AMD) | Cash | Available advance | Applied advance | Purchase cost / payable face | Remaining payable | B2 order cost |
+|---|---:|---:|---:|---:|---:|---:|
+| Deposit, before any purchase | 100,000 | 100,000 | 0 | No purchase or payable | — | 0 |
+| 15 October purchase, Paid now off | 100,000 | 100,000 | 0 | 70,000 / 70,000 | 70,000 | No allocation yet |
+| Full allocation, before application | — | — | — | — | — | 70,000 |
+| Application, replay and rejected extra application (each reread) | 100,000 | 30,000 | 70,000 | 70,000 / 70,000 | 0 | 70,000 |
+
+The deposit created no purchase, payable, cost allocation or direct supplier payment. The purchase supplier total was 70,000 AMD; tax was unconfirmed with no deduction. Exactly one order allocation was effective. `POST /api/finance/supplier-advance-applications` settled the whole purchase. Repeating the same request and key returned the identical application. With 30,000 AMD still available, a **fresh key for 1 AMD** returned HTTP 400, validation on `amount`: “This application is more than the amount still owed.” The test checked the purchase and advance details and lists, account history and B2 after each attempt. Supplementary read-only EF checks covered global counts and links not shown together by the API, including the movement-to-advance and application-to-payable/key identities. No direct supplier payment or duplicate allocation, application or movement appeared.
+
+**Focused-run IDs:** order `01a26b08-d3ac-7a55-ab99-3691d0959412`, advance `01a26b08-d500-7235-b8ef-21ae35afd439`, movement `01a26b08-d531-75b3-8e79-13cd95652d8f`, purchase `01a26b08-d682-7bb4-8f72-80010e451fac`, payable `01a26b08-d6b4-7fa6-9738-27b7d494ff3a`, allocation `01a26b08-d7c9-72fc-9066-48d7c06ac6fb`, application `01a26b08-d827-70ed-a23d-b7f1e44eb809`.
+
+**Commands and no-migration preparation** (Git Bash, isolated Beta worktree, SDK 10.0.401). Fetched `origin/main` was exactly `6eb37397cb5309f91e97f4a5b9bf7926750fe69e`; the ancestry check passed. Before building, temporarily replaced `await db.Database.MigrateAsync();` in `AccessDatabaseFixture.InitializeAsync` (`AccessAuthenticationTests.cs`) with `Assert.Empty(await db.Database.GetPendingMigrationsAsync(TestContext.Current.CancellationToken));`. This preparation is required to reproduce the no-migration run. The unchanged P-18 guard approved the separate test setting for exactly `lithograph_beta_test` under explicit Testing. No pending migrations were found and none were applied. The three database commands used the same prepared binary.
+
+```sh
+git fetch origin main
+git merge-base --is-ancestor 6eb37397cb5309f91e97f4a5b9bf7926750fe69e origin/main && git rev-parse origin/main
+git switch --no-track -c test/m5d-advance-standalone-order-cost origin/main
+(cd backend && dotnet restore tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --locked-mode --source "$(cygpath -w "$USERPROFILE/.nuget/packages")" -p:NuGetAudit=false)
+# Apply the temporary initializer substitution above. Built twice, including after final test edits.
+(cd backend && MSBUILDTERMINALLOGGER=off dotnet build tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-restore --nologo)
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~JobCostTests.StandaloneOrder_AdvanceSettlesPurchaseWithoutAnotherMovementOrCost' --logger 'console;verbosity=detailed' --nologo
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~SupplierAdvanceTests.DepositThenApplication_KeepsOneMovementAndThePurchaseCost|FullyQualifiedName~SupplierAdvanceTests.PaidPurchase_RejectsAnApplicationPastTheRemainder|FullyQualifiedName~SupplierAdvanceTests.LostResponses_ReturnTheSameDepositAndApplication' --logger 'console;verbosity=normal' --nologo
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~AccessAuthenticationTests.FreshDatabase_ReportsSetupRequired_AndHasNoUsers' --logger 'console;verbosity=normal' --nologo
+# Final database operation above. Restore original initializer, verify no fixture diff and compile only.
+git diff --exit-code -- backend/tests/Lithograph.IntegrationTests/AccessAuthenticationTests.cs
+(cd backend && MSBUILDTERMINALLOGGER=off dotnet build tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-restore --nologo)
+git diff --check
+git add -- IMPLEMENTATION_STATUS.md backend/tests/Lithograph.IntegrationTests/JobCostTests.SupplierAdvance.cs backend/tests/Lithograph.IntegrationTests/SupplierAdvanceTests.cs
+git diff --cached --check
+```
+
+**Results and limits:** locked local restore and builds passed, including the compile-only build after restoring the initializer. Focused **1/1**, selected M5d regressions **3/3** (deposit/application, payable limit, lost responses and replay), final guarded reset **1/1** (setup required, zero users and movements, baseline permission catalog and grants). Both diff checks passed. No failed or skipped selected tests. No concurrency or alternate isolation-level verification, full suite, releases, corrections, supplier refunds, browser, performance or recovery rehearsal. No product or schema changes. Next: review the test and evidence; no operational acceptance or merge.
+
 ## M5c supplier-payment correction — accepted for synthetic testing only
 
 Aram approved M5c as a separate **synthetic-only acceptance checkpoint** under [A-FIN-30–35](docs/spec/03_DECISION_REGISTER.md) and [Finance §20](docs/spec/modules/finance.md#20-supplier-payment-correction). The accepted scope covers voiding or replacing the current supplier payment, including one originally entered through Paid now, by an active Director with account-view and purchase-read eligibility. A reason and explicit confirmation are required. Original financial records remain and correction history is append-only; effective account balances and remaining supplier payable reflect the correction. Safeguards reject overpayment and historical account deficits. Retries are idempotent and a lost response can be recovered. Replaying the original Paid now purchase cannot revive a voided payment. Correction creates no additional purchase or allocated order cost.

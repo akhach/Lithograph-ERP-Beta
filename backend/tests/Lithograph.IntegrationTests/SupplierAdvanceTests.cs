@@ -1070,7 +1070,7 @@ public sealed class SupplierAdvanceTests(AccessDatabaseFixture fixture)
         return await ReadAsync<AccountBody>(response);
     }
 
-    private static Task<HttpResponseMessage> PostAdvanceAsync(
+    internal static Task<HttpResponseMessage> PostAdvanceAsync(
         HttpClient client,
         Guid supplierId,
         Guid accountId,
@@ -1095,7 +1095,7 @@ public sealed class SupplierAdvanceTests(AccessDatabaseFixture fixture)
         string businessOn = "2026-10-10") =>
         await ReadAsync<AdvanceBody>(await PostAdvanceAsync(client, supplierId, accountId, amount, key ?? Guid.NewGuid(), businessOn));
 
-    private static Task<HttpResponseMessage> PostApplicationAsync(
+    internal static Task<HttpResponseMessage> PostApplicationAsync(
         HttpClient client,
         Guid advanceId,
         Guid purchaseId,
