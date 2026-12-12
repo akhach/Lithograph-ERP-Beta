@@ -1,5 +1,22 @@
 # Implementation status — Lithograph ERP beta
 
+## M9 balance checks — accepted for synthetic testing only
+
+Aram approved the implemented M9 check-only workflow as a separate **synthetic-only acceptance checkpoint** under [A-FIN-18 and A-FIN-92–95](docs/spec/03_DECISION_REGISTER.md), [Finance §28](docs/spec/modules/finance.md#28-m9-check-only-api-testing-only) and the [M9 plan](docs/spec/04_IMPLEMENTATION_PLAN.md#m9--balance-checks).
+
+- **Comparison:** One selected AMD cash or bank account is compared with a physical cash count or comparable statement balance at an explicit inclusive end-of-business-date cutoff, from account opening through company today. The opening is counted once with effective history through the cutoff. The signed difference is observed minus recorded, distinguishing positive, negative and zero.
+- **Preservation:** Preview and explicit save are separate. Saving creates no account movement, artificial income, expense or automatic adjustment. The original observation, reviewed ledger, signed difference, actor and timestamp are preserved; historical checks cannot be overwritten or deleted. A later comparison is separately labeled and does not replace the observation. A saved check does not freeze the ledger.
+- **Concurrency and retry:** A changed cutoff balance invalidates the reviewed comparison and requires a fresh preview; an intervening history change with the same net cutoff balance does not invalidate a balance-only review. Identical same-key retries and authorized recovery return the existing check without duplication; changed requests on a committed key are rejected.
+- **Permissions:** Reading independently requires account visibility and balance-check visibility. Saving, replay and recovery also require check-save authority; Director status alone does not confer check authority. Loss of authority while waiting for the account lock prevents an unauthorized save. Protected check information and underlying movement details retain their approved visibility boundaries.
+
+**Previously verified example:** Desk cash's ledger was **250,000 AMD** and observed cash **247,000 AMD**, a **−3,000 AMD** original discrepancy. One immutable check was saved without a new account movement. A later legitimate backdated debit reduced the cutoff ledger to **247,000 AMD**; the separately labeled later comparison was zero while the original **−3,000 AMD** observation remained.
+
+**Controlled competing-command outcomes:** When an account posting won first, the stale save returned **409**, with no check or completed save claim. When the check save won first, the original check remained, the subsequent account posting succeeded and the later comparison was calculated separately.
+
+**Prior evidence and limits:** Previously recorded signed-in HTTP integration tests, PostgreSQL checks, frontend component tests and historical Chrome evidence are distinct. A positive bank discrepancy was verified at **API preview** level: observed **1,250 AMD** against recorded **1,000 AMD** produced **+250 AMD**. No dedicated positive-discrepancy browser capture or persisted positive bank-check assertion is claimed. The [historical Chrome workflow](frontend/evidence/m9/balance-checks/03-desk-cash-later-comparison.png) resumed after a harness issue, not as one uninterrupted session. No general stress testing, exhaustive transaction-order coverage or new verification is claimed.
+
+Dedicated discrepancy investigation, automatic or manual financial adjustment implementation, check correction or void, transaction matching, full bank reconciliation, overdraft-policy changes and operational use are excluded. Option A remains work-tracking-only; Q-10 remains partially unresolved, Q-17 and Q-24 remain open, broader Q-16 remains open, P-16 remains proposed and Z1's wider gates are unchanged. Unresolved portions of Q-19, Q-20 and Q-25 remain open. This record is documentation only; no tests or database access were performed. Next: review this branch.
+
 ## M8 manual salary periods — accepted for synthetic testing only
 
 Aram approved the implemented M8 checkpoints for **synthetic testing only** under [A-FIN-14, A-FIN-16 and A-FIN-75–91](docs/spec/03_DECISION_REGISTER.md), [Finance §27](docs/spec/modules/finance.md#27-manual-salary-draft-and-approval) and the [M8 plan](docs/spec/04_IMPLEMENTATION_PLAN.md#m8--manual-salary-periods).
