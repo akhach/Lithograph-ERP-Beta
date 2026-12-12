@@ -1,5 +1,44 @@
 # Implementation status — Lithograph ERP beta
 
+## B1/B2 + M5a — standalone order cost after a later supplier payment
+
+**Passed on synthetic PostgreSQL data.** `JobCostTests.StandaloneOrder_ActualCostStaysAllocatedOnce_AfterLaterSupplierPayment` used one signed-in Director session, two distinct synthetic companies, one standalone order and one AMD cash account. Earlier M5a checks used overhead or unallocated cost; the earlier standalone walkthrough used M5b. Here the purchase POST omitted payment fields (Paid now off), with unconfirmed recoverable tax and no deduction. After posting, only the order received an allocation. The test read B2 and account history **before** calling `POST /api/finance/supplier-payments` for money already paid, then reread the purchase including its payable, B2 and history (A-PUR-06, A-PUR-08, A-PUR-20…24, A-FIN-13, A-FIN-26…29).
+
+| AMD unless noted | Before M5a | After M5a |
+|---|---:|---:|
+| Supplier total / purchase actual cost | 100,000 / 100,000 | 100,000 / 100,000 |
+| Effective allocation to this order / B2 order actual cost | 100,000 / 100,000 | 100,000 / 100,000 |
+| Original payable face amount | 100,000 | 100,000 |
+| Applied / remaining on the whole purchase | 0 / 100,000 | 60,000 / 40,000 |
+| Outgoing supplier-payment movements | 0 | 1 × 60,000 |
+| Account balance | 100,000 | 40,000 |
+
+The unpaid figures came from the posted purchase; the pre-payment B2 and history reads followed allocation. Order `01a26ae1-a3c6-7384-947c-ebf2661019ba` had exactly one B2 line both times: purchase `01a26ae1-a51f-7d10-b19c-7e8b65e663a3`, allocation `01a26ae1-a649-7283-86a1-db0f45c7f410`. The allocation sequence stayed unchanged, with zero unallocated and no project or overhead row. The total did not become 160,000. Payment `01a26ae1-a6ed-7a6c-8090-06fe63d3da91` applied once to payable `01a26ae1-a559-754a-a54d-794494d299b8`. All business writes and financial reads used authenticated HTTP. Supplementary read-only EF checks found exactly one purchase, allocation, payment, application and movement, and linked the history entry to that payment.
+
+**Commands and isolation** (Git Bash, isolated Beta worktree, .NET SDK 10.0.401). Fetched `origin/main` was exactly `5c01362eb3b485b19c5792f120bbab1ec7a8445a`; the ancestry check passed. Restore used the existing locked local cache. For these runs only, before building, I temporarily replaced `await db.Database.MigrateAsync();` in `AccessDatabaseFixture.InitializeAsync` (`AccessAuthenticationTests.cs`) with `Assert.Empty(await db.Database.GetPendingMigrationsAsync(TestContext.Current.CancellationToken));`. This is a required preparation for reproducing the no-migration run: the normal initializer can migrate. All three invocations used that same build, the unchanged P-18 guard, explicit Testing and the separate test setting for exactly `lithograph_beta_test`. No migrations were pending or applied. I restored the initializer after the last reset; no fixture change is included.
+
+```sh
+git fetch origin main && git merge-base --is-ancestor 5c01362eb3b485b19c5792f120bbab1ec7a8445a origin/main && git rev-parse origin/main && git switch -c test/b1-b2-m5a-order-cost-after-payment origin/main
+cd backend
+dotnet restore tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --locked-mode --source "$(cygpath -w "$USERPROFILE/.nuget/packages")" -p:NuGetAudit=false
+# Apply the temporary pending-migrations check above before this build.
+MSBUILDTERMINALLOGGER=off dotnet build tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-restore --nologo
+cd ..
+unset ConnectionStrings__Lithograph ConnectionStrings__LithographTest
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing MSBUILDTERMINALLOGGER=off
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~JobCostTests.StandaloneOrder_ActualCostStaysAllocatedOnce_AfterLaterSupplierPayment' --logger 'console;verbosity=detailed' --nologo
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~PurchaseRecordingTests.Recording_RollsBack_Replays_AndRecoversTheSamePurchase|FullyQualifiedName~PurchaseAllocationTests.Allocation_|FullyQualifiedName~JobCostTests.AllocatedPurchaseCosts_ThreeIdsAcrossPagesMatchB2_IncludingFinishedAndCancelled|FullyQualifiedName~SupplierPaymentTests.PartialPayments_KeepTheCost_AndRejectAnUnfundedAccount|FullyQualifiedName~SupplierPaymentTests.TwoPurchases_CompeteForOneAccount|FullyQualifiedName~SupplierPaymentTests.BackdatedPayment_RejectsAHistoricalDeficit|FullyQualifiedName~SupplierPaymentTests.Payment_RollsBackRecoversAndRejectsAChangedOrUnauthorizedRetry' --logger 'console;verbosity=normal' --nologo
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~AccessAuthenticationTests.FreshDatabase_ReportsSetupRequired_AndHasNoUsers' --logger 'console;verbosity=normal' --nologo
+# Restore the original initializer. No more database operations.
+git diff --exit-code -- backend/tests/Lithograph.IntegrationTests/AccessAuthenticationTests.cs
+(cd backend && MSBUILDTERMINALLOGGER=off dotnet build tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-restore --nologo)
+git diff --check
+git add -- IMPLEMENTATION_STATUS.md backend/tests/Lithograph.IntegrationTests/JobCostTests.SupplierPayment.cs backend/tests/Lithograph.IntegrationTests/SupplierPaymentTests.cs
+git diff --cached --check
+```
+
+**Results:** restore and both builds succeeded (0 warnings, 0 errors); the second build verified compilation with the original initializer and was not run against PostgreSQL. Focused **1/1**, selected regressions **9/9** (one B1 recording, three B1 allocation, one B2 comparison, four M5a), final guarded fresh-database reset **1/1**. Setup required, zero users and movements, baseline permission catalog and grants. Both diff checks passed. No failed or skipped tests or outstanding requested checks. Not run: the full suites, browser checks, or cases requiring corrections or raw SQL fixture writes, including the mixed B2 actual-cost/correction test and the M5a database backstop. No product changes or operational acceptance. Next: review the test and evidence; no merge authorized.
+
 ## M4a–M4c single receipt — accepted for synthetic testing only
 
 Aram accepted **one AMD customer receipt and its allocation to one S1-priced standalone order** as a synthetic checkpoint. The agreed price is what the customer owes; the receipt records money received. The receipt's **unapplied** amount is the part not allocated, while the **allocated** amount is the part applied to the order; the order **balance due** is what remains owed after allocation. Recording one receipt creates one incoming account movement; allocating it creates no second movement. Settlement does not finish production.

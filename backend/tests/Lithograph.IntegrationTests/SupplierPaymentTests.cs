@@ -888,7 +888,7 @@ public sealed class SupplierPaymentTests(AccessDatabaseFixture fixture)
         return await ReadAsync<PurchaseBody>(response);
     }
 
-    private static async Task<AccountBody> CreateAccountAsync(HttpClient client, string name, string kind, string amount)
+    internal static async Task<AccountBody> CreateAccountAsync(HttpClient client, string name, string kind, string amount)
     {
         var response = await AuthClient.PostAsync(client, "/api/finance/accounts", new
         {
@@ -932,7 +932,7 @@ public sealed class SupplierPaymentTests(AccessDatabaseFixture fixture)
             businessOn,
         });
 
-    private static async Task<PaymentBody> PayAsync(
+    internal static async Task<PaymentBody> PayAsync(
         HttpClient client,
         Guid purchaseId,
         Guid accountId,
@@ -984,7 +984,7 @@ public sealed class SupplierPaymentTests(AccessDatabaseFixture fixture)
 
     private sealed record CompanyBody(Guid Id, string Name);
 
-    private sealed record AccountBody(Guid Id, string Name, string Balance);
+    internal sealed record AccountBody(Guid Id, string Name, string Balance);
 
     private sealed record PayableBody(Guid ObligationId, string Amount, string Currency);
 
@@ -1000,7 +1000,7 @@ public sealed class SupplierPaymentTests(AccessDatabaseFixture fixture)
         PayableBody Payable,
         IReadOnlyList<PaymentLineBody> Payments);
 
-    private sealed record PaymentBody(
+    internal sealed record PaymentBody(
         Guid Id,
         Guid PurchaseId,
         string Amount,
