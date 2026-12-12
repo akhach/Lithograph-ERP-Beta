@@ -1,6 +1,8 @@
 # 03 — Decision register
 
-Status: Draft for user review, revision 3.51
+Status: Draft for user review, revision 3.52
+
+Revision 3.52: Aram approved the bounded Z1-D0 office deployment direction for planning only, recorded as A-DEP-01…04. Q-24 remains open; Z1-D1 and subsequent implementation require separate authorization. This decision does not authorize operational deployment, configuration, database work, access changes or operational use.
 
 Revision 3.51: Aram approved choices 1–4 as written in the [R2 packet](../reviews/r2-template-decisions.md) at `d15ff0366fa7f59d0e0094e799285d4f468859a2`, for the fixed “Allocated purchase costs by order/project” synthetic pilot only. A-RPT-10 through A-RPT-13 are the authoritative policies; A-RPT-01–09 are unchanged. Broader Q-16 remains open and P-16 remains proposed. This is documentation only; implementation requires separate authorization. No grants, packages, migrations, database work, exports or operational use are authorized.
 
@@ -197,6 +199,17 @@ When a module specification is written for a slice, the detailed rule moves ther
 | A-TEN-02 | Company settings represent the single operating company. | Task 2 |
 | A-TEN-03 | No shared-database multi-tenancy and no company switching. | Task 2 |
 | A-TEN-04 | Companies in Business partners are clients and suppliers, not ERP tenants. | Task 2 |
+
+### A-DEP — Lithograph office deployment planning (Z1-D0)
+
+| ID | Approved planning direction | Source |
+|---|---|---|
+| A-DEP-01 | Plan one Windows ERP host with dedicated responsibility for Lithograph's office installation. Prefer suitable existing office equipment before considering a purchase; no specific computer is selected or verified, and dedicated responsibility does not require new hardware. | Z1-D0 task prompt |
+| A-DEP-02 | Retain the ASP.NET Core modular monolith and serve its matching published React frontend with the application. Ordinary office operation must not require a development checkout, Vite development server or an interactive developer session. Plan local PostgreSQL on the host with a dedicated operational database and protected persistent artwork storage; staff computers access the application, not PostgreSQL or the artwork directory directly. | Z1-D0 task prompt |
+| A-DEP-03 | Plan Chrome access over a stable trusted private-network HTTPS address; ordinary office use does not require public internet exposure. No actual hostname, certificate arrangement, firewall configuration or network topology is approved. Other browser support remains part of Q-24. | Z1-D0 task prompt |
+| A-DEP-04 | Plan a separately protected operational environment distinct from Development, Testing and Rehearsal, without repurposing or weakening their protections; leave the legacy installation untouched. Automatic operational database creation, migration, reset or replacement and automatic application updates are not authorized. Future operational deployment or migration requires separate reviewed authorization. Preserve A-TEN-01…04, A-FIL-01…05 and applicable security, data-preservation and P-18 protections. | Z1-D0 task prompt |
+
+These are planning architecture decisions, not approved environment or database names, paths, Windows service implementation, package choices, certificate-loading mechanisms, backup tooling or deployment scripts. Work-tracking-only pilot enforcement is a separate owner decision; A-ACC-06, Director authority and employee permissions are unchanged. Q-24 remains open. Z1's complete A–J and other readiness gates remain unchanged.
 
 ### A-UI — Shared interface
 
@@ -710,7 +723,7 @@ Stage F also needs P-04 and P-18…P-20 (F1) and P-24…P-26 (F3) accepted or am
 | Q-20 | Bank overdraft policy, in-transit transfers, reconciliation granularity. P-45 confirms that M1 has no overdraft and stores no overdraft setting. A-FIN-92 decides only balance-comparison granularity for the first M9 check-only checkpoint. Transaction matching and other reconciliation questions remain open; in-transit transfers remain M2. | M2, M9 |
 | Q-21 | Funding/loan/lease principal and interest recording vs schedules. A-FIN-96 through A-FIN-99 decide only the loan-only synthetic checkpoint; owner funding/capital, lease-specific recording, equipment classification, overlap/linking, schedules, corrections and other deferred subjects remain open. | M10 and deferred subjects |
 | Q-23 | Windows Explorer integration: an explicitly installed protocol handler/helper, or path-copy only. | W10 |
-| Q-24 | Backup/deployment ownership, supported browsers and window sizes, performance targets. | Z1 (browsers/sizes: F2 uses P-17 meanwhile) |
+| Q-24 | Backup/deployment ownership, supported browsers and window sizes, performance targets. A-DEP-01…04 decide the Z1-D0 deployment direction for planning only; staffing, technical enforcement and the remaining choices stay open. | Z1 (browsers/sizes: F2 uses P-17 meanwhile) |
 | Q-25 | Exact finance, purchasing, salary and administration permissions for each current employee (default: unassigned). P-47 gives the Director role `finance.view_accounts` and `finance.manage_accounts` through catalog synchronization and does not assign those codes to any other employee. The posting code is not in the catalog. The bounded salary draft/approval, payment and advance policies are A-FIN-79 through A-FIN-91; they assign no individual, and salary identity verification must be specified for implementation. Q-25 remains open for individual assignments and remaining grants. | M1 and later |
 | Q-26 | Calculator permission independence and hidden rate use. | **Resolved by the C7a task** (A-CAL-20, P-34). See C0. |
 | Q-32 | Currency display and rounding for currencies other than AMD. The AMD agreed-price part is resolved (A-PRC-15). | **C3 portion resolved by the C3 task** (A-PUR-15, A-PUR-16): supplier and internal rate amounts use up to six decimal places, and the currency is one of AMD, USD, EUR, RUB, GBP, and CNY, with no conversion. Display rounding for currencies other than AMD stays open. P-44 confirms AMD-only M1 accounts and does not resolve the rest of this question. |

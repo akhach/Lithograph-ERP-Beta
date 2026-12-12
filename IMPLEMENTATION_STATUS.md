@@ -1,5 +1,11 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D0 — office deployment direction approved for planning
+
+Aram approved the planning direction recorded at [A-DEP-01…04](docs/spec/03_DECISION_REGISTER.md#a-dep--lithograph-office-deployment-planning-z1-d0); the [owner packet](docs/reviews/z1-q24-owner-decision-packet.md) retains the existing scope, recovery and workload inputs and their evidence limits. Z1-D0 is documentation only: Z1-D1 and subsequent implementation are unstarted and need separate authorization. No equipment, deployment mechanism, access change, operational deployment or recovery rehearsal is authorized or verified.
+
+Option A remains work-tracking-only; its technical enforcement requires a separate owner decision and does not alter A-ACC-06, Director authority or employee permissions. Q-24, Q-17, broader Q-16 and Q-30 remain open; Q-10 remains partially unresolved, P-16 remains proposed, and unresolved portions of Q-19, Q-20, Q-21 and Q-25 remain open. Z1's wider gates, including all A–J scenarios, are unchanged. This is not deployment readiness or operational approval. No tests, builds, machine or network inspection, database access, backup, restore or rehearsal were performed for this record. Next: review this branch.
+
 ## M10 loan-only checkpoint — accepted for synthetic testing only
 
 Aram approved the implemented loan-only checkpoint for **synthetic testing** under [A-FIN-17 and A-FIN-96–99](docs/spec/03_DECISION_REGISTER.md), [Finance §29](docs/spec/modules/finance.md#29-m10-loan-event-api-testing-only) and the [M10 plan](docs/spec/04_IMPLEMENTATION_PLAN.md#m10--other-money-purposes).

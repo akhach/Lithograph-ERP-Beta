@@ -30,7 +30,11 @@ This exercise excludes S1 agreed pricing, M4 receipts and allocations, project p
 
 **Boundary:** Implemented or synthetically exercised does not mean approved for office use. This selection does not answer Q-24, waive Z1's full A–J gate, or authorize a rehearsal, real users or operational use. If the selected scope cannot support a required scenario, resolve that conflict explicitly rather than silently omitting it. The [implementation status](../../IMPLEMENTATION_STATUS.md) and [plan](../spec/04_IMPLEMENTATION_PLAN.md) retain the inventory and dependencies.
 
+The exact technical enforcement of this work-tracking-only pilot remains a separate owner decision; A-ACC-06, Director authority and employee permissions are unchanged. Option A does not expand into pricing, purchasing, financial recording, salary, loans, projects or reporting.
+
 ## 2. Deployment and recovery ownership
+
+**Z1-D0 approved planning direction:** See authoritative [A-DEP-01…04](../spec/03_DECISION_REGISTER.md#a-dep--lithograph-office-deployment-planning-z1-d0). This is an architecture direction, not approval of specific engineering mechanisms or equipment and not evidence of a working office deployment. Z1-D1 and subsequent implementation remain unstarted and require separate authorization.
 
 **Repository fact:** The one-host rehearsal used fixed source/restore pairs and a stopped source for its backup; it is not an office deployment design or an approved backup policy. The architecture describes separate application, database, file storage and backups per installation. The prior record does not establish current-build compatibility, an off-host copy, access from the LAN, or a disaster-recovery commitment.
 
