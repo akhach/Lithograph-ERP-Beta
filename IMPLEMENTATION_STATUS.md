@@ -1,5 +1,22 @@
 # Implementation status — Lithograph ERP beta
 
+## M6 cancellation and customer refunds — accepted for synthetic testing only
+
+Aram approved the implemented M6 workflow as a separate **synthetic-only acceptance checkpoint** under [A-FIN-48–57](docs/spec/03_DECISION_REGISTER.md), the [M6 plan](docs/spec/04_IMPLEMENTATION_PLAN.md#m6--cancellation-and-refunds) and [Finance §17](docs/spec/modules/finance.md#17-customer-receipts--m4a-through-m4d-implemented).
+
+- **Cancellation and decision:** Cancelling work does not automatically move money or erase financial history; treatment can remain pending until an authorized active Director explicitly decides it. Agreed-price history is preserved. Standalone orders and projects own their financial decisions; a project child has no independent decision.
+- **Retained charge and authorization:** The Director previews and explicitly confirms treatment of underpaid, exactly paid and overpaid cases. Stale previews are rejected and duplicate decisions prevented. Refund commitments are sealed and distinct from reusable customer credit; authorizing a refund creates no account movement.
+- **Payouts:** An authorized recorder can record an already-made partial or full payout against the existing authorization, with exactly one outgoing movement per recorded payout. Overpayment, insufficient funds and historical account deficits are guarded; permanent duplicate protection and lost-response recovery apply. Director decision authority and delegated payout-recording authority remain separate.
+- **Payout corrections:** An authorized active Director may void or replace the current payout with a required reason and explicit confirmation. Original audit history remains; effective account balances and remaining authorization reflect the correction. Superseded or voided payouts are not revived, and cancelled work is not reopened.
+
+**Previously verified Scenario F:** The original agreed price and allocated customer receipt were each **150,000 AMD**. The Director retained **50,000 AMD**, authorizing **100,000 AMD** for refund. A first **50,000 AMD** payout left **50,000 AMD** still to refund; a second **50,000 AMD** payout left zero. The original **100,000 AMD** commitment remained and the work stayed **Cancelled**. Independently tested underpayment of **30,000 AMD** against the 50,000 AMD retained charge left **20,000 AMD** due and no refund; exactly **50,000 AMD** allocated left neither debt nor refund.
+
+**Previously recorded evidence, not new verification:** The [M6 decision integrity](#previous-slice--m6-decision-integrity) and [payout and correction](#current-slice) entries record signed-in HTTP integration checks; the M6 [plan](docs/spec/04_IMPLEMENTATION_PLAN.md#m6--cancellation-and-refunds) names the corresponding tests. Database-level payout-cap competition was verified under **Read Committed and Repeatable Read** for competing payouts, and separately for a correction versus a new payout. Frontend component tests and the separate decision, payout and correction browser sessions are recorded in the M6 entries; they are not a single continuous end-to-end browser run. The evidence does not establish every execution order, an independently attributed blocking chain or general stress testing.
+
+Correcting a recording mistake is not recording genuine money a customer later sends back after a real refund. The [dedicated linked-return workflow remains deferred](docs/reviews/customer-returned-refund-money.md); that return is not classified as reusable credit and does not automatically increase refund due. Q-10 remains partially unresolved.
+
+This acceptance does not extend to M7, other deferred workflows or operational use. Option A remains work-tracking-only; Q-24 and broader Q-16 remain open, P-16 remains proposed and Z1's wider gates are unchanged. This is a documentation-only record; no new tests, database access or browser verification were performed. Next: review this branch.
+
 ## Supplier-settlement card — accepted for synthetic testing only
 
 Aram approved the read-only supplier-settlement card for **synthetic testing only** under [A-FIN-44–47](docs/spec/03_DECISION_REGISTER.md) and the [implementation plan](docs/spec/04_IMPLEMENTATION_PLAN.md#supplier-settlement-card).
