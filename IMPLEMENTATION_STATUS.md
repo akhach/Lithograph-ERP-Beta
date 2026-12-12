@@ -1,5 +1,19 @@
 # Implementation status — Lithograph ERP beta
 
+## Supplier-settlement card — accepted for synthetic testing only
+
+Aram approved the read-only supplier-settlement card for **synthetic testing only** under [A-FIN-44–47](docs/spec/03_DECISION_REGISTER.md) and the [implementation plan](docs/spec/04_IMPLEMENTATION_PLAN.md#supplier-settlement-card).
+
+An order shows only its own effective allocated purchase cost. A project includes its direct allocations and current child-order allocations exactly once, and lists each linked purchase once. Supplier payable, effective direct payments, net supplier advances applied and remaining payable are **whole-purchase figures**, not debt assigned to an order. Outside allocations, overhead and unallocated cost are excluded from this work's allocated cost. Payment corrections, advance releases and genuine refunds affect only their appropriate figures.
+
+Opening the card writes nothing and changes neither financial records, customer settlement nor work completion. Existing permission boundaries apply: unauthorized allocated costs are omitted; account names and balances are excluded. No linked purchase is distinct from an existing purchase with zero remaining payable.
+
+**Previously verified example:** One purchase has a 100,000 AMD supplier payable, with 60,000 AMD allocated to Order A and 40,000 AMD to Order B. Project allocated cost is 100,000 AMD. Effective direct payments are 50,000 AMD and the supplier advance still applied is 20,000 AMD. The 30,000 AMD remaining on the whole purchase appears once within the project.
+
+**Evidence and limits:** The prior [integration-test record](#previous-slice--supplier-settlement-card) covers the API and its permission and financial cases. The separately recorded frontend component suite covers presentation behavior. The historical browser session in that same record observed the project figures and a work-only user's absence of the card; it did not demonstrate every API case. No new verification is claimed.
+
+This acceptance does not accept M6, M7, refunds of direct supplier payments or operational use. Option A remains work-tracking-only; Q-24 and broader Q-16 remain open, P-16 stays proposed, and Z1's wider gates are unchanged. This is a documentation-only record; no tests or database access were performed. Next: review this branch.
+
 ## M5d supplier advances — accepted for synthetic testing only
 
 Aram accepted M5d as a separate synthetic-only checkpoint under [A-FIN-13 and A-FIN-36–39](docs/spec/03_DECISION_REGISTER.md) and [Finance §21](docs/spec/modules/finance.md#21-supplier-advances--m5d). The scope includes recording one supplier advance before a purchase, its one outgoing deposit movement, and partial or full application to eligible purchases without another account movement. It includes advance-balance and payable limits, supplier identity and eligibility enforcement, application release and deposit-correction safeguards, separated permissions, protected account information and retry recovery. Purchase cost and allocated standalone-order cost are preserved.
