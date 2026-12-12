@@ -1,5 +1,20 @@
 # Implementation status — Lithograph ERP beta
 
+## M5c supplier-payment correction — accepted for synthetic testing only
+
+Aram approved M5c as a separate **synthetic-only acceptance checkpoint** under [A-FIN-30–35](docs/spec/03_DECISION_REGISTER.md) and [Finance §20](docs/spec/modules/finance.md#20-supplier-payment-correction). The accepted scope covers voiding or replacing the current supplier payment, including one originally entered through Paid now, by an active Director with account-view and purchase-read eligibility. A reason and explicit confirmation are required. Original financial records remain and correction history is append-only; effective account balances and remaining supplier payable reflect the correction. Safeguards reject overpayment and historical account deficits. Retries are idempotent and a lost response can be recovered. Replaying the original Paid now purchase cannot revive a voided payment. Correction creates no additional purchase or allocated order cost.
+
+**Previously recorded evidence, not new verification:** The earlier [signed-in integration and browser record](#previous-slice--supplier-payment-correction) covers correction behavior and its safeguards; it is separate from the [concurrency verification at `8b6bf6e`](#m5c--simultaneous-void-and-replacement-of-one-supplier-payment) below. In each concurrency case, the original payment was 60,000 AMD against a 100,000 AMD purchase fully allocated to one standalone order, and the account opened at 100,000 AMD:
+
+| Winner | Effective payment | Remaining payable | Cash balance |
+| --- | ---: | ---: | ---: |
+| Void | 0 AMD | 100,000 AMD | 100,000 AMD |
+| Replacement | 40,000 AMD | 60,000 AMD | 60,000 AMD |
+
+Both cases preserved the 100,000 AMD order actual cost, the original allocation and payment history, and exactly one successful correction. The competing request was rejected; retries did not duplicate financial effects. The concurrency run exercised only the normal HTTP transaction configuration: alternative isolation levels were not independently measured and general stress testing was not performed. Its documented temporary pending-migrations check was restored before committing.
+
+This acceptance does not extend to supplier advances, supplier refunds, other money workflows or operational use. Option A remains work-tracking-only, Q-24 remains open and Z1's wider gates are unchanged. This record is documentation only; no new tests, database access or browser verification were performed. Next: review this branch.
+
 ## M5c — simultaneous void and replacement of one supplier payment
 
 **Both winning orders passed** in `JobCostTests.ConcurrentSupplierPaymentCorrections_OnlyFirstCanCorrectOriginal` (A-FIN-30…35, Finance §20). Each theory case started fresh. Signed-in HTTP created the synthetic parties, standalone order, cash account (100,000 AMD opening), unpaid purchase and full order allocation, then recorded a separate M5a payment on 2026-11-18. Two distinct synthetic Directors in separate cookie sessions targeted that same current payment with different keys and reasons. A requested a void; B requested 40,000 AMD on the original account and date. Both used `POST /api/finance/supplier-payment-corrections` with the declaration confirmed.
