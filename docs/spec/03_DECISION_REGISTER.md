@@ -222,7 +222,7 @@ These are planning architecture decisions, not approved environment or database 
 | A-DEP-09 | Require one matching installation identity across protected configuration, database metadata and artwork storage. Missing, unreadable or mismatched identity prevents startup; the application never creates or repairs it. It is not a tenant key (A-TEN-01…04). | Z1-D1a task prompt |
 | A-DEP-10 | Complete validation, including pairing, before any modifying Office action (including file probes, catalog sync, default company or Director setup and cleanup) or serving requests. D1a must refuse Office startup unconditionally, even with valid resource settings. No configuration bypass. | Z1-D1a task prompt |
 
-Only D1a environment and resource safeguards and synthetic verification are authorized. D1b pairing and startup ordering are approved requirements, **not implemented or authorized to start**; they require separate approval after D1a review and landing. Operational prerequisites including provisioning, deployment, access, trusted HTTPS, backup and recovery remain separate. Neither checkpoint authorizes operational use or closes Q-24 or Z1.
+D1a environment and resource safeguards have landed. Aram separately authorized D1b pairing and read-only validation coordination with supplied synthetic facts. Office startup remains disabled. Persistent sources, provisioning, operational startup integration, deployment, access, trusted HTTPS, backup and recovery require separate review and authorization. Neither checkpoint authorizes operational use or closes Q-24 or Z1.
 
 ### A-UI — Shared interface
 

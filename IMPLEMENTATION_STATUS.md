@@ -1,5 +1,30 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D1b — synthetic installation pairing and read-only validation (for review)
+
+**Office startup remains unconditionally disabled.** Under [A-DEP-05…10](docs/spec/03_DECISION_REGISTER.md#a-dep--office-isolation-and-pairing-z1-d1), `InstallationIdentity` accepts only a nonzero UUID in lowercase `D` form (8-4-4-4-12), without trimming. `InstallationPairing` compares three independent results against protected configuration. Missing, unavailable, invalid, ambiguous, failed or mismatching results cannot establish a match. Diagnostics identify the stage and issue, not the values or reader exceptions. No identity is generated, adopted or repaired.
+
+`OfficePairingValidator` is an internal synchronous check of supplied facts, not a registered service. It reuses D1a selection, database and storage checks in that order, then reads configuration, database and artwork identities. Recorded test traces (configuration/database/artwork reads): resource rejection **0/0/0**; invalid expected identity **1/0/0**; failed or mismatched database **1/1/0**; artwork failure, mismatch or match **1/1/1**. Null readers are unavailable. The coordinator has no write operations or startup dependencies. After a synthetic match the actual construction boundary still rejected Office with the service collection unchanged and unbuilt; separate options validation left a nonexistent disposable path absent. No request pipeline, hosted initialization or Director setup ran.
+
+**D1b standard verification** on base `cc94a95e20e77076dc863f2116568ee7f0f4b216`: existing assets sufficed; **no restore**. Standard solution build exited 0 with no warnings or errors reported. Filtered `dotnet test` runs and TRX class counts: **28 new** (21 identity/policy, 7 coordination/refusal) and **160 D1a regressions** (128 unit, 1 temporary-directory preparation, 31 fixture-independent guards); **188 passed, 0 failed, 0 skipped**. Commands from the repository root, with telemetry and workload updates disabled and separate process-local `TEMP`/`TMP` directories under Delta scratch:
+
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q
+dotnet test backend/tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.UnitTests.InstallationPairingTests.|FullyQualifiedName~Lithograph.UnitTests.OfficePairingValidatorTests.' --results-directory "$s" --logger 'trx;LogFileName=d1b.trx'
+dotnet test backend/tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.UnitTests.OfficeIsolationTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeStorageTests.|FullyQualifiedName~Lithograph.UnitTests.Persistence.DatabaseOptionsValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.Authentication.CookieSecurityTests.' --results-directory "$s" --logger 'trx;LogFileName=d1a-unit.trx'
+dotnet test backend/tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj --no-build --no-restore --filter 'FullyQualifiedName=Lithograph.UnitTests.Files.FileStorageRulesTests.Prepare_CreatesATemporaryDirectory_AndRejectsAFilePath' --results-directory "$s" --logger 'trx;LogFileName=d1a-directory.trx'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.IntegrationTests.TestDatabaseGuardTests.|FullyQualifiedName~Lithograph.IntegrationTests.TestStorageCleanupTests.' --results-directory "$s" --logger 'trx;LogFileName=d1a-guards.trx'
+```
+
+**Limits and proposed next checkpoint:** Review the persistent identity and provisioning contract separately before any implementation. Real protected configuration, authoritative boundary inventory, database metadata, artwork marker format, read-only source binding, credentials and maintenance grants remain unspecified and unverified. Pairing must be possible before first-run Director setup; Access `InstallationState` (singleton ID 1 and `InitializedAt`) remains solely a setup guard. No database connection, SQL, migration, physical installation resource, deployment, backup or rehearsal was used. Trusted HTTPS, deployment, operational access and recovery remain separate prerequisites. No D2 work has begun.
+
+Option A remains work tracking only. A-ACC-06, Director authority, tenancy and file rules are unchanged. Q-24, Q-30, Q-17 and broader Q-16 remain open; P-16 is proposed; unresolved portions of Q-10, Q-19, Q-20, Q-21 and Q-25 remain open. The operator, restore approver, independent verifier and absence cover are unidentified. Recovery staffing is unmet and all wider Z1 gates, including A–J, remain.
+
+## Historical Z1-D1a standard verification — `cc94a95e20e77076dc863f2116568ee7f0f4b216`
+
+After publication of the corrected D1a commit, a separately authorized **locked offline restore** succeeded using only cached packages and a disposable offline NuGet configuration. This resolved the earlier missing-assets limitation for that checkout. Standard `dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q` succeeded with no warnings or errors reported. Standard filtered `dotnet test --no-build --no-restore` passed 128 cases in four unit classes, 1 isolated temporary-directory preparation case and 31 fixture-independent guards: **160 passed, 0 failed, 0 skipped**. No tracked modifications, dependency changes, database access, migrations or operational provisioning occurred. This was a separate D1a run, not D1b evidence. The earlier direct Roslyn results and limitations follow unchanged.
+
 ## Z1-D1a — follow-up to review of `024696d85501172347eae3f185d22eb8554a0757`
 
 **Office startup remains unconditionally disabled.** Two corrections implement the existing A-DEP-05…10 contract; neither installs resources nor begins D1b.

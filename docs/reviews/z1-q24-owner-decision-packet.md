@@ -34,7 +34,7 @@ The exact technical enforcement of this work-tracking-only pilot remains a separ
 
 ## 2. Deployment and recovery ownership
 
-**Z1-D0 approved planning direction:** See authoritative [A-DEP-01…04](../spec/03_DECISION_REGISTER.md#a-dep--lithograph-office-deployment-planning-z1-d0). This is an architecture direction, not approval of equipment or evidence of a working office deployment. [A-DEP-05…10](../spec/03_DECISION_REGISTER.md#a-dep--office-isolation-and-pairing-z1-d1) record the subsequent safeguards. Only D1a is authorized; Office startup remains disabled. D1b and later work require separate approval.
+**Z1-D0 approved planning direction:** See authoritative [A-DEP-01…04](../spec/03_DECISION_REGISTER.md#a-dep--lithograph-office-deployment-planning-z1-d0). This is an architecture direction, not approval of equipment or evidence of a working office deployment. [A-DEP-05…10](../spec/03_DECISION_REGISTER.md#a-dep--office-isolation-and-pairing-z1-d1) record the subsequent safeguards. D1a has landed and D1b is limited to synthetic pairing and read-only validation. Office startup remains disabled; persistent sources and later work require separate approval.
 
 **Repository fact:** The one-host rehearsal used fixed source/restore pairs and a stopped source for its backup; it is not an office deployment design or an approved backup policy. The architecture describes separate application, database, file storage and backups per installation. The prior record does not establish current-build compatibility, an off-host copy, access from the LAN, or a disaster-recovery commitment.
 
