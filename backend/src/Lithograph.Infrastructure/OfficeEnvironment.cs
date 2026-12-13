@@ -17,6 +17,22 @@ public static class OfficeEnvironment
         Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"),
         Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT"));
 
+    // Inspect every selection before host precedence or the EF Development default can mask one.
+    public static void CheckArguments(string[] args)
+    {
+        for (var i = 0; i < args.Length; i++)
+        {
+            var parts = args[i].Split('=', 2);
+            var key = parts[0].TrimStart('-', '/').Trim();
+            if (key.Equals(HostDefaults.EnvironmentKey, StringComparison.OrdinalIgnoreCase)
+                || key.Equals("ASPNETCORE_ENVIRONMENT", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("DOTNET_ENVIRONMENT", StringComparison.OrdinalIgnoreCase))
+            {
+                RequireNonOperational(parts.Length == 2 ? parts[1] : args.ElementAtOrDefault(i + 1));
+            }
+        }
+    }
+
     internal static void CheckProcess(string? aspNetCore, string? dotNet)
     {
         if (aspNetCore is not null)

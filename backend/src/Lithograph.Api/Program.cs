@@ -7,7 +7,7 @@ using Lithograph.Api.Modules.Reporting;
 using Lithograph.Infrastructure;
 
 OfficeEnvironment.RequireNonOperationalProcess();
-OfficeHost.CheckArguments(args);
+OfficeEnvironment.CheckArguments(args);
 var app = BuildApplication(WebApplication.CreateBuilder(args));
 
 RehearsalHost.UseFrontendFiles(app);

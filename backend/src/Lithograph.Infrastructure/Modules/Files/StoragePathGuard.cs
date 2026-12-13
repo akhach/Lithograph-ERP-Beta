@@ -2,12 +2,19 @@ using Lithograph.Infrastructure.Rehearsal;
 
 namespace Lithograph.Infrastructure.Modules.Files;
 
-// Facts are supplied, not discovered from Office settings in D1a. A missing boundary
-// or an unresolved existing directory cannot be used as evidence of isolation.
-internal sealed record OfficeStorageBoundaries(
-    string Temporary, string Release, string Public, string Checkout, string Backup, params string[] Other);
+// Only an authoritative inventory can say a resource has no applicable location.
+// A known path is always reserved lexically, even on a disconnected volume.
+internal readonly record struct OptionalBoundary(string? Path, bool NotApplicable = false);
 
-internal sealed record DirectoryFacts(string? FinalPath, bool IsFixed, bool IsRedirected, bool? HasGitEntry);
+internal sealed record OfficeStorageBoundaries(
+    string Temporary, string Release, string Public, OptionalBoundary Checkout, OptionalBoundary Backup, params string[] Other);
+
+// Null is unknown, never evidence of absence. Office facts are supplied, not discovered in D1a.
+internal abstract record DirectoryFacts
+{
+    internal sealed record Existing(string? FinalPath, bool IsFixed, bool IsRedirected, bool? HasGitEntry) : DirectoryFacts;
+    internal sealed record ConfirmedAbsent : DirectoryFacts;
+}
 
 internal static class StoragePathGuard
 {
@@ -28,23 +35,24 @@ internal static class StoragePathGuard
             return false;
         }
 
-        string[] roots = [boundaries.Temporary, boundaries.Release, boundaries.Public,
-            boundaries.Checkout, boundaries.Backup, .. boundaries.Other];
-        foreach (var root in roots)
+        bool IsSeparate(string? root) =>
+            TryDirectory(root, out var protectedPath)
+            && !Overlaps(full, protectedPath)
+            && !Overlaps(protectedPath, RehearsalPathGuard.ProtectedInstallation)
+            && IsDirect(protectedPath, inspect, allowMissing: true);
+
+        bool IsSafeOptionalBoundary(OptionalBoundary boundary) =>
+            boundary.NotApplicable ? boundary.Path is null : IsSeparate(boundary.Path);
+
+        if (!IsSafeOptionalBoundary(boundaries.Checkout) || !IsSafeOptionalBoundary(boundaries.Backup))
         {
-            if (!TryDirectory(root, out var protectedPath) || Overlaps(full, protectedPath)
-                || Overlaps(protectedPath, RehearsalPathGuard.ProtectedInstallation)
-                || !IsDirect(protectedPath, inspect, allowMissing: false))
-            {
-                return false;
-            }
+            return false;
         }
 
-        // A rehearsal or development directory may not exist on an Office host.
-        // If present it must not alias the proposed artwork directory.
-        string[] fixedPaths = [FileStorageLocations.DevelopmentDirectory, RehearsalPairs.Source.Directory,
+        string[] roots = [boundaries.Temporary, boundaries.Release, boundaries.Public, .. boundaries.Other,
+            FileStorageLocations.DevelopmentDirectory, RehearsalPairs.Source.Directory,
             RehearsalPairs.Restore.Directory, FileStorageLocations.StoreRoot + @"\rehearsal-backup"];
-        return fixedPaths.All(root => IsDirect(root, inspect, allowMissing: true))
+        return roots.All(IsSeparate)
             && IsDirect(full, inspect, allowMissing: false, rejectCheckout: true);
     }
 
@@ -100,13 +108,14 @@ internal static class StoragePathGuard
             {
                 current = Path.Combine(current, part);
                 var facts = inspect(current);
-                if (facts is null)
+                if (facts is DirectoryFacts.ConfirmedAbsent)
                 {
-                    return allowMissing && current.Length > 3;
+                    return allowMissing;
                 }
 
-                if (!facts.IsFixed || facts.IsRedirected || (rejectCheckout && facts.HasGitEntry != false)
-                    || !string.Equals(current, facts.FinalPath, StringComparison.OrdinalIgnoreCase))
+                if (facts is not DirectoryFacts.Existing existing || !existing.IsFixed || existing.IsRedirected
+                    || (rejectCheckout && existing.HasGitEntry != false)
+                    || !string.Equals(current, existing.FinalPath, StringComparison.OrdinalIgnoreCase))
                 {
                     return false;
                 }
@@ -120,8 +129,7 @@ internal static class StoragePathGuard
         }
     }
 
-    // Only for existing non-operational workflows. Null means confirmed absent,
-    // not an access failure or a directory whose final path could not be read.
+    // Non-operational preparation may create a missing child, never assume a missing drive.
     internal static DirectoryFacts? Inspect(string path)
     {
         FileAttributes attributes;
@@ -131,11 +139,12 @@ internal static class StoragePathGuard
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
-            return null;
+            return path.Length > 3 ? new DirectoryFacts.ConfirmedAbsent() : null;
         }
 
         var redirected = (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory;
         var local = new DriveInfo(path).DriveType == DriveType.Fixed;
-        return new(local && !redirected ? WindowsFinalPath.FinalOfExisting(path) : null, local, redirected, HasGitEntry: null);
+        return new DirectoryFacts.Existing(local && !redirected ? WindowsFinalPath.FinalOfExisting(path) : null,
+            local, redirected, HasGitEntry: null);
     }
 }

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -22,33 +23,23 @@ public sealed class LithographDbContextFactory : IDesignTimeDbContextFactory<Lit
     public LithographDbContext CreateDbContext(string[] args)
     {
         OfficeEnvironment.RequireNonOperationalProcess();
-        var target = Environment.GetEnvironmentVariable(TargetVariable);
-        var selected = Resolve(string.IsNullOrWhiteSpace(target) ? "Development" : target);
+        var selected = SelectTarget(Environment.GetEnvironmentVariable(TargetVariable), args);
         var connectionString = new ConfigurationBuilder()
             .AddUserSecrets(selected.SecretsId)
             .AddEnvironmentVariables()
             .Build()[selected.Key];
 
-        var failures = DatabaseOptionsValidator.GetFailures(selected.Environment, connectionString);
-        if (failures.Count > 0)
-        {
-            throw new InvalidOperationException(string.Join(' ', failures));
-        }
-
-        if (selected.RequiredDatabase is not null)
-        {
-            var database = new NpgsqlConnectionStringBuilder(connectionString).Database;
-            if (!string.Equals(database, selected.RequiredDatabase, StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException(
-                    $"{TargetVariable} value '{selected.Target}' must use the database '{selected.RequiredDatabase}'.");
-            }
-        }
-
+        var guard = new MigrationConnectionGuard(selected, connectionString);
         var options = new DbContextOptionsBuilder<LithographDbContext>();
         options.UseLithographNpgsql(connectionString!);
-        options.AddInterceptors(new MigrationConnectionGuard());
+        options.AddInterceptors(guard);
         return new LithographDbContext(options.Options, Options.Create(new PersistenceOptions()));
+    }
+
+    internal static MigrationTarget SelectTarget(string? target, string[] args)
+    {
+        OfficeEnvironment.CheckArguments(args);
+        return Resolve(string.IsNullOrWhiteSpace(target) ? "Development" : target);
     }
 
     public static MigrationTarget Resolve(string target) => target switch
@@ -72,15 +63,43 @@ public sealed class LithographDbContextFactory : IDesignTimeDbContextFactory<Lit
 // EF tooling can override the factory's connection string after target selection.
 internal sealed class MigrationConnectionGuard : DbConnectionInterceptor
 {
+    private readonly LithographDbContextFactory.MigrationTarget selected;
+    private readonly (string? Host, int Port, string? Login) endpoint;
+
+    public MigrationConnectionGuard(LithographDbContextFactory.MigrationTarget selected, string? connectionString)
+    {
+        this.selected = selected;
+        var settings = ValidateTarget(connectionString);
+        endpoint = (settings.Host, settings.Port, settings.Username);
+    }
+
+    private NpgsqlConnectionStringBuilder ValidateTarget(string? connectionString)
+    {
+        var failures = DatabaseOptionsValidator.GetFailures(selected.Environment, connectionString);
+        if (failures.Count > 0)
+        {
+            throw new InvalidOperationException(string.Join(' ', failures));
+        }
+
+        var settings = new NpgsqlConnectionStringBuilder(connectionString);
+        if (selected.RequiredDatabase is not null && settings.Database != selected.RequiredDatabase)
+        {
+            throw new InvalidOperationException(
+                $"{LithographDbContextFactory.TargetVariable} value '{selected.Target}' must use the database '{selected.RequiredDatabase}'.");
+        }
+
+        return settings;
+    }
+
     public override DbConnection ConnectionCreated(ConnectionCreatedEventData eventData, DbConnection result)
     {
-        Check(result);
+        Check(result, eventData.Context, eventData.ConnectionId);
         return result;
     }
 
     public override InterceptionResult ConnectionOpening(DbConnection connection, ConnectionEventData eventData, InterceptionResult result)
     {
-        Check(connection);
+        Check(connection, eventData.Context, eventData.ConnectionId);
         return result;
     }
 
@@ -88,12 +107,24 @@ internal sealed class MigrationConnectionGuard : DbConnectionInterceptor
         DbConnection connection, ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
         ValueTask.FromResult(ConnectionOpening(connection, eventData, result));
 
-    private static void Check(DbConnection connection)
+    private void Check(DbConnection connection, DbContext? context, Guid connectionId)
     {
+        // EF retains the configured string even when Npgsql redacts the password on reopen.
+        // Validate the primary target first, including when EF is opening a provider clone.
+        var primary = context?.GetService<IRelationalConnection>();
+        var application = ValidateTarget(primary is null ? connection.ConnectionString : primary.ConnectionString);
         var settings = new NpgsqlConnectionStringBuilder(connection.ConnectionString);
-        if (string.IsNullOrWhiteSpace(settings.Database) || DatabaseOptionsValidator.UsesOfficeIdentity(settings))
+
+        // Npgsql 10 CreateAdminConnection uses a separate relational connection and disables
+        // pooling and multiplexing. The application connection itself may never target postgres.
+        var maintenance = primary is not null && primary.ConnectionId != connectionId
+            && settings.Database == "postgres" && !settings.Pooling && !settings.Multiplexing;
+        if ((application.Host, application.Port, application.Username) != endpoint
+            || (settings.Host, settings.Port, settings.Username) != endpoint
+            || DatabaseOptionsValidator.UsesOfficeIdentity(settings)
+            || (!maintenance && settings.Database != application.Database))
         {
-            throw new InvalidOperationException("A named non-Office migration connection is required.");
+            throw new InvalidOperationException("The migration connection does not match the selected target.");
         }
     }
 }
