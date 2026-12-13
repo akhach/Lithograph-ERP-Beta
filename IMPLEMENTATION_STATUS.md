@@ -1,5 +1,42 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D2a — independent release assembly (for review)
+
+**Assembly only; Office startup remains unconditionally disabled.** [A-DEP-11…13](docs/spec/03_DECISION_REGISTER.md#a-dep--independent-application-releases-z1-d2) record Aram's approved strategy and checkpoint boundary. See the [local procedure](docs/reviews/release-packaging.md) for offline assembly, independent verification and the manifest/checksum convention. No application source, startup, HTTP routing, dependency manifest or lockfile changed.
+
+**Verified release:** `0.1.0-beta.1` from clean source `439e81334efa35994471ed41521a7d85a70df1ba`, built at `2026-12-13T18:48:08.424Z`, **30 files / 69,362,021 bytes**. Trusted manifest digest for that local verification: `2c4450f00119e06d54556c76cc0d0493e93e21f6f4a416b69240c56360c2abdb`. The directory contains `app/` (10 managed assemblies, SDK metadata, safe defaults, four native SkiaSharp libraries, and `wwwroot/` with the compiled index and one JS asset), `notices/` (7 files), `release-manifest.json`, `SHA256SUMS` and `RELEASE-INFO.txt`. The manifest hashes the five existing application dependency lockfiles. Package size includes the RID-neutral SDK's Windows x86/x64/Arm64 and macOS native image assets; retaining those assets does not certify a host architecture. Static inspection confirmed all three Windows PE machine IDs. No native decode or physical host compatibility was tested.
+
+**Build evidence:** standard solution build succeeded with existing worktree assets. The fresh committed export isolated both builds from ignored worktree inputs; its npm and NuGet locked offline preparation succeeded without downloads, lifecycle scripts, package changes or extra runtime packs. An earlier standalone npm preflight failed when pointed at the same disposable file for both global and user configuration; distinct files fixed the preflight and the package build uses distinct files. The SDK also emitted Development/Rehearsal settings, IIS configuration and SkiaSharp native PDBs; those were excluded, not assumed absent. The SDK publish output, dependency map, runtime configuration, frontend references, notice files and payload hashes were checked.
+
+```powershell
+dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q
+node scripts/release.mjs build 0.1.0-beta.1
+# In the fresh export, the assembler runs:
+npm.cmd ci --offline --ignore-scripts --no-audit --no-fund --include=dev --include=optional
+npm.cmd run build
+dotnet restore backend/src/Lithograph.Api/Lithograph.Api.csproj --locked-mode --configfile "$cfg" --source "$empty" --packages "$cache" -p:RestoreAdditionalProjectSources= -p:NuGetAudit=false --nologo
+dotnet publish backend/src/Lithograph.Api/Lithograph.Api.csproj -c Release --no-restore --self-contained false -p:UseAppHost=false -p:DebugType=none -p:DebugSymbols=false -o "$publish" --nologo
+```
+
+`$cfg`, `$empty` and `$publish` were disposable scratch paths; `$cache` was the existing NuGet global package directory. With the package and verifier separately copied under Delta scratch, verification ran from a third, unrelated working directory:
+
+```powershell
+node "$tools\release.mjs" verify "$relocated" 0.1.0-beta.1 439e81334efa35994471ed41521a7d85a70df1ba 2c4450f00119e06d54556c76cc0d0493e93e21f6f4a416b69240c56360c2abdb
+node --test "$tools\release.test.mjs"
+```
+
+**Package checks:** 21 passed, 0 failed, 0 skipped. Mutated copies rejected missing index/referenced asset, missing module/runtime metadata/managed dependency/native library, same-size edits, extras, forbidden settings/dump/map, malformed manifest, inconsistent checksums, wrong version/source/digest, traversal, case-duplicate paths, a redirected directory and incomplete staging. A repeat `build` for the same version refused the existing destination. A separate negative `dotnet <package>\app\Lithograph.Api.dll` invocation from an empty scratch directory with only `Office` selected in the child environment reached the existing pre-construction refusal and exited nonzero; the directory stayed empty. No listener, initialization or database was reached.
+
+**Regression evidence:** standard filtered `dotnet test` from the worktree, with disposable `TEMP`/`TMP` and TRX files in Delta scratch, passed **157 unit cases** and **31 fixture-independent guards** (188 total; 0 failed, 0 skipped).
+
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+dotnet test backend/tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.UnitTests.InstallationPairingTests.|FullyQualifiedName~Lithograph.UnitTests.OfficePairingValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeIsolationTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeStorageTests.|FullyQualifiedName~Lithograph.UnitTests.Persistence.DatabaseOptionsValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.Authentication.CookieSecurityTests.|FullyQualifiedName=Lithograph.UnitTests.Files.FileStorageRulesTests.Prepare_CreatesATemporaryDirectory_AndRejectsAFilePath' --results-directory "$s" --logger 'trx;LogFileName=release-unit.trx'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.IntegrationTests.TestDatabaseGuardTests.|FullyQualifiedName~Lithograph.IntegrationTests.TestStorageCleanupTests.' --results-directory "$s" --logger 'trx;LogFileName=release-guards.trx'
+```
+
+No package was distributed and no operational resources, database connection, migrations, backup or rehearsal were used. **Next, only after separate approval:** D2b package-relative same-origin frontend hosting, navigation fallback, API separation and routing/security tests. Relocation verified files and the negative startup boundary, not HTTP hosting or ordinary operation. Persistent identity provisioning remains deferred to D6. Option A, open questions, wider Z1 gates and the unmet recovery staffing prerequisite remain unchanged.
+
 ## Z1-D1b — synthetic installation pairing and read-only validation (for review)
 
 **Office startup remains unconditionally disabled.** Under [A-DEP-05…10](docs/spec/03_DECISION_REGISTER.md#a-dep--office-isolation-and-pairing-z1-d1), `InstallationIdentity` accepts only a nonzero UUID in lowercase `D` form (8-4-4-4-12), without trimming. `InstallationPairing` compares three independent results against protected configuration. Missing, unavailable, invalid, ambiguous, failed or mismatching results cannot establish a match. Diagnostics identify the stage and issue, not the values or reader exceptions. No identity is generated, adopted or repaired.
