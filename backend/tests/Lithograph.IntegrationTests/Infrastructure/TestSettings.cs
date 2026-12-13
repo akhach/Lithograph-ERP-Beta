@@ -13,6 +13,10 @@ public static class TestSettings
     public const string TestConnectionKey = "ConnectionStrings:LithographTest";
     public const string ApplicationConnectionKey = "ConnectionStrings:Lithograph";
 
+    public static string TestingProcess => TestDatabaseGuard.RequireTestingProcess(
+        Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"),
+        Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT"));
+
     public static string? TestConnectionString =>
         new ConfigurationBuilder()
             .AddUserSecrets(TestUserSecretsId)

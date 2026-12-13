@@ -28,7 +28,7 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         ConnectionString = TestDatabaseGuard.Approve(
-            TestDatabaseGuard.TestingEnvironment,
+            TestSettings.TestingProcess,
             TestSettings.TestConnectionString,
             TestSettings.ApplicationConnectionString);
 
@@ -54,7 +54,7 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
     // Cleanup for an already-current browser fixture, without the collection initializer's MigrateAsync.
     internal static async Task ResetExistingBrowserDatabaseAsync()
     {
-        var approved = TestDatabaseGuard.Approve(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "",
+        var approved = TestDatabaseGuard.Approve(TestSettings.TestingProcess,
             TestSettings.TestConnectionString, TestSettings.ApplicationConnectionString);
         await using var cleanup = new AccessDatabaseFixture { Factory = new LithographApiFactory(approved) };
         using var client = cleanup.Factory.CreateClient();

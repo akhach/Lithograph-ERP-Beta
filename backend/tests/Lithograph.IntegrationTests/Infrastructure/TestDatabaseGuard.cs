@@ -1,3 +1,4 @@
+using Lithograph.Infrastructure.Persistence;
 using Lithograph.Infrastructure.Rehearsal;
 using Npgsql;
 
@@ -9,9 +10,21 @@ namespace Lithograph.IntegrationTests.Infrastructure;
 /// </summary>
 public static class TestDatabaseGuard
 {
-    public const string TestingEnvironment = "Testing";
-    public const string AllowedDatabase = "lithograph_beta_test";
-    public const string DevelopmentDatabase = "lithograph_beta_dev";
+    public const string TestingEnvironment = DatabaseOptionsValidator.TestingEnvironment;
+    public const string AllowedDatabase = DatabaseOptionsValidator.TestDatabase;
+    public const string DevelopmentDatabase = DatabaseOptionsValidator.DevelopmentDatabase;
+
+    // The collection migrates before constructing its Testing host. Its future
+    // UseEnvironment call is not evidence of the current process selection.
+    public static string RequireTestingProcess(string? aspNetCore, string? dotNet)
+    {
+        if (aspNetCore != TestingEnvironment || (dotNet is not null && dotNet != TestingEnvironment))
+        {
+            throw new UnsafeTestDatabaseException("Set ASPNETCORE_ENVIRONMENT to Testing without a conflicting DOTNET_ENVIRONMENT.");
+        }
+
+        return TestingEnvironment;
+    }
 
     public static string Approve(string environmentName, string? testConnectionString, string? applicationConnectionString)
     {
@@ -26,6 +39,10 @@ public static class TestDatabaseGuard
         }
 
         var test = Parse(testConnectionString, TestSettings.TestConnectionKey);
+        if (DatabaseOptionsValidator.UsesOfficeIdentity(test))
+        {
+            throw new UnsafeTestDatabaseException("The Office database and runtime login are reserved.");
+        }
 
         if (string.Equals(test.Database, DevelopmentDatabase, StringComparison.OrdinalIgnoreCase))
         {
@@ -65,7 +82,7 @@ public static class TestDatabaseGuard
         {
             return new NpgsqlConnectionStringBuilder(connectionString);
         }
-        catch (Exception exception) when (exception is ArgumentException or FormatException or InvalidCastException)
+        catch (Exception exception) when (exception is ArgumentException or FormatException or InvalidCastException or OverflowException)
         {
             throw new UnsafeTestDatabaseException($"'{key}' is not a valid PostgreSQL connection string.");
         }

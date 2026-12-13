@@ -6,14 +6,9 @@ using Lithograph.Api.Modules.Purchasing;
 using Lithograph.Api.Modules.Reporting;
 using Lithograph.Infrastructure;
 
-var builder = WebApplication.CreateBuilder(args);
-
-RehearsalHost.Configure(builder);
-builder.Services.AddLithographInfrastructure(builder.Configuration);
-builder.Services.AddLithographApiAuthentication();
-builder.Services.AddControllers().ConfigureLithographValidationErrors();
-
-var app = builder.Build();
+OfficeEnvironment.RequireNonOperationalProcess();
+OfficeHost.CheckArguments(args);
+var app = BuildApplication(WebApplication.CreateBuilder(args));
 
 RehearsalHost.UseFrontendFiles(app);
 app.UseLithographErrorHandling();
@@ -30,4 +25,19 @@ RehearsalHost.MapFrontend(app);
 
 app.Run();
 
-public partial class Program;
+public partial class Program
+{
+    public static WebApplication BuildApplication(WebApplicationBuilder builder)
+    {
+        OfficeHost.CheckHost(builder.Environment, builder.Configuration);
+        RehearsalHost.Configure(builder);
+        builder.Services.AddLithographInfrastructure(builder.Configuration);
+        builder.Services.AddLithographApiAuthentication();
+        builder.Services.AddControllers().ConfigureLithographValidationErrors();
+
+        var app = builder.Build();
+        // A host factory can supply additional configuration during Build, before StartAsync.
+        OfficeHost.CheckHost(app.Environment, builder.Configuration);
+        return app;
+    }
+}

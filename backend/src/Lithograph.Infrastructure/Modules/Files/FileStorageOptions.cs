@@ -26,6 +26,11 @@ public static class FileStorageRules
 {
     public static IReadOnlyList<string> GetFailures(string environmentName, string? storagePath, string? connectionString = null)
     {
+        if (environmentName == OfficeEnvironment.Name)
+        {
+            return [OfficeEnvironment.Unavailable];
+        }
+
         if (string.IsNullOrWhiteSpace(storagePath))
         {
             return ["Files:StoragePath is not configured. Set the installation image directory, outside the repository and the web root."];
@@ -34,7 +39,7 @@ public static class FileStorageRules
         string full;
         try
         {
-            if (!Path.IsPathRooted(storagePath))
+            if (!Path.IsPathFullyQualified(storagePath))
             {
                 return ["Files:StoragePath must be an absolute path outside the repository and the web root."];
             }
@@ -60,13 +65,13 @@ public static class FileStorageRules
 
         if (IsTesting(environmentName))
         {
-            if (IsDevelopmentStore(full))
+            if (StoragePathGuard.OverlapsFixedStore(full))
             {
                 return ["Testing file storage must not use the development image directory."];
             }
 
             var temp = Path.GetFullPath(Path.GetTempPath());
-            return IsInside(temp, full)
+            return !PathsEqual(temp, full) && IsInside(temp, full)
                 ? []
                 : ["Testing file storage must be under the system temporary directory, outside the development image directory."];
         }
@@ -120,7 +125,7 @@ public static class FileStorageRules
         {
             database = new NpgsqlConnectionStringBuilder(connectionString).Database;
         }
-        catch (Exception exception) when (exception is ArgumentException or FormatException or InvalidCastException)
+        catch (Exception exception) when (exception is ArgumentException or FormatException or InvalidCastException or OverflowException)
         {
             failure = $"'{DatabaseOptions.ConnectionStringKey}' is not a valid PostgreSQL connection string.";
             return false;
@@ -135,75 +140,52 @@ public static class FileStorageRules
         return true;
     }
 
-    public static bool CanErase(string storagePath)
+    public static string NewTestPath() =>
+        Path.Combine(Path.GetTempPath(), StoragePathGuard.TestFolder, Guid.NewGuid().ToString("N"));
+
+    public static bool CanErase(string storagePath) =>
+        CanErase(storagePath, Path.GetTempPath(), StoragePathGuard.Inspect);
+
+    internal static bool CanErase(string storagePath, string temp, Func<string, DirectoryFacts?> inspect)
     {
-        string full;
-        try
-        {
-            if (!Path.IsPathRooted(storagePath))
-            {
-                return false;
-            }
-
-            full = Path.GetFullPath(storagePath);
-        }
-        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        if (!StoragePathGuard.TryDirectory(storagePath, out var full)
+            || !StoragePathGuard.TryDirectory(temp, out var temporary)
+            || StoragePathGuard.OverlapsFixedStore(full) || HasWebRootSegment(full))
         {
             return false;
         }
 
-        if (IsDevelopmentStore(full) || HasWebRootSegment(full) || IsRehearsalStore(full))
-        {
-            return false;
-        }
-
-        if (IsReparsePoint(full))
-        {
-            return false;
-        }
-
-        return IsInside(Path.GetFullPath(Path.GetTempPath()), full);
+        var leaf = Path.GetFileName(full);
+        return leaf.Length == 32 && Guid.TryParseExact(leaf, "N", out _)
+            && PathsEqual(Path.GetDirectoryName(full)!, Path.Combine(temporary, StoragePathGuard.TestFolder))
+            && StoragePathGuard.IsDirect(full, inspect, allowMissing: false);
     }
 
-    public static string? TryPrepare(string storagePath)
+    internal static string? TryPrepare(string storagePath)
     {
+        const string failure = "File storage is unavailable or not writable at the configured path.";
         try
         {
-            Directory.CreateDirectory(storagePath);
-            if (IsReparsePoint(storagePath))
+            if (!StoragePathGuard.IsDirect(storagePath, StoragePathGuard.Inspect, allowMissing: true))
             {
-                return $"File storage is unavailable or not writable at '{storagePath}'.";
+                return failure;
+            }
+
+            Directory.CreateDirectory(storagePath);
+            if (!StoragePathGuard.IsDirect(storagePath, StoragePathGuard.Inspect, allowMissing: false))
+            {
+                return failure;
             }
 
             var probe = Path.Combine(storagePath, "write-probe");
-            File.WriteAllText(probe, "ok");
-            File.Delete(probe);
+            using var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            stream.WriteByte(1);
             return null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            return $"File storage is unavailable or not writable at '{storagePath}'.";
+            return failure;
         }
-    }
-
-    public static bool IsRehearsalStore(string fullPath)
-    {
-        foreach (var pair in RehearsalPairs.All)
-        {
-            var root = Path.GetFullPath(pair.Directory);
-            if (PathsEqual(fullPath, root) || IsInside(root, fullPath))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    public static bool IsDevelopmentStore(string fullPath)
-    {
-        var root = Path.GetFullPath(FileStorageLocations.StoreRoot);
-        return PathsEqual(fullPath, root) || IsInside(root, fullPath);
     }
 
     public static bool IsInside(string root, string candidate)
@@ -227,38 +209,26 @@ public static class FileStorageRules
     private static bool HasWebRootSegment(string fullPath) =>
         fullPath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             .Any(segment => segment.Equals("wwwroot", StringComparison.OrdinalIgnoreCase));
-
-    private static bool IsReparsePoint(string path)
-    {
-        if (!Directory.Exists(path) && !File.Exists(path))
-        {
-            return false;
-        }
-
-        return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
-    }
 }
 
 public sealed class FileStorageOptionsValidator(IHostEnvironment environment, IConfiguration configuration) : IValidateOptions<FileStorageOptions>
 {
     public ValidateOptionsResult Validate(string? name, FileStorageOptions options)
     {
-        var failures = FileStorageRules.GetFailures(
-            environment.EnvironmentName,
-            options.StoragePath,
-            configuration[DatabaseOptions.ConnectionStringKey]).ToList();
+        var connection = configuration[DatabaseOptions.ConnectionStringKey];
+        var databaseFailures = DatabaseOptionsValidator.GetFailures(environment.EnvironmentName, connection);
+        if (databaseFailures.Count != 0)
+        {
+            return ValidateOptionsResult.Fail(databaseFailures);
+        }
+
+        var failures = FileStorageRules.GetFailures(environment.EnvironmentName, options.StoragePath, connection);
         if (failures.Count > 0)
         {
             return ValidateOptionsResult.Fail(failures);
         }
 
         var probe = FileStorageRules.TryPrepare(options.StoragePath!);
-        if (probe is not null)
-        {
-            failures.Add(probe);
-            return ValidateOptionsResult.Fail(failures);
-        }
-
-        return ValidateOptionsResult.Success;
+        return probe is null ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(probe);
     }
 }

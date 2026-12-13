@@ -16,7 +16,7 @@ public sealed class DatabaseReadinessTests
             $"'{TestSettings.TestConnectionKey}' is not configured. Database readiness was NOT verified.");
 
         var connectionString = TestDatabaseGuard.Approve(
-            TestDatabaseGuard.TestingEnvironment,
+            TestSettings.TestingProcess,
             testConnection,
             TestSettings.ApplicationConnectionString);
 

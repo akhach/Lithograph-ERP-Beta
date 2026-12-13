@@ -39,7 +39,7 @@ D:\Lithograph ERP Beta\
 
 ## Commands (PowerShell)
 
-Backend, from `backend\`:
+Backend, from `backend\`. Full database-backed test runs require explicit `ASPNETCORE_ENVIRONMENT=Testing` and, if set, `DOTNET_ENVIRONMENT=Testing` in the test process before fixture migration or reset (P-18). Use a separate shell from Development. The Office profile is disabled (A-DEP-10).
 
 ```powershell
 dotnet restore Lithograph.slnx --locked-mode

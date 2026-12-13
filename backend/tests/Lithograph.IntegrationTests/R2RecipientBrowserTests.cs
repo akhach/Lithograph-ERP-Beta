@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Lithograph.Application.Modules.Reporting;
+using Lithograph.Infrastructure.Modules.Files;
 using Lithograph.Infrastructure.Persistence;
 using Lithograph.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
@@ -29,7 +30,7 @@ public sealed class R2RecipientBrowserTests
         Assert.Equal("Testing", environment);
         Assert.Equal(environment, Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT"));
         var approved = TestDatabaseGuard.Approve(environment!, TestSettings.TestConnectionString, TestSettings.ApplicationConnectionString);
-        var storage = Directory.CreateTempSubdirectory("r2-browser-files-");
+        var storage = FileStorageRules.NewTestPath();
         try
         {
             await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
@@ -40,7 +41,7 @@ public sealed class R2RecipientBrowserTests
                 {
                     [TestSettings.ApplicationConnectionKey] = approved,
                     ["Access:SynchronizeOnStartup"] = "false",
-                    ["Files:StoragePath"] = storage.FullName,
+                    ["Files:StoragePath"] = storage,
                 }));
             });
             factory.UseKestrel(0);
@@ -55,7 +56,7 @@ public sealed class R2RecipientBrowserTests
         }
         finally
         {
-            storage.Delete(recursive: true);
+            TestStorageCleanup.DeleteTree(storage);
         }
     }
 }

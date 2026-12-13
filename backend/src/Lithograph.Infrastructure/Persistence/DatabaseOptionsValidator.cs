@@ -14,6 +14,8 @@ public sealed class DatabaseOptionsValidator(IHostEnvironment environment) : IVa
     public const string DevelopmentDatabase = "lithograph_beta_dev";
     public const string TestDatabase = "lithograph_beta_test";
     public const string TestingEnvironment = "Testing";
+    public const string OfficeDatabase = "lithograph_beta_office";
+    public const string OfficeLogin = "lithograph_beta_office_app";
 
     private const string Key = DatabaseOptions.ConnectionStringKey;
 
@@ -35,7 +37,7 @@ public sealed class DatabaseOptionsValidator(IHostEnvironment environment) : IVa
         {
             builder = new NpgsqlConnectionStringBuilder(connectionString);
         }
-        catch (Exception exception) when (exception is ArgumentException or FormatException or InvalidCastException)
+        catch (Exception exception) when (exception is ArgumentException or FormatException or InvalidCastException or OverflowException)
         {
             return [$"'{Key}' is not a valid PostgreSQL connection string."];
         }
@@ -50,6 +52,20 @@ public sealed class DatabaseOptionsValidator(IHostEnvironment environment) : IVa
         {
             failures.Add($"'{Key}' must specify a database.");
             return failures;
+        }
+
+        if (environmentName == OfficeEnvironment.Name)
+        {
+            if (builder.Username != OfficeLogin || !IsLoopbackHost(builder.Host)
+                || builder.Port is < 1 or > 65535 || string.IsNullOrWhiteSpace(builder.Password)
+                || !string.IsNullOrEmpty(builder.Options))
+            {
+                failures.Add($"'{Key}' requires the Office runtime login, a password and one local endpoint without startup overrides.");
+            }
+        }
+        else if (UsesOfficeIdentity(builder))
+        {
+            return [$"'{Key}' cannot use the reserved Office database or login."];
         }
 
         var required = RequiredDatabaseFor(environmentName);
@@ -74,6 +90,16 @@ public sealed class DatabaseOptionsValidator(IHostEnvironment environment) : IVa
         }
 
         return failures;
+    }
+
+    public static bool UsesOfficeIdentity(NpgsqlConnectionStringBuilder builder)
+    {
+        var login = string.IsNullOrEmpty(builder.Username)
+            ? Environment.GetEnvironmentVariable("PGUSER") ?? Environment.UserName
+            : builder.Username;
+        return string.Equals(builder.Database, OfficeDatabase, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(login, OfficeLogin, StringComparison.OrdinalIgnoreCase)
+            || builder.Options?.Contains(OfficeLogin, StringComparison.OrdinalIgnoreCase) == true;
     }
 
     private static IReadOnlyList<string> RehearsalDatabaseFailures(NpgsqlConnectionStringBuilder builder)
@@ -111,6 +137,11 @@ public sealed class DatabaseOptionsValidator(IHostEnvironment environment) : IVa
 
     public static string? RequiredDatabaseFor(string environmentName)
     {
+        if (environmentName == OfficeEnvironment.Name)
+        {
+            return OfficeDatabase;
+        }
+
         if (string.Equals(environmentName, Environments.Development, StringComparison.OrdinalIgnoreCase))
         {
             return DevelopmentDatabase;

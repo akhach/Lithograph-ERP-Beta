@@ -43,7 +43,7 @@ internal static class WindowsFinalPath
         return Path.GetFullPath(combined);
     }
 
-    private static string? FinalOfExisting(string existing)
+    internal static string? FinalOfExisting(string existing)
     {
         using var handle = CreateFile(
             existing,
@@ -65,11 +65,11 @@ internal static class WindowsFinalPath
             return null;
         }
 
-        if (length > buffer.Capacity)
+        if (length >= buffer.Capacity)
         {
             buffer.EnsureCapacity(length);
             length = GetFinalPathNameByHandle(handle, buffer, buffer.Capacity, 0);
-            if (length <= 0)
+            if (length <= 0 || length >= buffer.Capacity)
             {
                 return null;
             }

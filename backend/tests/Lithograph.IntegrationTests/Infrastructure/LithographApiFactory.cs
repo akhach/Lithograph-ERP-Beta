@@ -88,7 +88,7 @@ public sealed class LithographApiFactory(
     public TestFileOwners TestOwners { get; } = new();
 
     public string StoragePath { get; } = string.IsNullOrWhiteSpace(storagePath)
-        ? Path.Combine(Path.GetTempPath(), "lithograph-beta-files", Guid.NewGuid().ToString("N"))
+        ? FileStorageRules.NewTestPath()
         : storagePath;
 
     public bool OwnsStorage { get; } = string.IsNullOrWhiteSpace(storagePath);

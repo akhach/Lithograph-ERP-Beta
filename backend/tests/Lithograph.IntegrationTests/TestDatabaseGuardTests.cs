@@ -7,15 +7,29 @@ public sealed class TestDatabaseGuardTests
     private const string TestTarget = "Host=localhost;Port=5432;Database=lithograph_beta_test;Username=beta_test";
     private const string DevelopmentTarget = "Host=localhost;Port=5432;Database=lithograph_beta_dev;Username=beta_dev";
 
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(null, "Testing")]
+    [InlineData("Testing", "Office")]
+    [InlineData("Office", "Testing")]
+    [InlineData("Testing", "Development")]
+    [InlineData("testing", null)]
+    [InlineData(null, "Testing ")]
+    public void MissingOrConflictingFixtureHost_IsRefused(string? aspNetCore, string? dotNet) =>
+        Assert.Throws<UnsafeTestDatabaseException>(() => TestDatabaseGuard.RequireTestingProcess(aspNetCore, dotNet));
+
     [Fact]
     public void ExactTestDatabase_InTestingEnvironment_IsApproved()
     {
+        Assert.Equal("Testing", TestDatabaseGuard.RequireTestingProcess("Testing", "Testing"));
+        Assert.Equal("Testing", TestDatabaseGuard.RequireTestingProcess("Testing", null));
         Assert.Equal(TestTarget, TestDatabaseGuard.Approve("Testing", TestTarget, DevelopmentTarget));
     }
 
     [Theory]
     [InlineData("Development")]
     [InlineData("Production")]
+    [InlineData("Office")]
     [InlineData("testing")]
     [InlineData("")]
     public void NonTestingEnvironment_IsRefused(string environment)
@@ -37,6 +51,7 @@ public sealed class TestDatabaseGuardTests
     [InlineData("lithograph_beta_dev_test")]
     [InlineData("lithograph_test")]
     [InlineData("postgres")]
+    [InlineData("lithograph_beta_office")]
     [InlineData("LITHOGRAPH_BETA_TEST")]
     [InlineData("lithograph_beta_rehearsal")]
     [InlineData("lithograph_beta_rehearsal_restore")]
@@ -45,6 +60,16 @@ public sealed class TestDatabaseGuardTests
     {
         Assert.Throws<UnsafeTestDatabaseException>(() =>
             TestDatabaseGuard.Approve("Testing", $"Host=localhost;Database={database};Username=beta_test", null));
+    }
+
+    [Theory]
+    [InlineData("Username=lithograph_beta_office_app")]
+    [InlineData("Options=-c role=lithograph_beta_office_app")]
+    public void ExactTestDatabaseWithOfficeLogin_IsRefused(string overrideSetting)
+    {
+        var error = Assert.Throws<UnsafeTestDatabaseException>(() => TestDatabaseGuard.Approve(
+            "Testing", $"{TestTarget};{overrideSetting};Password=synthetic-sentinel", DevelopmentTarget));
+        Assert.DoesNotContain("synthetic-sentinel", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

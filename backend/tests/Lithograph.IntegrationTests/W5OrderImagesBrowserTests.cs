@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Lithograph.Infrastructure.Modules.Files;
 using Lithograph.Infrastructure.Persistence;
 using Lithograph.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
@@ -36,7 +37,7 @@ public sealed class W5OrderImagesBrowserTests
         Assert.Equal(env, Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT"));
         var approved = TestDatabaseGuard.Approve(env!, TestSettings.TestConnectionString, TestSettings.ApplicationConnectionString);
         await DriverAsync(null); // Prove Chrome, clipboard, picker and frontend build before database access.
-        var files = Directory.CreateTempSubdirectory("w5-browser-files-");
+        var files = FileStorageRules.NewTestPath();
         var needsReset = false;
         try
         {
@@ -48,7 +49,7 @@ public sealed class W5OrderImagesBrowserTests
                 {
                     [TestSettings.ApplicationConnectionKey] = approved,
                     ["Access:SynchronizeOnStartup"] = "false",
-                    ["Files:StoragePath"] = files.FullName,
+                    ["Files:StoragePath"] = files,
                 }));
             });
             host.UseKestrel(0);
@@ -71,7 +72,7 @@ public sealed class W5OrderImagesBrowserTests
         finally
         {
             try { if (needsReset) await AccessDatabaseFixture.ResetExistingBrowserDatabaseAsync(); }
-            finally { files.Delete(recursive: true); }
+            finally { TestStorageCleanup.DeleteTree(files); }
         }
     }
 

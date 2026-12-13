@@ -1,6 +1,8 @@
+using System.Data.Common;
 using Lithograph.Infrastructure.Rehearsal;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
@@ -19,6 +21,7 @@ public sealed class LithographDbContextFactory : IDesignTimeDbContextFactory<Lit
 
     public LithographDbContext CreateDbContext(string[] args)
     {
+        OfficeEnvironment.RequireNonOperationalProcess();
         var target = Environment.GetEnvironmentVariable(TargetVariable);
         var selected = Resolve(string.IsNullOrWhiteSpace(target) ? "Development" : target);
         var connectionString = new ConfigurationBuilder()
@@ -44,6 +47,7 @@ public sealed class LithographDbContextFactory : IDesignTimeDbContextFactory<Lit
 
         var options = new DbContextOptionsBuilder<LithographDbContext>();
         options.UseLithographNpgsql(connectionString!);
+        options.AddInterceptors(new MigrationConnectionGuard());
         return new LithographDbContext(options.Options, Options.Create(new PersistenceOptions()));
     }
 
@@ -63,6 +67,35 @@ public sealed class LithographDbContextFactory : IDesignTimeDbContextFactory<Lit
         string Key,
         string Environment,
         string? RequiredDatabase);
+}
+
+// EF tooling can override the factory's connection string after target selection.
+internal sealed class MigrationConnectionGuard : DbConnectionInterceptor
+{
+    public override DbConnection ConnectionCreated(ConnectionCreatedEventData eventData, DbConnection result)
+    {
+        Check(result);
+        return result;
+    }
+
+    public override InterceptionResult ConnectionOpening(DbConnection connection, ConnectionEventData eventData, InterceptionResult result)
+    {
+        Check(connection);
+        return result;
+    }
+
+    public override ValueTask<InterceptionResult> ConnectionOpeningAsync(
+        DbConnection connection, ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(ConnectionOpening(connection, eventData, result));
+
+    private static void Check(DbConnection connection)
+    {
+        var settings = new NpgsqlConnectionStringBuilder(connection.ConnectionString);
+        if (string.IsNullOrWhiteSpace(settings.Database) || DatabaseOptionsValidator.UsesOfficeIdentity(settings))
+        {
+            throw new InvalidOperationException("A named non-Office migration connection is required.");
+        }
+    }
 }
 
 public static class LithographDbContextBuilder

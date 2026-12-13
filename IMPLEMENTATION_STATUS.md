@@ -1,5 +1,30 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D1a — Office environment and resource isolation (for review)
+
+**Office is unavailable.** [A-DEP-05…10](docs/spec/03_DECISION_REGISTER.md#a-dep--office-isolation-and-pairing-z1-d1) record Aram's complete D1 contract. D1a checks host inputs before framework precedence can hide Office, then checks the effective host and configuration providers before application registration and again after build. The unconditional stop precedes `ValidateOnStart` (including the file probe), hosted catalog and company initialization, request handling and setup. There is no enable switch.
+
+The shared Npgsql rules reserve the two identities; the design-time target list has no Office entry and a connection interceptor checks late overrides. The test fixture now requires an explicit Testing process **before** migration instead of supplying a constant on behalf of a not-yet-built host. Test cleanup, including the two opt-in browser fixtures, is restricted to direct, generated temporary leaves. Non-operational preparation checks existing ancestors before creating anything and rechecks before a create-new probe. The independent Office storage policy accepts supplied Windows directory and boundary facts only; the running application does not infer these facts or prepare Office storage.
+
+**Verification from `22da7a719920d63f1104482bd4f9cc87b6e2615e` plus this change.** `dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q` stopped with NETSDK1004 (no `obj/project.assets.json` in the isolated checkout). No restore or installation. Instead, a disposable PowerShell harness generated response files, implicit usings, friend declarations, runner entry points and runtime configs in Delta scratch. It used .NET 10.0.12 reference packs, installed source generators and cached locked assemblies (including xUnit v3 3.2.2). Direct compilation of the six source sets succeeded, not an MSBuild or `dotnet test` pass. Final compiler invocation per response file and runner commands (PowerShell; scratch inputs are transient):
+
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+foreach ($name in 'Lithograph.Domain','Lithograph.Application','Lithograph.Infrastructure','Lithograph.Api','Lithograph.UnitTests','Lithograph.IntegrationTests') {
+    dotnet "C:\Program Files\dotnet\sdk\10.0.401\Roslyn\bincore\csc.dll" "@$s\$name.rsp"
+}
+$env:TEMP=$env:TMP=$s
+dotnet "$s\Lithograph.UnitTests.dll" -class Lithograph.UnitTests.OfficeIsolationTests -class Lithograph.UnitTests.OfficeStorageTests -class Lithograph.UnitTests.Persistence.DatabaseOptionsValidatorTests -class Lithograph.UnitTests.Authentication.CookieSecurityTests
+dotnet "$s\Lithograph.UnitTests.dll" -method Lithograph.UnitTests.Files.FileStorageRulesTests.Prepare_CreatesATemporaryDirectory_AndRejectsAFilePath
+dotnet "$s\Lithograph.IntegrationTests.dll" -class Lithograph.IntegrationTests.TestDatabaseGuardTests -class Lithograph.IntegrationTests.TestStorageCleanupTests
+```
+
+**120 + 1 + 31 passed, zero failures or skips.** An earlier combined class/method filter selected zero; the separate runs above are the evidence. The empty-host test verifies refusal with valid synthetic resource inputs before application services are registered or built; no listener or database was started. The file tests exercised disposable paths and simulated redirections, not real junctions. Migration checks used selection and interceptor calls on a closed connection only. `git diff --check` and `git diff --cached --check` passed.
+
+**Limits.** No database fixture, migration, readiness probe, reset, browser, operational/legacy resource, installation, backup or restore was used. `scripts/rehearsal.ps1` was source-inspected only: fixed pairs and targets, not proof of live path safety. In particular backup/copy relies on the integrity of its parent and contents. No protected installation inventory exists to identify arbitrary future aliases, remapped temp directories across accounts or paths swapped after checks. Provisioning must independently establish physical boundaries, permissions and separation of database authority. No PostgreSQL grants, hardware, network or deployment were verified.
+
+**Next proposed checkpoint:** after review and landing, separately authorize Z1-D1b for read-only installation identity matching and startup ordering, not operational enablement. Option A remains work tracking only; no authority, permission, finance, tenancy, open-question or wider Z1 gate changes (including A–J; see Z1-D0 below). Q-24 remains open. The operator, restore approver, independent verifier and absence cover remain unidentified; the recovery staffing prerequisite is unmet.
+
 ## Z1-D0 — office deployment direction approved for planning
 
 Aram approved the planning direction recorded at [A-DEP-01…04](docs/spec/03_DECISION_REGISTER.md#a-dep--lithograph-office-deployment-planning-z1-d0); the [owner packet](docs/reviews/z1-q24-owner-decision-packet.md) retains the existing scope, recovery and workload inputs and their evidence limits. Z1-D0 is documentation only: Z1-D1 and subsequent implementation are unstarted and need separate authorization. No equipment, deployment mechanism, access change, operational deployment or recovery rehearsal is authorized or verified.
