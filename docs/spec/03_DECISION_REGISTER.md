@@ -224,6 +224,14 @@ These are planning architecture decisions, not approved environment or database 
 
 D1a environment and resource safeguards have landed. Aram separately authorized D1b pairing and read-only validation coordination with supplied synthetic facts. Office startup remains disabled. Persistent sources, provisioning, operational startup integration, deployment, access, trusted HTTPS, backup and recovery require separate review and authorization. Neither checkpoint authorizes operational use or closes Q-24 or Z1.
 
+### A-DEP — Independent application releases (Z1-D2)
+
+| ID | Decision | Source |
+|---|---|---|
+| A-DEP-11 | Initially publish framework-dependent .NET 10. A separately maintained compatible ASP.NET Core runtime is a future host prerequisite. Ordinary operation must not depend on a checkout, application source, Vite, Node.js, the .NET SDK or an interactive developer session. | Z1-D2a task prompt |
+| A-DEP-12 | Assemble the matching published backend, managed and native dependencies and compiled production frontend as one versioned release from an identified clean Git source revision. Keep release files separate from persistent configuration and business data. Record non-sensitive provenance and a SHA-256 inventory; the inventory is not publisher authentication. | Z1-D2a task prompt |
+| A-DEP-13 | D2a authorizes release assembly and bounded local verification only. Package-relative same-origin hosting, navigation fallback and API separation belong to D2b, authorized separately after D2a review and landing. Office startup remains unconditionally disabled. Persistent identity provisioning and database schema changes remain deferred to D6 unless a concrete dependency is separately reviewed. | Z1-D2a task prompt |
+
 ### A-UI — Shared interface
 
 | ID | Decision | Source |
