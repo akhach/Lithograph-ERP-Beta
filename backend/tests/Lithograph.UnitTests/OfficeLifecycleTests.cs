@@ -126,7 +126,7 @@ public sealed class OfficeLifecycleTests
         }
 
         await Reject(s => s.SchemaCompatible = false, LifecycleIssue.IncompatibleSchema, 8);
-        await Reject(s => s.Initialized = false, LifecycleIssue.Initialization, 9);
+        await Reject(s => s.Initialization = _ => default, LifecycleIssue.Initialization, 9);
         await Reject(s => s.Gates = _ => ValueTask.FromResult(false), LifecycleIssue.DeploymentGates, 10);
     }
 

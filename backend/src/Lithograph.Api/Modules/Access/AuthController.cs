@@ -1,7 +1,12 @@
 using System.ComponentModel.DataAnnotations;
 using Lithograph.Api.Authentication;
+using Lithograph.Api.Errors;
+using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.People;
+using Lithograph.Infrastructure;
+using Lithograph.Infrastructure.Persistence;
+using Lithograph.Infrastructure.Rehearsal;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -10,21 +15,64 @@ namespace Lithograph.Api.Modules.Access;
 
 [ApiController]
 [Route("api/auth")]
-public sealed class AuthController(IAccessService access, IEmployeeIdentity employees) : ControllerBase
+public sealed class AuthController(
+    IAccessService access,
+    IEmployeeIdentity employees,
+    IHostEnvironment environment,
+    IOfficeInitializationReader? initialization = null) : ControllerBase
 {
+    private bool AllowsHttpSetup => environment.IsDevelopment()
+        || environment.EnvironmentName == DatabaseOptionsValidator.TestingEnvironment
+        || RehearsalPairs.IsNamedEnvironment(environment.EnvironmentName);
+
     [HttpGet("csrf")]
     [AllowAnonymous]
     public IActionResult Csrf() => NoContent();
 
     [HttpGet("setup-status")]
     [AllowAnonymous]
-    public async Task<SetupStatusResponse> SetupStatus(CancellationToken cancellationToken) =>
-        await access.GetSetupStatusAsync(cancellationToken);
+    public async Task<ActionResult<SetupStatusResponse>> SetupStatus(CancellationToken cancellationToken)
+    {
+        if (AllowsHttpSetup || environment.IsProduction())
+        {
+            var status = await access.GetSetupStatusAsync(cancellationToken);
+            if (AllowsHttpSetup || !status.RequiresSetup)
+            {
+                return status;
+            }
+        }
+        else if (environment.EnvironmentName == OfficeEnvironment.Name && initialization is not null)
+        {
+            try
+            {
+                var (prerequisites, facts) = await initialization.ReadAsync(cancellationToken);
+                if (OfficeInitialization.SatisfiesServicePrerequisite(prerequisites, facts))
+                {
+                    return new SetupStatusResponse(false);
+                }
+            }
+            catch (Exception)
+            {
+                // Do not forward protected reader details to the HTTP error pipeline or logs.
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+        }
+
+        return StatusCode(StatusCodes.Status503ServiceUnavailable,
+            new ApiError(ErrorCodes.HttpError, "The service is unavailable."));
+    }
 
     [HttpPost("setup")]
     [AllowAnonymous]
     public async Task<IActionResult> Setup([FromBody] PasswordBody request, CancellationToken cancellationToken)
     {
+        // Ordinary HTTP is never an Office installation operation, even for a Director on localhost.
+        if (!AllowsHttpSetup)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new ApiError(ErrorCodes.Forbidden, "You do not have permission for this action."));
+        }
+
         await access.SetupDirectorAsync(request.Password, cancellationToken);
         HttpContext.User = SessionPrincipal.Anonymous();
         return NoContent();

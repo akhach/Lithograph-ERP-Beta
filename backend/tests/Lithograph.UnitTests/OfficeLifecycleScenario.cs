@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using Lithograph.Application.Modules.Access;
 using Lithograph.Infrastructure;
 using Lithograph.Infrastructure.Modules.Files;
 using static Lithograph.UnitTests.InstallationPairingTests;
@@ -26,7 +27,9 @@ internal sealed class OfficeLifecycleScenario : IOfficeStartupChecks
     internal IdentityRead Database { get; set; } = IdentityRead.FromValues(A);
     internal IdentityRead Artwork { get; set; } = IdentityRead.FromValues(A);
     internal bool SchemaCompatible { get; set; } = true;
-    internal bool Initialized { get; set; } = true;
+    internal Func<CancellationToken, ValueTask<OfficeInitializationFacts?>> Initialization { get; set; } =
+        _ => ValueTask.FromResult<OfficeInitializationFacts?>(new(ProvisioningEvidence.Existing,
+            AccessInitialization.Initialized, 1, 1, SetupCompletion.Committed));
     internal Func<CancellationToken, ValueTask<bool>> Gates { get; set; } = _ => ValueTask.FromResult(true);
 
     internal OfficeLifecycleScenario() => Lifecycle = new(this, Clock);
@@ -81,10 +84,10 @@ internal sealed class OfficeLifecycleScenario : IOfficeStartupChecks
         return ValueTask.FromResult(SchemaCompatible);
     }
 
-    public ValueTask<bool> IsInitializationApprovedAsync(string connectionString, CancellationToken token)
+    public ValueTask<OfficeInitializationFacts?> ReadInitializationAsync(string connectionString, CancellationToken token)
     {
         Trace.Add("initialization");
-        return ValueTask.FromResult(Initialized);
+        return Initialization(token);
     }
 
     public ValueTask<bool> DeploymentGatesSatisfiedAsync(CancellationToken token)

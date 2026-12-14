@@ -1,3 +1,4 @@
+using Lithograph.Application.Modules.Access;
 using Lithograph.Infrastructure.Modules.Files;
 using Lithograph.Infrastructure.Persistence;
 
@@ -32,7 +33,7 @@ internal interface IOfficeStartupChecks
     ValueTask<IdentityRead> ReadDatabaseIdentityAsync(string connectionString, CancellationToken token);
     ValueTask<IdentityRead> ReadArtworkIdentityAsync(string artworkPath, CancellationToken token);
     ValueTask<bool> IsSchemaCompatibleAsync(string connectionString, CancellationToken token);
-    ValueTask<bool> IsInitializationApprovedAsync(string connectionString, CancellationToken token);
+    ValueTask<OfficeInitializationFacts?> ReadInitializationAsync(string connectionString, CancellationToken token);
     ValueTask<bool> DeploymentGatesSatisfiedAsync(CancellationToken token);
 }
 
@@ -121,7 +122,9 @@ internal sealed class OfficePrerequisites(IOfficeStartupChecks source)
         }
 
         token.ThrowIfCancellationRequested();
-        if (!await source.IsInitializationApprovedAsync(target.ConnectionString, token))
+        var initialization = await source.ReadInitializationAsync(target.ConnectionString, token);
+        token.ThrowIfCancellationRequested();
+        if (!OfficeInitialization.SatisfiesServicePrerequisite(InstallationPrerequisites.VerifiedThroughSchema, initialization))
         {
             return LifecycleIssue.Initialization;
         }
