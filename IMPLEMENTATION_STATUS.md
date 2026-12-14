@@ -1,5 +1,52 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D2b — package-relative frontend delivery and routing (for review)
+
+**Office startup is still unconditionally disabled.** No running profile selects this component. `Program`, D1 host and pairing gates, authentication, business endpoints and Development/Testing/Rehearsal routing are unchanged. Rehearsal still uses its approved repository `frontend/dist` and its existing resource pairs; only the underlying Windows final-path helper was factored to also check an already-open file handle. No Rehearsal host or tools ran.
+
+`PackagedFrontend` defaults to `AppContext.BaseDirectory` (`<release>/app`), not the working directory or SDK static-web-asset metadata. It snapshots only the compiled index and flat, inventoried JS/CSS under `wwwroot`, checks hashes, sizes, direct directories, handle paths and link counts, and never translates an HTTP request into a filesystem path. Unlisted files are not served. [Release procedure and limits](docs/reviews/release-packaging.md#d2b-in-memory-http-verification-only). Navigation is restricted to GET/HEAD on the production React page list with GUID entity IDs and explicit `text/html` preferred over JSON. Query strings are preserved; HEAD omits the content. New React paths need corresponding review. Normal endpoints take precedence. Routing misses return 404 without an anonymous catch-all. The developer gallery, Vite source routes and opt-in designer are not public routes.
+
+**Source and package:** clean `b3bfbe7d03d11d77fe0c091391b86ba20137625b` on base `2da6b513a0534e7e4939f0993c18f6baef9f5749`. `0.1.0-beta.2`: **30 files / 69,384,043 bytes**, manifest SHA-256 `8682440d4d825c79518b6b5d22b325e82c3d4cbe0827b62309a7641c62f04fc7`. Existing worktree assets supported the standard build (0 warnings/errors). D2a's clean export used offline npm CI (294 packages, scripts disabled), production `npm.cmd run build`, locked offline NuGet restore and framework-dependent .NET 10 Release publish without restore. No dependency changes or downloads. Vite warned about the minified chunk exceeding 500 kB. The unchanged verifier confirmed the relocated package against the independently recorded source, version and digest before and after HTTP checks. Inventory retained 10 managed assemblies and four native SkiaSharp assets. **21 D2a package checks passed**, including mutation, exclusion, path and dependency tests.
+
+**HTTP evidence:** 43 synthetic D2b cases passed, including Windows disposable junction/hard-link rejection, changed bytes, missing or inconsistent inputs and Development/Testing fallback checks. The in-memory composition uses the real routing, controllers, session authentication, permission and fallback authorization, antiforgery, login limiter, error and health middleware. Session/employee/caller/access services, file bytes and readiness are synthetic; data-protection keys are ephemeral. No database service or readiness probe is registered. Initial checks caught a separator mismatch (now compare canonical paths against the open handle) and an incorrect assumption about the controller's final cache header. The test now compares against the same pipeline without package hosting. Final results:
+
+| Request or condition | Observed response |
+|---|---|
+| Direct navigation and repeat GET/HEAD on 20 page patterns; approved JS and CSS | 200 `text/html`, `text/javascript`, `text/css`; `nosniff`, matching bytes, HEAD body empty |
+| JSON-preferred or non-document navigation, missing/unlisted assets, prohibited files, API and health misses including case variants | 404 `application/json`, `NOT_FOUND`; no private sentinel or shell |
+| Setup status, CSRF bootstrap, synthetic login and rate limit | 200 JSON, 204 with CSRF token, 200 JSON, 429 JSON; Secure/HttpOnly/SameSite=Lax cookies |
+| Anonymous or expired protected request, insufficient permission, missing CSRF | 401, 403, 403 respectively, standard JSON codes; CSRF precedes unsafe API method rejection |
+| Unsupported methods | 405 JSON when authenticated; selected anonymous method rejections returned 401 JSON under fallback authorization |
+| Validation / unhandled error probes | 400 / 500 JSON, no exception details |
+| Authenticated file response | 200 `image/png`, inline, `nosniff`, final no-cache/no-store matched ordinary pipeline |
+| Liveness / simulated readiness | 200 JSON / 200 or 503 JSON |
+
+**Actual package:** one additional TestServer case passed against a fresh relocated copy outside the checkout. `/`, `/orders/new?from=refresh` and `/projects` returned the exact 346-byte packaged HTML; `/assets/index-Di5I3ra_.js` returned the exact 1,282,019-byte JavaScript; `/api/missing` remained 404 JSON. CSS was tested synthetically, not emitted separately in this build. These checks use the component from the test build, not a running release executable or browser. **D1 regressions:** 157 unit + 31 fixture-independent guard cases passed, including both unconditional construction refusal and refusal after successful synthetic pairing. **232 .NET tests and 21 Node tests passed; 0 failed, 0 skipped** in the final runs.
+
+Commands from the repository root except the copied Node verifier/tests run from a separate scratch working directory. Each .NET test process used disposable scratch `TEMP`/`TMP`; telemetry and workload advertising were disabled. The relocated test flag exists only in the test assembly.
+
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q
+dotnet test backend/tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.UnitTests.InstallationPairingTests.|FullyQualifiedName~Lithograph.UnitTests.OfficePairingValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeIsolationTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeStorageTests.|FullyQualifiedName~Lithograph.UnitTests.Persistence.DatabaseOptionsValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.Authentication.CookieSecurityTests.|FullyQualifiedName=Lithograph.UnitTests.Files.FileStorageRulesTests.Prepare_CreatesATemporaryDirectory_AndRejectsAFilePath' --results-directory "$s" --logger 'trx;LogFileName=unit.trx'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.IntegrationTests.TestDatabaseGuardTests.|FullyQualifiedName~Lithograph.IntegrationTests.TestStorageCleanupTests.' --results-directory "$s" --logger 'trx;LogFileName=guards.trx'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.IntegrationTests.PackagedFrontendTests.' --results-directory "$s" --logger 'trx;LogFileName=synthetic.trx'
+node scripts/release.mjs build 0.1.0-beta.2
+# Fresh scratch copy: d2b-relocated; copied verifier, inventory and tests: review-tools
+$env:LITHOGRAPH_TEST_RELEASE="$s\d2b-relocated"
+$env:LITHOGRAPH_TEST_VERSION='0.1.0-beta.2'
+$env:LITHOGRAPH_TEST_SOURCE='b3bfbe7d03d11d77fe0c091391b86ba20137625b'
+$env:LITHOGRAPH_TEST_MANIFEST='8682440d4d825c79518b6b5d22b325e82c3d4cbe0827b62309a7641c62f04fc7'
+Push-Location "$s\review-cwd"
+node "$s\review-tools\release.mjs" verify "$s\d2b-relocated" 0.1.0-beta.2 b3bfbe7d03d11d77fe0c091391b86ba20137625b 8682440d4d825c79518b6b5d22b325e82c3d4cbe0827b62309a7641c62f04fc7
+node --test "$s\review-tools\release.test.mjs"
+Pop-Location
+$env:LITHOGRAPH_TEST_RELOCATED_FRONTEND='1'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName=Lithograph.IntegrationTests.RelocatedFrontendTests.VerifiedReleaseServesItsOwnIndexAndReferencedAssets' --results-directory "$s" --logger 'trx;LogFileName=relocated.trx'
+```
+
+**Limits / next checkpoint:** No listener, database access, real artwork, operational host, browser, installation or distribution. Local consistency checks do not authenticate a publisher. D3 scope and authorization remain for separate review; no service integration, HTTPS/network configuration or activation has begun. Persistent pairing and provisioning remain deferred under A-DEP-13. Option A, existing authority and open questions, wider Z1 gates including A–J, and all four unidentified recovery staffing entries remain unchanged. The staffing prerequisite is unmet.
+
 ## Z1-D2a — independent release assembly (for review)
 
 **Assembly only; Office startup remains unconditionally disabled.** [A-DEP-11…13](docs/spec/03_DECISION_REGISTER.md#a-dep--independent-application-releases-z1-d2) record Aram's approved strategy and checkpoint boundary. See the [local procedure](docs/reviews/release-packaging.md) for offline assembly, independent verification and the manifest/checksum convention. No application source, startup, HTTP routing, dependency manifest or lockfile changed.
