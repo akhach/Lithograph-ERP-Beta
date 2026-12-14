@@ -9,6 +9,7 @@ using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Files;
 using Lithograph.Application.Modules.People;
 using Lithograph.Domain.Modules.Access;
+using Lithograph.Infrastructure;
 using Lithograph.Infrastructure.Health;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
@@ -23,7 +24,7 @@ namespace Lithograph.IntegrationTests.Infrastructure;
 internal static class FrontendTestHost
 {
     internal static WebApplication BuildApi(string environment, bool ready = true, SyntheticAccess? access = null,
-        IOfficeInitializationReader? initialization = null)
+        IOfficeInitializationReader? initialization = null, OfficeLifecycle? lifecycle = null)
     {
         var builder = WebApplication.CreateEmptyBuilder(new() { EnvironmentName = environment });
         builder.WebHost.UseTestServer();
@@ -40,7 +41,7 @@ internal static class FrontendTestHost
         }
 
         builder.Services.AddScoped<ICallerAccess, SyntheticCaller>();
-        builder.Services.AddSingleton<IStoredFileAdministration, SyntheticFiles>();
+        builder.Services.AddSingleton<IStoredFileAdministration>(new SyntheticFiles(access));
         builder.Services.AddHealthChecks().AddCheck("synthetic",
             () => ready ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy(), tags: [HealthCheckTags.Readiness]);
         builder.Services.AddControllers()
@@ -49,6 +50,24 @@ internal static class FrontendTestHost
             .ConfigureLithographValidationErrors();
 
         var app = builder.Build();
+        if (lifecycle is not null)
+        {
+            // Isolated request adapter, before even session validation. No production routing policy.
+            app.Use(async (context, next) =>
+            {
+                using var lease = lifecycle.TryAdmit();
+                if (lease is null)
+                {
+                    context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                    return;
+                }
+
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lease.Stopping);
+                context.RequestAborted = linked.Token;
+                await next(context);
+            });
+        }
+
         app.UseLithographErrorHandling();
         app.UseRouting();
         app.UseAuthentication();
@@ -118,14 +137,19 @@ internal static class FrontendTestHost
         internal int SetupCalls { get; private set; }
         internal int StatusCalls { get; private set; }
         internal int LoginCalls { get; private set; }
+        internal int SessionChecks { get; private set; }
+        internal int FileReads { get; set; }
 
-        public Task<SessionValidation> ValidateAsync(string sessionToken, CancellationToken cancellationToken) =>
-            Task.FromResult(sessionToken switch
+        public Task<SessionValidation> ValidateAsync(string sessionToken, CancellationToken cancellationToken)
+        {
+            SessionChecks++;
+            return Task.FromResult(sessionToken switch
             {
                 "valid" => new SessionValidation(SessionStatus.Valid, UserId, User.Username),
                 "director-session" => new SessionValidation(SessionStatus.Valid, DirectorId, Director.Username),
                 _ => new SessionValidation(SessionStatus.Expired, null, null),
             });
+        }
 
         public Task<SetupStatusResponse> GetSetupStatusAsync(CancellationToken cancellationToken)
         {
@@ -153,10 +177,13 @@ internal static class FrontendTestHost
             CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
-    private sealed class SyntheticFiles : IStoredFileAdministration
+    private sealed class SyntheticFiles(SyntheticAccess access) : IStoredFileAdministration
     {
-        public Task<StoredFileContent> OpenContentAsync(Caller caller, Guid fileId, CancellationToken cancellationToken) =>
-            Task.FromResult(new StoredFileContent(new MemoryStream([1, 2, 3]), "image/png", "synthetic.png"));
+        public Task<StoredFileContent> OpenContentAsync(Caller caller, Guid fileId, CancellationToken cancellationToken)
+        {
+            access.FileReads++;
+            return Task.FromResult(new StoredFileContent(new MemoryStream([1, 2, 3]), "image/png", "synthetic.png"));
+        }
 
         public Task<StoredFileResponse> UploadAsync(Caller caller, Stream content, string? displayName, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

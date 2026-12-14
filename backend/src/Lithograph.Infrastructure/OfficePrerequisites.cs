@@ -38,21 +38,21 @@ internal interface IOfficeStartupChecks
 }
 
 // One instance per lifecycle. Only the original selection survives a retry, never a successful check.
-internal sealed class OfficePrerequisites(IOfficeStartupChecks source)
+internal sealed class OfficePrerequisites(IOfficeStartupChecks source, Action beginCheck, Action checkBudget)
 {
     private OfficeStartupTarget? original;
     private string? originalReleasePath;
 
     internal async Task<LifecycleIssue> EvaluateAsync(CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
+        beginCheck();
         var (effective, selections) = source.ReadEnvironment(token);
         if (selections is null || !OfficeEnvironment.IsSelected(effective, selections))
         {
             return LifecycleIssue.Environment;
         }
 
-        token.ThrowIfCancellationRequested();
+        beginCheck();
         var target = source.ReadConfiguration(token);
         if (target is null || DatabaseOptionsValidator.GetFailures(OfficeEnvironment.Name, target.ConnectionString).Count != 0)
         {
@@ -70,7 +70,7 @@ internal sealed class OfficePrerequisites(IOfficeStartupChecks source)
             return LifecycleIssue.SelectionChanged;
         }
 
-        token.ThrowIfCancellationRequested();
+        beginCheck();
         var boundaries = source.ReadBoundaries(token);
         if (boundaries is null || (originalReleasePath is not null && originalReleasePath != boundaries.Release)
             || !StoragePathGuard.AcceptsOffice(target.ArtworkPath, boundaries, Inspect))
@@ -78,7 +78,7 @@ internal sealed class OfficePrerequisites(IOfficeStartupChecks source)
             return LifecycleIssue.UnsafeStorage;
         }
 
-        token.ThrowIfCancellationRequested();
+        beginCheck();
         if (target.ManifestSha256 is not { Length: 64 } || !target.ManifestSha256.All(char.IsAsciiHexDigitLower)
             || !await source.VerifyReleaseAsync(boundaries.Release, target.ManifestSha256, token))
         {
@@ -87,7 +87,7 @@ internal sealed class OfficePrerequisites(IOfficeStartupChecks source)
 
         original ??= target;
         originalReleasePath ??= boundaries.Release;
-        token.ThrowIfCancellationRequested();
+        beginCheck();
         var availability = await source.CheckAvailabilityAsync(target.ConnectionString, token);
         if (availability != DependencyAvailability.Available)
         {
@@ -101,40 +101,40 @@ internal sealed class OfficePrerequisites(IOfficeStartupChecks source)
             };
         }
 
-        token.ThrowIfCancellationRequested();
+        beginCheck();
         var database = await source.ReadDatabaseIdentityAsync(target.ConnectionString, token);
         if (InstallationPairing.CheckResource(target.ExpectedInstallation, database, PairingStage.DatabaseIdentity) is not null)
         {
             return LifecycleIssue.InstallationIdentity;
         }
 
-        token.ThrowIfCancellationRequested();
+        beginCheck();
         var artwork = await source.ReadArtworkIdentityAsync(target.ArtworkPath, token);
         if (!InstallationPairing.Compare(target.ExpectedInstallation, database, artwork).Matches)
         {
             return LifecycleIssue.InstallationIdentity;
         }
 
-        token.ThrowIfCancellationRequested();
+        beginCheck();
         if (!await source.IsSchemaCompatibleAsync(target.ConnectionString, token))
         {
             return LifecycleIssue.IncompatibleSchema;
         }
 
-        token.ThrowIfCancellationRequested();
+        beginCheck();
         var initialization = await source.ReadInitializationAsync(target.ConnectionString, token);
-        token.ThrowIfCancellationRequested();
         if (!OfficeInitialization.SatisfiesServicePrerequisite(InstallationPrerequisites.VerifiedThroughSchema, initialization))
         {
             return LifecycleIssue.Initialization;
         }
 
-        token.ThrowIfCancellationRequested();
+        beginCheck();
         return await source.DeploymentGatesSatisfiedAsync(token) ? LifecycleIssue.None : LifecycleIssue.DeploymentGates;
 
         DirectoryFacts? Inspect(string path)
         {
-            token.ThrowIfCancellationRequested();
+            // The entire storage walk shares one budget, not ten seconds per directory.
+            checkBudget();
             return source.Inspect(path, token);
         }
     }

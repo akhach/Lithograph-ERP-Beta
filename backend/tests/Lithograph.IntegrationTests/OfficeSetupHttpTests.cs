@@ -235,7 +235,7 @@ public sealed class OfficeSetupHttpTests
         Assert.Equal(0, reader.Reads);
     }
 
-    private static async Task BootstrapAsync(HttpClient client, string? session = null)
+    internal static async Task BootstrapAsync(HttpClient client, string? session = null)
     {
         var sessionCookie = session is null ? null : $"{AccessCookies.SessionName}={session}";
         if (sessionCookie is not null)

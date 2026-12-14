@@ -28,6 +28,9 @@ internal enum LifecycleIssue
     Initialization,
     DeploymentGates,
     RetryExhausted,
+    CheckTimeout,
+    StartupTimeout,
+    ShutdownIncomplete,
     Cancelled,
     StopRequested,
     Unclassified,
@@ -39,11 +42,28 @@ internal readonly record struct LifecycleOutcome(LifecycleState State, Lifecycle
 internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider clock)
 {
     private static readonly int[] RetrySeconds = [5, 10, 20, 30];
+    private static readonly TimeSpan CheckLimit = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan StartupLimit = TimeSpan.FromSeconds(180);
+    private static readonly TimeSpan ShutdownLimit = TimeSpan.FromSeconds(30);
     private readonly Lock gate = new();
-    private readonly TaskCompletionSource<LifecycleOutcome> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<LifecycleOutcome> startup = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<LifecycleOutcome> shutdown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private LifecycleOutcome current;
-    private CancellationTokenSource? stopping;
-    private Task callbacks = Task.CompletedTask;
+    private ITimer? watchdog;
+    private long phaseStart;
+    private long? checkStart;
+    private CancellationToken control;
+    private CancellationTokenRegistration registration;
+    private CancellationTokenSource? lifetime;
+    private bool evaluating;
+    private bool cancelling;
+    private LifecycleIssue stopFailure;
+    private bool authorized;
+    private int admitted;
+
+    // Ownership barrier, NOT the coordination result. May never complete for a wedged dependency.
+    internal Task Drained => drained.Task;
 
     internal LifecycleOutcome Current
     {
@@ -63,59 +83,141 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
         {
             if (current.State != LifecycleState.NotStarted)
             {
-                return ResultUnderLock();
+                ObserveTime();
+                return Result();
             }
 
-            stopping = new CancellationTokenSource();
+            phaseStart = clock.GetTimestamp();
+            control = cancellationToken;
+            lifetime = new();
+            evaluating = true;
             current = new(LifecycleState.Starting, LifecycleIssue.None, 0);
+            Arm(StartupLimit);
+            registration = control.UnsafeRegister(_ => RequestStop(LifecycleIssue.Cancelled), null);
+            // Even the synchronous prefix of a reader must not occupy the caller or the watchdog.
+            var token = lifetime.Token;
+            _ = Task.Run(() => EvaluateAsync(token));
+            return startup.Task;
         }
-
-        return RunAsync(stopping, cancellationToken);
     }
 
-    internal Task<LifecycleOutcome> StopAsync()
+    internal Task<LifecycleOutcome> StopAsync() => RequestStop(LifecycleIssue.StopRequested);
+
+    // Separate synthetic authorization, never selected by Program or configuration.
+    internal bool AuthorizeOrdinaryWork()
     {
         lock (gate)
         {
-            if (current.State is LifecycleState.NotStarted or LifecycleState.PrerequisitesSatisfied)
+            if (current.State != LifecycleState.PrerequisitesSatisfied)
             {
-                current = new(LifecycleState.Stopped, LifecycleIssue.StopRequested, current.Attempts);
-            }
-            else
-            {
-                SignalUnderLock(LifecycleIssue.StopRequested);
+                return false;
             }
 
-            return ResultUnderLock();
+            lifetime ??= new();
+            authorized = true;
+            return true;
         }
     }
 
-    private void SignalUnderLock(LifecycleIssue reason)
+    internal WorkLease? TryAdmit()
     {
-        if (current.State is LifecycleState.Starting or LifecycleState.WaitingForDependency)
+        lock (gate)
         {
-            current = new(LifecycleState.Stopping, reason, current.Attempts);
-            // Signal immediately but never run dependency callbacks under the state lock.
-            callbacks = stopping!.CancelAsync();
+            if (!authorized || current.State != LifecycleState.PrerequisitesSatisfied)
+            {
+                return null;
+            }
+
+            admitted++;
+            return new(this, lifetime!.Token);
         }
     }
 
-    private Task<LifecycleOutcome> ResultUnderLock() =>
-        current.State is LifecycleState.Starting or LifecycleState.WaitingForDependency or LifecycleState.Stopping
-            ? completion.Task : Task.FromResult(current);
-
-    private async Task<LifecycleOutcome> RunAsync(CancellationTokenSource stop, CancellationToken control)
+    internal sealed class WorkLease(OfficeLifecycle owner, CancellationToken stopping) : IDisposable
     {
-        using var lifetime = stop;
-        using var registration = control.Register(() =>
+        private OfficeLifecycle? active = owner;
+        internal CancellationToken Stopping { get; } = stopping;
+        public void Dispose() => Interlocked.Exchange(ref active, null)?.Release();
+    }
+
+    private void Release()
+    {
+        lock (gate)
         {
-            lock (gate)
+            admitted--;
+            TryDrain();
+        }
+    }
+
+    private Task<LifecycleOutcome> Result() => current.State switch
+    {
+        LifecycleState.Starting or LifecycleState.WaitingForDependency => startup.Task,
+        LifecycleState.Stopping => shutdown.Task,
+        _ => Task.FromResult(current),
+    };
+
+    private Task<LifecycleOutcome> RequestStop(LifecycleIssue reason)
+    {
+        lock (gate)
+        {
+            ObserveTime();
+            if (current.State is LifecycleState.Starting or LifecycleState.WaitingForDependency
+                || (reason == LifecycleIssue.StopRequested && current.State is LifecycleState.NotStarted or LifecycleState.PrerequisitesSatisfied))
             {
-                SignalUnderLock(LifecycleIssue.Cancelled);
+                BeginStop(reason);
             }
-        });
-        var token = stop.Token;
-        var checks = new OfficePrerequisites(source);
+
+            return Result();
+        }
+    }
+
+    private void BeginStop(LifecycleIssue reason)
+    {
+        authorized = false;
+        phaseStart = clock.GetTimestamp();
+        current = new(LifecycleState.Stopping, reason, current.Attempts);
+        Arm(ShutdownLimit);
+        CancelOutstanding();
+        TryDrain();
+    }
+
+    private void CancelOutstanding()
+    {
+        if (lifetime is not null)
+        {
+            cancelling = true;
+            // Signals synchronously, but executes any foreign callbacks off the controlling path.
+            _ = ObserveCallbacksAsync(lifetime.CancelAsync());
+        }
+    }
+
+    private async Task ObserveCallbacksAsync(Task callbacks)
+    {
+        var failed = false;
+        try
+        {
+            await callbacks;
+        }
+        catch (Exception)
+        {
+            failed = true;
+        }
+
+        lock (gate)
+        {
+            if (failed)
+            {
+                stopFailure = LifecycleIssue.Unclassified;
+            }
+
+            cancelling = false;
+            TryDrain();
+        }
+    }
+
+    private async Task EvaluateAsync(CancellationToken token)
+    {
+        var checks = new OfficePrerequisites(source, () => CheckBudget(true), () => CheckBudget(false));
         LifecycleIssue issue;
         try
         {
@@ -123,7 +225,7 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
             {
                 lock (gate)
                 {
-                    ObserveCancellation();
+                    ObserveTime();
                     token.ThrowIfCancellationRequested();
                     current = new(LifecycleState.Starting, LifecycleIssue.None, attempt);
                 }
@@ -136,7 +238,7 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
 
                 lock (gate)
                 {
-                    ObserveCancellation();
+                    ObserveTime();
                     token.ThrowIfCancellationRequested();
                     if (attempt > RetrySeconds.Length)
                     {
@@ -145,6 +247,9 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
                     }
 
                     current = new(LifecycleState.WaitingForDependency, issue, attempt);
+                    checkStart = null;
+                    ObserveTime(rearm: true);
+                    token.ThrowIfCancellationRequested();
                 }
 
                 await Task.Delay(TimeSpan.FromSeconds(RetrySeconds[attempt - 1]), clock, token);
@@ -161,50 +266,129 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
 
         lock (gate)
         {
-            ObserveCancellation();
-            if (current.State != LifecycleState.Stopping)
+            ObserveTime();
+            evaluating = false;
+            if (current.State is LifecycleState.Starting or LifecycleState.WaitingForDependency)
             {
-                return Finish(issue);
+                Finish(issue);
             }
-        }
-
-        // A stop joins the active read and its cancellation callbacks, even when the read
-        // ignored cancellation and eventually returned success. Preserve genuine failures.
-        try
-        {
-            await callbacks;
-        }
-        catch (Exception)
-        {
-            issue = LifecycleIssue.Unclassified;
-        }
-
-        lock (gate)
-        {
-            return Finish(issue is LifecycleIssue.None or LifecycleIssue.Cancelled ? current.Issue : issue);
-        }
-
-        // At each transition the controlling token may still be signalling other callbacks before ours.
-        void ObserveCancellation()
-        {
-            if (control.IsCancellationRequested)
+            // A throwing callback is an unexpected failure even if a late read also rejected a gate.
+            else if (stopFailure == LifecycleIssue.None && issue is not (LifecycleIssue.None or LifecycleIssue.Cancelled))
             {
-                SignalUnderLock(LifecycleIssue.Cancelled);
+                stopFailure = issue;
+            }
+
+            TryDrain();
+        }
+
+        void CheckBudget(bool next)
+        {
+            lock (gate)
+            {
+                ObserveTime(beginCheck: next);
+                token.ThrowIfCancellationRequested();
             }
         }
     }
 
-    private LifecycleOutcome Finish(LifecycleIssue issue)
+    // Only one alarm per phase. A queued tick is just a wakeup: re-evaluate the CURRENT
+    // budget using monotonic time, including at publication even if no tick has arrived.
+    private void Arm(TimeSpan remaining)
     {
+        watchdog ??= clock.CreateTimer(_ =>
+        {
+            lock (gate)
+            {
+                ObserveTime(rearm: true);
+            }
+        }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        watchdog.Change(TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds)), Timeout.InfiniteTimeSpan);
+    }
+
+    private void ObserveTime(bool beginCheck = false, bool rearm = false)
+    {
+        var now = clock.GetTimestamp();
+        if (current.State == LifecycleState.Stopping)
+        {
+            var left = ShutdownLimit - clock.GetElapsedTime(phaseStart, now);
+            if (left <= TimeSpan.Zero)
+            {
+                Finish(LifecycleIssue.ShutdownIncomplete);
+            }
+            else if (rearm)
+            {
+                Arm(left);
+            }
+        }
+        else if (current.State is LifecycleState.Starting or LifecycleState.WaitingForDependency)
+        {
+            var total = StartupLimit - clock.GetElapsedTime(phaseStart, now);
+            var check = checkStart is long start ? CheckLimit - clock.GetElapsedTime(start, now) : total;
+            if (total <= TimeSpan.Zero || check <= TimeSpan.Zero)
+            {
+                Finish(total <= TimeSpan.Zero ? LifecycleIssue.StartupTimeout : LifecycleIssue.CheckTimeout);
+                CancelOutstanding();
+            }
+            else if (control.IsCancellationRequested)
+            {
+                BeginStop(LifecycleIssue.Cancelled);
+            }
+            else if (beginCheck)
+            {
+                checkStart = now;
+                Arm(total < CheckLimit ? total : CheckLimit);
+            }
+            else if (rearm)
+            {
+                Arm(total < check ? total : check);
+            }
+        }
+    }
+
+    private void TryDrain()
+    {
+        if (evaluating || cancelling || admitted != 0 || authorized)
+        {
+            return;
+        }
+
+        if (current.State == LifecycleState.Stopping)
+        {
+            ObserveTime();
+            if (current.State == LifecycleState.Stopping)
+            {
+                Finish(stopFailure == LifecycleIssue.None ? current.Issue : stopFailure);
+            }
+        }
+
+        lifetime?.Dispose();
+        lifetime = null;
+        if (current.State != LifecycleState.PrerequisitesSatisfied)
+        {
+            drained.TrySetResult();
+        }
+    }
+
+    private void Finish(LifecycleIssue issue)
+    {
+        registration.Unregister();
+        registration = default;
+        control = default;
+        watchdog?.Dispose();
+        watchdog = null;
         var state = issue switch
         {
             LifecycleIssue.None => LifecycleState.PrerequisitesSatisfied,
             LifecycleIssue.Cancelled or LifecycleIssue.StopRequested => LifecycleState.Stopped,
-            LifecycleIssue.RetryExhausted or LifecycleIssue.Unclassified => LifecycleState.Failed,
+            LifecycleIssue.RetryExhausted or LifecycleIssue.Unclassified or LifecycleIssue.CheckTimeout
+                or LifecycleIssue.StartupTimeout or LifecycleIssue.ShutdownIncomplete => LifecycleState.Failed,
             _ => LifecycleState.Blocked,
         };
         current = new(state, issue, current.Attempts);
-        completion.SetResult(current);
-        return current;
+        startup.TrySetResult(current);
+        if (state != LifecycleState.PrerequisitesSatisfied)
+        {
+            shutdown.TrySetResult(current);
+        }
     }
 }

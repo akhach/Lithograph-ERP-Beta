@@ -253,6 +253,17 @@ D1a environment and resource safeguards have landed. Aram separately authorized 
 | A-DEP-23 | Preserve Access-owned atomic setup, the Director advisory lock, password hashing, concurrency and rollback protections, initialization semantics and last-Director protection. Never automatically repeat a setup command. Reconcile an uncertain result against authoritative committed state before further action; cancellation or response loss is not proof of rollback. | Z1-D3b task prompt |
 | A-DEP-24 | D3b authorizes synthetic policy, HTTP safeguards and read-only lifecycle integration only. Office startup remains unconditionally disabled. D6 must separately address real installation authority, tooling, provisioning evidence and metadata, private password entry, database provisioning and actual account creation. D3c service integration requires separate authorization. | Z1-D3b task prompt |
 
+### A-DEP — Bounded coordination and availability (Z1-D3c.1)
+
+| ID | Decision | Source |
+|---|---|---|
+| A-DEP-25 | Split D3c into synthetic lifecycle and availability coordination (D3c.1) and separately authorized official Microsoft Windows service hosting in the API and package compatibility (D3c.2). Retain the ASP.NET Core modular monolith and framework-dependent .NET 10 release. No dependency, installation or service configuration approved here. | Z1-D3c.1 task prompt |
+| A-DEP-26 | Bound each prerequisite, the entire startup evaluation including retry waits, and graceful shutdown coordination using monotonic elapsed time. Initial synthetic maxima respectively: 10, 180 and 30 seconds. Overlapping callers cannot renew budgets. These are not production, database, service or recovery commitments. | Z1-D3c.1 task prompt |
+| A-DEP-27 | Preserve A-DEP-15 revalidation, pinned selections and retry limits within the overall deadline. Only explicit database starting or temporary connectivity loss qualifies. Never retry arbitrary timeouts, unresolved checks or modifying operations. | Z1-D3c.1 task prompt |
+| A-DEP-28 | Bound coordination even when an operation or cancellation callback does not return. Retain ownership and observe late faults without reopening a terminal decision. Expiry is not termination or release; incomplete shutdown must not report a clean stop. Preserve genuine failures and sanitized outcomes. | Z1-D3c.1 task prompt |
+| A-DEP-29 | Start closed. A-DEP-14 status and prerequisite success alone never admit ordinary ERP work. Require separate positive authorization after successful checks, preserve independent application security, close admission atomically on stop and account for accepted work. Preserve A-DEP-17 transaction ownership, idempotency and uncertain outcomes; no lifecycle replay or inference of rollback. | Z1-D3c.1 task prompt |
+| A-DEP-30 | Keep A-DEP-10 and A-DEP-19…24 in force. Validate before any modification or ordinary processing. D3c.1 is synthetic only; actual Office startup remains unconditionally disabled. Native integration, dependencies and operational activation require separate review and authorization. | Z1-D3c.1 task prompt |
+
 ### A-UI — Shared interface
 
 | ID | Decision | Source |

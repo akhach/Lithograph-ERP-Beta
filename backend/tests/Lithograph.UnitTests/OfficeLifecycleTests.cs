@@ -259,6 +259,7 @@ public sealed class OfficeLifecycleTests
         var release = new TaskCompletionSource<DependencyAvailability>(TaskCreationOptions.RunContinuationsAsynchronously);
         var scenario = new OfficeLifecycleScenario { Availability = _ => new(release.Task) };
         var run = scenario.Lifecycle.StartAsync(Token);
+        await scenario.PendingAsync();
         Assert.Equal(Order[..5], scenario.Trace);
         var stop = scenario.Lifecycle.StopAsync();
         Assert.Equal(LifecycleState.Stopping, scenario.Lifecycle.Current.State);
@@ -287,6 +288,7 @@ public sealed class OfficeLifecycleTests
             },
         };
         var run = scenario.Lifecycle.StartAsync(Token);
+        await scenario.PendingAsync();
         var stop = await scenario.Lifecycle.StopAsync().WaitAsync(TimeSpan.FromSeconds(5), Token);
         Assert.Equal(new LifecycleOutcome(LifecycleState.Failed, LifecycleIssue.Unclassified, 1), stop);
         Assert.Equal(stop, await run);
@@ -340,6 +342,7 @@ public sealed class OfficeLifecycleTests
         var lifecycle = scenario.Lifecycle;
         var start = lifecycle.StartAsync(Token);
         var joined = lifecycle.StartAsync(Token);
+        await scenario.PendingAsync();
         var stop = lifecycle.StopAsync();
         var repeated = lifecycle.StopAsync();
         await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);

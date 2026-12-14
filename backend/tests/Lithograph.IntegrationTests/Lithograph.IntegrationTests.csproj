@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Compile Include="..\Lithograph.UnitTests\OfficeLifecycleScenario.cs" Link="Infrastructure\OfficeLifecycleScenario.cs" />
   </ItemGroup>
 
   <ItemGroup>

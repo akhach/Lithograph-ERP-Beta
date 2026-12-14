@@ -200,6 +200,7 @@ public sealed class OfficeInitializationTests
         var release = new TaskCompletionSource<OfficeInitializationFacts?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var scenario = new OfficeLifecycleScenario { Initialization = _ => new(release.Task) };
         var run = scenario.Lifecycle.StartAsync(TestContext.Current.CancellationToken);
+        await scenario.PendingAsync();
         Assert.Equal("initialization", scenario.Trace[^1]);
         var stop = scenario.Lifecycle.StopAsync();
         Assert.Equal(LifecycleState.Stopping, scenario.Lifecycle.Current.State);

@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Lithograph.UnitTests" />
+    <InternalsVisibleTo Include="Lithograph.IntegrationTests" />
   </ItemGroup>
 
 </Project>
