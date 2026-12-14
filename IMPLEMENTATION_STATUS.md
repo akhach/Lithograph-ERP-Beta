@@ -1,5 +1,62 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D3c.1 — bounded service lifecycle and availability coordination (for review)
+
+**Office remains unconditionally disabled.** [A-DEP-25…30](docs/spec/03_DECISION_REGISTER.md#a-dep--bounded-coordination-and-availability-z1-d3c1) govern this synthetic checkpoint. Base `efda899e1f4000661891ad0302ac10efa6da685e`; clean implementation and release source `d55b3f1fe1efed79b7bf97d648ec5f0d2b0447a5`. No operational registration or production request adapter. The actual `Program.BuildApplication` refusal still left the service collection unchanged and unbuilt even after synthetic admission succeeded.
+
+**Coordination.** One `OfficeLifecycle` owns one evaluation worker. The first start sets a monotonic 180-second budget including scheduling, all attempts and retry waits. Each of the ten ordered D3a/D3b stages (environment, configuration, storage, release, availability, database identity, artwork identity/pairing, schema, initialization, remaining gates) gets at most 10 seconds or the remaining startup budget, whichever is shorter. This includes synchronous work, reads, validation and continuation to the next transition; all storage inspections share one stage. Only the two A-DEP-15 temporary outcomes permit the 5/10/20/30-second waits. A retry revalidates the pinned selection. No timeout is retried.
+
+One rearmed watchdog and checks under the state lock use `TimeProvider` timestamps, not tick ordering. At a transition, elapsed time at or beyond the limit fails closed: `StartupTimeout` before `CheckTimeout`, then controlling cancellation before progress. Timely stop or cancellation replaces startup supervision with one 30-second shutdown budget; no further success is possible. Repeated callers join without extending time. Shutdown includes the active evaluator or delay, cancellation callbacks and every outstanding work lease. Before expiry, a genuine rejection or failure survives stop; a callback fault takes precedence as `Unclassified`. At expiry `ShutdownIncomplete` is a failure even if the last release beats the timer callback. Terminal failures never restart.
+
+**Ownership and admission.** Evaluation runs off the caller; `CancelAsync` signals without running reader callbacks on the controlling path. The coordination result need not wait for non-cooperative work. `Drained` separately tracks final release after stop/failure; the worker and callback observer consume late faults, and token sources remain owned until their users finish. No replacement operation. This bounds decisions, **not** physical execution: a worker, callback or lease may remain outstanding indefinitely, and timer delivery still requires runtime scheduling. No process termination, real-time guarantee or proof of rollback.
+
+Admission starts closed. Only separate synthetic authorization after `PrerequisitesSatisfied` permits leases. Admission and stop share a lock; each lease releases once. The isolated TestServer adapter acquires before session handling and links request cancellation to stopping. Direct file, session, login and setup requests while closed returned synthetic 503 without invoking those operations. When open, authentication, permission and CSRF checks remained active; a Director with valid CSRF still received 403 on setup with zero setup calls. A synthetic lost response after one submission caused no replay. This is not a health or employee-facing response policy.
+
+**Verification.** Standard solution build exited 0, zero warnings/errors, no worktree restore. Final TRX inspection: **316 executed, 316 passed, 0 failed, 0 skipped**. Unit 224 = D3c.1 coordination 18, architecture 12, D3a 19, D3b initialization 18, D1 regressions 157. Isolated 91 = D3c.1 admission 2, D3b HTTP 15, fixture-independent guards 31, D2b synthetic frontend 43. Relocated package 1. Earlier development probes (52 unit, 17 HTTP) passed and are not added again. Commands from the repository root (PowerShell; independent process-local settings, fresh scratch subdirectories):
+
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+$env:MSBUILDTERMINALLOGGER='off'
+$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
+$env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE='true'
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE='false'
+dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q
+
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\unit").FullName
+dotnet test backend/tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.UnitTests.OfficeCoordinationTests.|FullyQualifiedName~Lithograph.UnitTests.Architecture.|FullyQualifiedName~Lithograph.UnitTests.OfficeLifecycleTests.|FullyQualifiedName~Lithograph.UnitTests.Access.OfficeInitializationTests.|FullyQualifiedName~Lithograph.UnitTests.InstallationPairingTests.|FullyQualifiedName~Lithograph.UnitTests.OfficePairingValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeIsolationTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeStorageTests.|FullyQualifiedName~Lithograph.UnitTests.Persistence.DatabaseOptionsValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.Authentication.CookieSecurityTests.|FullyQualifiedName=Lithograph.UnitTests.Files.FileStorageRulesTests.Prepare_CreatesATemporaryDirectory_AndRejectsAFilePath' --results-directory "$s" --logger 'trx;LogFileName=unit.trx'
+
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\isolated").FullName
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.IntegrationTests.OfficeAdmissionHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeSetupHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.TestDatabaseGuardTests.|FullyQualifiedName~Lithograph.IntegrationTests.TestStorageCleanupTests.|FullyQualifiedName~Lithograph.IntegrationTests.PackagedFrontendTests.' --results-directory "$s" --logger 'trx;LogFileName=isolated.trx'
+```
+
+**Fresh D2a/D2b release.** In a separate process with the original temporary-directory settings, the unchanged assembler used offline npm and locked offline NuGet preparation in a disposable export. Existing Vite chunk-size warning. Framework-dependent .NET 10, RID-neutral `0.1.0-beta.5`: **30 files, 69,408,619 bytes**. Independently checked the relocated manifest hash, file count and bytes, and verified inventory/checksums before and after testing. Node **21 passed, 0 failed, 0 skipped**. No published application execution or distribution.
+
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+$tools=(New-Item -ItemType Directory "$s\review-tools").FullName
+New-Item -ItemType Directory "$s\review-cwd"
+Copy-Item scripts/release.mjs,scripts/release-inventory.mjs,scripts/release.test.mjs $tools
+node scripts/release.mjs build 0.1.0-beta.5 > "$s\assembly.log"
+Copy-Item "$s\LithographERP-Beta-0.1.0-beta.5" "$s\d2b-relocated" -Recurse
+$env:LITHOGRAPH_TEST_RELEASE="$s\d2b-relocated"
+$env:LITHOGRAPH_TEST_VERSION='0.1.0-beta.5'
+$env:LITHOGRAPH_TEST_SOURCE='d55b3f1fe1efed79b7bf97d648ec5f0d2b0447a5'
+$env:LITHOGRAPH_TEST_MANIFEST='f2c3727677ef8e052d6c1985520c2cf5faac8b47f42d12600c5e3c376ee3ffe3'
+Push-Location "$s\review-cwd"
+Get-FileHash "$s\d2b-relocated\release-manifest.json" -Algorithm SHA256
+Get-ChildItem "$s\d2b-relocated" -File -Recurse | Measure-Object -Property Length -Sum
+node "$s\review-tools\release.mjs" verify "$s\d2b-relocated" 0.1.0-beta.5 d55b3f1fe1efed79b7bf97d648ec5f0d2b0447a5 f2c3727677ef8e052d6c1985520c2cf5faac8b47f42d12600c5e3c376ee3ffe3
+node --test "$s\review-tools\release.test.mjs"
+Pop-Location
+
+# Separate test process with the .NET settings above; opt in only here.
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\relocated").FullName
+$env:LITHOGRAPH_TEST_RELOCATED_FRONTEND='1'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName=Lithograph.IntegrationTests.RelocatedFrontendTests.VerifiedReleaseServesItsOwnIndexAndReferencedAssets' --results-directory "$s" --logger 'trx;LogFileName=relocated.trx'
+```
+
+**Limits and next checkpoint.** Office registration and preparation, hosted catalog/company initialization, Access atomicity, transaction and idempotency paths were inspected, not executed. The file preparation regression used only disposable temporary storage. Future Office composition must gate even `ValidateOnStart` before modification; registering a hosted service first is insufficient. No database fixtures, live resources, real listener or Windows service tests. D3c.2 requires separate owner authorization for official Windows hosting, dependency/package review and native lifecycle behavior including outstanding work. D5 diagnostics and D6 authority, provisioning, persistent evidence and protected setup remain deferred. No change to Option A, authority, tenancy, files, unresolved decisions or wider Z1 acceptance including A–J. Recovery operator, approver, independent verifier and absence cover remain unidentified; staffing is unmet.
+
 ## Z1-D3b — protected initial Director setup (synthetic safeguards for review)
 
 **Office startup remains unconditionally disabled.** [A-DEP-19…24](docs/spec/03_DECISION_REGISTER.md#a-dep--protected-initial-director-setup-z1-d3b) record the approved boundary. No Director, employee or operator was provisioned or assigned. No real credential, setup command, installation-authority mechanism, production initialization reader or activation route was added.
