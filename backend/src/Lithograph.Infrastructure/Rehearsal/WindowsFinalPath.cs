@@ -53,6 +53,11 @@ internal static class WindowsFinalPath
             FileMode.Open,
             FileFlagBackupSemantics,
             IntPtr.Zero);
+        return FinalOfHandle(handle);
+    }
+
+    internal static string? FinalOfHandle(SafeFileHandle handle)
+    {
         if (handle.IsInvalid)
         {
             return null;

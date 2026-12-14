@@ -137,7 +137,7 @@ function build(version) {
       }
     }
     writeFileSync(join(packageDir, 'RELEASE-INFO.txt'), `${product} ${version}\nSource: ${sha}\n`
-      + 'Framework-dependent .NET 10; HTML and assets are packaged but HTTP hosting is out of scope.\n'
+      + 'Framework-dependent .NET 10; package-relative frontend hosting is for isolated verification only.\n'
       + 'Office startup is disabled. This package is for local review, not deployment or distribution.\n', { flag: 'wx' });
     const locks = Object.fromEntries(lockfiles.map(path => [path, hash(join(source, path))]));
     writeInventory(packageDir, version, sha, locks);
