@@ -1,5 +1,40 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D3a — synthetic service lifecycle and controlled stop (for review)
+
+**Office startup remains unconditionally disabled.** [A-DEP-14…18](docs/spec/03_DECISION_REGISTER.md#a-dep--service-lifecycle-z1-d3) govern this checkpoint. `OfficeLifecycle` is internal and unregistered. It accepts only a `TimeProvider` and read-only prerequisite checks. `PrerequisitesSatisfied` is not business readiness. Even after that result, the actual `Program.BuildApplication` refusal test found the application service collection unchanged and unbuilt. No listener, setup, hosted initialization or package hosting was enabled.
+
+**Progression and ordering.** One run per instance: `NotStarted` → `Starting` → `PrerequisitesSatisfied`, `Blocked` or `Failed`. Only the explicit database-starting and temporary-connectivity outcomes enter `WaitingForDependency` and then return to `Starting`. Traces checked environment → protected configuration (including expected identity validity and D1a database rules) → D1a artwork isolation → release → availability → D1b database and artwork pairing → schema → initialization → remaining gates. An early rejection stops later reads. Each retry repeats the earlier checks and rejects selection changes, including otherwise valid substitutions of connection, artwork, installation identity, release digest or release path. Only supplied synthetic facts were checked; no live probes or persistent identity sources were added.
+
+**Failure and stop evidence.** A manually advanced `TimeProvider` recorded 5, 10, 20 and 30 seconds. Tests passed on the fifth allowed attempt and separately exhausted five attempts with exactly four delays and no final wait. Invalid configuration, denied access, unsafe storage, release, pairing, schema and gate failures did not retry. Unknown outcomes and exceptions failed closed. Results contain only state, issue and attempt count; credential, identity and exception sentinels were absent. Tests cancelled before start, in an active read, during delay and at the next-attempt boundary. Overlapping starts and stops joined one run: `Stopping` persisted until the outstanding check and cancellation callbacks completed, one cancellation signal was recorded, and late success yielded `Stopped`, not readiness. Unrelated cancellation and throwing callbacks remained failures. Stops after terminal failure preserved that outcome. No command runner, resource preparation, initializers or write-capable service appears in the lifecycle contract. A stop does not establish whether an already-submitted business command committed; transaction and uncertain-response handling are unchanged.
+
+**Standard verification** on clean implementation `390d1bc0e41b15e7be418c02c90c325e0c782652`, base `3481fbfe5e9f842faf9c01a5121e266bc4a9ddbc`: existing worktree assets, build **0 warnings / 0 errors**. **19 new D3a tests**, **188 D1 regressions** (157 unit + 31 guards), **43 D2b synthetic tests** and **1 verified relocated-package TestServer test**: **251 .NET passed, 0 failed, 0 skipped**. Separately **21 D2a Node checks passed, 0 failed, 0 skipped**. No dependencies or lockfiles changed. The optional disposable `0.1.0-beta.3` release (30 files, 69,397,867 bytes) used D2a's fresh export with locked offline NuGet and offline npm CI, not a service build. Vite reported its existing >500 kB chunk warning. The copy was independently verified against the build's digest before the relocated test; no application executable or Windows service was started.
+
+Commands from the worktree root; .NET runs used separate disposable `TEMP`/`TMP` folders, with telemetry and workload updates disabled. The Node verifier and tests were copied with `release-inventory.mjs` to scratch `review-tools` and run from a separate scratch working directory:
+
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q
+dotnet test backend/tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.UnitTests.OfficeLifecycleTests.' --results-directory "$s" --logger 'trx;LogFileName=lifecycle.trx'
+dotnet test backend/tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.UnitTests.InstallationPairingTests.|FullyQualifiedName~Lithograph.UnitTests.OfficePairingValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeIsolationTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeStorageTests.|FullyQualifiedName~Lithograph.UnitTests.Persistence.DatabaseOptionsValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.Authentication.CookieSecurityTests.|FullyQualifiedName=Lithograph.UnitTests.Files.FileStorageRulesTests.Prepare_CreatesATemporaryDirectory_AndRejectsAFilePath' --results-directory "$s" --logger 'trx;LogFileName=unit.trx'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.IntegrationTests.TestDatabaseGuardTests.|FullyQualifiedName~Lithograph.IntegrationTests.TestStorageCleanupTests.' --results-directory "$s" --logger 'trx;LogFileName=guards.trx'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.IntegrationTests.PackagedFrontendTests.' --results-directory "$s" --logger 'trx;LogFileName=synthetic.trx'
+node scripts/release.mjs build 0.1.0-beta.3
+Copy-Item "$s\LithographERP-Beta-0.1.0-beta.3" "$s\d2b-relocated" -Recurse
+$env:LITHOGRAPH_TEST_RELEASE="$s\d2b-relocated"
+$env:LITHOGRAPH_TEST_VERSION='0.1.0-beta.3'
+$env:LITHOGRAPH_TEST_SOURCE='390d1bc0e41b15e7be418c02c90c325e0c782652'
+$env:LITHOGRAPH_TEST_MANIFEST='ad5bca5eb9592b59f714ec4330a9e1848fd3dc28d1c6064e388881a1574cf66b'
+Push-Location "$s\review-cwd"
+node "$s\review-tools\release.mjs" verify "$s\d2b-relocated" 0.1.0-beta.3 390d1bc0e41b15e7be418c02c90c325e0c782652 ad5bca5eb9592b59f714ec4330a9e1848fd3dc28d1c6064e388881a1574cf66b
+node --test "$s\review-tools\release.test.mjs"
+Pop-Location
+$env:LITHOGRAPH_TEST_RELOCATED_FRONTEND='1'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName=Lithograph.IntegrationTests.RelocatedFrontendTests.VerifiedReleaseServesItsOwnIndexAndReferencedAssets' --results-directory "$s" --logger 'trx;LogFileName=relocated.trx'
+```
+
+**Limits and next checkpoints.** Cancellation is cooperative; a non-returning check can delay completion. No physical shutdown, service-control behavior, request draining, live transactions, PostgreSQL, operational installation, deployment or recovery exercise was tested. D3b protected initial Director setup and D3c official Microsoft Windows service integration/package compatibility remain separate, unstarted authorizations. Detailed operational diagnostics remain for D5. Option A stays work tracking only; Director and employee authority, tenancy, files, open questions, proposed P-16 and all wider Z1 gates including A–J are unchanged. The primary operator, restore approver, independent verifier and absence cover remain unidentified; the staffing prerequisite is unmet.
+
 ## Z1-D2b — package-relative frontend delivery and routing (for review)
 
 **Office startup is still unconditionally disabled.** No running profile selects this component. `Program`, D1 host and pairing gates, authentication, business endpoints and Development/Testing/Rehearsal routing are unchanged. Rehearsal still uses its approved repository `frontend/dist` and its existing resource pairs; only the underlying Windows final-path helper was factored to also check an already-open file handle. No Rehearsal host or tools ran.
