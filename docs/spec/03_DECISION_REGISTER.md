@@ -232,6 +232,16 @@ D1a environment and resource safeguards have landed. Aram separately authorized 
 | A-DEP-12 | Assemble the matching published backend, managed and native dependencies and compiled production frontend as one versioned release from an identified clean Git source revision. Keep release files separate from persistent configuration and business data. Record non-sensitive provenance and a SHA-256 inventory; the inventory is not publisher authentication. | Z1-D2a task prompt |
 | A-DEP-13 | D2a authorizes release assembly and bounded local verification only. Package-relative same-origin hosting, navigation fallback and API separation belong to D2b, authorized separately after D2a review and landing. Office startup remains unconditionally disabled. Persistent identity provisioning and database schema changes remain deferred to D6 unless a concrete dependency is separately reviewed. | Z1-D2a task prompt |
 
+### A-DEP — Service lifecycle (Z1-D3)
+
+| ID | Decision | Source |
+|---|---|---|
+| A-DEP-14 | Process startup, service Running status, dependency availability and successful prerequisite or pairing checks are not ERP business readiness or operational authorization. | Z1-D3a task prompt |
+| A-DEP-15 | Only explicitly recognized temporary infrastructure unavailability may trigger finite, cancellation-aware retries of safe startup checks. Revalidate without changing the selected resources or release. Initial synthetic defaults: attempt immediately, then after 5, 10, 20 and 30 seconds, at most five attempts overall. These are not service commitments, database timeouts, Windows recovery settings, RPOs or RTOs. | Z1-D3a task prompt |
+| A-DEP-16 | Invalid or uncertain configuration, isolation, installation identity, release integrity, authority, schema, initialization or deployment prerequisites and unknown failures stop startup safely. No automatic resource creation, repair, replacement, switching or migration. Report bounded categories, not protected inputs, business data or raw exceptions. | Z1-D3a task prompt |
+| A-DEP-17 | Intentional cancellation and coordinated stop are normal lifecycle actions, distinct from startup failure and retry exhaustion. A late result cannot undo a stop. Never replay business commands or modifying initialization through lifecycle retries. Preserve command-runner transaction ownership, idempotency and uncertain-response recovery; cancellation or a lost response does not prove rollback. | Z1-D3a task prompt |
+| A-DEP-18 | D3a is synthetic lifecycle coordination only; Office startup remains unconditionally disabled. D3b protected initial Director setup and D3c official Microsoft Windows service integration and package compatibility each require separate authorization. | Z1-D3a task prompt |
+
 ### A-UI — Shared interface
 
 | ID | Decision | Source |
