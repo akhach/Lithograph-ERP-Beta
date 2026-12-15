@@ -1,5 +1,89 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D5a — continuing readiness and safe admission (synthetic, for review)
+
+**Actual Office startup remains unconditionally disabled.** [A-DEP-43…51](docs/spec/03_DECISION_REGISTER.md#a-dep--continuing-readiness-and-safe-admission-z1-d5a) record the approved scope. Base `4c6938106a1f6ce374c0162969337c05a0602164`; clean implementation and release source `aa95f47031912ddac7da50bf968140088f2b6991`. No production provider, scheduler, endpoint registration, listener, incident handling, notifications or activation mechanism.
+
+**Readiness and evidence (R1–R6, R16–R26).** One `OfficeReadiness` belongs to the successful `OfficeLifecycle` run. Process responsiveness, Windows status, startup prerequisites, continuing health and separate business authorization remain distinct. No startup-only grace period for business admission: all five domains need new observations before authorization. `InitialEvidence` means not yet established, not an outage. Missing or invalid results are blocks. Immutable snapshots report Blocked before TemporarilyUnavailable before Warning before Available; only the last two permit a lease. Stop/terminal lifecycle state overrides the snapshot. Among concurrent blocks the higher `ReadinessIssue` ordinal wins, independent of completion order. Revocation is permanent for this run; there is no HTTP override.
+
+`OfficeHealthPolicy` compares each result with its exact request object (unique per run, domain and invocation), in-window monotonic timestamp, original protected target and release path. Wrong category, previous ticket, future/old observation, unexpected cancellation, exception or timeout fails closed. Original target equality covers connection, artwork path, expected installation and release digest. Continuing checks reuse `StoragePathGuard.AcceptsOffice` on supplied directory facts, `InstallationPairing.Compare`, `OfficeInitialization.SatisfiesServicePrerequisite` and `OfficeHttps.Evaluate` with pinned D4 selection. Integrity also requires explicit environment selection, verified release, compatible schema and remaining gates. A future reader must actually establish fresh evidence for the selected resources, not relabel cached data. No real reader or independent verification of permissions exists.
+
+Capacity inputs are signed 64-bit absolute bytes: `0 < critical < warning ≤ total`, `0 ≤ free ≤ total`. Direct comparison avoids overflow. Free at or below critical blocks; above critical through warning warns; above warning clears the warning. Missing, contradictory or impossible measurements block. Only explicit temporary storage interruption with still-approved path/permissions and no capacity claim can pause instead. Fixture thresholds are synthetic examples, not operational values. Read-only facts do not prove actual write capability. No preparation, disk enumeration, cleanup or repair operation exists in the reader contract. Expiration warnings use UTC time remaining (inclusive 21/7/3 days, most severe first); optional renewal Unknown, Confirmed and Problem are distinct. A confirmed problem warns independently. D4 validity is enforced on every snapshot/admission, including between hourly checks. Expiry or invalid transport latches closed.
+
+**Synthetic schedule and supervision (R7–R15).** `PollAsync` is an explicitly driven scheduling tick, not a registered background loop. It schedules only due work, coalesces overlapping callers and does not replay missed intervals. No workstation or HTTP request drives checks. The following maximum ages, 10-second check limit, five-minute HTTPS integrity cadence and recovery spacing are engineering choices, not operating commitments:
+
+| Domain | Normal cadence | Stale at age |
+|---|---:|---:|
+| Database availability | 30 s | 60 s |
+| Artwork availability, permissions, isolation and capacity | 60 s | 120 s |
+| Installation pairing, release, schema, Director and gates | 5 min | 10 min |
+| D4 HTTPS selection, trust and key eligibility | 5 min | 10 min |
+| Certificate expiration calculation and renewal status | 1 h | 2 h |
+
+Two intervals allow a scheduled check plus bounded completion margin without indefinite reuse. HTTPS integrity follows installation integrity, not the slower warning calculation. Elapsed time includes scheduling and processing from dispatch, not just time since publication. Equality expires a check or evidence. Clock regression blocks; UTC validity and monotonic age are separate. Deadline timers and synchronous checks at poll, result, status and admission boundaries handle delayed callbacks. Initial freshness limits run from startup until the first observation. A missed freshness limit latches a block even if later reads succeed.
+
+Due domains run independently outside the lifecycle lock, at most one worker and deadline timer per domain. An unresolved worker or cancellation callback retains that domain's slot after the decision, while other categories can still run. Late callbacks cannot publish or replace current evidence. Stop cancels checks asynchronously, prevents new scheduling and includes actual monitor ownership in the existing `Drained` barrier, not a second controlling wait. Repeated stop retains the original 30-second budget. A wedged worker may retain resources indefinitely; bounded decisions depend on runtime scheduling and do not prove termination. Startup deadlines and retry budgets are unchanged.
+
+**Recovery and concurrency (R27–R36).** Only database starting, temporary connectivity loss and explicit temporary artwork loss permit automatic recovery. Negative results close admission immediately under the same lock as lease acquisition and stop. Pause neither cancels already admitted work nor restarts the lifecycle. Recovery requires two consecutive complete, newly dispatched five-domain rounds, each starting at least 30 seconds after the previous round completed. This uses the shortest normal cadence for sustained observations; the synthetic driver must tick sufficiently often to stay inside freshness limits. A repeated read or immediate tick cannot count. Any new temporary fault resets progress; other unsafe conditions latch. The final round must settle without a block, stale evidence, revocation or stop. Prior authorization remains necessary. A lost synthetic response after one submission showed no automatic replay. Existing command runner, order/project drafts, financial lookup, original payload/key and uncertain-result conventions were inspected and not changed; no real business command or transaction ran.
+
+**HTTP boundary (R37–R42).** `OfficeHttpsRequests` handles only exact GET `/health/live` and `/health/ready` with identical raw target and path, no query, base path or prior endpoint. Duplicate guard registration is refused. The reserved segment rejects variants; no generic prefix bypass. D4 direct scheme, authority, optional Origin, binding, port, forwarding and certificate restrictions still apply. The final verified D4 selection permits transport-only status before initial continuing evidence, subject to its freshness limit. Invalid, stale or unestablished transport cannot obtain monitoring content. With safe transport, return `live` (200) or cached `ready` (200) / `unavailable` (503), `no-store`, with no internal detail. No claim that HTTP responses can traverse failed TLS.
+
+The short circuit precedes routing, session handling, CSRF and React fallback. `AllowAnonymous` alone would not prevent `SessionAuthenticationHandler` → `AccessService.ValidateAsync` → conditional `SessionActivity.TouchAsync`. Tests supplied session and CSRF cookies, counted zero session/business invocations and no additional checks, and inspected headers, bodies and captured logs for sensitive sentinels. TestServer does not supply the wire target; the fixture supplies it for literal paths and explicitly tests missing and conflicting targets. Non-Office health registration and contracts were not modified. `HealthEndpointTests` and `DatabaseReadinessTests` were source-inspected **only** because their factories can attempt database access. Existing isolated packaged frontend health tests ran instead.
+
+**Acceptance evidence.** `OfficeReadinessTests` covers R1–R8 and R10–R36 (clock boundaries, cancellation, held workers, old generations, simultaneous faults, capacity extremes, UTC threshold-adjacent ticks, terminal blocks, recovery races and leases). `OfficeHealthHttpTests` covers R9, R37–R41; `PackagedFrontendTests` also covers R40/R42. `OfficeServiceHostTests.HostTimeoutDoesNotReleaseResourcesStillOwnedByMonitor` verifies R14–R15 including eventual one-time release. R20 also rests on inspection of the read-only boundary. R43–R44: all five D3c.2 correction regressions and the registration-only managed lifetime test ran without native dispatch. The real `Program.BuildApplication` refusal was exercised after startup, healthy monitoring, separate authorization and admission; the service collection remained unchanged and unbuilt. R45: unchanged package inputs and independent release checks below.
+
+**Final verification.** Standard solution build exited 0 with 0 warnings/errors; no worktree restore. TRX checks of classes, counters and results: **538 selected, 538 executed, 538 passed, 0 failed, 0 skipped**. Unit 355 = 56 readiness + 299 prior; isolated 182 = 28 monitoring HTTP, 37 service host, 45 packaged frontend, 24 HTTPS HTTP, 15 setup HTTP, 2 admission and 31 guards; relocated HTTP 1. Development probes excluded: corrected ten nullable-Int64 test inputs supplied as Int32 and two missing TestServer raw targets; focused reruns passed. No unfiltered suite. Commands from repository root in separate PowerShell processes with these process-local settings and fresh test directories:
+
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+$env:MSBUILDTERMINALLOGGER='off'
+$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
+$env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE='true'
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE='false'
+dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q
+
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\unit").FullName
+dotnet test backend/tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.UnitTests.OfficeReadinessTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeHttpsTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeCoordinationTests.|FullyQualifiedName~Lithograph.UnitTests.Architecture.|FullyQualifiedName~Lithograph.UnitTests.OfficeLifecycleTests.|FullyQualifiedName~Lithograph.UnitTests.Access.OfficeInitializationTests.|FullyQualifiedName~Lithograph.UnitTests.InstallationPairingTests.|FullyQualifiedName~Lithograph.UnitTests.OfficePairingValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeIsolationTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeStorageTests.|FullyQualifiedName~Lithograph.UnitTests.Persistence.DatabaseOptionsValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.Authentication.CookieSecurityTests.|FullyQualifiedName=Lithograph.UnitTests.Files.FileStorageRulesTests.Prepare_CreatesATemporaryDirectory_AndRejectsAFilePath' --results-directory "$s" --logger 'trx;LogFileName=unit.trx'
+
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\isolated").FullName
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.IntegrationTests.OfficeHealthHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeHttpsHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeServiceHostTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeAdmissionHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeSetupHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.TestDatabaseGuardTests.|FullyQualifiedName~Lithograph.IntegrationTests.TestStorageCleanupTests.|FullyQualifiedName~Lithograph.IntegrationTests.PackagedFrontendTests.' --results-directory "$s" --logger 'trx;LogFileName=isolated.trx'
+```
+
+**Fresh clean release.** `0.1.0-beta.9`: **34 files, 69,726,394 bytes** (+33,792 vs D4: API +1,024 and Infrastructure +32,768). Same framework-dependent .NET 10 RID-neutral layout without apphost. Cached offline locked npm/NuGet preparation; existing Vite chunk-size warning. Service payload including Windows runtime implementation, notices, safe defaults, frontend, checksums and strict dependency checks preserved. Unchanged verifier passed from an unrelated directory before and after testing. **40 Node checks selected, executed and passed, 0 failed/skipped**. No new settings, secrets, operational monitoring data or generated artifacts tracked. All five release lock SHA-256 values match D4:
+
+```text
+frontend/package-lock.json                               760331b37da4e82b6ae0dd2981902addc621f207ec8521f964e8a948dc44cb2c
+backend/src/Lithograph.Api/packages.lock.json             e4e2931188e12b568423f4bd2a95fec5c45e057ae99bf0d48a3f1124ec198ac1
+backend/src/Lithograph.Application/packages.lock.json     aa1499bc70970569af17a4a60a101ed74b6af2640bd7885f58552626e8f83af2
+backend/src/Lithograph.Domain/packages.lock.json          2241481b7e74dcdcd600303146b730ecc12cbd8e49aa55755ef95ee499fe229a
+backend/src/Lithograph.Infrastructure/packages.lock.json  0edeee35d0b1bf6732bcba484285fe5c009a9eed89ba5e39871ec4964ef5b5b1
+```
+
+```powershell
+# Separate release process with original temporary directory settings
+$s=$env:DELTA_SCRATCH_DIR
+$tools=(New-Item -ItemType Directory "$s\review-tools").FullName
+New-Item -ItemType Directory "$s\review-cwd"
+Copy-Item scripts/release.mjs,scripts/release-inventory.mjs,scripts/release.test.mjs $tools
+node scripts/release.mjs build 0.1.0-beta.9
+Copy-Item "$s\LithographERP-Beta-0.1.0-beta.9" "$s\d2b-relocated" -Recurse
+$env:LITHOGRAPH_TEST_RELEASE="$s\d2b-relocated"
+$env:LITHOGRAPH_TEST_VERSION='0.1.0-beta.9'
+$env:LITHOGRAPH_TEST_SOURCE='aa95f47031912ddac7da50bf968140088f2b6991'
+$env:LITHOGRAPH_TEST_MANIFEST='49a92f2596d48e988ed3acbea896ef4d156d8e755951f011980c607e5700e82c'
+Push-Location "$s\review-cwd"
+Get-FileHash "$s\d2b-relocated\release-manifest.json" -Algorithm SHA256
+node "$s\review-tools\release.mjs" verify "$s\d2b-relocated" 0.1.0-beta.9 aa95f47031912ddac7da50bf968140088f2b6991 49a92f2596d48e988ed3acbea896ef4d156d8e755951f011980c607e5700e82c
+node --test "$s\review-tools\release.test.mjs"
+Pop-Location
+# Separate .NET test process, opt in only here. Repeat the independent verify above afterward.
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\relocated").FullName
+$env:LITHOGRAPH_TEST_RELOCATED_FRONTEND='1'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName=Lithograph.IntegrationTests.RelocatedFrontendTests.VerifiedReleaseServesItsOwnIndexAndReferencedAssets' --results-directory "$s" --logger 'trx;LogFileName=relocated.trx'
+```
+
+Only this status entry changed after the clean release source. No physical monitoring, TLS, DNS, certificate store, database, operational storage, Event Log, service operation, published application execution or alert delivery. Next only with separate authorization: D5b diagnostics, incidents, acknowledgement and notifications. D6 must separately address physical readers, thresholds, permissions, installation and integration. Option A, business decisions, open questions, wider Z1 acceptance and recovery staffing are unchanged; operator, approver, independent verifier and absence cover remain unidentified and the prerequisite unmet.
+
 ## Z1-D4 — trusted Office HTTPS synthetic safeguards (for review)
 
 **Office remains unconditionally disabled.** [A-DEP-37…42](docs/spec/03_DECISION_REGISTER.md#a-dep--trusted-office-https-z1-d4) are the authoritative planning facts and decisions. Base `b1c57a3f2ab52f289460bc1ad9341376e0b5b2aa`; clean implementation and release source `126a39c9419f0cb6802af89a4794f0ceb60a531c`. No production evidence reader, listener, certificate material, installation selection or activation route. `Program` and its process, argument, provider, pre/post-build and options safeguards remain unchanged.
