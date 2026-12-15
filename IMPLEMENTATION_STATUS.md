@@ -1,5 +1,63 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D4 — trusted Office HTTPS synthetic safeguards (for review)
+
+**Office remains unconditionally disabled.** [A-DEP-37…42](docs/spec/03_DECISION_REGISTER.md#a-dep--trusted-office-https-z1-d4) are the authoritative planning facts and decisions. Base `b1c57a3f2ab52f289460bc1ad9341376e0b5b2aa`; clean implementation and release source `126a39c9419f0cb6802af89a4794f0ceb60a531c`. No production evidence reader, listener, certificate material, installation selection or activation route. `Program` and its process, argument, provider, pre/post-build and options safeguards remain unchanged.
+
+**Eligibility (H1–H15).** `OfficeHttps` evaluates supplied facts, not a certificate store or Kestrel configuration. Require one complete endpoint with an HTTPS origin and independent matching, affirmative private binding evidence. Explicit listener port 1–65535 must equal the effective origin port (omission means 443); no padded or signed ports. Require a multi-label ASCII DNS name, labels 1–63 characters, at most 253 overall, alphabetic final label of at least two characters. DNS case is insignificant; reject trailing dots, IDNs including `xn--`, IP hosts, localhost, wildcards, whitespace, userinfo, paths, escapes, queries, fragments and ambiguous authorities. Only canonical dotted-decimal RFC 1918 IPv4 is supported as a candidate local address; reject IPv6 including mapped forms. Neither syntax nor hostname constitutes interface authorization. No actual network range or interface selected.
+
+Require exactly one match for an explicit lowercase 64-hex SHA-256 certificate identifier, Office provenance, non-CA status, exactly one SAN (matching DNS, never inferred from CN), explicit TLS server-authentication usage, valid chain, accepted trust and revocation policies, matching protected private key and authorized runtime usability. Missing, invalid and unknown usage are distinct non-accepting inputs. The provider must establish all facts, including a stable digest of the chain and applicable policies; identifiers are not proof of trust. Injected UTC validity is `[NotBefore, NotAfter)`; boundary tests include offset-equivalent instants. Evidence records suppress protected detail in string representations. Outcomes use bounded categories (`HttpsEndpoint`, `HttpsCertificate`, `SelectionChanged`, or existing failure categories). No cryptography, real chain validation, trust simulation or automated rollover.
+
+**Lifecycle (H16–H24).** Two bounded reads bring a successful attempt to 12 stages: check immediately after protected configuration, before storage/release/availability, and again after remaining deployment gates. Revalidate on every retry and compare immutable canonical endpoint and certificate snapshots, including chain-policy identity. Recheck validity before retry scheduling, successful completion, separate authorization and admission. An authorized lease carries the pinned selection, not request-selected resources. Only the two existing explicit temporary availability results permit the 5/10/20/30-second waits, five attempts maximum. Each HTTPS read participates in the 10-second check limit and the shared monotonic 180-second startup budget; shutdown remains 30 seconds overall. No background monitor. Tests covered changed but valid resources, revoked eligibility, expiry, cancellation during final recheck, non-returning reads, late success, terminal refusal and eventual drainage. Updated trace counts retain the previous gate and deadline assertions.
+
+`OfficeServiceHostTests` showed no host-started callback or admission on invalid HTTPS evidence. Even after successful synthetic checks, service startup and separate authorization, actual `Program.BuildApplication` refused Office with the service collection unmodified and unbuilt. Inspection: modifying preparation, `ValidateOnStart` file probes, hosted catalog/company initialization and ordinary HTTP startup remain outside the synthetic composition. No real setup, transaction, database fixture or business command ran. All five corrected dispatcher-stop regressions passed; the official lifetime test only resolves, inspects managed properties and disposes without dispatch or Event Log access.
+
+**Requests (H25–H33).** `OfficeHttpsRequests` and `OfficeServiceRun.TryAdmitHttps` replace the test-only admission adapter in lifecycle-enabled TestServer composition. Before routing, session handling or antiforgery, require direct HTTPS, one matching Host, matching local address/port and matching Origin when present. Reject forwarding claims, duplicate authority, conflicting pseudo-headers and non-origin-form targets. No proxy, redirect, CORS or cookie-domain expansion. Rejections were empty 400/503 responses, not a final employee-facing policy. Tests with a synthetic Director session and valid identity-bound CSRF recorded no additional session checks or login, logout, setup or file handler calls for invalid requests. Valid same-origin tests covered secure HttpOnly SameSite=Lax host-only cookies at `/`, CSRF bootstrap, missing and stale identity tokens, login, rate limiting, session restoration, logout/deletion, permissions and protected setup denial. The synthetic packaged frontend test exercised document/asset delivery, API errors and protected file routing through the same guard. React's existing relative requests and restoration workflow were inspected, not browser-tested. Non-Office composition, authentication and Rehearsal behavior were not changed.
+
+**Verification (H34–H36).** Standard solution build: exit 0, 0 warnings, 0 errors; existing worktree assets sufficed. A development build's ambiguous test `Endpoint` reference was qualified before final verification. Earlier probes (128 unit, 63 isolated) passed and are excluded from totals. Final TRX counts: **452 selected, 452 executed, 452 passed, 0 failed, 0 skipped**, including 101 additional cases vs corrected D3c.2. Unit 299 = 75 HTTPS, 12 architecture, 18 coordination, 19 lifecycle, 18 initialization, 157 D1. Isolated 152 = 24 HTTPS HTTP, 36 service host, 2 admission, 15 setup HTTP, 31 fixture-independent guards, 44 packaged frontend. Relocated TestServer 1. Disposable preparation regression only; no database-backed fixture, real installation or physical service activity. Exact final commands from the repository root (PowerShell; separate processes with these suppressions and fresh test directories):
+
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+$env:MSBUILDTERMINALLOGGER='off'
+$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
+$env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE='true'
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE='false'
+dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q
+
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\unit").FullName
+dotnet test backend/tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.UnitTests.OfficeHttpsTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeCoordinationTests.|FullyQualifiedName~Lithograph.UnitTests.Architecture.|FullyQualifiedName~Lithograph.UnitTests.OfficeLifecycleTests.|FullyQualifiedName~Lithograph.UnitTests.Access.OfficeInitializationTests.|FullyQualifiedName~Lithograph.UnitTests.InstallationPairingTests.|FullyQualifiedName~Lithograph.UnitTests.OfficePairingValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeIsolationTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeStorageTests.|FullyQualifiedName~Lithograph.UnitTests.Persistence.DatabaseOptionsValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.Authentication.CookieSecurityTests.|FullyQualifiedName=Lithograph.UnitTests.Files.FileStorageRulesTests.Prepare_CreatesATemporaryDirectory_AndRejectsAFilePath' --results-directory "$s" --logger 'trx;LogFileName=unit.trx'
+
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\isolated").FullName
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.IntegrationTests.OfficeHttpsHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeServiceHostTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeAdmissionHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeSetupHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.TestDatabaseGuardTests.|FullyQualifiedName~Lithograph.IntegrationTests.TestStorageCleanupTests.|FullyQualifiedName~Lithograph.IntegrationTests.PackagedFrontendTests.' --results-directory "$s" --logger 'trx;LogFileName=isolated.trx'
+```
+
+**Fresh offline release.** `0.1.0-beta.8`: **34 files, 69,692,602 bytes**, same file count and +22,528 bytes vs `0.1.0-beta.7` with new API and Infrastructure code. No new payload categories. The unchanged verifier confirmed service DLLs, Windows-specific runtime implementation, notices, safe defaults, frontend, inventory and checksums. Five dependency lock digests matched the previous release. No package declaration, framework, lockfile, release script or frontend change. No real hostname, key or certificate added to configuration, fixtures or payload. Existing Vite chunk-size warning only. Framework-dependent .NET 10 RID-neutral publication without apphost; cached offline preparation, no downloads. Independent relocation verification from an unrelated directory passed before and after testing with the same trusted revision, version and manifest SHA-256. **40 Node checks executed, 40 passed, 0 failed/skipped**. The separate relocated check served the actual verified frontend using the existing D2b in-memory procedure, not the published executable. Only this evidence file changed after verification.
+
+```powershell
+# Separate process with original temporary-directory settings
+$s=$env:DELTA_SCRATCH_DIR
+$tools=(New-Item -ItemType Directory "$s\review-tools").FullName
+New-Item -ItemType Directory "$s\review-cwd"
+Copy-Item scripts/release.mjs,scripts/release-inventory.mjs,scripts/release.test.mjs $tools
+node scripts/release.mjs build 0.1.0-beta.8
+Copy-Item "$s\LithographERP-Beta-0.1.0-beta.8" "$s\d2b-relocated" -Recurse
+$env:LITHOGRAPH_TEST_RELEASE="$s\d2b-relocated"
+$env:LITHOGRAPH_TEST_VERSION='0.1.0-beta.8'
+$env:LITHOGRAPH_TEST_SOURCE='126a39c9419f0cb6802af89a4794f0ceb60a531c'
+$env:LITHOGRAPH_TEST_MANIFEST='c232f86d09411fdd3229ceef9c3f3aa1ffb83d9bbec6f6cb45531fa22765a1ab'
+Push-Location "$s\review-cwd"
+Get-FileHash "$s\d2b-relocated\release-manifest.json" -Algorithm SHA256
+node "$s\review-tools\release.mjs" verify "$s\d2b-relocated" 0.1.0-beta.8 126a39c9419f0cb6802af89a4794f0ceb60a531c c232f86d09411fdd3229ceef9c3f3aa1ffb83d9bbec6f6cb45531fa22765a1ab
+node --test "$s\review-tools\release.test.mjs"
+Pop-Location
+# Separate .NET test process, opt-in only here. Repeat the same independent verify above afterward.
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\relocated").FullName
+$env:LITHOGRAPH_TEST_RELOCATED_FRONTEND='1'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName=Lithograph.IntegrationTests.RelocatedFrontendTests.VerifiedReleaseServesItsOwnIndexAndReferencedAssets' --results-directory "$s" --logger 'trx;LogFileName=relocated.trx'
+```
+
+**Limits.** TestServer scheme, authority and connection facts are synthetic, not a TLS handshake or proof of workstation/Chrome trust, key access or network isolation. No company website/DNS lookup, physical network or certificate/store activity, operational startup, service dispatch or deployment. D5 monitoring, ongoing readiness, alerts and operational diagnostics are next only with separate approval; D6 must separately establish infrastructure, binding, DNS, certificate provisioning and renewal, restricted key access, workstation trust and physical verification. No wider Z1 acceptance, Option A scope, business rule, open question or recovery staffing change. Recovery operator, approver, independent verifier and absence cover remain unidentified; the prerequisite remains unmet.
+
 ## Z1-D3c.2 — review correction: native stop during incomplete startup
 
 Reviewed revision `9d329f1e896a479cbd457e2259f74c9379d120f1`; clean correction and release source `a567164de5bd6a3656f3965b85599b9ddf908eb4`. **Office remains unconditionally disabled.** No change to A-DEP-01…36, D3c.1 policy, dependencies, lockfiles, release tooling or ordinary startup.
