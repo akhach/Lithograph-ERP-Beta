@@ -1,5 +1,46 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D5a — review correction: evidence maintenance during recovery
+
+**Office remains unconditionally disabled.** Reviewed `f939bcf5626c761ad186ece6de4da6a58b023490`; clean correction and release source `c16f50d4d559fcc331bbad03f53a18d11cb2896e`. Only `OfficeReadiness` scheduling and its unit tests changed before this evidence entry. A-DEP-43…51, all freshness limits, deadlines, lifecycle and ownership rules are unchanged.
+
+**Confirmed before correction.** With only regression tests added, all three reproductions failed. The old `PollAsync` returned early during recovery spacing, suppressing ordinary due checks. With a database observation at t=31 and an artwork-only temporary failure dispatched at 60 and completed at 62, one-second polling from 63 through 91 still latched `Stale` at 91. Both fixed 30-second driver cases also missed the due database refresh at 60 after a temporary result at 32.
+
+**Correction and driver contract.** Per-domain maintenance remains due from the previous dispatch. Only full recovery qualification waits 30 seconds from completion of the last round with a temporary fault or the last full recovery round. Successful maintenance refreshes evidence but neither counts as recovery nor moves that boundary. A new temporary result in any round resets progress and spacing. Only two distinct complete successful five-domain revalidations can reopen admission under the original authorization. Genuine staleness, unresolved failures, revocation and stop still prevail.
+
+Call the synthetic `PollAsync` immediately after startup and keep ticking throughout pauses, independently of requests. Use a short driver interval (for example, at most 5 seconds between ticks including scheduling jitter), not a 30-second sleep after each result. Ticks during active work coalesce; call again promptly after it settles. With healthy batches completing in under 10 seconds, even a due time just missed by an in-flight batch allows another tick and a full check within the shortest 30-second due-to-stale margin (under 10 + 5 + 10 seconds). A fixed 30-second grid with two-second checks also passed, but a 30-second interval is not a general guarantee for arbitrary offsets or jitter. Check and freshness equality still fail closed. No driver or production registration was added.
+
+**After correction.** Six targeted cases passed. Database maintenance at 63 prevented the false block; full successes at 92 and 122 restored admission only at 122. On the 30-second grid, the checks at 60 and 120 maintained evidence; two complete rounds at 90–92 and 150–152 recovered. A temporary fault during the 120–122 maintenance round instead required new full successes at 180–182 and 240–242. Missing the 120 refresh still blocked at 150; revocation and stop also prevented reopening. Controlled barriers verified that concurrent polls join the active round.
+
+**Commands and evidence.** Reused the process-local telemetry, workload-update and certificate suppression settings and exact `unit.trx`, `isolated.trx` and `relocated.trx` commands in the original D5a entry below, with fresh disposable directories. Ran `dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q` before and after correction (0 warnings/errors both times). Targeted probes, each in a separate process:
+
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\red").FullName
+dotnet test backend/tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.UnitTests.OfficeReadinessTests.OffsetArtworkOutage|FullyQualifiedName~Lithograph.UnitTests.OfficeReadinessTests.FixedCadence' --results-directory "$s" --logger 'trx;LogFileName=red.trx'
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\green").FullName
+dotnet test backend/tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.UnitTests.OfficeReadinessTests.OffsetArtworkOutage|FullyQualifiedName~Lithograph.UnitTests.OfficeReadinessTests.FixedCadence|FullyQualifiedName~Lithograph.UnitTests.OfficeReadinessTests.MaintenanceCannotOverride' --results-directory "$s" --logger 'trx;LogFileName=green.trx'
+```
+
+Final TRX inspection excluding probes: **544 selected, 544 executed, 544 passed, 0 failed, 0 skipped** (361 unit including 62 readiness, 182 isolated integration, 1 relocated TestServer). Existing in-flight recovery races, Office refusal, bounded shutdown and deferred ownership regressions passed. No real database, storage, certificate, DNS, service, listener or notification activity.
+
+**Clean release.** Same cached offline process and scratch verifier-copy setup as below. `0.1.0-beta.10`: **34 files, 69,726,396 bytes** (+2 bytes vs beta.9), unchanged five lock digests, dependency layout and notice checks. Existing Vite chunk-size warning only. Relocated inventory and checksums verified independently before and after testing. **40 Node checks passed, 0 failed/skipped**. Only `IMPLEMENTATION_STATUS.md` changed after the release source.
+
+```powershell
+node scripts/release.mjs build 0.1.0-beta.10
+Copy-Item "$s\LithographERP-Beta-0.1.0-beta.10" "$s\d2b-relocated" -Recurse
+$env:LITHOGRAPH_TEST_RELEASE="$s\d2b-relocated"
+$env:LITHOGRAPH_TEST_VERSION='0.1.0-beta.10'
+$env:LITHOGRAPH_TEST_SOURCE='c16f50d4d559fcc331bbad03f53a18d11cb2896e'
+$env:LITHOGRAPH_TEST_MANIFEST='7a1075d428c0a570943d2123bf74c8e43a616f15d7e09031e476a6e9684bd2a7'
+Push-Location "$s\review-cwd"
+Get-FileHash "$s\d2b-relocated\release-manifest.json" -Algorithm SHA256
+node "$s\review-tools\release.mjs" verify "$s\d2b-relocated" 0.1.0-beta.10 c16f50d4d559fcc331bbad03f53a18d11cb2896e 7a1075d428c0a570943d2123bf74c8e43a616f15d7e09031e476a6e9684bd2a7
+node --test "$s\review-tools\release.test.mjs"
+Pop-Location
+# Run the original relocated.trx command below separately, then repeat the independent verify above.
+```
+
 ## Z1-D5a — continuing readiness and safe admission (synthetic, for review)
 
 **Actual Office startup remains unconditionally disabled.** [A-DEP-43…51](docs/spec/03_DECISION_REGISTER.md#a-dep--continuing-readiness-and-safe-admission-z1-d5a) record the approved scope. Base `4c6938106a1f6ce374c0162969337c05a0602164`; clean implementation and release source `aa95f47031912ddac7da50bf968140088f2b6991`. No production provider, scheduler, endpoint registration, listener, incident handling, notifications or activation mechanism.
