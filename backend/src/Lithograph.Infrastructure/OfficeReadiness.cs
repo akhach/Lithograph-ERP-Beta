@@ -23,7 +23,7 @@ internal sealed class OfficeReadiness(Lock gate, TimeProvider clock, IOfficeHeal
     private bool stopped;
     private bool paused;
     private int successes;
-    private long? lastRoundEnd;
+    private long recoveryAnchor;
     private Round? round;
     private bool lowSpace;
     private CertificateWarning expiration;
@@ -80,8 +80,7 @@ internal sealed class OfficeReadiness(Lock gate, TimeProvider clock, IOfficeHeal
 
     internal void Revoke() => Block(ReadinessIssue.Revoked);
 
-    // Synthetic tick. Coalesce concurrent callers. No missed-interval backlog. During
-    // a pause, require two complete new rounds spaced from the prior round's completion.
+    // Synthetic tick. Coalesce concurrent callers. No missed-interval backlog.
     internal Task PollAsync()
     {
         ObserveTime();
@@ -90,12 +89,9 @@ internal sealed class OfficeReadiness(Lock gate, TimeProvider clock, IOfficeHeal
             return round?.Decision.Task ?? Task.CompletedTask;
         }
 
-        var recovery = paused && block == ReadinessIssue.None;
-        if (recovery && lastRoundEnd is long end && Age(end) < RecoverySpacing)
-        {
-            return Task.CompletedTask;
-        }
-
+        // Spacing gates full revalidation only. Ordinary maintenance stays due from
+        // each domain's dispatch time, even while waiting for recovery to qualify.
+        var recovery = paused && block == ReadinessIssue.None && Age(recoveryAnchor) >= RecoverySpacing;
         var due = slots.Where(slot => slot.Active is null
             && (recovery || slot.Last is not long last || Age(last) >= slot.Period)).ToArray();
         if (due.Length == 0)
@@ -207,7 +203,13 @@ internal sealed class OfficeReadiness(Lock gate, TimeProvider clock, IOfficeHeal
                 successes = 0;
             }
 
-            lastRoundEnd = lastTick;
+            // Only a new temporary fault or a full recovery round resets spacing.
+            // Healthy maintenance neither earns a success nor postpones the next one.
+            if (batch.Interrupted || batch.Recovery)
+            {
+                recoveryAnchor = lastTick;
+            }
+
             round = null;
             batch.Decision.SetResult();
         }

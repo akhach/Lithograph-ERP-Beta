@@ -720,6 +720,149 @@ public sealed class OfficeReadinessTests
     }
 
     [Fact]
+    public async Task OffsetArtworkOutageDoesNotStarveHealthyDatabaseWhileWaitingForRecovery()
+    {
+        await StartAsync();
+        await TickAsync(31);
+        s.StorageStatus = ArtworkStatus.TemporaryOutage;
+        await DelayedTickAsync(29, HealthDomain.Artwork); // artwork only at 60, finishes at 62
+        Assert.Equal(2, s.Observations[HealthDomain.Database]);
+        Assert.Equal(2, s.Observations[HealthDomain.Artwork]);
+        Expect(BusinessAvailability.TemporarilyUnavailable);
+        s.StorageStatus = ArtworkStatus.Accessible;
+        for (var second = 63; second <= 91; second++)
+        {
+            await TickAsync(1);
+        }
+
+        // Without the due refresh at 63, the observation from 31 expires at exactly 91.
+        Assert.NotEqual(ReadinessIssue.Stale, Run.Readiness.Issue);
+        Assert.Equal(3, s.Observations[HealthDomain.Database]);
+        Assert.Equal(1, s.Observations[HealthDomain.Integrity]);
+        Expect(BusinessAvailability.TemporarilyUnavailable);
+        await TickAsync(1); // 92: the refresh did not move the recovery boundary to 93
+        Assert.Equal(2, s.Observations[HealthDomain.Integrity]);
+        Expect(BusinessAvailability.TemporarilyUnavailable);
+        await TickAsync(29);
+        Expect(BusinessAvailability.TemporarilyUnavailable);
+        await TickAsync(1); // 122: second complete observation
+        Assert.Equal(3, s.Observations[HealthDomain.Integrity]);
+        Expect(BusinessAvailability.Available);
+    }
+
+    [Theory]
+    [InlineData("missed")]
+    [InlineData("revoked")]
+    [InlineData("stopped")]
+    public async Task MaintenanceCannotOverrideStalenessRevocationOrStop(string interruption)
+    {
+        await StartAsync();
+        s.DatabaseStatus = DependencyAvailability.DatabaseStarting;
+        await DelayedTickAsync(30, HealthDomain.Database);
+        s.DatabaseStatus = DependencyAvailability.Available;
+        await DelayedTickAsync(28, HealthDomain.Database); // maintenance at 60
+        await DelayedTickAsync(28, HealthDomain.Integrity); // first success at 90–92
+        Expect(BusinessAvailability.TemporarilyUnavailable);
+        if (interruption == "missed")
+        {
+            // No call at 120. The dispatch at 90 is stale at 150, despite finishing at 92.
+            await TickAsync(58);
+            Assert.Equal(ReadinessIssue.Stale, Run.Readiness.Issue);
+        }
+        else
+        {
+            await DelayedTickAsync(28, HealthDomain.Database);
+            if (interruption == "revoked")
+            {
+                Run.RevokeOrdinaryWork();
+            }
+            else
+            {
+                await Guard(Run.StopAsync());
+            }
+
+            await TickAsync(28);
+        }
+
+        await TickAsync();
+        Expect(BusinessAvailability.Blocked);
+        Assert.False(Run.AuthorizeOrdinaryWork());
+        Assert.Equal(2, s.Observations[HealthDomain.Integrity]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FixedCadenceMaintainsEvidenceWithoutCountingPartialRecovery(bool interveningFault)
+    {
+        await StartAsync();
+        s.DatabaseStatus = DependencyAvailability.TemporaryConnectivityLoss;
+        await DelayedTickAsync(30, HealthDomain.Database); // 30–32
+        s.DatabaseStatus = DependencyAvailability.Available;
+        await DelayedTickAsync(28, HealthDomain.Database); // 60–62: database and artwork only
+        Expect(BusinessAvailability.TemporarilyUnavailable);
+        Assert.Equal(1, s.Observations[HealthDomain.Integrity]);
+        await DelayedTickAsync(28, HealthDomain.Integrity); // 90–92: first full success
+        Assert.Equal(2, s.Observations[HealthDomain.Integrity]);
+        Expect(BusinessAvailability.TemporarilyUnavailable);
+
+        if (interveningFault)
+        {
+            s.DatabaseStatus = DependencyAvailability.DatabaseStarting;
+        }
+
+        await DelayedTickAsync(28, HealthDomain.Database); // 120–122: database maintenance only
+        Assert.Equal(5, s.Observations[HealthDomain.Database]);
+        Assert.Equal(2, s.Observations[HealthDomain.Integrity]);
+        Expect(BusinessAvailability.TemporarilyUnavailable);
+        s.DatabaseStatus = DependencyAvailability.Available;
+        if (interveningFault)
+        {
+            await DelayedTickAsync(28, HealthDomain.Database); // 150–152: too soon after the new fault
+            Assert.Equal(2, s.Observations[HealthDomain.Integrity]);
+            await DelayedTickAsync(28, HealthDomain.Integrity); // 180–182: first success again
+            Expect(BusinessAvailability.TemporarilyUnavailable);
+            await DelayedTickAsync(28, HealthDomain.Database); // 210–212: maintenance
+            Expect(BusinessAvailability.TemporarilyUnavailable);
+        }
+
+        await DelayedTickAsync(28, HealthDomain.Integrity); // 150 or 240: second full success
+        Assert.Equal(interveningFault ? 4 : 3, s.Observations[HealthDomain.Integrity]);
+        Expect(BusinessAvailability.Available);
+    }
+
+    private async Task DelayedTickAsync(int advance, HealthDomain delayed)
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        s.Observe = async (request, token) =>
+        {
+            if (request.Domain == delayed)
+            {
+                entered.SetResult();
+                await release.Task;
+            }
+
+            return await s.ObserveCurrentAsync(request, token);
+        };
+        s.Clock.Advance(advance);
+        var poll = Run.PollAsync();
+        try
+        {
+            await Guard(Task.WhenAny(entered.Task, poll));
+            Assert.True(entered.Task.IsCompleted, $"Expected a due {delayed} check.");
+            Assert.Same(poll, Run.PollAsync());
+            s.Clock.Advance(2);
+        }
+        finally
+        {
+            release.SetResult();
+            await Guard(poll);
+            s.Observe = null;
+        }
+    }
+
+    [Fact]
     public async Task AStaleGapDuringRecoveryIsNotAnotherTemporaryOutage()
     {
         await StartAsync();
