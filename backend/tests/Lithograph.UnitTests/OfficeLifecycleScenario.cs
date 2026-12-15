@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Infrastructure;
@@ -5,7 +6,7 @@ using Lithograph.Infrastructure.Modules.Files;
 
 namespace Lithograph.UnitTests;
 
-internal sealed class OfficeLifecycleScenario : IOfficeStartupChecks
+internal sealed class OfficeLifecycleScenario : IOfficeStartupChecks, IOfficeHealthReader
 {
     private const string A = "11111111-1111-4111-8111-11111111111a";
     internal const string Sentinel = "synthetic-sensitive-sentinel";
@@ -19,7 +20,7 @@ internal sealed class OfficeLifecycleScenario : IOfficeStartupChecks
     internal static readonly OfficeEndpoint Endpoint = new("https://synthetic.invalid", Address, 443, CertificateId);
     internal static readonly ApprovedBinding Binding = new(Address, 443, true);
     internal static readonly OfficeCertificate Certificate = new(CertificateId, CertificateSource.Office, false, 1,
-        "synthetic.invalid", Epoch.AddDays(-1), Epoch.AddDays(1), ServerUsage.ExplicitServerAuthentication,
+        "synthetic.invalid", Epoch.AddDays(-1), Epoch.AddDays(45), ServerUsage.ExplicitServerAuthentication,
         ChainPolicyId, ChainValid: true, TrustPolicySatisfied: true, RevocationPolicySatisfied: true, MatchingPrivateKey: true,
         RuntimeCanUseKey: true, KeyProtected: true);
     internal static OfficeHttpsFacts ValidHttps => new([Endpoint], Binding, [Certificate]);
@@ -66,7 +67,41 @@ internal sealed class OfficeLifecycleScenario : IOfficeStartupChecks
         OnRead?.Invoke(name);
     }
 
-    internal OfficeLifecycleScenario() => Lifecycle = new(this, Clock);
+    internal OfficeLifecycleScenario() : this(new(200, 100)) { }
+    internal OfficeLifecycleScenario(CapacityLimits? limits) => Lifecycle = new(this, Clock, this, limits);
+
+    internal ConcurrentDictionary<HealthDomain, int> Observations { get; } = new();
+    internal Func<HealthRequest, CancellationToken, ValueTask<HealthObservation?>>? Observe { get; set; }
+    internal DependencyAvailability DatabaseStatus { get; set; } = DependencyAvailability.Available;
+    internal ArtworkStatus StorageStatus { get; set; } = ArtworkStatus.Accessible;
+    internal long? FreeBytes { get; set; } = 500;
+    internal long? TotalBytes { get; set; } = 1000;
+    internal bool? StoragePermission { get; set; } = true;
+    internal RenewalStatus Renewal { get; set; }
+    internal OfficeCertificate ActiveCertificate { get; set; } = Certificate;
+
+    public ValueTask<HealthObservation?> ObserveAsync(HealthRequest request, CancellationToken token)
+    {
+        Observations.AddOrUpdate(request.Domain, 1, (_, count) => count + 1);
+        return Observe is null ? ObserveCurrentAsync(request, token) : Observe(request, token);
+    }
+
+    internal async ValueTask<HealthObservation?> ObserveCurrentAsync(HealthRequest request, CancellationToken token)
+    {
+        HealthFacts? facts = request.Domain switch
+        {
+            HealthDomain.Database => new HealthFacts.Database(DatabaseStatus),
+            HealthDomain.Artwork => new HealthFacts.Artwork(StorageStatus, StoragePermission, Boundaries, Storage,
+                StorageStatus == ArtworkStatus.TemporaryOutage ? null : FreeBytes,
+                StorageStatus == ArtworkStatus.TemporaryOutage ? null : TotalBytes),
+            HealthDomain.Integrity => new HealthFacts.Integrity("Office", Selections, Database, Artwork,
+                ReleaseValid, SchemaCompatible, await Initialization(token), await Gates(token)),
+            HealthDomain.Https => new HealthFacts.Https(await Https(token)),
+            HealthDomain.Expiration => new HealthFacts.Expiration(ActiveCertificate.Sha256, Renewal),
+            _ => null,
+        };
+        return new(request, Clock.GetTimestamp(), Target, Boundaries.Release, facts);
+    }
 
     public (string?, IReadOnlyCollection<string>?) ReadEnvironment(CancellationToken token)
     {
@@ -145,7 +180,8 @@ internal sealed class OfficeLifecycleScenario : IOfficeStartupChecks
         internal Alarm Watchdog { get; private set; } = null!;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override long GetTimestamp() => Interlocked.Read(ref ticks);
-        public override DateTimeOffset GetUtcNow() => Epoch.AddTicks(GetTimestamp());
+        internal TimeSpan UtcOffset { get; set; }
+        public override DateTimeOffset GetUtcNow() => Epoch.AddTicks(GetTimestamp()) + UtcOffset;
         internal void Advance(int seconds) => Interlocked.Add(ref ticks, TimeSpan.FromSeconds(seconds).Ticks);
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)

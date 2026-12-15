@@ -244,6 +244,7 @@ public sealed class OfficeHttpsTests
             await run.WaitAsync(TimeSpan.FromSeconds(5), Token));
         Assert.Equal(["https", "https", "https-final"], s.Trace.Where(item => item.StartsWith("https", StringComparison.Ordinal)));
         Assert.Null(s.Lifecycle.TryAdmit());
+        await s.Lifecycle.PollAsync();
         Assert.True(s.Lifecycle.AuthorizeOrdinaryWork());
         using (var lease = s.Lifecycle.TryAdmit())
         {
@@ -353,6 +354,7 @@ public sealed class OfficeHttpsTests
         {
             Assert.Equal(LifecycleState.PrerequisitesSatisfied, outcome.State);
             Assert.Null(s.Lifecycle.TryAdmit());
+            await s.Lifecycle.PollAsync();
             Assert.True(s.Lifecycle.AuthorizeOrdinaryWork());
             s.Clock.Advance(5);
         }

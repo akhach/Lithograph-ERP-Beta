@@ -28,6 +28,7 @@ public sealed class OfficeHttpsHttpTests
         app.MapControllers();
         await app.StartAsync(Token);
         Assert.Equal(LifecycleState.PrerequisitesSatisfied, (await scenario.Lifecycle.StartAsync(Token)).State);
+        await scenario.Lifecycle.PollAsync();
         Assert.True(scenario.Lifecycle.AuthorizeOrdinaryWork());
         return app;
     }

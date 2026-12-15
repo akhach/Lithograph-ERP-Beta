@@ -36,6 +36,8 @@ public sealed class OfficeAdmissionHttpTests
         var result = await lifecycle.StartAsync(Token);
         Assert.Equal(initialized ? LifecycleState.PrerequisitesSatisfied : LifecycleState.Blocked, result.State);
         await DeniedAsync();
+        await lifecycle.PollAsync();
+        await DeniedAsync();
         Assert.Equal(initialized, lifecycle.AuthorizeOrdinaryWork());
         if (!initialized)
         {

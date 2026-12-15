@@ -46,6 +46,9 @@ internal sealed class OfficePrerequisites(IOfficeStartupChecks source, Action be
     private string? originalReleasePath = release;
     internal OfficeHttps? Https { get; private set; }
 
+    internal OfficeHealthPolicy ContinuingPolicy(CapacityLimits? limits) =>
+        new(original!, originalReleasePath!, Https!, limits);
+
     private async ValueTask<LifecycleIssue> CheckHttpsAsync(CancellationToken token)
     {
         beginCheck();

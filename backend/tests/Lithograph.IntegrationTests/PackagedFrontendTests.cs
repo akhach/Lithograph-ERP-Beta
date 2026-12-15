@@ -12,6 +12,7 @@ using Lithograph.Infrastructure;
 using Lithograph.IntegrationTests.Infrastructure;
 using Lithograph.UnitTests;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace Lithograph.IntegrationTests;
 
@@ -51,6 +52,42 @@ public sealed class PackagedFrontendTests : IDisposable
     public void Dispose() => root.Delete(recursive: true);
 
     [Fact]
+    public async Task MonitoringPathsAreTerminalBeforeShellAndSessionDuringPause()
+    {
+        var scenario = new OfficeLifecycleScenario();
+        scenario.Boundaries = scenario.Boundaries with { Release = root.FullName };
+        var access = new FrontendTestHost.SyntheticAccess();
+        await using var app = FrontendTestHost.BuildApi("Office", access: access, lifecycle: scenario.Lifecycle,
+            transport: context => context.Features.Get<IHttpRequestFeature>()!.RawTarget = context.Request.Path.Value!);
+        PackagedFrontend.UsePackagedFrontend(app, App);
+        app.UseAuthorization();
+        app.MapControllers();
+        await app.StartAsync(Token);
+        using var client = app.Browser();
+        client.DefaultRequestHeaders.Add("Cookie", $"{AccessCookies.SessionName}=valid");
+        await scenario.Lifecycle.StartAsync(Token);
+        await scenario.Lifecycle.PollAsync();
+        Assert.True(scenario.Lifecycle.AuthorizeOrdinaryWork());
+        scenario.DatabaseStatus = DependencyAvailability.DatabaseStarting;
+        scenario.Clock.Advance(30);
+        await scenario.Lifecycle.PollAsync();
+        using var live = await client.GetAsync(HealthEndpoints.LivenessPath, Token);
+        Assert.Equal("live", await live.Content.ReadAsStringAsync(Token));
+        using var ready = await client.GetAsync(HealthEndpoints.ReadinessPath, Token);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, ready.StatusCode);
+        Assert.Equal("unavailable", await ready.Content.ReadAsStringAsync(Token));
+        foreach (var path in new[] { "/orders/new", "/assets/main.js", "/health/live/orders/new", "/healthiness", FileUrl })
+        {
+            using var closed = await client.GetAsync(path, Token);
+            Assert.False(closed.IsSuccessStatusCode);
+            Assert.Empty(await closed.Content.ReadAsByteArrayAsync(Token));
+        }
+
+        Assert.Equal((0, 0), (access.SessionChecks, access.FileReads));
+        await scenario.Lifecycle.StopAsync();
+    }
+
+    [Fact]
     public async Task OfficeDocumentsAssetsApiAndFilesShareOneAdmittedOrigin()
     {
         var scenario = new OfficeLifecycleScenario();
@@ -65,6 +102,7 @@ public sealed class PackagedFrontendTests : IDisposable
         await scenario.Lifecycle.StartAsync(Token);
         using var closed = await client.GetAsync("/", Token);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, closed.StatusCode);
+        await scenario.Lifecycle.PollAsync();
         Assert.True(scenario.Lifecycle.AuthorizeOrdinaryWork());
         await AssertPublicAsync(client, "/orders/new", "text/html", Index);
         await AssertPublicAsync(client, "/assets/main.js", "text/javascript", "export default 42;");

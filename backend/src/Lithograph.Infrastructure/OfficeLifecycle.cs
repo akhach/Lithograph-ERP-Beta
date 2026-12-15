@@ -41,7 +41,8 @@ internal enum LifecycleIssue
 internal readonly record struct LifecycleOutcome(LifecycleState State, LifecycleIssue Issue, int Attempts);
 
 // Single use, deliberately not an IHostedService. Success describes checks only, never business readiness.
-internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider clock)
+internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider clock,
+    IOfficeHealthReader reader, CapacityLimits? limits)
 {
     private static readonly int[] RetrySeconds = [5, 10, 20, 30];
     private static readonly TimeSpan CheckLimit = TimeSpan.FromSeconds(10);
@@ -65,6 +66,8 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
     private bool authorized;
     private int admitted;
     private OfficeHttps? https;
+    private OfficeReadiness? readiness;
+    private bool revoked;
 
     // Ownership barrier, NOT the coordination result. May never complete for a wedged dependency.
     internal Task Drained => drained.Task;
@@ -108,6 +111,50 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
 
     internal Task<LifecycleOutcome> StopAsync() => RequestStop(LifecycleIssue.StopRequested);
 
+    internal Task PollAsync()
+    {
+        lock (gate)
+        {
+            return current.State == LifecycleState.PrerequisitesSatisfied
+                ? readiness!.PollAsync() : Task.CompletedTask;
+        }
+    }
+
+    internal OfficeReadinessSnapshot Readiness
+    {
+        get
+        {
+            lock (gate)
+            {
+                return Snapshot();
+            }
+        }
+    }
+
+    private OfficeReadinessSnapshot Snapshot() => current.State == LifecycleState.PrerequisitesSatisfied
+        ? readiness!.Snapshot(authorized) : new(BusinessAvailability.Blocked, ReadinessIssue.Lifecycle);
+
+    internal void RevokeOrdinaryWork()
+    {
+        lock (gate)
+        {
+            revoked = true;
+            authorized = false;
+            readiness?.Revoke();
+        }
+    }
+
+    // Status only. No work lease, polling, session validation or authorization.
+    internal bool? MonitoringStatus(string? authority, string? origin, System.Net.IPAddress? address, int port)
+    {
+        lock (gate)
+        {
+            var status = Snapshot();
+            return current.State == LifecycleState.PrerequisitesSatisfied && readiness!.TransportSafe
+                && https!.Matches(authority, origin, address, port) ? status.Ready : null;
+        }
+    }
+
     internal TimeProvider Clock => clock;
 
     // The host may still have a dispatcher to join after our own work has stopped.
@@ -127,7 +174,7 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
     {
         lock (gate)
         {
-            if (current.State != LifecycleState.PrerequisitesSatisfied || https?.ValidAt(clock.GetUtcNow()) != true)
+            if (revoked || current.State != LifecycleState.PrerequisitesSatisfied || !readiness!.Snapshot(true).Ready)
             {
                 return false;
             }
@@ -142,14 +189,13 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
     {
         lock (gate)
         {
-            if (!authorized || current.State != LifecycleState.PrerequisitesSatisfied
-                || https is null || !https.ValidAt(clock.GetUtcNow()))
+            if (!Snapshot().Ready)
             {
                 return null;
             }
 
             admitted++;
-            return new(this, lifetime!.Token, https);
+            return new(this, lifetime!.Token, https!);
         }
     }
 
@@ -203,6 +249,7 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
         phaseStart = shutdownStart ??= clock.GetTimestamp();
         current = new(LifecycleState.Stopping, reason, current.Attempts);
         Arm(ShutdownLimit);
+        readiness?.Stop();
         CancelOutstanding();
         TryDrain();
     }
@@ -315,6 +362,14 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
                     {
                         issue = LifecycleIssue.HttpsCertificate;
                     }
+                    else
+                    {
+                        readiness = new(gate, clock, reader, checks.ContinuingPolicy(limits), https, TryDrain);
+                        if (revoked)
+                        {
+                            readiness.Revoke();
+                        }
+                    }
                 }
 
                 Finish(issue);
@@ -394,7 +449,7 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
 
     private void TryDrain()
     {
-        if (evaluating || cancelling || admitted != 0 || authorized)
+        if (evaluating || cancelling || admitted != 0 || authorized || readiness?.Busy == true)
         {
             return;
         }
@@ -404,7 +459,8 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
             ObserveTime();
             if (current.State == LifecycleState.Stopping)
             {
-                Finish(stopFailure == LifecycleIssue.None ? current.Issue : stopFailure);
+                Finish(readiness?.CallbackFailed == true ? LifecycleIssue.Unclassified
+                    : stopFailure == LifecycleIssue.None ? current.Issue : stopFailure);
             }
         }
 

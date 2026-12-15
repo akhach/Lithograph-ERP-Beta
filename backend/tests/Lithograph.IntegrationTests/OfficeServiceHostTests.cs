@@ -129,6 +129,7 @@ public sealed class OfficeServiceHostTests : IDisposable
         Assert.Equal(LifecycleState.PrerequisitesSatisfied, scenario.Lifecycle.Current.State);
         Assert.Null(scenario.Lifecycle.TryAdmit());
         await control.CancelAsync();
+        await Guard(scenario.Lifecycle.PollAsync());
         Assert.True(scenario.Lifecycle.AuthorizeOrdinaryWork());
         using var lease = scenario.Lifecycle.TryAdmit();
         Assert.NotNull(lease);
@@ -565,11 +566,61 @@ public sealed class OfficeServiceHostTests : IDisposable
     }
 
     [Fact]
+    public async Task HostTimeoutDoesNotReleaseResourcesStillOwnedByMonitor()
+    {
+        using var host = Build();
+        var adapter = Adapter(host);
+        await Guard(host.StartAsync(Token));
+        await Guard(scenario.Lifecycle.PollAsync());
+        Assert.True(scenario.Lifecycle.AuthorizeOrdinaryWork());
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        scenario.Observe = async (request, token) =>
+        {
+            entered.SetResult();
+            await release.Task;
+            resource.Use();
+            return await scenario.ObserveCurrentAsync(request, token);
+        };
+        scenario.Clock.Advance(30);
+        var poll = scenario.Lifecycle.PollAsync();
+        try
+        {
+            await Guard(entered.Task);
+            var stop = host.StopAsync(Token);
+            await Guard(poll);
+            Assert.Null(scenario.Lifecycle.TryAdmit());
+            scenario.Clock.Advance(29);
+            var joined = adapter.BeginStop();
+            Assert.False(joined.IsCompleted);
+            scenario.Clock.Advance(1);
+            scenario.Clock.Watchdog.Tick();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Guard(stop));
+            Assert.Equal("ShutdownIncomplete", (await joined).Category);
+            host.Dispose();
+            Assert.False(adapter.Released.IsCompleted);
+            Assert.Equal(0, resource.Disposals);
+        }
+        finally
+        {
+            release.SetResult();
+            host.Dispose();
+            await Guard(adapter.Released);
+            await Guard(adapter.DispatcherReleased);
+        }
+
+        Assert.Equal((2, 1, 1), (resource.Uses, resource.Disposals, failures));
+        Assert.False(scenario.Lifecycle.AuthorizeOrdinaryWork());
+        Assert.Equal(LifecycleIssue.ShutdownIncomplete, scenario.Lifecycle.Current.Issue);
+    }
+
+    [Fact]
     public async Task ShutdownExpiryDoesNotReplayOrReleaseAnUncertainSubmission()
     {
         using var host = Build();
         var adapter = Adapter(host);
         await Guard(host.StartAsync(Token));
+        await Guard(scenario.Lifecycle.PollAsync());
         Assert.True(scenario.Lifecycle.AuthorizeOrdinaryWork());
         var submissions = 0;
         var response = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

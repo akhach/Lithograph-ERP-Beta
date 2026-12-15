@@ -33,6 +33,10 @@ public sealed class OfficeServiceRun
 
     public async Task<Result> StopAsync() => Describe(await lifecycle.StopAsync());
 
+    // Null denies the transport itself. False permits a minimal not-ready response only.
+    public bool? MonitoringStatus(string? authority, string? origin, IPAddress? localAddress, int localPort) =>
+        lifecycle.MonitoringStatus(authority, origin, localAddress, localPort);
+
     // The request cannot supply or replace the approved selection. Use the snapshot
     // attached to a lease from the same independently authorized lifecycle.
     public IDisposable? TryAdmitHttps(string? authority, string? origin, IPAddress? localAddress, int localPort,

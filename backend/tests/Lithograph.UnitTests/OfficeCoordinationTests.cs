@@ -325,6 +325,8 @@ public sealed class OfficeCoordinationTests
         Assert.Null(s.Lifecycle.TryAdmit());
         Assert.Equal(LifecycleState.PrerequisitesSatisfied, (await Guard(s.Lifecycle.StartAsync(Token))).State);
         Assert.Null(s.Lifecycle.TryAdmit());
+        await Guard(s.Lifecycle.PollAsync());
+        Assert.Null(s.Lifecycle.TryAdmit());
         Assert.True(s.Lifecycle.AuthorizeOrdinaryWork());
         using (var lease = s.Lifecycle.TryAdmit())
         {
@@ -368,6 +370,7 @@ public sealed class OfficeCoordinationTests
     {
         var s = new OfficeLifecycleScenario();
         await Guard(s.Lifecycle.StartAsync(Token));
+        await Guard(s.Lifecycle.PollAsync());
         Assert.True(s.Lifecycle.AuthorizeOrdinaryWork());
         using var first = s.Lifecycle.TryAdmit();
         using var second = s.Lifecycle.TryAdmit();
@@ -406,6 +409,7 @@ public sealed class OfficeCoordinationTests
     {
         var s = new OfficeLifecycleScenario();
         await Guard(s.Lifecycle.StartAsync(Token));
+        await Guard(s.Lifecycle.PollAsync());
         Assert.True(s.Lifecycle.AuthorizeOrdinaryWork());
         var response = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var submissions = 0;
