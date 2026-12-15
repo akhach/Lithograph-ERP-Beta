@@ -1,5 +1,97 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D3c.2 — controlled Microsoft Windows service hosting and release compatibility (for review)
+
+**Actual Office startup remains unconditionally disabled.** [A-DEP-31…36](docs/spec/03_DECISION_REGISTER.md#a-dep--controlled-windows-service-hosting-z1-d3c2). Base `f87c539db2cf2347238d36e7ff5d6e87c6d5e52b`; clean implementation and release source `4f2aeb6794af3106c7d4ee7003c2095e08e4081f`. `Program` and the actual Office refusal, non-Office startup, authentication, health, persistence, command runner and frontend are unchanged. No service was installed or dispatched. No Windows Event Log, database, operational resource, real application listener, setup or published executable was exercised.
+
+**Hosting.** The internal API `OfficeServiceHost` is not selected from `Program`, arguments or settings. Windows support, supplied service context and exact unambiguous Office selection are separate requirements. The embedding boundary checks `AppContext.BaseDirectory` against the supplied verified `<release>\app` before creating an empty Generic Host with an explicit content root. No default CWD selection, argument/environment overlays, secrets, JSON, reload or default Event Log providers. The adapter rechecks effective selection and pins the release root into D3a validation from the first attempt. Physical release trust, selection inputs and installation facts are not discovered here. `OfficeServiceRun` exposes only host coordination, timing and sanitized results, not construction, readers or an admission switch.
+
+Inspection of Microsoft runtime v10.0.16 (`WindowsServiceLifetime`, its extension, `ServiceBase`, Generic Host, `ApplicationLifetime` and `HostingAbstractionsHostExtensions`) informed the composition. Directly construct the official lifetime behind the `IHostLifetime` adapter, without the context-aware convenience extension. Disable `AutoLog`; give only the native lifetime a null logger factory to prevent its content-root message. The isolated registration test resolved the actual implementation, checked provider absence, in-memory configuration, service status property and `AutoLog`, then disposed without starting. All tests that start a Generic Host substitute only the dispatcher boundary. Synthetic blocked/failed results and dispatcher failures signal non-success once (official service `ExitCode` 1064); this is neither a process exit nor evidence of SCM status delivery or recovery. Clean cancellation and intentional stop remain distinct from failure.
+
+**Ordering and time.** Generic Host awaits the lifetime before startup validation. D3c.1 now owns the one-shot handshake inside its 180-second overall startup budget, followed by the unchanged ten read-only stages, 10-second check limits and finite pinned retries. This composition registers no modifying validators, catalog/company initialization, HTTP server or provisioning. Startup success never opens business admission. Even after successful synthetic host startup and separate admission, `Program.BuildApplication` refused Office with the service collection unchanged and unbuilt. D3b protections and direct-request regressions passed. No business transactions were executed.
+
+`ApplicationStopping` explicitly initiates D3c.1 stop even after the startup token is detached. A hosted drain joins it before `ApplicationStopped` releases Microsoft's native wait. This is not the startup gate. Repeated calls share coordination. Native `OnStop`/`OnShutdown` wait for `ApplicationStopped`; the eventual `WindowsServiceLifetime.StopAsync` dispatcher join does not honor cancellation throughout. The adapter limits the native wait, suppresses a second wait on final join, supervises the join off the caller using only the remainder of the same 30-second budget and rechecks elapsed time. A synthetic join after 28 seconds got two seconds, not 30. The adapter reports failure on incomplete coordination and observes late completion separately. These are application-level bounds subject to runtime scheduling, not physical termination or an SLA.
+
+**Ownership.** Generic Host `RunAsync` disposes its provider even after startup failure. The adapter retains its dispatcher separately through the actual join, and a dedicated resource owner independent of host DI through `Drained`. Disposal starts or joins stopping without synchronously awaiting drainage. The detached resource-release result reports cleanup failure without exposing details or reversing a terminal decision. Tests covered blocked handshake, timed-out reads, late faults, throwing/blocking callbacks, outstanding work, repeated disposal and cleanup. No automatic command repetition or rollback inference after one uncertain submission. Uncooperative operations can retain resources indefinitely. This does not protect arbitrary future container services; their ownership and physical stop behavior still require explicit verification.
+
+**Dependencies.** SDK `10.0.401`, `net10.0`, `latestPatch`, warnings-as-errors, framework references, solution structure and locked CI policy retained. Only the API references `Microsoft.Extensions.Hosting.WindowsServices` directly, centrally set to `10.0.16`. Only three project locks changed. API: that direct package plus transitive `System.ServiceProcess.ServiceController` 10.0.16. IntegrationTests: same two via the API, root `CentralTransitive`. ASP.NET Core shared-framework pruning removes the other 28, including the Event Log chain. UnitTests lacks the same direct framework coverage; its API edge resolves the root centrally transitively and 29 transitives, all 10.0.16:
+
+- Existing `Microsoft.Extensions.` names updated from 10.0.12: `Configuration.Abstractions`, `DependencyInjection`, `DependencyInjection.Abstractions`, `Logging`, `Logging.Abstractions`, `Options`, `Primitives`.
+- Added `Microsoft.Extensions.` names: `Hosting.WindowsServices`, `Hosting`, `Hosting.Abstractions`, `Configuration`, `Configuration.Binder`, `Configuration.CommandLine`, `Configuration.EnvironmentVariables`, `Configuration.FileExtensions`, `Configuration.Json`, `Configuration.UserSecrets`, `Diagnostics`, `Diagnostics.Abstractions`, `FileProviders.Abstractions`, `FileProviders.Physical`, `FileSystemGlobbing`, `Logging.Configuration`, `Logging.Console`, `Logging.Debug`, `Logging.EventLog`, `Logging.EventSource`, `Options.ConfigurationExtensions`.
+- Added `System.Diagnostics.EventLog` and `System.ServiceProcess.ServiceController`. Other locks (including `backend/packages.lock.json`), existing unrelated identities and versions unchanged.
+
+**Acquisition evidence.** None of the 30 approved 10.0.16 identities had a global cache metadata marker. Read the official NuGet.org index, used its `v3-flatcontainer` HTTPS endpoint for the root then only exact allowlisted missing identities reported by isolated resolution (1 + 3 + 22 + 4 successful package downloads). Scratch `review.config` cleared inherited package/fallback sources, used only the scratch feed for packages and `https://api.nuget.org/v3/index.json` for audit. Initial partial-feed NU1101/NU1102 results were resolved by expanding only that feed and using `--force-evaluate`. Audit mode `all` completed without findings; isolated HTTP cache contained vulnerability index/base/update data. Verified 30 author and 30 repository signatures with offline revocation mode (not a fresh online revocation check); checked MIT declarations, cached package bytes against the downloads, lock content hashes against NuGet metadata and all changed identities/edges against the approved graph. A signed archive's raw SHA-512 is not NuGet's lock content hash. Repeated locked restores against an empty local source with an isolated cleared `offline.config` left the lock diff unchanged. No source settings persisted. Existing offline release assembly's `NuGetAudit=false` was not used for acquisition review.
+
+**Commands and results.** PowerShell from the repository root, fresh per-process scratch settings. Acquisition commands below show the per-file invocation with `$id` restricted to the selected lowercase identity. Local configuration files, missing-ID list and all generated evidence were disposable.
+
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+$env:MSBUILDTERMINALLOGGER='off'
+$env:DOTNET_CLI_TELEMETRY_OPTOUT='1'
+$env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE='true'
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE='false'
+$env:NUGET_CERT_REVOCATION_MODE='offline'
+$env:NUGET_HTTP_CACHE_PATH="$s\http"
+$file="$id.10.0.16.nupkg"
+curl.exe -fsS --max-time 45 "https://api.nuget.org/v3-flatcontainer/$id/10.0.16/$file" -o "$s\feed\$file"
+dotnet restore backend/Lithograph.slnx --force-evaluate --configfile "$s\review.config" --source "$s\feed" -p:RestoreAdditionalProjectSources= -p:NuGetAudit=true -p:NuGetAuditMode=all --nologo -v:q
+dotnet nuget verify "$s\feed\*.nupkg" --all --configfile "$s\review.config" --verbosity normal
+dotnet restore backend/Lithograph.slnx --locked-mode --force --configfile "$s\offline.config" --source "$s\empty" -p:RestoreAdditionalProjectSources= --nologo -v:q
+dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q
+dotnet publish backend/src/Lithograph.Api/Lithograph.Api.csproj -c Release --no-restore --self-contained false -p:UseAppHost=false -p:DebugType=none -p:DebugSymbols=false -o "$s\payload" --nologo -v:q
+```
+
+The publish probe identified the SDK layout; final release evidence below is from the subsequent clean commit. An intermediate CA1416 error was fixed by registering the official factory inside the supported Windows guard, not by suppression. Final standard build: **0 warnings, 0 errors**. TRX selection and result counts: **346 selected, 346 executed, 346 passed, 0 failed, 0 skipped**. Unit 224 (12 architecture, 18 D3c.1, 19 D3a, 18 D3b, 157 D1); isolated 121 (30 new service, 2 admission, 15 setup HTTP, 31 guards, 43 packaged frontend); relocated 1. Earlier 27-case service probe excluded from totals. No database fixture selected.
+
+```powershell
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\unit").FullName
+dotnet test backend/tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.UnitTests.OfficeCoordinationTests.|FullyQualifiedName~Lithograph.UnitTests.Architecture.|FullyQualifiedName~Lithograph.UnitTests.OfficeLifecycleTests.|FullyQualifiedName~Lithograph.UnitTests.Access.OfficeInitializationTests.|FullyQualifiedName~Lithograph.UnitTests.InstallationPairingTests.|FullyQualifiedName~Lithograph.UnitTests.OfficePairingValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeIsolationTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeStorageTests.|FullyQualifiedName~Lithograph.UnitTests.Persistence.DatabaseOptionsValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.Authentication.CookieSecurityTests.|FullyQualifiedName=Lithograph.UnitTests.Files.FileStorageRulesTests.Prepare_CreatesATemporaryDirectory_AndRejectsAFilePath' --results-directory "$s" --logger 'trx;LogFileName=unit.trx'
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\isolated").FullName
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.IntegrationTests.OfficeServiceHostTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeAdmissionHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeSetupHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.TestDatabaseGuardTests.|FullyQualifiedName~Lithograph.IntegrationTests.TestStorageCleanupTests.|FullyQualifiedName~Lithograph.IntegrationTests.PackagedFrontendTests.' --results-directory "$s" --logger 'trx;LogFileName=isolated.trx'
+```
+
+**Clean release.** `0.1.0-beta.6`, **34 files / 69,670,586 bytes**, +4 files / 261,967 bytes versus D3c.1. Actual `.deps.json` target `.NETCoreApp,Version=v10.0`; runtime configuration requests `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` 10.0.0, no RID/apphost. The three service DLLs and identical full third-party notice from both signed packages account for 238,801 new bytes. Remaining net growth 23,166 bytes across existing files including application assemblies, metadata, attribution and inventory. No separate Event Log payload. New paths and sizes:
+
+- `app/Microsoft.Extensions.Hosting.WindowsServices.dll` 28,968
+- `app/System.ServiceProcess.ServiceController.dll` 34,640
+- `app/runtimes/win/lib/net10.0/System.ServiceProcess.ServiceController.dll` 91,984 (RID `win`, asset type `runtime`)
+- `notices/dotnet-10.0.16-THIRD-PARTY-NOTICES.txt` 83,209; `notices/managed.txt` updated with MIT attribution. Existing EF, Npgsql, SkiaSharp and frontend notices retained.
+
+All five SHA-256 lock entries matched an independent `git archive` export of the same revision. Raw Git blob hashes differed due only to Windows line-ending conversion; LF-normalized contents matched. Export hashes:
+
+```text
+frontend/package-lock.json                               760331b37da4e82b6ae0dd2981902addc621f207ec8521f964e8a948dc44cb2c
+backend/src/Lithograph.Api/packages.lock.json             e4e2931188e12b568423f4bd2a95fec5c45e057ae99bf0d48a3f1124ec198ac1
+backend/src/Lithograph.Application/packages.lock.json     aa1499bc70970569af17a4a60a101ed74b6af2640bd7885f58552626e8f83af2
+backend/src/Lithograph.Domain/packages.lock.json          2241481b7e74dcdcd600303146b730ecc12cbd8e49aa55755ef95ee499fe229a
+backend/src/Lithograph.Infrastructure/packages.lock.json  0edeee35d0b1bf6732bcba484285fe5c009a9eed89ba5e39871ec4964ef5b5b1
+```
+
+Fresh offline locked assembly in a separate process with original temporary settings passed (existing Vite chunk-size warning). Independent verification from an unrelated scratch working directory passed before and after testing with the same trusted SHA, version and digest. **40 Node checks executed and passed, 0 failed/skipped**, including rebuilt inventories with missing or corrupted binaries/notices, missing Windows assets, invalid metadata, cache paths and unknown dependencies. No publisher authentication claim.
+
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+$tools=(New-Item -ItemType Directory "$s\review-tools").FullName
+New-Item -ItemType Directory "$s\review-cwd"
+Copy-Item scripts/release.mjs,scripts/release-inventory.mjs,scripts/release.test.mjs $tools
+node scripts/release.mjs build 0.1.0-beta.6 > "$s\assembly.log"
+Copy-Item "$s\LithographERP-Beta-0.1.0-beta.6" "$s\d2b-relocated" -Recurse
+$env:LITHOGRAPH_TEST_RELEASE="$s\d2b-relocated"
+$env:LITHOGRAPH_TEST_VERSION='0.1.0-beta.6'
+$env:LITHOGRAPH_TEST_SOURCE='4f2aeb6794af3106c7d4ee7003c2095e08e4081f'
+$env:LITHOGRAPH_TEST_MANIFEST='15af3e51fc9553bace5b781c5c7ac4a1b736e74a371790d7b9e17a8391e15c93'
+Push-Location "$s\review-cwd"
+node "$s\review-tools\release.mjs" verify "$s\d2b-relocated" 0.1.0-beta.6 4f2aeb6794af3106c7d4ee7003c2095e08e4081f 15af3e51fc9553bace5b781c5c7ac4a1b736e74a371790d7b9e17a8391e15c93
+node --test "$s\review-tools\release.test.mjs"
+Pop-Location
+# Separate .NET test process, opt-in only here.
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\relocated").FullName
+$env:LITHOGRAPH_TEST_RELOCATED_FRONTEND='1'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName=Lithograph.IntegrationTests.RelocatedFrontendTests.VerifiedReleaseServesItsOwnIndexAndReferencedAssets' --results-directory "$s" --logger 'trx;LogFileName=relocated.trx'
+```
+
+**Deferred.** D4 trusted office HTTPS is next only with separate owner authorization. D5 monitoring, diagnostics, notifications and availability policy; D6 installation, physical Windows service registration/identity/permissions, operational configuration, provisioning, protected initialization and physical verification remain outstanding. No change to Option A, Director authority, A-ACC-06, tenancy, files, open decisions or wider Z1 gates including A–J. Recovery operator, approver, independent verifier and absence cover remain unidentified; staffing prerequisite unmet.
+
 ## Z1-D3c.1 — bounded service lifecycle and availability coordination (for review)
 
 **Office remains unconditionally disabled.** [A-DEP-25…30](docs/spec/03_DECISION_REGISTER.md#a-dep--bounded-coordination-and-availability-z1-d3c1) govern this synthetic checkpoint. Base `efda899e1f4000661891ad0302ac10efa6da685e`; clean implementation and release source `d55b3f1fe1efed79b7bf97d648ec5f0d2b0447a5`. No operational registration or production request adapter. The actual `Program.BuildApplication` refusal still left the service collection unchanged and unbuilt even after synthetic admission succeeded.
