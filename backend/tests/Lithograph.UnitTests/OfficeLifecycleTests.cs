@@ -12,8 +12,8 @@ public sealed class OfficeLifecycleTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly string[] Order =
     [
-        "environment", "configuration", "storage", "release", "availability",
-        "database", "artwork", "schema", "initialization", "gates",
+        "environment", "configuration", "https", "storage", "release", "availability",
+        "database", "artwork", "schema", "initialization", "gates", "https-final",
     ];
 
     [Fact]
@@ -80,7 +80,7 @@ public sealed class OfficeLifecycleTests
         Assert.Equal(retries + 1, outcome.Attempts);
         Assert.Equal(outcome.Attempts, calls);
         Assert.Equal(retries, scenario.Clock.Delays.Count);
-        var trace = Enumerable.Repeat(Order[..5], temporaryFailures).SelectMany(attempt => attempt);
+        var trace = Enumerable.Repeat(Order[..6], temporaryFailures).SelectMany(attempt => attempt);
         Assert.Equal(exhausted ? trace : trace.Concat(Order), scenario.Trace);
         if (exhausted)
         {
@@ -104,40 +104,40 @@ public sealed class OfficeLifecycleTests
 
         await Reject(s => s.Target = s.Target with { ExpectedInstallation = default }, LifecycleIssue.InstallationIdentity, 2);
         await Reject(s => s.Storage = p => p == OfficeStorageTests.Artwork ? new DirectoryFacts.ConfirmedAbsent() : OfficeStorageTests.Direct(p),
-            LifecycleIssue.UnsafeStorage, 3);
+            LifecycleIssue.UnsafeStorage, 4);
         await Reject(s => s.Storage = p => OfficeStorageTests.Direct(p) with { IsRedirected = p == @"E:\Persistent" },
-            LifecycleIssue.UnsafeStorage, 3);
-        await Reject(s => s.Target = s.Target with { ManifestSha256 = "" }, LifecycleIssue.InvalidRelease, 3);
-        await Reject(s => s.ReleaseValid = false, LifecycleIssue.InvalidRelease, 4);
+            LifecycleIssue.UnsafeStorage, 4);
+        await Reject(s => s.Target = s.Target with { ManifestSha256 = "" }, LifecycleIssue.InvalidRelease, 4);
+        await Reject(s => s.ReleaseValid = false, LifecycleIssue.InvalidRelease, 5);
     }
 
     [Fact]
     public async Task AccessIdentityAndInitializationFailuresAreNotAvailabilityFailures()
     {
         await Reject(s => s.Availability = _ => ValueTask.FromResult(DependencyAvailability.InvalidCredentials),
-            LifecycleIssue.InvalidCredentials, 5);
+            LifecycleIssue.InvalidCredentials, 6);
         await Reject(s => s.Availability = _ => ValueTask.FromResult(DependencyAvailability.PermissionDenied),
-            LifecycleIssue.PermissionDenied, 5);
+            LifecycleIssue.PermissionDenied, 6);
         foreach (var bad in new[] { default, IdentityRead.Unavailable, IdentityRead.Failed, IdentityRead.FromValues(A, B),
                      IdentityRead.FromValues(B), IdentityRead.FromValues(Sentinel) })
         {
-            await Reject(s => s.Database = bad, LifecycleIssue.InstallationIdentity, 6);
-            await Reject(s => s.Artwork = bad, LifecycleIssue.InstallationIdentity, 7);
+            await Reject(s => s.Database = bad, LifecycleIssue.InstallationIdentity, 7);
+            await Reject(s => s.Artwork = bad, LifecycleIssue.InstallationIdentity, 8);
         }
 
-        await Reject(s => s.SchemaCompatible = false, LifecycleIssue.IncompatibleSchema, 8);
-        await Reject(s => s.Initialization = _ => default, LifecycleIssue.Initialization, 9);
-        await Reject(s => s.Gates = _ => ValueTask.FromResult(false), LifecycleIssue.DeploymentGates, 10);
+        await Reject(s => s.SchemaCompatible = false, LifecycleIssue.IncompatibleSchema, 9);
+        await Reject(s => s.Initialization = _ => default, LifecycleIssue.Initialization, 10);
+        await Reject(s => s.Gates = _ => ValueTask.FromResult(false), LifecycleIssue.DeploymentGates, 11);
     }
 
     [Fact]
     public async Task UnknownOutcomesExceptionsAndUnrelatedCancellationAreSanitizedTerminalFailures()
     {
-        await Reject(s => s.Availability = _ => ValueTask.FromResult((DependencyAvailability)999), LifecycleIssue.Unclassified, 5);
-        await Reject(s => s.Availability = _ => throw new TimeoutException(Connection), LifecycleIssue.Unclassified, 5);
-        await Reject(s => s.Availability = token => throw new OperationCanceledException(Sentinel, token), LifecycleIssue.Unclassified, 5);
+        await Reject(s => s.Availability = _ => ValueTask.FromResult((DependencyAvailability)999), LifecycleIssue.Unclassified, 6);
+        await Reject(s => s.Availability = _ => throw new TimeoutException(Connection), LifecycleIssue.Unclassified, 6);
+        await Reject(s => s.Availability = token => throw new OperationCanceledException(Sentinel, token), LifecycleIssue.Unclassified, 6);
         await Reject(s => s.Gates = _ => ValueTask.FromException<bool>(new InvalidOperationException($"{Connection};{A}")),
-            LifecycleIssue.Unclassified, 10);
+            LifecycleIssue.Unclassified, 11);
     }
 
     private static async Task Reject(Action<OfficeLifecycleScenario> change, LifecycleIssue issue, int readCount)
@@ -167,11 +167,11 @@ public sealed class OfficeLifecycleTests
         await Changed(s => s.Target = s.Target with { ArtworkPath = @"E:\Persistent\Other" }, LifecycleIssue.SelectionChanged, 2);
         await Changed(s => s.Target = s.Target with { ManifestSha256 = new string('b', 64) }, LifecycleIssue.SelectionChanged, 2);
         await Changed(s => s.Target = s.Target with { ExpectedInstallation = IdentityRead.FromValues(B) }, LifecycleIssue.SelectionChanged, 2);
-        await Changed(s => s.Boundaries = s.Boundaries with { Release = @"E:\NewRelease" }, LifecycleIssue.UnsafeStorage, 3);
-        await Changed(s => s.Storage = _ => null, LifecycleIssue.UnsafeStorage, 3);
-        await Changed(s => s.ReleaseValid = false, LifecycleIssue.InvalidRelease, 4);
-        await Changed(s => s.Availability = _ => ValueTask.FromResult(DependencyAvailability.PermissionDenied), LifecycleIssue.PermissionDenied, 5);
-        await Changed(s => s.Database = IdentityRead.Failed, LifecycleIssue.InstallationIdentity, 6);
+        await Changed(s => s.Boundaries = s.Boundaries with { Release = @"E:\NewRelease" }, LifecycleIssue.UnsafeStorage, 4);
+        await Changed(s => s.Storage = _ => null, LifecycleIssue.UnsafeStorage, 4);
+        await Changed(s => s.ReleaseValid = false, LifecycleIssue.InvalidRelease, 5);
+        await Changed(s => s.Availability = _ => ValueTask.FromResult(DependencyAvailability.PermissionDenied), LifecycleIssue.PermissionDenied, 6);
+        await Changed(s => s.Database = IdentityRead.Failed, LifecycleIssue.InstallationIdentity, 7);
     }
 
     private static async Task Changed(Action<OfficeLifecycleScenario> change, LifecycleIssue issue, int readCount)
@@ -183,7 +183,7 @@ public sealed class OfficeLifecycleTests
         change(scenario);
         alarm.Fire();
         Assert.Equal(new LifecycleOutcome(LifecycleState.Blocked, issue, 2), await run.WaitAsync(TimeSpan.FromSeconds(5), Token));
-        Assert.Equal(Order[..5].Concat(Order[..readCount]), scenario.Trace);
+        Assert.Equal(Order[..6].Concat(Order[..readCount]), scenario.Trace);
         Assert.Equal([TimeSpan.FromSeconds(5)], scenario.Clock.Delays);
     }
 
@@ -235,7 +235,7 @@ public sealed class OfficeLifecycleTests
         Assert.Equal(result, await joined);
         alarm.Fire();
         Assert.Equal(result, await scenario.Lifecycle.StartAsync(Token));
-        Assert.Equal(Order[..5], scenario.Trace);
+        Assert.Equal(Order[..6], scenario.Trace);
         Assert.Single(scenario.Clock.Delays);
     }
 
@@ -250,7 +250,7 @@ public sealed class OfficeLifecycleTests
         using var race = control.Token.Register(alarm.Fire);
         control.Cancel();
         Assert.Equal(new LifecycleOutcome(LifecycleState.Stopped, LifecycleIssue.Cancelled, 1), await run);
-        Assert.Equal(Order[..5], scenario.Trace);
+        Assert.Equal(Order[..6], scenario.Trace);
     }
 
     [Fact]
@@ -260,7 +260,7 @@ public sealed class OfficeLifecycleTests
         var scenario = new OfficeLifecycleScenario { Availability = _ => new(release.Task) };
         var run = scenario.Lifecycle.StartAsync(Token);
         await scenario.PendingAsync();
-        Assert.Equal(Order[..5], scenario.Trace);
+        Assert.Equal(Order[..6], scenario.Trace);
         var stop = scenario.Lifecycle.StopAsync();
         Assert.Equal(LifecycleState.Stopping, scenario.Lifecycle.Current.State);
         release.SetResult(DependencyAvailability.DatabaseStarting);
@@ -268,7 +268,7 @@ public sealed class OfficeLifecycleTests
         Assert.Equal(new LifecycleOutcome(LifecycleState.Stopped, LifecycleIssue.StopRequested, 1), result);
         Assert.Equal(result, await run);
         Assert.Empty(scenario.Clock.Delays);
-        Assert.Equal(Order[..5], scenario.Trace);
+        Assert.Equal(Order[..6], scenario.Trace);
     }
 
     [Fact]
@@ -316,7 +316,7 @@ public sealed class OfficeLifecycleTests
         await control.CancelAsync();
         Assert.Equal(new LifecycleOutcome(LifecycleState.Stopped, LifecycleIssue.Cancelled, 1), await run.WaitAsync(TimeSpan.FromSeconds(5), Token));
         Assert.True(active.IsCancellationRequested);
-        Assert.Equal(Order[..5], scenario.Trace);
+        Assert.Equal(Order[..6], scenario.Trace);
     }
 
     [Theory]
@@ -367,6 +367,6 @@ public sealed class OfficeLifecycleTests
         Assert.Equal(terminal, lifecycle.Current);
         Assert.Equal(terminal, await lifecycle.StartAsync(Token));
         Assert.Equal(1, signals);
-        Assert.Equal(Order, scenario.Trace);
+        Assert.Equal(Order[..^1], scenario.Trace);
     }
 }

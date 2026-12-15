@@ -17,6 +17,8 @@ internal enum LifecycleIssue
     None,
     Environment,
     Configuration,
+    HttpsEndpoint,
+    HttpsCertificate,
     UnsafeStorage,
     InvalidRelease,
     SelectionChanged,
@@ -62,6 +64,7 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
     private LifecycleIssue stopFailure;
     private bool authorized;
     private int admitted;
+    private OfficeHttps? https;
 
     // Ownership barrier, NOT the coordination result. May never complete for a wedged dependency.
     internal Task Drained => drained.Task;
@@ -124,7 +127,7 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
     {
         lock (gate)
         {
-            if (current.State != LifecycleState.PrerequisitesSatisfied)
+            if (current.State != LifecycleState.PrerequisitesSatisfied || https?.ValidAt(clock.GetUtcNow()) != true)
             {
                 return false;
             }
@@ -139,20 +142,22 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
     {
         lock (gate)
         {
-            if (!authorized || current.State != LifecycleState.PrerequisitesSatisfied)
+            if (!authorized || current.State != LifecycleState.PrerequisitesSatisfied
+                || https is null || !https.ValidAt(clock.GetUtcNow()))
             {
                 return null;
             }
 
             admitted++;
-            return new(this, lifetime!.Token);
+            return new(this, lifetime!.Token, https);
         }
     }
 
-    internal sealed class WorkLease(OfficeLifecycle owner, CancellationToken stopping) : IDisposable
+    internal sealed class WorkLease(OfficeLifecycle owner, CancellationToken stopping, OfficeHttps endpoint) : IDisposable
     {
         private OfficeLifecycle? active = owner;
         internal CancellationToken Stopping { get; } = stopping;
+        internal OfficeHttps Endpoint => endpoint;
         public void Dispose() => Interlocked.Exchange(ref active, null)?.Release();
     }
 
@@ -238,7 +243,7 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
 
     private async Task EvaluateAsync(CancellationToken token, Func<CancellationToken, Task>? waitForHost, string? release)
     {
-        var checks = new OfficePrerequisites(source, () => CheckBudget(true), () => CheckBudget(false), release);
+        var checks = new OfficePrerequisites(source, () => CheckBudget(true), () => CheckBudget(false), release, clock);
         LifecycleIssue issue;
         try
         {
@@ -259,6 +264,11 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
                 }
 
                 issue = await checks.EvaluateAsync(token);
+                if (issue == LifecycleIssue.TemporarilyUnavailable && checks.Https?.ValidAt(clock.GetUtcNow()) != true)
+                {
+                    issue = LifecycleIssue.HttpsCertificate;
+                }
+
                 if (issue != LifecycleIssue.TemporarilyUnavailable)
                 {
                     break;
@@ -298,6 +308,15 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
             evaluating = false;
             if (current.State is LifecycleState.Starting or LifecycleState.WaitingForDependency)
             {
+                if (issue == LifecycleIssue.None)
+                {
+                    https = checks.Https;
+                    if (https?.ValidAt(clock.GetUtcNow()) != true)
+                    {
+                        issue = LifecycleIssue.HttpsCertificate;
+                    }
+                }
+
                 Finish(issue);
             }
             // A throwing callback is an unexpected failure even if a late read also rejected a gate.

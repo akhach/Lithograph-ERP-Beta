@@ -167,6 +167,7 @@ public sealed class OfficeServiceHostTests : IDisposable
 
     [Theory]
     [InlineData("configuration")]
+    [InlineData("https")]
     [InlineData("storage")]
     [InlineData("release")]
     [InlineData("database")]
@@ -180,6 +181,7 @@ public sealed class OfficeServiceHostTests : IDisposable
         switch (stage)
         {
             case "configuration": scenario.MissingConfiguration = true; break;
+            case "https": scenario.Https = _ => new(ValidHttps with { Matches = [] }); break;
             case "storage": scenario.Boundaries = scenario.Boundaries with { Release = @"E:\OtherValidRelease" }; break;
             case "release": scenario.ReleaseValid = false; break;
             case "database": scenario.Database = IdentityRead.Failed; break;

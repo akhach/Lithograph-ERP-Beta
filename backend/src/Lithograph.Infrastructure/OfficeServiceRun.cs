@@ -1,3 +1,4 @@
+using System.Net;
 using Lithograph.Infrastructure.Modules.Files;
 
 namespace Lithograph.Infrastructure;
@@ -31,6 +32,28 @@ public sealed class OfficeServiceRun
         Describe(await lifecycle.StartAsync(token, waitForHost, release));
 
     public async Task<Result> StopAsync() => Describe(await lifecycle.StopAsync());
+
+    // The request cannot supply or replace the approved selection. Use the snapshot
+    // attached to a lease from the same independently authorized lifecycle.
+    public IDisposable? TryAdmitHttps(string? authority, string? origin, IPAddress? localAddress, int localPort,
+        out CancellationToken stopping)
+    {
+        stopping = default;
+        var lease = lifecycle.TryAdmit();
+        if (lease is null)
+        {
+            return null;
+        }
+
+        if (!lease.Endpoint.Matches(authority, origin, localAddress, localPort))
+        {
+            lease.Dispose();
+            return null;
+        }
+
+        stopping = lease.Stopping;
+        return lease;
+    }
 
     private static Result Describe(LifecycleOutcome outcome) => new(
         outcome.State == LifecycleState.PrerequisitesSatisfied, outcome.State is LifecycleState.Blocked or LifecycleState.Failed,

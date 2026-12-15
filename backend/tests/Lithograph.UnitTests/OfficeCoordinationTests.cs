@@ -16,7 +16,7 @@ public sealed class OfficeCoordinationTests
         var valid = new OfficeLifecycleScenario();
         valid.OnRead = _ => valid.Clock.Advance(9);
         Assert.Equal(LifecycleState.PrerequisitesSatisfied, (await Guard(valid.Lifecycle.StartAsync(Token))).State);
-        Assert.Equal(10, valid.Trace.Count);
+        Assert.Equal(12, valid.Trace.Count);
         Assert.True(valid.Clock.Watchdog.Disposed);
 
         foreach (var stage in valid.Trace)
@@ -58,8 +58,8 @@ public sealed class OfficeCoordinationTests
     {
         var release = new TaskCompletionSource<DependencyAvailability>(TaskCreationOptions.RunContinuationsAsynchronously);
         var s = new OfficeLifecycleScenario();
-        // Three attempts of 5 x 9 seconds plus 5 + 10 + 20 seconds waiting = 170 seconds.
-        s.OnRead = _ => s.Clock.Advance(9);
+        // Three attempts of 5 x 8 + 5 seconds plus 5 + 10 + 20 seconds waiting = 170 seconds.
+        s.OnRead = stage => s.Clock.Advance(stage == "https" ? 5 : 8);
         s.Availability = _ => ValueTask.FromResult(DependencyAvailability.DatabaseStarting);
         var start = s.Lifecycle.StartAsync(Token);
         try
@@ -103,7 +103,7 @@ public sealed class OfficeCoordinationTests
             await Guard(s.Lifecycle.Drained);
         }
 
-        Assert.Equal(expiry == "active" ? 20 : 15, s.Trace.Count);
+        Assert.Equal(expiry == "active" ? 24 : 18, s.Trace.Count);
         Assert.Equal(3, s.Clock.Delays.Count);
         Assert.True(s.Clock.Watchdog.Disposed);
     }

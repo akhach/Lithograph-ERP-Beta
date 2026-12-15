@@ -151,7 +151,7 @@ public sealed class OfficeInitializationTests
         var valid = Scenario(Existing);
         var outcome = await valid.Lifecycle.StartAsync(TestContext.Current.CancellationToken);
         Assert.Equal(LifecycleState.PrerequisitesSatisfied, outcome.State);
-        Assert.Equal(["initialization", "gates"], valid.Trace.TakeLast(2));
+        Assert.Equal(["initialization", "gates", "https-final"], valid.Trace.TakeLast(3));
         var builder = WebApplication.CreateEmptyBuilder(new() { EnvironmentName = "Office" });
         builder.Configuration["environment"] = "Office";
         var before = builder.Services.ToArray();

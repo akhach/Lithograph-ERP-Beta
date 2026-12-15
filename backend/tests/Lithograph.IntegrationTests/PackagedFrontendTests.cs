@@ -10,6 +10,8 @@ using Lithograph.Api.Hosting;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Infrastructure;
 using Lithograph.IntegrationTests.Infrastructure;
+using Lithograph.UnitTests;
+using Microsoft.AspNetCore.Builder;
 
 namespace Lithograph.IntegrationTests;
 
@@ -47,6 +49,42 @@ public sealed class PackagedFrontendTests : IDisposable
     }
 
     public void Dispose() => root.Delete(recursive: true);
+
+    [Fact]
+    public async Task OfficeDocumentsAssetsApiAndFilesShareOneAdmittedOrigin()
+    {
+        var scenario = new OfficeLifecycleScenario();
+        scenario.Boundaries = scenario.Boundaries with { Release = root.FullName };
+        var access = new FrontendTestHost.SyntheticAccess();
+        await using var app = FrontendTestHost.BuildApi("Office", access: access, lifecycle: scenario.Lifecycle);
+        PackagedFrontend.UsePackagedFrontend(app, App);
+        app.UseAuthorization();
+        app.MapControllers();
+        await app.StartAsync(Token);
+        using var client = app.Browser();
+        await scenario.Lifecycle.StartAsync(Token);
+        using var closed = await client.GetAsync("/", Token);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, closed.StatusCode);
+        Assert.True(scenario.Lifecycle.AuthorizeOrdinaryWork());
+        await AssertPublicAsync(client, "/orders/new", "text/html", Index);
+        await AssertPublicAsync(client, "/assets/main.js", "text/javascript", "export default 42;");
+        await ErrorAsync(await client.GetAsync("/api/missing", Token), HttpStatusCode.NotFound, "NOT_FOUND");
+        await ErrorAsync(await client.GetAsync(FileUrl, Token), HttpStatusCode.Unauthorized, "UNAUTHENTICATED");
+        client.DefaultRequestHeaders.Add("Cookie", $"{AccessCookies.SessionName}=valid");
+        using var file = await client.GetAsync(FileUrl, Token);
+        Assert.Equal(HttpStatusCode.OK, file.StatusCode);
+        Assert.Equal("image/png", file.Content.Headers.ContentType?.MediaType);
+        client.DefaultRequestHeaders.Host = "other.invalid";
+        foreach (var path in new[] { "/", "/assets/main.js", "/api/auth/me", FileUrl })
+        {
+            using var rejected = await client.GetAsync(path, Token);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, rejected.StatusCode);
+            Assert.Empty(await rejected.Content.ReadAsByteArrayAsync(Token));
+        }
+
+        Assert.Equal(1, access.FileReads);
+        await scenario.Lifecycle.StopAsync();
+    }
 
     [Theory]
     [InlineData("/")]

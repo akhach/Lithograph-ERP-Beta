@@ -12,6 +12,17 @@ internal sealed class OfficeLifecycleScenario : IOfficeStartupChecks
     internal const string Connection = "Host=127.0.0.1;Port=1;Database=lithograph_beta_office;"
         + $"Username=lithograph_beta_office_app;Password={Sentinel}";
     internal const string Digest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    internal const string CertificateId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    internal const string ChainPolicyId = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+    internal const string Address = "192.168.20.12";
+    internal static readonly DateTimeOffset Epoch = new(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    internal static readonly OfficeEndpoint Endpoint = new("https://synthetic.invalid", Address, 443, CertificateId);
+    internal static readonly ApprovedBinding Binding = new(Address, 443, true);
+    internal static readonly OfficeCertificate Certificate = new(CertificateId, CertificateSource.Office, false, 1,
+        "synthetic.invalid", Epoch.AddDays(-1), Epoch.AddDays(1), ServerUsage.ExplicitServerAuthentication,
+        ChainPolicyId, ChainValid: true, TrustPolicySatisfied: true, RevocationPolicySatisfied: true, MatchingPrivateKey: true,
+        RuntimeCanUseKey: true, KeyProtected: true);
+    internal static OfficeHttpsFacts ValidHttps => new([Endpoint], Binding, [Certificate]);
 
     internal List<string> Trace { get; } = [];
     internal ManualClock Clock { get; } = new();
@@ -19,6 +30,8 @@ internal sealed class OfficeLifecycleScenario : IOfficeStartupChecks
     internal string[] Selections { get; set; } = ["Office"];
     internal OfficeStartupTarget Target { get; set; } = new(Connection, @"E:\Persistent\Images", IdentityRead.FromValues(A), Digest);
     internal bool MissingConfiguration { get; set; }
+    internal Func<CancellationToken, ValueTask<OfficeHttpsFacts?>> Https { get; set; } =
+        _ => ValueTask.FromResult<OfficeHttpsFacts?>(ValidHttps);
     internal OfficeStorageBoundaries Boundaries { get; set; } = new(
         @"C:\Scratch", @"E:\Published\App", @"E:\Public", new(@"F:\Source"), new(@"E:\Copies"), @"E:\Restricted");
     internal Func<string, DirectoryFacts?> Storage { get; set; } = path => new DirectoryFacts.Existing(path, true, false, false);
@@ -65,6 +78,12 @@ internal sealed class OfficeLifecycleScenario : IOfficeStartupChecks
     {
         Record("configuration");
         return MissingConfiguration ? null : Target;
+    }
+
+    public ValueTask<OfficeHttpsFacts?> ReadHttpsAsync(CancellationToken token)
+    {
+        Record(Trace[^1] == "gates" ? "https-final" : "https");
+        return Track(Https(token));
     }
 
     public OfficeStorageBoundaries ReadBoundaries(CancellationToken token)
@@ -126,6 +145,7 @@ internal sealed class OfficeLifecycleScenario : IOfficeStartupChecks
         internal Alarm Watchdog { get; private set; } = null!;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override long GetTimestamp() => Interlocked.Read(ref ticks);
+        public override DateTimeOffset GetUtcNow() => Epoch.AddTicks(GetTimestamp());
         internal void Advance(int seconds) => Interlocked.Add(ref ticks, TimeSpan.FromSeconds(seconds).Ticks);
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)

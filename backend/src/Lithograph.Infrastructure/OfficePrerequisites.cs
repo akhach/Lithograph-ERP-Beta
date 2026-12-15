@@ -26,6 +26,7 @@ internal interface IOfficeStartupChecks
 {
     (string? Effective, IReadOnlyCollection<string>? Selections) ReadEnvironment(CancellationToken token);
     OfficeStartupTarget? ReadConfiguration(CancellationToken token);
+    ValueTask<OfficeHttpsFacts?> ReadHttpsAsync(CancellationToken token);
     OfficeStorageBoundaries? ReadBoundaries(CancellationToken token);
     DirectoryFacts? Inspect(string path, CancellationToken token);
     ValueTask<bool> VerifyReleaseAsync(string releasePath, string expectedManifestSha256, CancellationToken token);
@@ -38,10 +39,27 @@ internal interface IOfficeStartupChecks
 }
 
 // One instance per lifecycle. Only the original selection survives a retry, never a successful check.
-internal sealed class OfficePrerequisites(IOfficeStartupChecks source, Action beginCheck, Action checkBudget, string? release)
+internal sealed class OfficePrerequisites(IOfficeStartupChecks source, Action beginCheck, Action checkBudget, string? release,
+    TimeProvider clock)
 {
     private OfficeStartupTarget? original;
     private string? originalReleasePath = release;
+    internal OfficeHttps? Https { get; private set; }
+
+    private async ValueTask<LifecycleIssue> CheckHttpsAsync(CancellationToken token)
+    {
+        beginCheck();
+        var facts = await source.ReadHttpsAsync(token);
+        checkBudget();
+        var issue = OfficeHttps.Evaluate(facts, clock.GetUtcNow(), out var selection);
+        if (issue != LifecycleIssue.None)
+        {
+            return issue;
+        }
+
+        Https ??= selection;
+        return Https == selection ? LifecycleIssue.None : LifecycleIssue.SelectionChanged;
+    }
 
     internal async Task<LifecycleIssue> EvaluateAsync(CancellationToken token)
     {
@@ -68,6 +86,12 @@ internal sealed class OfficePrerequisites(IOfficeStartupChecks source, Action be
         if (original is not null && original != target)
         {
             return LifecycleIssue.SelectionChanged;
+        }
+
+        var https = await CheckHttpsAsync(token);
+        if (https != LifecycleIssue.None)
+        {
+            return https;
         }
 
         beginCheck();
@@ -129,7 +153,13 @@ internal sealed class OfficePrerequisites(IOfficeStartupChecks source, Action be
         }
 
         beginCheck();
-        return await source.DeploymentGatesSatisfiedAsync(token) ? LifecycleIssue.None : LifecycleIssue.DeploymentGates;
+        if (!await source.DeploymentGatesSatisfiedAsync(token))
+        {
+            return LifecycleIssue.DeploymentGates;
+        }
+
+        // Other checks can take time. Never publish stale evidence from the first read.
+        return await CheckHttpsAsync(token);
 
         DirectoryFacts? Inspect(string path)
         {

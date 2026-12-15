@@ -1,3 +1,4 @@
+using System.Net;
 using Lithograph.Api.Authentication;
 using Lithograph.Api.Errors;
 using Lithograph.Api.Health;
@@ -11,6 +12,7 @@ using Lithograph.Application.Modules.People;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Infrastructure;
 using Lithograph.Infrastructure.Health;
+using Lithograph.UnitTests;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
@@ -24,7 +26,8 @@ namespace Lithograph.IntegrationTests.Infrastructure;
 internal static class FrontendTestHost
 {
     internal static WebApplication BuildApi(string environment, bool ready = true, SyntheticAccess? access = null,
-        IOfficeInitializationReader? initialization = null, OfficeLifecycle? lifecycle = null)
+        IOfficeInitializationReader? initialization = null, OfficeLifecycle? lifecycle = null,
+        Action<HttpContext>? transport = null)
     {
         var builder = WebApplication.CreateEmptyBuilder(new() { EnvironmentName = environment });
         builder.WebHost.UseTestServer();
@@ -52,20 +55,16 @@ internal static class FrontendTestHost
         var app = builder.Build();
         if (lifecycle is not null)
         {
-            // Isolated request adapter, before even session validation. No production routing policy.
-            app.Use(async (context, next) =>
+            // TestServer has no physical connection. Supply transport facts independently
+            // of the Host header and intended endpoint; exercise the real request guard.
+            app.Use((context, next) =>
             {
-                using var lease = lifecycle.TryAdmit();
-                if (lease is null)
-                {
-                    context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-                    return;
-                }
-
-                using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lease.Stopping);
-                context.RequestAborted = linked.Token;
-                await next(context);
+                context.Connection.LocalIpAddress = IPAddress.Parse(OfficeLifecycleScenario.Address);
+                context.Connection.LocalPort = 443;
+                transport?.Invoke(context);
+                return next(context);
             });
+            app.UseOfficeHttps(new OfficeServiceRun(lifecycle));
         }
 
         app.UseLithographErrorHandling();
@@ -137,6 +136,7 @@ internal static class FrontendTestHost
         internal int SetupCalls { get; private set; }
         internal int StatusCalls { get; private set; }
         internal int LoginCalls { get; private set; }
+        internal int LogoutCalls { get; private set; }
         internal int SessionChecks { get; private set; }
         internal int FileReads { get; set; }
 
@@ -172,7 +172,11 @@ internal static class FrontendTestHost
             return Task.CompletedTask;
         }
 
-        public Task LogoutAsync(string? sessionToken, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task LogoutAsync(string? sessionToken, CancellationToken cancellationToken)
+        {
+            LogoutCalls++;
+            return Task.CompletedTask;
+        }
         public Task ChangePasswordAsync(Guid userId, string? currentSessionToken, string currentPassword, string newPassword,
             CancellationToken cancellationToken) => throw new NotSupportedException();
     }
