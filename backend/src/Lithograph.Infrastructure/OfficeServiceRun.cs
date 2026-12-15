@@ -1,0 +1,40 @@
+using Lithograph.Infrastructure.Modules.Files;
+
+namespace Lithograph.Infrastructure;
+
+// Only the host-facing projection crosses the assembly boundary. No operational factory,
+// protected inputs, prerequisite readers or permission to open admission are exposed.
+public sealed class OfficeServiceRun
+{
+    private readonly OfficeLifecycle lifecycle;
+
+    internal OfficeServiceRun(OfficeLifecycle lifecycle) => this.lifecycle = lifecycle;
+
+    public static TimeSpan ShutdownLimit => OfficeLifecycle.ShutdownLimit;
+    public TimeSpan RemainingShutdown => lifecycle.RemainingShutdown;
+    public TimeProvider Clock => lifecycle.Clock;
+    public Task Drained => lifecycle.Drained;
+
+    public static string RequireApplicationBase(string applicationBase, string verifiedRelease)
+    {
+        if (!StoragePathGuard.TryDirectory(applicationBase, out var app)
+            || !StoragePathGuard.TryDirectory(verifiedRelease, out var root)
+            || !string.Equals(app, Path.Combine(root, "app"), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("Invalid service application base.");
+        }
+
+        return app;
+    }
+
+    public async Task<Result> StartAsync(Func<CancellationToken, Task> waitForHost, string release, CancellationToken token) =>
+        Describe(await lifecycle.StartAsync(token, waitForHost, release));
+
+    public async Task<Result> StopAsync() => Describe(await lifecycle.StopAsync());
+
+    private static Result Describe(LifecycleOutcome outcome) => new(
+        outcome.State == LifecycleState.PrerequisitesSatisfied, outcome.State is LifecycleState.Blocked or LifecycleState.Failed,
+        outcome.Issue.ToString(), outcome.Attempts);
+
+    public readonly record struct Result(bool Satisfied, bool Failed, string Category, int Attempts);
+}

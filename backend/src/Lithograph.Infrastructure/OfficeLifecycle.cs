@@ -44,7 +44,7 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
     private static readonly int[] RetrySeconds = [5, 10, 20, 30];
     private static readonly TimeSpan CheckLimit = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan StartupLimit = TimeSpan.FromSeconds(180);
-    private static readonly TimeSpan ShutdownLimit = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan ShutdownLimit = TimeSpan.FromSeconds(30);
     private readonly Lock gate = new();
     private readonly TaskCompletionSource<LifecycleOutcome> startup = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<LifecycleOutcome> shutdown = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -52,6 +52,7 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
     private LifecycleOutcome current;
     private ITimer? watchdog;
     private long phaseStart;
+    private long? shutdownStart;
     private long? checkStart;
     private CancellationToken control;
     private CancellationTokenRegistration registration;
@@ -77,7 +78,8 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
     }
 
     // Only the first start owns the startup token. Overlapping callers join that same run.
-    internal Task<LifecycleOutcome> StartAsync(CancellationToken cancellationToken)
+    internal Task<LifecycleOutcome> StartAsync(CancellationToken cancellationToken,
+        Func<CancellationToken, Task>? waitForHost = null, string? release = null)
     {
         lock (gate)
         {
@@ -96,12 +98,26 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
             registration = control.UnsafeRegister(_ => RequestStop(LifecycleIssue.Cancelled), null);
             // Even the synchronous prefix of a reader must not occupy the caller or the watchdog.
             var token = lifetime.Token;
-            _ = Task.Run(() => EvaluateAsync(token));
+            _ = Task.Run(() => EvaluateAsync(token, waitForHost, release));
             return startup.Task;
         }
     }
 
     internal Task<LifecycleOutcome> StopAsync() => RequestStop(LifecycleIssue.StopRequested);
+
+    internal TimeProvider Clock => clock;
+
+    // The host may still have a dispatcher to join after our own work has stopped.
+    internal TimeSpan RemainingShutdown
+    {
+        get
+        {
+            lock (gate)
+            {
+                return shutdownStart is long start ? ShutdownLimit - clock.GetElapsedTime(start) : TimeSpan.Zero;
+            }
+        }
+    }
 
     // Separate synthetic authorization, never selected by Program or configuration.
     internal bool AuthorizeOrdinaryWork()
@@ -161,6 +177,11 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
         lock (gate)
         {
             ObserveTime();
+            if (reason == LifecycleIssue.StopRequested)
+            {
+                shutdownStart ??= clock.GetTimestamp();
+            }
+
             if (current.State is LifecycleState.Starting or LifecycleState.WaitingForDependency
                 || (reason == LifecycleIssue.StopRequested && current.State is LifecycleState.NotStarted or LifecycleState.PrerequisitesSatisfied))
             {
@@ -174,7 +195,7 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
     private void BeginStop(LifecycleIssue reason)
     {
         authorized = false;
-        phaseStart = clock.GetTimestamp();
+        phaseStart = shutdownStart ??= clock.GetTimestamp();
         current = new(LifecycleState.Stopping, reason, current.Attempts);
         Arm(ShutdownLimit);
         CancelOutstanding();
@@ -215,12 +236,19 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
         }
     }
 
-    private async Task EvaluateAsync(CancellationToken token)
+    private async Task EvaluateAsync(CancellationToken token, Func<CancellationToken, Task>? waitForHost, string? release)
     {
-        var checks = new OfficePrerequisites(source, () => CheckBudget(true), () => CheckBudget(false));
+        var checks = new OfficePrerequisites(source, () => CheckBudget(true), () => CheckBudget(false), release);
         LifecycleIssue issue;
         try
         {
+            // The dispatcher handshake is part of the one overall startup budget, never a retry.
+            if (waitForHost is not null)
+            {
+                CheckBudget(false);
+                await waitForHost(token);
+            }
+
             for (var attempt = 1; ; attempt++)
             {
                 lock (gate)

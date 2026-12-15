@@ -14,6 +14,27 @@ const depName = 'Lithograph.Api.deps.json';
 const configName = 'Lithograph.Api.runtimeconfig.json';
 const native = ['win-x64', 'win-arm64', 'win-x86'].map(rid => `runtimes/${rid}/native/libSkiaSharp.dll`);
 const entry = ['Lithograph.Api.dll', 'Lithograph.Application.dll', 'Lithograph.Infrastructure.dll', 'Lithograph.Domain.dll', 'SkiaSharp.dll'];
+const hosting = 'Microsoft.Extensions.Hosting.WindowsServices';
+const controller = 'System.ServiceProcess.ServiceController';
+const implementation = `runtimes/win/lib/net10.0/${controller}.dll`;
+export const servicePackages = [`${hosting}/10.0.16`, `${controller}/10.0.16`];
+const serviceContent = new Map([
+  [hosting, 'sha512-R9p+JGIbFyalZe1UPtDk6T+cT0r7KIvnBsMi94xZNrIr0nj6txlKyr52aCL2zXBxHkskxhH4q4p9Hg7IUQSV5w=='],
+  [controller, 'sha512-EWa8OLhEQfLMfAfPlGvZZeahZCmNB4FMbXf75gpsZO1QX9w3V2v0sNujKkFB4Kh20qmhGCU0OeY4Vt4BqeMcMA=='],
+]);
+export const serviceNotice = 'notices/dotnet-10.0.16-THIRD-PARTY-NOTICES.txt';
+export const serviceNoticeHash = '30223b42688d7bd349b4dcf0008ee14b4f2364a6a7fc504ee2e4276f873c7e20';
+// From the reviewed, signed packages, not the local (rebuildable) release manifest.
+const serviceHashes = new Map([
+  [`app/${hosting}.dll`, '95c6043d3a8d2ca2c84087d46151e52e657e3b1986dcf49e1efc2e2f25a462c4'],
+  [`app/${controller}.dll`, 'dfcd01856f6c8511ffcd815ff3ae4001e3461ff238a1a008774479f8eb28970f'],
+  [`app/${implementation}`, '703e71e379199c93fec7939166465be53d5c9be470bf21ef930138b0c781434a'],
+  [serviceNotice, serviceNoticeHash],
+]);
+const projects = ['Lithograph.Api', 'Lithograph.Application', 'Lithograph.Domain', 'Lithograph.Infrastructure'];
+const packages = [...servicePackages, 'Microsoft.EntityFrameworkCore/10.0.12', 'Microsoft.EntityFrameworkCore.Abstractions/10.0.12',
+  'Microsoft.EntityFrameworkCore.Relational/10.0.12', 'Npgsql/10.0.3', 'Npgsql.EntityFrameworkCore.PostgreSQL/10.0.3',
+  'SkiaSharp/4.153.1', 'SkiaSharp.NativeAssets.Win32/4.153.1', 'SkiaSharp.NativeAssets.macOS/4.153.1'];
 export const lockfiles = ['frontend/package-lock.json', ...['Api', 'Application', 'Domain', 'Infrastructure']
   .map(name => `backend/src/Lithograph.${name}/packages.lock.json`)];
 const scope = { framework: 'net10.0', strategy: 'framework-dependent', platform: 'Windows (RID-neutral publish)', frontendMode: 'production' };
@@ -75,23 +96,50 @@ export function sdkPayload(deps) {
     'Expected RID-neutral .NET 10 SDK dependency metadata.');
   const required = new Set([depName, configName, 'appsettings.json', 'Lithograph.Api.staticwebassets.endpoints.json']);
   const ignored = new Set(['appsettings.Development.json', 'appsettings.Rehearsal.json', 'web.config']);
-  for (const metadata of Object.values(libraries)) {
+  const identities = [...projects.map(name => `${name}/1.0.0`), ...packages];
+  requireThat(Object.keys(libraries).length === identities.length && Object.keys(deps.libraries ?? {}).length === identities.length
+    && identities.every(id => libraries[id] && deps.libraries[id]), 'Missing or unknown SDK dependency.');
+  const serviceVersion = asset => asset?.assemblyVersion === '10.0.0.16' && asset.fileVersion === '10.0.1626.57010';
+  const win = libraries[servicePackages[1]].runtimeTargets?.[implementation];
+  requireThat(libraries['Lithograph.Api/1.0.0'].dependencies?.[hosting] === '10.0.16'
+    && libraries[servicePackages[0]].dependencies?.[controller] === '10.0.16'
+    && win?.rid === 'win' && win.assetType === 'runtime' && serviceVersion(win),
+    'Inconsistent service dependency metadata.');
+  for (const [id, metadata] of Object.entries(libraries)) {
+    const info = deps.libraries[id];
+    const [name] = id.split('/');
+    const project = projects.includes(name);
+    requireThat(project ? info.type === 'project' : info.type === 'package' && info.path === id.toLowerCase()
+      && info.hashPath === `${id.toLowerCase().replace('/', '.')}.nupkg.sha512`, 'Unexpected SDK dependency location.');
+    requireThat(Object.entries(metadata.dependencies ?? {}).every(([key, value]) => identities.includes(`${key}/${value}`)),
+      'Unknown SDK dependency reference.');
+    const managed = project ? `${name}.dll` : `lib/net10.0/${name}.dll`;
+    const nativeOnly = name.startsWith('SkiaSharp.NativeAssets.');
+    requireThat(nativeOnly ? !metadata.runtime : metadata.runtime?.[managed]
+      && Object.keys(metadata.runtime).length === 1, 'Missing or unexpected managed dependency.');
+    if (servicePackages.includes(id)) {
+      requireThat(serviceVersion(metadata.runtime[managed]) && info.sha512 === serviceContent.get(name)
+        && Object.keys(metadata.dependencies ?? {}).length === (name === hosting ? 1 : 0),
+        'Inconsistent service dependency metadata.');
+    }
+    requireThat(!metadata.resources, 'Unexpected resource dependency.');
     for (const path of Object.keys(metadata.runtime ?? {})) {
       requireThat(safePath(path) && /\.dll$/i.test(path), 'Unsupported managed dependency entry.');
       required.add(path.split('/').at(-1));
     }
-    for (const path of Object.keys(metadata.resources ?? {})) {
-      requireThat(safePath(path) && /^[^/]+\/[^/]+\.resources\.dll$/i.test(path), 'Unsupported resource dependency entry.');
-      required.add(path);
-    }
     for (const [path, target] of Object.entries(metadata.runtimeTargets ?? {})) {
+      const skia = name === 'SkiaSharp.NativeAssets.Win32' && native.includes(path.replace(/\.pdb$/, '.dll'))
+        || name === 'SkiaSharp.NativeAssets.macOS' && path === 'runtimes/osx/native/libSkiaSharp.dylib';
+      requireThat(skia && target.assetType === 'native' || name === controller && path === implementation,
+        'Unclassified runtime-specific dependency.');
       requireThat(safePath(path) && path.startsWith(`runtimes/${target.rid}/`) && /\.(?:dll|dylib|so|pdb)$/i.test(path),
         'Unsupported runtime-specific dependency entry.');
       (path.endsWith('.pdb') ? ignored : required).add(path);
     }
     requireThat(!metadata.native || Object.keys(metadata.native).length === 0, 'Unexpected RID-specific native table.');
   }
-  requireThat([...entry, ...native].every(path => required.has(path)), 'Application or SkiaSharp dependencies missing from SDK metadata.');
+  requireThat([...entry, ...native, 'runtimes/osx/native/libSkiaSharp.dylib'].every(path => required.has(path)),
+    'Application or SkiaSharp dependencies missing from SDK metadata.');
   for (const path of required) {
     requireThat(!/(?:Tests|testhost|xunit|TestPlatform|EntityFrameworkCore\.Design)\./i.test(path), 'Test or design-time executable dependency.');
   }
@@ -120,6 +168,12 @@ function validateContents(root, files) {
   };
   const { required } = sdkPayload(readJson(get(`app/${depName}`)));
   for (const dependency of required) get(`app/${dependency}`);
+  for (const [path, digest] of serviceHashes) {
+    requireThat(hash(get(path)) === digest, 'Incorrect service payload or third-party notice.');
+  }
+  const managed = readFileSync(get('notices/managed.txt'), 'utf8').replaceAll('\r\n', '\n');
+  requireThat(createHash('sha256').update(managed).digest('hex') === 'fd8abee54d313672ac70f0ba29586ec10f672fe1c048dc3869ee7229c8f53d6d',
+    'Incorrect managed license notices.');
   const options = readJson(get(`app/${configName}`))?.runtimeOptions;
   requireThat(options?.tfm === 'net10.0' && !options.includedFrameworks && !options.additionalProbingPaths
     && Array.isArray(options.frameworks) && options.frameworks.length === 2
@@ -142,7 +196,7 @@ function validateContents(root, files) {
   for (const path of files.keys()) {
     const frontend = /^app\/wwwroot\/assets\/[a-z0-9_-][a-z0-9_.-]*\.(?:js|css)$/i.test(path);
     const notice = /^notices\/(?:frontend\.md|managed\.txt|SkiaSharp(?:\.NativeAssets\.(?:Win32|macOS))?-(?:LICENSE|THIRD-PARTY-NOTICES)\.txt)$/.test(path);
-    requireThat(required.has(path.slice(4)) && path.startsWith('app/') || frontend || notice
+    requireThat(required.has(path.slice(4)) && path.startsWith('app/') || frontend || notice || path === serviceNotice
       || [indexName, manifestName, sumsName, 'RELEASE-INFO.txt'].includes(path), `Prohibited or unexpected file: ${path}`);
     if (frontend && path.endsWith('.js')) {
       requireThat(!/@vite\/client|\/src\/main\.tsx|dev\/components|reports\/pilot-designer|sourceMappingURL=/.test(readFileSync(join(root, path), 'utf8')),

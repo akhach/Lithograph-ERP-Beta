@@ -5,6 +5,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
+    <InternalsVisibleTo Include="Lithograph.IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Lithograph.Application\Lithograph.Application.csproj" />
     <ProjectReference Include="..\Lithograph.Infrastructure\Lithograph.Infrastructure.csproj" />
   </ItemGroup>

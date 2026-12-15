@@ -1,12 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   directDirectory, hash, listFiles, lockfiles, product, readJson, requireThat, safePath, sdkPayload,
-  shaPattern, verifyRelease, versionPattern, writeInventory,
+  serviceNotice, serviceNoticeHash, servicePackages, shaPattern, verifyRelease, versionPattern, writeInventory,
 } from './release-inventory.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
@@ -124,8 +124,16 @@ function build(version) {
     for (const path of listFiles(dist).keys()) copy(join(dist, path), join(app, 'wwwroot', path));
 
     copy(join(source, 'scripts/release-managed-notices.txt'), join(packageDir, 'notices/managed.txt'));
+    // Both exact Microsoft packages include the same complete third-party notice.
+    // Fixed cache paths only: never let a deps.json entry choose the source.
+    for (const id of servicePackages) {
+      const dir = directDirectory(join(env.NUGET_PACKAGES, id.toLowerCase()));
+      const noticeFile = join(dir, 'THIRD-PARTY-NOTICES.TXT');
+      requireThat(lstatSync(noticeFile).isFile() && hash(noticeFile) === serviceNoticeHash, 'Unexpected service package notices.');
+      if (id === servicePackages[0]) copy(noticeFile, join(packageDir, serviceNotice));
+    }
     for (const [identity, info] of Object.entries(deps.libraries)) {
-      if (info.type !== 'package') continue;
+      if (info.type !== 'package' || servicePackages.includes(identity)) continue;
       const [name, packageVersion] = identity.split('/');
       if (/^SkiaSharp(?:\.NativeAssets\.(?:Win32|macOS))?$/.test(name)) {
         requireThat(safePath(info.path) && info.path === `${name.toLowerCase()}/${packageVersion}`, 'Unexpected SkiaSharp package location.');

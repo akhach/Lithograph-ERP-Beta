@@ -38,10 +38,10 @@ internal interface IOfficeStartupChecks
 }
 
 // One instance per lifecycle. Only the original selection survives a retry, never a successful check.
-internal sealed class OfficePrerequisites(IOfficeStartupChecks source, Action beginCheck, Action checkBudget)
+internal sealed class OfficePrerequisites(IOfficeStartupChecks source, Action beginCheck, Action checkBudget, string? release)
 {
     private OfficeStartupTarget? original;
-    private string? originalReleasePath;
+    private string? originalReleasePath = release;
 
     internal async Task<LifecycleIssue> EvaluateAsync(CancellationToken token)
     {

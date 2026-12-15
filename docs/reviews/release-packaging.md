@@ -1,4 +1,4 @@
-# Local release assembly and isolated frontend delivery (D2a–D2b)
+# Local release assembly and isolated frontend delivery (D2a–D2b, D3c.2)
 
 See [A-DEP-11…13](../spec/03_DECISION_REGISTER.md#a-dep--independent-application-releases-z1-d2). This is local packaging verification, not an installation or distribution process. Do not start the application to verify the package.
 
@@ -21,6 +21,8 @@ LithographERP-Beta-<version>/
 ```
 
 The SDK dependency metadata drives the runtime file set. The assembler excludes IIS `web.config`, Development/Rehearsal settings and native PDBs from the observed SDK output; unfamiliar publish output stops assembly. The package keeps the RID-neutral SDK layout and its pre-existing native assets. This does not certify all architectures or choose office hardware. Frontend licenses are produced by Vite only in the release build, and never placed in `wwwroot`.
+
+**D3c.2 service dependencies.** Use the verifier from the matching reviewed revision. It requires the locked WindowsServices and ServiceController 10.0.16 packages, both top-level assemblies and the distinct `app/runtimes/win/lib/net10.0/System.ServiceProcess.ServiceController.dll`. Event Log dependencies supplied by the shared framework are not local payloads. Assembly requires the original cached `THIRD-PARTY-NOTICES.TXT` from both Microsoft packages; their identical bytes are checked and included once in `notices/dotnet-10.0.16-THIRD-PARTY-NOTICES.txt`, alongside the updated MIT attribution in `notices/managed.txt`. Service asset and notice hashes are checked independently of the local manifest. Changes to the reviewed package graph, versions, binaries or notice text require corresponding verifier review. This does not enable Office or verify native service operation.
 
 Verify the directory (or a relocated copy) using **independently known** version, full clean Git SHA and, when available, the manifest digest reported by the trusted build:
 

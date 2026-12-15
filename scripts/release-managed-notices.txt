@@ -1,5 +1,7 @@
 Microsoft.EntityFrameworkCore, Microsoft.EntityFrameworkCore.Abstractions,
-Microsoft.EntityFrameworkCore.Relational
+Microsoft.EntityFrameworkCore.Relational,
+Microsoft.Extensions.Hosting.WindowsServices 10.0.16,
+System.ServiceProcess.ServiceController 10.0.16 (including Windows runtime)
 Copyright (c) Microsoft Corporation. All rights reserved.
 MIT License
 

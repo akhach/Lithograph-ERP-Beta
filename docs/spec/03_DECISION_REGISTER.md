@@ -264,6 +264,17 @@ D1a environment and resource safeguards have landed. Aram separately authorized 
 | A-DEP-29 | Start closed. A-DEP-14 status and prerequisite success alone never admit ordinary ERP work. Require separate positive authorization after successful checks, preserve independent application security, close admission atomically on stop and account for accepted work. Preserve A-DEP-17 transaction ownership, idempotency and uncertain outcomes; no lifecycle replay or inference of rollback. | Z1-D3c.1 task prompt |
 | A-DEP-30 | Keep A-DEP-10 and A-DEP-19…24 in force. Validate before any modification or ordinary processing. D3c.1 is synthetic only; actual Office startup remains unconditionally disabled. Native integration, dependencies and operational activation require separate review and authorization. | Z1-D3c.1 task prompt |
 
+### A-DEP — Controlled Windows service hosting (Z1-D3c.2)
+
+| ID | Decision | Source |
+|---|---|---|
+| A-DEP-31 | Use the official Microsoft `WindowsServiceLifetime` in the existing API hosting layer. Keep the four-project modular monolith, .NET 10 and framework-dependent RID-neutral publication without an apphost. No separate executable or custom native dispatcher. | Z1-D3c.2 task prompt |
+| A-DEP-32 | Authorize one centrally versioned direct API dependency, `Microsoft.Extensions.Hosting.WindowsServices` 10.0.16. Only necessary related 10.0.16 dependencies within the reviewed 30-identity graph may be acquired from official NuGet.org, separately from offline release assembly. Preserve framework pruning, integrity checks and unrelated versions. | Z1-D3c.2 task prompt |
+| A-DEP-33 | Controlled service composition must prevent unapproved Event Log provider and automatic service logging, and keep protected values and paths out of diagnostics. Service context is neither Office selection nor installation authority. Require explicit unambiguous Office selection and pin the application base to the verified release, not the working directory or reloadable configuration. | Z1-D3c.2 task prompt |
+| A-DEP-34 | Reuse A-DEP-26…29. Explicitly close admission and join lifecycle stopping on host stop even after successful startup. Share elapsed budgets with controlled lifetime waits. Preserve genuine failures and uncertain commands without replay. Retain ownership until outstanding work releases it without blocking bounded coordination on drainage. Host results, service status, process termination and recovery are distinct. | Z1-D3c.2 task prompt |
+| A-DEP-35 | Require the actual distributed service dependencies, Windows-specific implementation, applicable licenses and third-party notices in the reviewed offline release. Preserve strict inventory, checksum, relocation and independent verification; no broad dependency exemptions. | Z1-D3c.2 task prompt |
+| A-DEP-36 | D3c.2 authorizes software integration and isolated synthetic verification only. Preserve A-DEP-10, protected initialization and unconditional Office refusal. Native dispatch, installation, service configuration, operational resources, physical verification and activation are not authorized. | Z1-D3c.2 task prompt |
+
 ### A-UI — Shared interface
 
 | ID | Decision | Source |

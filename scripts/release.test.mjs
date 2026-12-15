@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { directDirectory, manifestName, readJson, verifyRelease, writeInventory } from './release-inventory.mjs';
+import { directDirectory, manifestName, readJson, serviceNotice, verifyRelease, writeInventory } from './release-inventory.mjs';
 
 const scratch = directDirectory(process.env.DELTA_SCRATCH_DIR);
 const original = directDirectory(process.env.LITHOGRAPH_TEST_RELEASE);
@@ -45,17 +45,73 @@ for (const [path, name] of [
   ['app/Lithograph.Api.runtimeconfig.json', 'runtime configuration'],
   ['app/Microsoft.EntityFrameworkCore.Relational.dll', 'managed transitive dependency'],
   ['app/runtimes/win-x64/native/libSkiaSharp.dll', 'native image library'],
+  ['app/Microsoft.Extensions.Hosting.WindowsServices.dll', 'service lifetime'],
+  ['app/System.ServiceProcess.ServiceController.dll', 'service controller'],
+  ['app/runtimes/win/lib/net10.0/System.ServiceProcess.ServiceController.dll', 'Windows service implementation'],
+  [serviceNotice, 'service third-party notice'],
+  ['notices/managed.txt', 'managed notices'],
 ]) {
   test(`rejects missing ${name} even with rebuilt inventory`, () => copyCase(root => {
     const file = join(root, path);
     rmSync(file);
     if (name === 'native image library') rmSync(join(root, 'app/runtimes/win-x64'), { recursive: true });
+    if (name === 'Windows service implementation') rmSync(join(root, 'app/runtimes/win'), { recursive: true });
     // An empty asset directory is already invalid; omit it to test the index reference itself.
     if (name === 'referenced frontend script') {
       writeFileSync(join(root, web, 'assets', 'unreferenced.css'), 'body {}');
     }
     reseal(root);
     assert.throws(() => verify(root), /Missing or empty required file/);
+  }));
+}
+
+for (const path of ['app/Microsoft.Extensions.Hosting.WindowsServices.dll', 'app/System.ServiceProcess.ServiceController.dll',
+  'app/runtimes/win/lib/net10.0/System.ServiceProcess.ServiceController.dll', serviceNotice, 'notices/managed.txt']) {
+  test(`rejects resealed corruption of ${path}`, () => copyCase(root => {
+    const file = join(root, path);
+    const data = readFileSync(file);
+    data[0] ^= 1;
+    writeFileSync(file, data);
+    reseal(root);
+    assert.throws(() => verify(root), /Incorrect service payload|Incorrect managed license/);
+  }));
+}
+
+const host = 'Microsoft.Extensions.Hosting.WindowsServices/10.0.16';
+const controller = 'System.ServiceProcess.ServiceController/10.0.16';
+for (const [name, change] of [
+  ['removed service package', (deps, target, root) => {
+    delete target[host];
+    delete deps.libraries[host];
+    rmSync(join(root, 'app/Microsoft.Extensions.Hosting.WindowsServices.dll'));
+  }],
+  ['removed Windows implementation', (_, target, root) => {
+    delete target[controller].runtimeTargets;
+    rmSync(join(root, 'app/runtimes/win'), { recursive: true });
+  }],
+  ['wrong runtime identity', (_, target) => { Object.values(target[controller].runtimeTargets)[0].rid = 'win-x64'; }],
+  ['wrong runtime asset type', (_, target) => { Object.values(target[controller].runtimeTargets)[0].assetType = 'native'; }],
+  ['wrong service version', (_, target) => { target[host].dependencies['System.ServiceProcess.ServiceController'] = '10.0.15'; }],
+  ['wrong service lock hash', deps => { deps.libraries[host].sha512 = 'sha512-incorrect'; }],
+  ['unsafe cache path', deps => { deps.libraries[controller].path = '../other'; }],
+  ['unknown Microsoft dependency', (deps, target, root) => {
+    const id = 'Microsoft.Unapproved/10.0.16';
+    deps.libraries[id] = { type: 'package', path: id.toLowerCase() };
+    target[id] = { runtime: { 'lib/net10.0/Microsoft.Unapproved.dll': {} } };
+    writeFileSync(join(root, 'app/Microsoft.Unapproved.dll'), 'synthetic');
+  }],
+  ['extra managed implementation', (_, target, root) => {
+    target[controller].runtime['lib/net10.0/System.Unapproved.dll'] = {};
+    writeFileSync(join(root, 'app/System.Unapproved.dll'), 'synthetic');
+  }],
+]) {
+  test(`rejects resealed dependency metadata: ${name}`, () => copyCase(root => {
+    const file = join(root, 'app/Lithograph.Api.deps.json');
+    const deps = readJson(file);
+    change(deps, deps.targets[deps.runtimeTarget.name], root);
+    writeFileSync(file, JSON.stringify(deps));
+    reseal(root);
+    assert.throws(() => verify(root), /dependency/);
   }));
 }
 
