@@ -1,5 +1,44 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D3c.2 — review correction: native stop during incomplete startup
+
+Reviewed revision `9d329f1e896a479cbd457e2259f74c9379d120f1`; clean correction and release source `a567164de5bd6a3656f3965b85599b9ddf908eb4`. **Office remains unconditionally disabled.** No change to A-DEP-01…36, D3c.1 policy, dependencies, lockfiles, release tooling or ordinary startup.
+
+**Confirmed defect.** In Microsoft runtime v10.0.16, `WindowsServiceLifetime.WaitForStartAsync` registers the stop event on `ApplicationStopped` and launches the service thread before returning its task. `OnStop` and `OnShutdown` call `StopApplication` and then wait using the timeout captured at wait entry. Generic Host links startup to `ApplicationStopping`. If startup is cancelled, `RunAsync` can go straight to provider disposal without the normal `Host.StopAsync` → `NotifyStopped` sequence. Updating the timeout cannot interrupt the existing native wait. Microsoft's `StopAsync` then joins the dispatcher; relying on its `Dispose` to signal the stop event is circular when disposal must follow that join.
+
+**Correction.** Only the official dispatcher receives `DispatcherNotifications`, forwarding the host signals with a private stopped token linked to the real `ApplicationStopped`. After bounded coordination and failure signaling, the join worker also releases that token before requesting the native join. This handles disposal-only stops without publishing a false host-wide stop, disposing the lifetime early or granting a fresh budget. The token registration is released after dispatcher disposal. The handshake worker now distinguishes a queued invocation from a returned native start task: cancellation before entry or synchronous launch failure skips native stop, but cancellation after launch still joins once. Admission closes at the original stop boundary. The 30-second budget, failure detection, late-result protections and independent deferred ownership through `Drained` are unchanged.
+
+**Regression.** Before correction, the new synthetic captured-wait probe on the reviewed code failed 1/1 with `Service coordination failed.` It used the real Generic Host `RunAsync`, held the prerequisite until the simulated native stop had captured 30 seconds, completed it after four simulated seconds, observed neither host started nor stopped, and advanced the remaining 26-second join timer with the wait still blocked. The corrected test explicitly holds dispatcher exit separate from the stop signal, verifies that signal before join and confirms no early disposal. Cooperative cancellation now gives zero failures; the same sequence with a genuine read fault retains one failure. The other three new cases cover queued cancellation before entry (zero starts/stops at the dispatcher boundary), synchronous launch failure (zero stops) and cancellation after entry (one stop). No native service callbacks, physical dispatcher, Event Log, database, listener, package downloads or published application execution. Actual Windows behavior remains unverified.
+
+**Verification commands.** From the repository root, repeated the exact process-local .NET suppression settings, `dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q` and the full `unit.trx` and `isolated.trx` filtered commands in the original D3c.2 entry below, with fresh scratch directories. Build passed with 0 warnings/errors. Development probes below used separate `TEMP`/`TMP` directories (`red`, `green`); the first was the pre-fix single case, the second an intermediate 33/33 pass before expanding coverage. Neither is double counted.
+
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName=Lithograph.IntegrationTests.OfficeServiceHostTests.NativeStopDuringPrerequisitesReleasesCapturedWaitOnRunAsyncDisposal' --results-directory "$s" --logger 'trx;LogFileName=red.trx'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.IntegrationTests.OfficeServiceHostTests.' --results-directory "$s" --logger 'trx;LogFileName=green.trx'
+```
+
+Final TRX inspection: **351 selected, 351 executed, 351 passed, 0 failed, 0 skipped**. Unit 224; isolated 126 (35 service-host, 2 admission, 15 protected setup, 31 guards, 43 packaged frontend); relocated 1. The actual Office refusal and existing non-cooperative join, incomplete shutdown and ownership tests passed. No database fixtures selected.
+
+**Clean release.** Unchanged offline assembly, same scratch setup and verifier-copy procedure as below. `0.1.0-beta.7`: **34 files, 69,670,074 bytes**, all five lock digests match the previous release. Existing Vite chunk-size warning only. Independent verification passed both before and after **40/40 Node checks** (0 failed/skipped) and the relocated TestServer test, with the same trusted source, version and digest. Only this status file changed after verification.
+
+```powershell
+node scripts/release.mjs build 0.1.0-beta.7 > "$s\assembly.log"
+Copy-Item "$s\LithographERP-Beta-0.1.0-beta.7" "$s\d2b-relocated" -Recurse
+$env:LITHOGRAPH_TEST_RELEASE="$s\d2b-relocated"
+$env:LITHOGRAPH_TEST_VERSION='0.1.0-beta.7'
+$env:LITHOGRAPH_TEST_SOURCE='a567164de5bd6a3656f3965b85599b9ddf908eb4'
+$env:LITHOGRAPH_TEST_MANIFEST='3e2fa3c831ca7a9e9f82d3339b3a8dafcbf42125af476e3843b87455e1e89656'
+Push-Location "$s\review-cwd"
+node "$s\review-tools\release.mjs" verify "$s\d2b-relocated" 0.1.0-beta.7 a567164de5bd6a3656f3965b85599b9ddf908eb4 3e2fa3c831ca7a9e9f82d3339b3a8dafcbf42125af476e3843b87455e1e89656
+node --test "$s\review-tools\release.test.mjs"
+Pop-Location
+# Separate .NET test process; opt-in only here.
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\relocated").FullName
+$env:LITHOGRAPH_TEST_RELOCATED_FRONTEND='1'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName=Lithograph.IntegrationTests.RelocatedFrontendTests.VerifiedReleaseServesItsOwnIndexAndReferencedAssets' --results-directory "$s" --logger 'trx;LogFileName=relocated.trx'
+```
+
 ## Z1-D3c.2 — controlled Microsoft Windows service hosting and release compatibility (for review)
 
 **Actual Office startup remains unconditionally disabled.** [A-DEP-31…36](docs/spec/03_DECISION_REGISTER.md#a-dep--controlled-windows-service-hosting-z1-d3c2). Base `f87c539db2cf2347238d36e7ff5d6e87c6d5e52b`; clean implementation and release source `4f2aeb6794af3106c7d4ee7003c2095e08e4081f`. `Program` and the actual Office refusal, non-Office startup, authentication, health, persistence, command runner and frontend are unchanged. No service was installed or dispatched. No Windows Event Log, database, operational resource, real application listener, setup or published executable was exercised.
