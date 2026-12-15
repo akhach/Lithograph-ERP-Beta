@@ -8,6 +8,7 @@ internal sealed class OfficeServiceLifetime : IHostLifetime, IDisposable
 {
     private readonly Lock gate = new();
     private readonly ServiceDispatcher dispatcher;
+    private readonly DispatcherNotifications notifications;
     private readonly OfficeServiceRun run;
     private readonly string release;
     private readonly Func<bool> selectionIntact;
@@ -19,10 +20,11 @@ internal sealed class OfficeServiceLifetime : IHostLifetime, IDisposable
     private Task<bool>? finish;
     private int failed;
 
-    internal OfficeServiceLifetime(ServiceDispatcher dispatcher, IHostApplicationLifetime application,
+    internal OfficeServiceLifetime(ServiceDispatcher dispatcher, DispatcherNotifications application,
         OfficeServiceRun run, IAsyncDisposable resources, string release, Func<bool> selectionIntact)
     {
         this.dispatcher = dispatcher;
+        notifications = application;
         this.run = run;
         this.release = release;
         this.selectionIntact = selectionIntact;
@@ -78,10 +80,9 @@ internal sealed class OfficeServiceLifetime : IHostLifetime, IDisposable
             token.ThrowIfCancellationRequested();
             return handshake ??= Task.Run(async () =>
             {
-                token.ThrowIfCancellationRequested();
                 try
                 {
-                    await dispatcher.Lifetime.WaitForStartAsync(token);
+                    await dispatcher.StartAsync(token);
                 }
                 catch (OperationCanceledException error) when (token.IsCancellationRequested && !error.CancellationToken.CanBeCanceled)
                 {
@@ -132,9 +133,6 @@ internal sealed class OfficeServiceLifetime : IHostLifetime, IDisposable
     private async Task<bool> FinishAsync(Task<OfficeServiceRun.Result> coordination, Task? started)
     {
         await coordination;
-        // ApplicationStopped normally released the native wait already. Startup failure /
-        // disposal may skip that notification; never permit another full OnStop wait.
-        dispatcher.LimitWait(TimeSpan.Zero);
         _ = Task.Run(() => JoinDispatcherAsync(started));
         if (started is not null)
         {
@@ -168,7 +166,11 @@ internal sealed class OfficeServiceLifetime : IHostLifetime, IDisposable
                 // The evaluator observes handshake faults. Do not race native startup or
                 // dispose the lifetime out from under a non-returning call.
                 await started.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                await dispatcher.Lifetime.StopAsync(CancellationToken.None);
+                // Changing ShutdownTimeout cannot interrupt an already captured OnStop wait.
+                // Coordination (including failure signaling) is complete before we release it.
+                notifications.ReleaseWait();
+                dispatcher.LimitWait(TimeSpan.Zero);
+                await dispatcher.JoinAsync();
             }
         }
         catch (Exception)
@@ -187,6 +189,7 @@ internal sealed class OfficeServiceLifetime : IHostLifetime, IDisposable
             }
             finally
             {
+                notifications.ReleaseRegistration();
                 dispatcherReleased.TrySetResult();
             }
         }

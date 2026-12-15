@@ -208,6 +208,147 @@ public sealed class OfficeServiceHostTests : IDisposable
         Assert.Equal(result, await adapter.BeginStop());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NativeStopDuringPrerequisitesReleasesCapturedWaitOnRunAsyncDisposal(bool readFault)
+    {
+        using var host = Build();
+        var adapter = Adapter(host);
+        var application = host.Services.GetRequiredService<IHostApplicationLifetime>();
+        var notifications = host.Services.GetRequiredService<DispatcherNotifications>();
+        var read = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delayStop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var joining = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dispatcherExited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        scenario.Gates = _ => new(read.Task);
+        native.Start = _ =>
+        {
+            notifications.ApplicationStopped.Register(() => delayStop.TrySetResult());
+            return Task.CompletedTask;
+        };
+        native.Stop = async () =>
+        {
+            // With _serviceStopRequested set, Microsoft only joins the dispatcher.
+            joining.TrySetResult();
+            await delayStop.Task;
+            await dispatcherExited.Task;
+        };
+
+        var running = host.RunAsync(Token);
+        try
+        {
+            await scenario.PendingAsync();
+            notifications.StopApplication(); // OnStop and OnShutdown both signal, then capture the wait.
+            var captured = wait;
+            Assert.Equal(TimeSpan.FromSeconds(30), captured);
+            Assert.False(delayStop.Task.IsCompleted);
+            Assert.False(application.ApplicationStopped.IsCancellationRequested);
+            Assert.Null(scenario.Lifecycle.TryAdmit());
+            scenario.Clock.Advance(4);
+            if (readFault)
+            {
+                read.SetException(new IOException(Sentinel));
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Guard(running));
+                Assert.DoesNotContain(Sentinel, error.ToString(), StringComparison.Ordinal);
+            }
+            else
+            {
+                read.SetResult(true);
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Guard(running));
+            }
+
+            Assert.False(application.ApplicationStarted.IsCancellationRequested);
+            Assert.False(application.ApplicationStopped.IsCancellationRequested);
+            await Guard(joining.Task);
+            Assert.Equal(TimeSpan.Zero, wait); // cannot change the previously captured timeout
+            Assert.Equal(0, native.Disposals);
+            Assert.True(delayStop.Task.IsCompleted);
+            Assert.Equal(readFault, adapter.Failed);
+            dispatcherExited.SetResult();
+            if (readFault)
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(() => Guard(adapter.StopAsync(Token)));
+                Assert.Equal("Unclassified", (await adapter.BeginStop()).Category);
+            }
+            else
+            {
+                await Guard(adapter.StopAsync(Token));
+                Assert.False((await adapter.BeginStop()).Failed);
+            }
+
+            Assert.Equal((1, 1, 1, readFault ? 1 : 0), (native.Starts, native.Stops, native.Disposals, failures));
+            Assert.False(scenario.Lifecycle.AuthorizeOrdinaryWork());
+        }
+        finally
+        {
+            read.TrySetResult(true);
+            delayStop.TrySetResult();
+            dispatcherExited.TrySetResult();
+            host.Dispose();
+            await Guard(adapter.Released);
+            await Guard(adapter.DispatcherReleased);
+        }
+    }
+
+    [Fact]
+    public async Task CancellationAfterQueueingBeforeDispatcherEntrySkipsNativeJoin()
+    {
+        using var host = Build();
+        var dispatcher = host.Services.GetRequiredService<ServiceDispatcher>();
+        var adapter = Adapter(host);
+        using var control = new CancellationTokenSource();
+        var enter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var worker = Task.Run(async () =>
+        {
+            await enter.Task;
+            await dispatcher.StartAsync(control.Token);
+        }, Token);
+        await control.CancelAsync();
+        enter.SetResult();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Guard(worker));
+        await Guard(dispatcher.JoinAsync());
+        host.Dispose();
+        await Guard(adapter.DispatcherReleased);
+        Assert.Equal((0, 0, 1, 0), (native.Starts, native.Stops, native.Disposals, failures));
+    }
+
+    [Fact]
+    public async Task SynchronousLaunchFailureDoesNotJoinAnUnstartedDispatcher()
+    {
+        using var host = Build();
+        var adapter = Adapter(host);
+        native.Start = _ => throw new IOException(Sentinel);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Guard(host.RunAsync(Token)));
+        Assert.DoesNotContain(Sentinel, error.ToString(), StringComparison.Ordinal);
+        await Guard(adapter.DispatcherReleased);
+        await Guard(adapter.Released);
+        Assert.Equal((1, 0, 1, 1), (native.Starts, native.Stops, native.Disposals, failures));
+        Assert.Equal("Unclassified", (await adapter.BeginStop()).Category);
+        Assert.Empty(scenario.Trace);
+    }
+
+    [Fact]
+    public async Task CancelledHandshakeAfterNativeEntryStillJoinsOnce()
+    {
+        using var host = Build();
+        var adapter = Adapter(host);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        native.Start = token =>
+        {
+            entered.SetResult();
+            return Task.Delay(Timeout.InfiniteTimeSpan, token);
+        };
+        var running = host.RunAsync(Token);
+        await Guard(entered.Task);
+        host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Guard(running));
+        await Guard(adapter.DispatcherReleased);
+        await Guard(adapter.StopAsync(Token));
+        Assert.Equal((1, 1, 1, 0), (native.Starts, native.Stops, native.Disposals, failures));
+        Assert.Empty(scenario.Trace);
+    }
+
     [Fact]
     public async Task CancellationWhileStartingJoinsWithoutReportingFailure()
     {

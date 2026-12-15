@@ -36,6 +36,7 @@ internal static class OfficeServiceHost
         });
         var services = builder.Services;
         services.RemoveAll<IHostLifetime>();
+        services.AddSingleton<DispatcherNotifications>();
         services.Configure<HostOptions>(options => options.ShutdownTimeout = OfficeServiceRun.ShutdownLimit);
         if (dispatcher is null)
         {
@@ -47,7 +48,7 @@ internal static class OfficeServiceHost
         }
 
         services.AddSingleton<IHostLifetime>(sp => new OfficeServiceLifetime(
-            sp.GetRequiredService<ServiceDispatcher>(), sp.GetRequiredService<IHostApplicationLifetime>(),
+            sp.GetRequiredService<ServiceDispatcher>(), sp.GetRequiredService<DispatcherNotifications>(),
             run, resources, release, () => builder.Environment.EnvironmentName == OfficeEnvironment.Name
                 && builder.Environment.ContentRootPath == app
                 && builder.Configuration[HostDefaults.EnvironmentKey] == OfficeEnvironment.Name
@@ -63,7 +64,7 @@ internal static class OfficeServiceHost
         // supported implementation directly; only its own content-root logger is silenced.
         var options = new HostOptions { ShutdownTimeout = OfficeServiceRun.ShutdownLimit };
         var native = new WindowsServiceLifetime(services.GetRequiredService<IHostEnvironment>(),
-            services.GetRequiredService<IHostApplicationLifetime>(), NullLoggerFactory.Instance, Options.Create(options))
+            services.GetRequiredService<DispatcherNotifications>(), NullLoggerFactory.Instance, Options.Create(options))
         {
             AutoLog = false,
         };
@@ -80,5 +81,39 @@ internal static class OfficeServiceHost
     }
 }
 
+// Only the dispatcher sees this token. RunAsync can dispose a cancelled startup without
+// notifying ApplicationStopped. Release the same native wait on that path, not the host's
+// other subscribers. The adapter owns this signal until the dispatcher has finished.
+internal sealed class DispatcherNotifications(IHostApplicationLifetime host) : IHostApplicationLifetime
+{
+    private readonly CancellationTokenSource stopped = CancellationTokenSource.CreateLinkedTokenSource(host.ApplicationStopped);
+
+    public CancellationToken ApplicationStarted => host.ApplicationStarted;
+    public CancellationToken ApplicationStopping => host.ApplicationStopping;
+    public CancellationToken ApplicationStopped => stopped.Token;
+    public void StopApplication() => host.StopApplication();
+    internal void ReleaseWait() => stopped.Cancel();
+    internal void ReleaseRegistration() => stopped.Dispose();
+}
+
 // Keep the underlying lifetime out of automatic container disposal while its dispatcher is outstanding.
-internal sealed record ServiceDispatcher(IHostLifetime Lifetime, Action SignalFailure, Action<TimeSpan> LimitWait);
+internal sealed class ServiceDispatcher(IHostLifetime lifetime, Action signalFailure, Action<TimeSpan> limitWait)
+{
+    private bool launched;
+    internal IHostLifetime Lifetime => lifetime;
+    internal void SignalFailure() => signalFailure();
+    internal void LimitWait(TimeSpan remaining) => limitWait(remaining);
+
+    internal Task StartAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        // WindowsServiceLifetime starts its thread before returning the handshake task.
+        // A cancelled queued invocation or synchronous throw has not launched it.
+        var handshake = lifetime.WaitForStartAsync(token);
+        launched = true;
+        return handshake;
+    }
+
+    // Called only after the handshake worker settled, including cancellation after launch.
+    internal Task JoinAsync() => launched ? lifetime.StopAsync(CancellationToken.None) : Task.CompletedTask;
+}
