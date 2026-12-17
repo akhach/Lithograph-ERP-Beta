@@ -27,7 +27,7 @@ public sealed class OfficeServiceHostTests : IDisposable
 
     public void Dispose() => root.Delete(recursive: true);
 
-    private IHost Build(bool official = false)
+    private IHost Build(bool official = false, bool monitor = false)
     {
         var app = root.CreateSubdirectory("app");
         File.WriteAllText(Path.Combine(app.FullName, "appsettings.json"), "invalid json; must not be loaded");
@@ -35,11 +35,33 @@ public sealed class OfficeServiceHostTests : IDisposable
         resource.Use();
         return OfficeServiceHost.Compose(true, "Office", ["Office"], root.FullName, app.FullName,
             new(scenario.Lifecycle), resource,
-            official ? null : new(native, () => Interlocked.Increment(ref failures), time => wait = time));
+            official ? null : new(native, () => Interlocked.Increment(ref failures), time => wait = time), monitor);
     }
 
     private static OfficeServiceLifetime Adapter(IHost host) =>
         Assert.IsType<OfficeServiceLifetime>(host.Services.GetRequiredService<IHostLifetime>());
+
+    [Fact]
+    public async Task InstallationMonitorUsesExistingChecksWithoutGrantingAdmission()
+    {
+        var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        scenario.Observe = (request, token) =>
+        {
+            if (scenario.Observations.Count == 5)
+            {
+                observed.TrySetResult();
+            }
+            return scenario.ObserveCurrentAsync(request, token);
+        };
+        using var host = Build(monitor: true);
+        await Guard(host.StartAsync(Token));
+        await Guard(observed.Task);
+        await Guard(scenario.Lifecycle.PollAsync());
+        Assert.All(scenario.Observations.Values, count => Assert.Equal(1, count));
+        Assert.Null(scenario.Lifecycle.TryAdmit());
+        await Guard(host.StopAsync(Token));
+        await Guard(scenario.Lifecycle.Drained);
+    }
 
     [Fact]
     public async Task OfficialLifetimeIsConfiguredWithoutDispatchProvidersOrDefaultConfiguration()

@@ -1,15 +1,25 @@
 using System.Net;
+using System.Runtime.Versioning;
+using Lithograph.Infrastructure.Installation;
 using Lithograph.Infrastructure.Modules.Files;
 
 namespace Lithograph.Infrastructure;
 
-// Only the host-facing projection crosses the assembly boundary. No operational factory,
-// protected inputs, prerequisite readers or permission to open admission are exposed.
+// No protected inputs, prerequisite readers or permission to open admission are exposed.
 public sealed class OfficeServiceRun
 {
     private readonly OfficeLifecycle lifecycle;
 
     internal OfficeServiceRun(OfficeLifecycle lifecycle) => this.lifecycle = lifecycle;
+
+    [SupportedOSPlatform("windows")]
+    public static OfficeServiceRun ForInstalledChecks(string root, string manifest)
+    {
+        var resources = new OfficeResources(root, manifest);
+        return new(new OfficeLifecycle(resources, TimeProvider.System, resources, null));
+    }
+
+    public Task PollAsync() => lifecycle.PollAsync();
 
     public static TimeSpan ShutdownLimit => OfficeLifecycle.ShutdownLimit;
     public TimeSpan RemainingShutdown => lifecycle.RemainingShutdown;

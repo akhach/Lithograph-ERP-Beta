@@ -19,6 +19,10 @@ internal abstract record DirectoryFacts
 internal static class StoragePathGuard
 {
     internal const string TestFolder = "lithograph-beta-files";
+    internal const string OfficeFolder = "LithographOffice";
+
+    internal static bool ReservedForOffice(string path) =>
+        TryDirectory(path, out var full) && Overlaps(full, full[..3] + OfficeFolder);
 
     internal static bool AcceptsOffice(
         string? path, OfficeStorageBoundaries? boundaries, Func<string, DirectoryFacts?> inspect)

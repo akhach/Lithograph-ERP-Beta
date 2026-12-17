@@ -1,6 +1,8 @@
 # 03 — Decision register
 
-Status: Draft for user review, revision 3.52
+Status: Draft for user review, revision 3.53
+
+Revision 3.53: A-DEP-60…63 record Z1-D6a planning facts and the software-only installation boundary. Q-24 remains open.
 
 Revision 3.52: Aram approved the bounded Z1-D0 office deployment direction for planning only, recorded as A-DEP-01…04. Q-24 remains open; Z1-D1 and subsequent implementation require separate authorization. This decision does not authorize operational deployment, configuration, database work, access changes or operational use.
 
@@ -312,6 +314,15 @@ D1a environment and resource safeguards have landed. Aram separately authorized 
 | A-DEP-57 | Restrict incidents, diagnostics and synthetic notices to sanitized condition, severity, state, timing, safe guidance and opaque transition references. No protected resource or network details, credentials, personal or business data, provider text or raw exceptions. Reads do not run checks, refresh evidence, acknowledge or generate notifications. Preserve A-DEP-50 minimal monitoring without sessions or detailed disclosure. | Z1-D5b.1 task prompt |
 | A-DEP-58 | Bounded, best-effort synthetic delivery for openings, escalations, verified resolutions and recurrences. Isolate failures, overflow, cancellation and late completions from monitoring, business admission and bounded shutdown. Retain ownership through actual completion. No actual delivery, recipients, operational appointments or delivery guarantee. | Z1-D5b.1 task prompt |
 | A-DEP-59 | Keep normal work uncluttered and future interruption warnings simple and non-destructive. Preserve drafts and operation-specific uncertain-response handling (A-DEP-17/49). Recovery never confirms or reverses a business submission, replays it or replaces its key. Office startup remains unconditionally refused. D6 physical readers, independent monitoring, retention, actual notifications, installation and deployment remain separately deferred. | Z1-D5b.1 task prompt |
+
+### A-DEP — Installation software (Z1-D6a)
+
+| ID | Decision | Source |
+|---|---|---|
+| A-DEP-60 | Aram's current Windows computer is the intended host. Four Windows computers share the LAN. Aram reports administrator and domain DNS access. Retain A-DEP-38's preferred name and publicly trusted DNS-01 direction. These are planning inputs, not verified suitability, permissions, appointments or approval for physical changes. | Z1-D6a task prompt |
+| A-DEP-61 | Start with an empty Office business database, not a legacy, development, test or rehearsal copy. Authorize software for one explicitly confirmed fresh provisioning ceremony only: validate independent protected inputs, isolation, authority and positive vacancy before minting and recording one new identity. Never attach to an existing database or populated store, overwrite, reseed, repair or silently adopt resources. Require A-DEP-09…10 pairing before migrations, setup, updates and ordinary work. | Z1-D6a task prompt |
+| A-DEP-62 | Separately reviewed local maintenance steps only. Keep database creation, forward migrations, protected Access setup and updates out of application and service startup. Separate runtime authority from maintenance; require protected configuration and retained identity outside replaceable releases. Preserve A-DEP-19…23, including private entry, authoritative revalidation and no automatic replay of uncertain work. Installation authority confers no A-ACC-10 entitlement. | Z1-D6a task prompt |
+| A-DEP-63 | Authorize implementation and synthetic/disposable verification only, including resource readers and integration with D1–D5. Actual Office activation remains unconditionally disabled. No real provisioning, operational verification, deployment, D6b, D7 or change to Option A. Physical choices, credentials, service, HTTPS, recovery, operational ownership and employee use require separate review and authorization. | Z1-D6a task prompt |
 
 ### A-UI — Shared interface
 

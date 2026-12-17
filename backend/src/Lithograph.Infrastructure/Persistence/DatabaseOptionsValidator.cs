@@ -16,6 +16,7 @@ public sealed class DatabaseOptionsValidator(IHostEnvironment environment) : IVa
     public const string TestingEnvironment = "Testing";
     public const string OfficeDatabase = "lithograph_beta_office";
     public const string OfficeLogin = "lithograph_beta_office_app";
+    internal const string OfficeOwner = "lithograph_beta_office_owner";
 
     private const string Key = DatabaseOptions.ConnectionStringKey;
 
@@ -99,7 +100,9 @@ public sealed class DatabaseOptionsValidator(IHostEnvironment environment) : IVa
             : builder.Username;
         return string.Equals(builder.Database, OfficeDatabase, StringComparison.OrdinalIgnoreCase)
             || string.Equals(login, OfficeLogin, StringComparison.OrdinalIgnoreCase)
-            || builder.Options?.Contains(OfficeLogin, StringComparison.OrdinalIgnoreCase) == true;
+            || string.Equals(login, OfficeOwner, StringComparison.OrdinalIgnoreCase)
+            || builder.Options?.Contains(OfficeLogin, StringComparison.OrdinalIgnoreCase) == true
+            || builder.Options?.Contains(OfficeOwner, StringComparison.OrdinalIgnoreCase) == true;
     }
 
     private static IReadOnlyList<string> RehearsalDatabaseFailures(NpgsqlConnectionStringBuilder builder)

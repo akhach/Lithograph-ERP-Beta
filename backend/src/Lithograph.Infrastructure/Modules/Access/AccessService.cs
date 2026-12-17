@@ -30,7 +30,13 @@ public sealed partial class AccessService(
         return new SetupStatusResponse(state?.InitializedAt is null && !hasUser);
     }
 
-    public async Task SetupDirectorAsync(string password, CancellationToken cancellationToken = default)
+    public Task SetupDirectorAsync(string password, CancellationToken cancellationToken = default) =>
+        SetupDirectorAsync(password, null, cancellationToken);
+
+    // Local maintenance only. Recheck on this command's connection, after taking
+    // the Director lock and before even the first catalog write.
+    internal async Task SetupDirectorAsync(string password, Func<CancellationToken, Task>? verifyOffice,
+        CancellationToken cancellationToken)
     {
         if (!PasswordRules.IsAcceptable(password))
         {
@@ -43,7 +49,13 @@ public sealed partial class AccessService(
         {
             await runner.RunAsync(async (context, token) =>
             {
-                await catalog.ApplyAsync(context, token);
+                await context.AcquireAsync(AccessAdvisoryLocks.Director, token);
+                if (verifyOffice is not null)
+                {
+                    await verifyOffice(token);
+                }
+
+                await catalog.ApplyUnderDirectorLockAsync(context, token);
                 if (await SetupIsClosedAsync(token))
                 {
                     throw SetupClosed();

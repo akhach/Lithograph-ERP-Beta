@@ -1,16 +1,42 @@
 using System.Runtime.Versioning;
+using System.ServiceProcess;
 using Lithograph.Infrastructure;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Win32;
 
 namespace Lithograph.Api.Hosting;
 
 // Deliberately not called by Program. This composition owns no HTTP server, startup
-// validators, installation readers or modifying hosted services.
+// validators or modifying hosted services.
 internal static class OfficeServiceHost
 {
+    // Deliberately unreachable from startup. The same host deadlines, admission,
+    // incident gate and deferred resource ownership apply to physical checks.
+    [SupportedOSPlatform("windows")]
+    internal static IHost InstalledChecks(string root, string manifest, IAsyncDisposable resources)
+    {
+        var run = OfficeServiceRun.ForInstalledChecks(root, manifest);
+        var selections = new[] { Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? "",
+            Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "" };
+        return Compose(WindowsServiceHelpers.IsWindowsService(), OfficeEnvironment.Name, selections,
+            Path.Combine(root, "Releases", manifest), AppContext.BaseDirectory, run, resources, monitor: true);
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static void RequireDisabled()
+    {
+        using var service = new ServiceController("LithographOffice");
+        using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\LithographOffice");
+        if (service.Status != ServiceControllerStatus.Stopped || service.StartType != ServiceStartMode.Disabled
+            || key?.GetValue("ObjectName") is not @"NT SERVICE\LithographOffice")
+        {
+            throw new InvalidOperationException("Office service is not isolated for maintenance.");
+        }
+    }
+
     internal static IHost Build(bool serviceContext, string? environment, IReadOnlyCollection<string> selections,
         string verifiedRelease, OfficeServiceRun run, IAsyncDisposable resources) =>
         Compose(serviceContext, environment, selections, verifiedRelease, AppContext.BaseDirectory, run, resources);
@@ -18,7 +44,7 @@ internal static class OfficeServiceHost
     // The application base and dispatcher are supplied by the embedding host, never configuration.
     internal static IHost Compose(bool serviceContext, string? environment, IReadOnlyCollection<string> selections,
         string verifiedRelease, string applicationBase, OfficeServiceRun run, IAsyncDisposable resources,
-        ServiceDispatcher? dispatcher = null)
+        ServiceDispatcher? dispatcher = null, bool monitor = false)
     {
         if (!OperatingSystem.IsWindows() || !serviceContext || !OfficeEnvironment.IsSelected(environment, selections))
         {
@@ -54,7 +80,23 @@ internal static class OfficeServiceHost
                 && builder.Configuration[HostDefaults.EnvironmentKey] == OfficeEnvironment.Name
                 && builder.Configuration[HostDefaults.ContentRootKey] == app));
         services.AddHostedService<ServiceDrain>();
+        if (monitor)
+        {
+            services.AddHostedService(_ => new Monitor(run));
+        }
         return builder.Build();
+    }
+
+    private sealed class Monitor(OfficeServiceRun run) : BackgroundService
+    {
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        {
+            using var ticks = new PeriodicTimer(TimeSpan.FromSeconds(5), run.Clock);
+            do
+            {
+                await run.PollAsync().WaitAsync(stoppingToken);
+            } while (await ticks.WaitForNextTickAsync(stoppingToken));
+        }
     }
 
     [SupportedOSPlatform("windows")]

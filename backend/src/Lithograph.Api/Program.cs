@@ -5,6 +5,17 @@ using Lithograph.Api.Hosting;
 using Lithograph.Api.Modules.Purchasing;
 using Lithograph.Api.Modules.Reporting;
 using Lithograph.Infrastructure;
+using Lithograph.Infrastructure.Installation;
+
+// A separate, exact console command. Never construct a web/service host on
+// this path, including malformed requests and interrupted maintenance.
+if (args.Any(arg => arg.StartsWith("--office-maintenance", StringComparison.OrdinalIgnoreCase)))
+{
+    Environment.ExitCode = OperatingSystem.IsWindows()
+        ? await OfficeMaintenance.ExecuteAsync(args, OfficeServiceHost.RequireDisabled)
+        : 1;
+    return;
+}
 
 OfficeEnvironment.RequireNonOperationalProcess();
 OfficeEnvironment.CheckArguments(args);

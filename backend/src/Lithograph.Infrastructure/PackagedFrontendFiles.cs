@@ -107,7 +107,7 @@ public static partial class PackagedFrontendFiles
         return files;
     }
 
-    private static byte[] ReadFile(string path)
+    internal static byte[] ReadFile(string path)
     {
         if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
         {

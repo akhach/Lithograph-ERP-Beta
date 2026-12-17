@@ -18,10 +18,11 @@ internal enum DependencyAvailability
 internal sealed record OfficeStartupTarget(
     string ConnectionString, string ArtworkPath, IdentityRead ExpectedInstallation, string ManifestSha256)
 {
+    internal CapacityLimits? Capacity { get; init; }
     public override string ToString() => nameof(OfficeStartupTarget);
 }
 
-// Synthetic facts only in D3a. No host, command, provisioning or initialization operations.
+// Read-only evidence. No host, command, provisioning or initialization operations.
 internal interface IOfficeStartupChecks
 {
     (string? Effective, IReadOnlyCollection<string>? Selections) ReadEnvironment(CancellationToken token);
@@ -47,7 +48,7 @@ internal sealed class OfficePrerequisites(IOfficeStartupChecks source, Action be
     internal OfficeHttps? Https { get; private set; }
 
     internal OfficeHealthPolicy ContinuingPolicy(CapacityLimits? limits) =>
-        new(original!, originalReleasePath!, Https!, limits);
+        new(original!, originalReleasePath!, Https!, original!.Capacity ?? limits);
 
     private async ValueTask<LifecycleIssue> CheckHttpsAsync(CancellationToken token)
     {

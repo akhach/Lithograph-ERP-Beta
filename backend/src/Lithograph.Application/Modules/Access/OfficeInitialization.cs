@@ -75,6 +75,9 @@ public static class OfficeInitialization
     public static bool SatisfiesServicePrerequisite(InstallationPrerequisites prerequisites, OfficeInitializationFacts? facts) =>
         Evaluate(prerequisites, facts, SetupContext.OrdinaryApplication) == InitializationDecision.Initialized;
 
+    public static bool EligibleForLocalSetup(InstallationPrerequisites prerequisites, OfficeInitializationFacts? facts) =>
+        Evaluate(prerequisites, facts, SetupContext.SeparatelyAuthorizedLocalSetup) == InitializationDecision.EligibleForProtectedSetupOnly;
+
     // Classification only. Never invokes setup, grants authority, or authorizes a retry.
     internal static InitializationDecision Evaluate(
         InstallationPrerequisites prerequisites, OfficeInitializationFacts? facts, SetupContext context)

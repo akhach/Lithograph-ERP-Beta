@@ -65,7 +65,7 @@ public static class FileStorageRules
 
         if (IsTesting(environmentName))
         {
-            if (StoragePathGuard.OverlapsFixedStore(full))
+            if (StoragePathGuard.OverlapsFixedStore(full) || StoragePathGuard.ReservedForOffice(full))
             {
                 return ["Testing file storage must not use the development image directory."];
             }
@@ -150,7 +150,7 @@ public static class FileStorageRules
     {
         if (!StoragePathGuard.TryDirectory(storagePath, out var full)
             || !StoragePathGuard.TryDirectory(temp, out var temporary)
-            || StoragePathGuard.OverlapsFixedStore(full) || HasWebRootSegment(full))
+            || StoragePathGuard.OverlapsFixedStore(full) || StoragePathGuard.ReservedForOffice(full) || HasWebRootSegment(full))
         {
             return false;
         }
@@ -166,7 +166,8 @@ public static class FileStorageRules
         const string failure = "File storage is unavailable or not writable at the configured path.";
         try
         {
-            if (!StoragePathGuard.IsDirect(storagePath, StoragePathGuard.Inspect, allowMissing: true))
+            if (StoragePathGuard.ReservedForOffice(storagePath)
+                || !StoragePathGuard.IsDirect(storagePath, StoragePathGuard.Inspect, allowMissing: true))
             {
                 return failure;
             }

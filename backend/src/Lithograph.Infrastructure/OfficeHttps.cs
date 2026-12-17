@@ -45,10 +45,8 @@ internal sealed record OfficeHttps(string Host, int Port, string Address, Office
     internal static LifecycleIssue Evaluate(OfficeHttpsFacts? facts, DateTimeOffset now, out OfficeHttps? selection)
     {
         selection = null;
-        if (facts?.Endpoints is not [OfficeEndpoint endpoint]
-            || !TryOrigin(endpoint.Origin, out var host, out var port) || endpoint.Port != port
-            || !IsPrivate(endpoint.Address) || facts.Binding is not { Authorized: true } binding
-            || binding.Address != endpoint.Address || binding.Port != port)
+        if (facts?.Endpoints is not [OfficeEndpoint endpoint] || !ValidEndpoint(endpoint, facts.Binding)
+            || !TryOrigin(endpoint.Origin, out var host, out var port))
         {
             return LifecycleIssue.HttpsEndpoint;
         }
@@ -77,6 +75,11 @@ internal sealed record OfficeHttps(string Host, int Port, string Address, Office
     }
 
     internal bool ValidAt(DateTimeOffset now) => Certificate.NotBefore <= now && now < Certificate.NotAfter;
+
+    internal static bool ValidEndpoint(OfficeEndpoint endpoint, ApprovedBinding? binding) =>
+        TryOrigin(endpoint.Origin, out _, out var port) && endpoint.Port == port
+        && IsPrivate(endpoint.Address) && binding is { Authorized: true }
+        && binding.Address == endpoint.Address && binding.Port == port;
 
     private static bool IsDigest(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
 

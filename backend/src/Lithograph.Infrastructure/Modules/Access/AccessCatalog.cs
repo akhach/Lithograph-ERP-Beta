@@ -19,6 +19,11 @@ public sealed partial class AccessCatalog(LithographDbContext db, ICommandRunner
     internal async Task ApplyAsync(ICommandContext context, CancellationToken cancellationToken)
     {
         await context.AcquireAsync(AccessAdvisoryLocks.Director, cancellationToken);
+        await ApplyUnderDirectorLockAsync(context, cancellationToken);
+    }
+
+    internal async Task ApplyUnderDirectorLockAsync(ICommandContext context, CancellationToken cancellationToken)
+    {
         var now = context.UtcNow;
         var existing = await db.Permissions.ToListAsync(cancellationToken);
         var byCode = existing.ToDictionary(permission => permission.Code, StringComparer.Ordinal);
