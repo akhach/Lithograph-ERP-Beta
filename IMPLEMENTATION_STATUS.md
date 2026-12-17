@@ -1,5 +1,45 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D6a — Installation and provisioning software (for review only)
+
+**Office startup remains unconditionally refused.** Isolated `feat/z1-d6a-installation` from fetched `origin/main` `fdc89cb4a9914168c054c2e3c18e138ddeb7bf96`. Clean release source `978ef9db4e37a913fe09a89a37be413bc7b44320`; only this evidence follows. [A-DEP-60…63](docs/spec/03_DECISION_REGISTER.md#a-dep--installation-software-z1-d6a), [procedure, required external preparation and limits](docs/reviews/office-maintenance.md). No new package, lock change, business schema, migration file, frontend, seeded account or deployment.
+
+**Implementation.** `scripts/office-maintenance.ps1` uses the independent D2 verifier and one exact local command in the published API. `Program` returns without creating a host on the maintenance path, including failure. Ordinary host and design-time refusal remain. `Infrastructure/Installation` checks protected Windows inputs, console SID, service isolation, direct paths, ACLs, capacity and release contents. Installation receipts are create-only intents with separate completion hashes; a plan digest and installation UUID bind the sequence. Pair against a protected artwork marker and PostgreSQL database comment, not Access business state. Non-Office guards also reserve the owner login and Office directory.
+
+`Provision` requires independently prepared roles/cluster and vacant resources; `Migrate` and `Update` explicitly apply verified forward EF scripts under `CommandRunner` on the paired open owner connection. Revoke owner CREATEDB after provisioning. History prefix, runtime grants, required tables/columns and Access reads are not proof of all constraints, triggers or effective OS/database policy. `Director` uses private input and the existing Access command, rechecking through schema and first-run eligibility under the Director lock before catalog changes. Pending Director submission can only be reconciled against committed initialization; other partial operations require intervention. No automatic resume.
+
+`OfficeResources` supplies startup, initialization and continuing evidence, including restricted runtime identity, PostgreSQL, artwork, package, capacity and Windows HTTPS checks. `OfficeServiceHost.InstalledChecks` connects these to the existing bounded host, readiness and incident model with a five-second scheduling tick. It is not dispatched by `Program`, never grants admission and has no listener. No new diagnostics surface, actual notification, renewal or Director entitlement. Only connection refusal/reset is specifically classified as temporary by this provider; ambiguous failures block. Physical applicability of the narrow provider and all external preparation remain unverified.
+
+**Evidence.** Cached locked restore; standard build 0 warnings/errors. **613 .NET passed** (402 unit including 24 installation cases, 210 isolated including the monitor/closed-admission case, one relocated TestServer case); **40 Node checks passed**. No failures or skips in final selections. PowerShell parser and `git diff --check` passed. Development corrections included nullable SID checks and Npgsql's `ScramSHA256` setting (the first synthetic parse rejected `scram-sha-256`). Offline `0.1.0-beta.12`: 294 npm packages from cache, existing Vite >500 kB warning, framework-dependent Release publish, 34 files / 69,851,427 bytes. All manifest lock hashes matched source. Independent relocated verification passed before and after tests.
+
+Final commands (Git Bash restore with an empty local source; PowerShell thereafter, separate processes with telemetry/workload advertising and ASP.NET certificate generation disabled; fresh per-test `TEMP`/`TMP` under `$s = $env:DELTA_SCRATCH_DIR`):
+
+```sh
+dotnet restore backend/Lithograph.slnx --locked-mode --source "$(cygpath -w "$DELTA_SCRATCH_DIR/empty")" -p:NuGetAudit=false -v:q --tl:off
+```
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q
+dotnet test backend/tests/Lithograph.UnitTests --no-build --no-restore --tl:off --filter 'FullyQualifiedName~Lithograph.UnitTests.Office|FullyQualifiedName~Lithograph.UnitTests.Architecture.|FullyQualifiedName~Lithograph.UnitTests.Access.OfficeInitializationTests.|FullyQualifiedName~Lithograph.UnitTests.InstallationPairingTests.|FullyQualifiedName~Lithograph.UnitTests.Persistence.DatabaseOptionsValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.Authentication.CookieSecurityTests.|FullyQualifiedName=Lithograph.UnitTests.Files.FileStorageRulesTests.Prepare_CreatesATemporaryDirectory_AndRejectsAFilePath' --results-directory "$s" --logger 'trx;LogFileName=final-unit.trx'
+dotnet test backend/tests/Lithograph.IntegrationTests --no-build --no-restore --tl:off --filter 'FullyQualifiedName~Lithograph.IntegrationTests.OfficeIncidentHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeHealthHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeHttpsHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeServiceHostTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeAdmissionHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeSetupHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.TestDatabaseGuardTests.|FullyQualifiedName~Lithograph.IntegrationTests.TestStorageCleanupTests.|FullyQualifiedName~Lithograph.IntegrationTests.PackagedFrontendTests.' --results-directory "$s" --logger 'trx;LogFileName=final-isolated.trx'
+$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/office-maintenance.ps1),[ref]$null,[ref]$e)
+node scripts/release.mjs build 0.1.0-beta.12
+Copy-Item "$s\LithographERP-Beta-0.1.0-beta.12" "$s\d2b-relocated" -Recurse
+# Copied release.mjs, release-inventory.mjs and release.test.mjs to scratch review-tools.
+$env:LITHOGRAPH_TEST_RELEASE="$s\d2b-relocated"
+$env:LITHOGRAPH_TEST_VERSION='0.1.0-beta.12'
+$env:LITHOGRAPH_TEST_SOURCE='978ef9db4e37a913fe09a89a37be413bc7b44320'
+$env:LITHOGRAPH_TEST_MANIFEST='b83f4f1f032a1fead6ec95ab917c4044c62ad80e512506afc4c70ad997240db1'
+Set-Location "$s\review-cwd"
+node "$s\review-tools\release.mjs" verify "$s\d2b-relocated" 0.1.0-beta.12 978ef9db4e37a913fe09a89a37be413bc7b44320 b83f4f1f032a1fead6ec95ab917c4044c62ad80e512506afc4c70ad997240db1
+node --test "$s\review-tools\release.test.mjs"
+# Separate process from repository root. Repeat independent verify above afterward.
+$env:LITHOGRAPH_TEST_RELOCATED_FRONTEND='1'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName=Lithograph.IntegrationTests.RelocatedFrontendTests.VerifiedReleaseServesItsOwnIndexAndReferencedAssets' --results-directory "$s" --logger 'trx;LogFileName=relocated.trx'
+```
+
+**Not run:** installer or published executable, physical readers, machine survey, service registration/dispatch, credentials, certificate or DNS work, database connection, SQL, migrations, Access creation, live listeners, backup/restore, browser or full suite. No verification of physical suitability, ACL inheritance, native key access, transactional migration compatibility or operational recovery. Next: D6a repository review only; no D6b, D7, employee use or Option A expansion.
+
 ## Z1-D5b.2 — Employee availability and Director System Status (synthetic, for review)
 
 **Office remains unconditionally refused.** Isolated `feat/z1-d5b2-system-status-ui` from fetched `origin/main` at `fcc9a260c82c6b38e3eea0a72aa10397257656e6`. Scope: A-DEP-43…59, A-ACC-10, D5b.1 contract below. No migration, database access, new permission, dependency or operational configuration.
