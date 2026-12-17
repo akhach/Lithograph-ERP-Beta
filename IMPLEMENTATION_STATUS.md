@@ -1,5 +1,64 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D5b.1 — Operational incidents and protected diagnostics (synthetic, for review)
+
+**Office remains unconditionally disabled.** A-DEP-52…59 and A-ACC-10. Base `1e31dbc19d6df6c217afd8e347205404ff48f289`; clean implementation and release source `dbcdd846c024a297bbb734e61c868ac85134d8b5`. Only this evidence follows the verified source.
+
+**Model.** `OfficeHealthPolicy` produces bounded findings from the same accepted facts, including separate integrity failures. `OfficeReadiness` passes per-domain decisions, not the dominant snapshot, to one run-local `OfficeIncidents` under the existing gate. Only D5a decides readiness. The corrected maintenance schedule, two complete spaced recovery successes, authorization, deadlines and stop precedence remain intact. Database and artwork interruptions resolve at the actual qualification transition. A fresh safe capacity reading or confirmed renewal can resolve its own warning independently; unknown renewal cannot. No event asserts overall ERP recovery or a business transaction outcome.
+
+One active occurrence per domain/category. Repeated confirmation advances last observation (UTC decision time), not first detection or revision. Preserve peak severity until resolution; escalation increments revision and clears acknowledgement. Certificate expiry progresses Warning/Urgent/Critical/Blocking at 21/7/3 days and expiry. `Unavailable` indicates temporary interruption. `Confirmed`, `Unverified`, `AwaitingRecovery` and `InterventionRequired` distinguish current, last-known, pending and still-latched conditions. A later healthy sample cannot resolve a terminal block. `Recovered` advances revision and enters a separate newest-first queue of 100, ordered by transition rather than clock uniqueness. Recurrence gets a fresh random UUID. Active, seen and pending keys are finite; restart loses all records and acknowledgements, never restores admission or implies recovery.
+
+**D5b.2 contract.** Only isolated Office `UseOfficeHttps` maps these routes. Direct HTTPS and ordinary admission precede session authentication. Each operation verifies current `IDirectorMembership` outside the gate, then rechecks readiness under it. Session or authority failure denies access; no fallback during outages. Normal API session activity and antiforgery apply, unlike the unchanged minimal health paths.
+
+- `GET /api/system-status` → 200 no-store JSON `{availability, active, recent}` only while admitted. Active sorted by domain/category. Each item: `occurrenceId`, `revision`, `domain`, `category`, `severity`, `evidence`, `firstDetectedUtc`, `lastObservedUtc`, nullable `acknowledgedUtc` and `recoveredUtc`, `guidance` (`Review` + domain). Copies serialize outside the gate. No actor, resource identifiers, raw facts or provider messages.
+- `POST /api/system-status/acknowledge` with existing CSRF and JSON `{occurrenceId, revision}` → 204, including repeats. Shared first seen time only. Invalid input 400; unknown, resolved or stale target 409 (refresh); authentication/authorization or CSRF 401/403; unavailable membership/admission 503. No check, repair, replay or readiness override.
+
+**Delivery.** Immutable Opened/Escalated/Recovered/Recurred notices reference the exact occurrence revision. Reads still enforce time limits but only monitoring publishes pending time failures. One off-lock synthetic delivery and 32 FIFO waiting places; drop incoming overflow, absent-sink events and pending work at stop. No retries or coalescing beyond transition deduplication. Only explicit success counts; false/throw count as failures. Per-call cancellation registrations expire with delivery. Stop requests cancellation without joining the provider; `Drained` retains ownership through late completion and callback faults without extending the 30-second stop budget. A wedged provider may retain resources indefinitely. No guaranteed delivery or persistence.
+
+**Acceptance evidence (executed unless noted).**
+
+| Cases | Evidence |
+|---|---|
+| I1–10, I11–20 | `OfficeIncidentTests`: simultaneous warnings/outages and integrity findings, repeated samples, superseded tickets, timeout/late results, stale reads, exact certificate thresholds, renewal uncertainty, capacity latch, maintenance, interrupted recovery, recurrence and restart. I4 also repeated TestServer reads. |
+| I21–35 | `OfficeIncidentHttpTests`: anonymous/forged, employee, all-permissions administrator, current and lost membership, failed validators, session expiry/revocation, CSRF, two Directors, conflicts, held verification across recovery/closure, transport and admission. Unit acknowledgement races and escalation test I29–33. |
+| I36–40 | 102 tied-time resolutions with active warning retained, restart and sentinel checks in both suites, `OfficeHealthHttpTests` minimal responses and zero session/probe calls. Synthetic logs, headers, projections and notices only; not application-wide logging assurance. |
+| I41–49 | Incident transition counts, failed and held synchronous/asynchronous sends, overflow and late outcomes; `OfficeServiceHostTests.DeliveryAndThrowingCancellationCallbackRetainOwnershipButNotHostStop` verified deferred one-time disposal. |
+| I50–55 | All `OfficeReadinessTests` and `OfficeServiceHostTests` including six D5a and five dispatcher corrections. Held uncertain submission remained pending through incident recovery, submitted once. Setup, HTTPS, admission, route absence, actual `Program.BuildApplication` refusal after acknowledgement/recovery, package checks below. |
+
+Source inspection only: real Access authentication/activity, membership and role synchronization, database-backed fixtures, frontend restore/offline, order/project drafts, dashboard movement, purchase and financial reconciliation. No frontend, database, schema, permission catalog, dependency or packaging changes. D5b.2 presentation and D6 physical readers, independent monitoring, actual notifications, retention, installation and deployment require separate authorization. No personnel or recipients assigned; recovery staffing remains unmet. Option A, open questions and wider Z1 acceptance unchanged.
+
+**Verification.** Standard build 0 warnings/errors. Final filtered results: **587 selected/executed/passed, 0 failed/skipped** (378 unit, 208 isolated integration, 1 relocated). Original runner summaries for the first two; their scratch TRX files did not survive interruption. Same 16 staged files, no later source edits; inspected relocated TRX. Probes excluded. An intermediate test-only compile error was fixed by placing the sink in the already linked scenario fixture. Exact commands, separate PowerShell processes with the D5a process-local suppression settings below:
+
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\final-unit").FullName
+dotnet test backend/tests/Lithograph.UnitTests/Lithograph.UnitTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.UnitTests.OfficeIncidentTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeReadinessTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeHttpsTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeCoordinationTests.|FullyQualifiedName~Lithograph.UnitTests.Architecture.|FullyQualifiedName~Lithograph.UnitTests.OfficeLifecycleTests.|FullyQualifiedName~Lithograph.UnitTests.Access.OfficeInitializationTests.|FullyQualifiedName~Lithograph.UnitTests.InstallationPairingTests.|FullyQualifiedName~Lithograph.UnitTests.OfficePairingValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeIsolationTests.|FullyQualifiedName~Lithograph.UnitTests.OfficeStorageTests.|FullyQualifiedName~Lithograph.UnitTests.Persistence.DatabaseOptionsValidatorTests.|FullyQualifiedName~Lithograph.UnitTests.Authentication.CookieSecurityTests.|FullyQualifiedName=Lithograph.UnitTests.Files.FileStorageRulesTests.Prepare_CreatesATemporaryDirectory_AndRejectsAFilePath' --results-directory "$s" --logger 'trx;LogFileName=final-unit.trx'
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\final-isolated").FullName
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName~Lithograph.IntegrationTests.OfficeIncidentHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeHealthHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeHttpsHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeServiceHostTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeAdmissionHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.OfficeSetupHttpTests.|FullyQualifiedName~Lithograph.IntegrationTests.TestDatabaseGuardTests.|FullyQualifiedName~Lithograph.IntegrationTests.TestStorageCleanupTests.|FullyQualifiedName~Lithograph.IntegrationTests.PackagedFrontendTests.' --results-directory "$s" --logger 'trx;LogFileName=final-isolated.trx'
+```
+
+**Offline beta.11** — 34 files, 69,755,068 bytes. Initial assembly exited 1 during scratch stage cleanup (EPERM after package rename); excluded. Unchanged command in fresh disposable space exited 0. Same D5a scratch verifier-copy setup, locked offline preparation, RID-neutral framework-dependent publication, Windows service payload and notices. All five manifest lock digests matched source and the exact D5a hash table below. Independent verification passed before and after tests; **40 Node checks passed, 0 failed/skipped**. No published app startup or distribution.
+
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+$env:DELTA_SCRATCH_DIR=(New-Item -ItemType Directory "$s\delta-scratch-retry").FullName
+node scripts/release.mjs build 0.1.0-beta.11
+Copy-Item "$s\delta-scratch-retry\LithographERP-Beta-0.1.0-beta.11" "$s\d2b-relocated" -Recurse
+$env:LITHOGRAPH_TEST_RELEASE="$s\d2b-relocated"
+$env:LITHOGRAPH_TEST_VERSION='0.1.0-beta.11'
+$env:LITHOGRAPH_TEST_SOURCE='dbcdd846c024a297bbb734e61c868ac85134d8b5'
+$env:LITHOGRAPH_TEST_MANIFEST='62493a81df79dadad7ce33ff71e7c7b37c48f028ad7986d8b437d86cd7f1a8f4'
+Push-Location "$s\review-cwd"
+node "$s\review-tools\release.mjs" verify "$s\d2b-relocated" 0.1.0-beta.11 dbcdd846c024a297bbb734e61c868ac85134d8b5 62493a81df79dadad7ce33ff71e7c7b37c48f028ad7986d8b437d86cd7f1a8f4
+node --test "$s\review-tools\release.test.mjs"
+Pop-Location
+# Separate test process using original scratch root. Repeat independent verify afterward.
+$env:TEMP=$env:TMP=(New-Item -ItemType Directory "$s\relocated").FullName
+$env:LITHOGRAPH_TEST_RELOCATED_FRONTEND='1'
+dotnet test backend/tests/Lithograph.IntegrationTests/Lithograph.IntegrationTests.csproj --no-build --no-restore --filter 'FullyQualifiedName=Lithograph.IntegrationTests.RelocatedFrontendTests.VerifiedReleaseServesItsOwnIndexAndReferencedAssets' --results-directory "$s" --logger 'trx;LogFileName=relocated.trx'
+```
+
 ## Z1-D5a — review correction: evidence maintenance during recovery
 
 **Office remains unconditionally disabled.** Reviewed `f939bcf5626c761ad186ece6de4da6a58b023490`; clean correction and release source `c16f50d4d559fcc331bbad03f53a18d11cb2896e`. Only `OfficeReadiness` scheduling and its unit tests changed before this evidence entry. A-DEP-43…51, all freshness limits, deadlines, lifecycle and ownership rules are unchanged.
