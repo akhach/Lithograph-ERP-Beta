@@ -47,6 +47,15 @@ public static class DependencyInjection
             .Configure(options => options.ConnectionString = configuration[DatabaseOptions.ConnectionStringKey])
             .ValidateOnStart();
 
+        services.AddHostedService<AccessCatalogHostedService>();
+        services.AddHostedService<CompanyProfileHostedService>();
+        services.AddHealthChecks()
+            .AddCheck<DatabaseReadinessCheck>(DatabaseReadinessCheck.Name, tags: [HealthCheckTags.Readiness]);
+        return services.AddBusinessServices(configuration);
+    }
+
+    internal static IServiceCollection AddBusinessServices(this IServiceCollection services, IConfiguration configuration)
+    {
         services.AddSingleton(provider =>
             NpgsqlDataSource.Create(provider.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString!));
 
@@ -170,11 +179,6 @@ public static class DependencyInjection
         services.AddScoped<IFileOwnerPolicy, ProjectImageOwnerPolicy>();
         services.AddScoped<SaveCompanySettingsWorkflow>();
         services.AddScoped<ISessionValidator>(provider => provider.GetRequiredService<AccessService>());
-        services.AddHostedService<AccessCatalogHostedService>();
-        services.AddHostedService<CompanyProfileHostedService>();
-
-        services.AddHealthChecks()
-            .AddCheck<DatabaseReadinessCheck>(DatabaseReadinessCheck.Name, tags: [HealthCheckTags.Readiness]);
 
         return services;
     }

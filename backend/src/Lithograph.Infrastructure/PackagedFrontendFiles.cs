@@ -19,11 +19,11 @@ public static partial class PackagedFrontendFiles
     private const string ManifestName = "release-manifest.json";
     private const string InvalidPackage = "The packaged frontend is missing, unsafe or inconsistent with the release inventory.";
 
-    public static IReadOnlyDictionary<string, ReadOnlyMemory<byte>> Load(string applicationBase)
+    public static IReadOnlyDictionary<string, ReadOnlyMemory<byte>> Load(string applicationBase, string? expectedManifest = null)
     {
         try
         {
-            return LoadChecked(applicationBase);
+            return LoadChecked(applicationBase, expectedManifest);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException
             or ArgumentException or NotSupportedException)
@@ -32,7 +32,7 @@ public static partial class PackagedFrontendFiles
         }
     }
 
-    private static Dictionary<string, ReadOnlyMemory<byte>> LoadChecked(string applicationBase)
+    private static Dictionary<string, ReadOnlyMemory<byte>> LoadChecked(string applicationBase, string? expectedManifest)
     {
         if (!StoragePathGuard.TryDirectory(applicationBase, out var app)
             || Path.GetFileName(app) != "app"
@@ -56,7 +56,8 @@ public static partial class PackagedFrontendFiles
         }
 
         var checksums = sums[..^1].ToHashSet(StringComparer.Ordinal);
-        if (!checksums.Remove($"{Convert.ToHexStringLower(SHA256.HashData(json))}  {ManifestName}"))
+        var digest = Convert.ToHexStringLower(SHA256.HashData(json));
+        if ((expectedManifest is not null && digest != expectedManifest) || !checksums.Remove($"{digest}  {ManifestName}"))
         {
             throw new InvalidOperationException(InvalidPackage);
         }

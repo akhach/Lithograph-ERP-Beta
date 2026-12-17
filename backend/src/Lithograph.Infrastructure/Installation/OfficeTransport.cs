@@ -14,12 +14,15 @@ namespace Lithograph.Infrastructure.Installation;
 [SupportedOSPlatform("windows")]
 internal static class OfficeTransport
 {
-    internal static OfficeHttpsFacts Read(OfficePlan plan)
+    internal static OfficeHttpsFacts Read(OfficePlan plan, Action<X509Certificate2>? retain = null)
     {
-        var adapter = NetworkInterface.GetAllNetworkInterfaces()
-            .Where(n => n.OperationalStatus == OperationalStatus.Up && n.GetIPProperties().UnicastAddresses
-                .Any(a => a.Address.ToString() == plan.Binding.Address)).Single();
-        Require(Guid.Parse(adapter.Id) == plan.InterfaceId);
+        if (!plan.Local)
+        {
+            var adapter = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up && n.GetIPProperties().UnicastAddresses
+                    .Any(a => a.Address.ToString() == plan.Binding.Address)).Single();
+            Require(Guid.Parse(adapter.Id) == plan.InterfaceId);
+        }
         using var store = new X509Store(StoreName.My, StoreLocation.LocalMachine);
         store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
         var certificates = store.Certificates;
@@ -27,6 +30,7 @@ internal static class OfficeTransport
         {
             var leaf = certificates.Cast<X509Certificate2>().Single(c => Hash(c.RawData) == plan.Endpoint.CertificateSha256);
             Require(!leaf.Extensions.OfType<X509BasicConstraintsExtension>().Single().CertificateAuthority);
+            Require(!leaf.Extensions.Cast<X509Extension>().Any(e => e.Oid?.Value == "1.3.6.1.4.1.311.84.1.1"));
             const string server = "1.3.6.1.5.5.7.3.1";
             Require(leaf.Extensions.OfType<X509EnhancedKeyUsageExtension>().Single().EnhancedKeyUsages
                 .Cast<Oid>().Any(o => o.Value == server));
@@ -52,6 +56,7 @@ internal static class OfficeTransport
             }
 
             ValidateKey(leaf);
+            retain?.Invoke(leaf);
             var evidence = new OfficeCertificate(plan.Endpoint.CertificateSha256, CertificateSource.Office, false, 1, dns,
                 leaf.NotBefore.ToUniversalTime(), leaf.NotAfter.ToUniversalTime(), ServerUsage.ExplicitServerAuthentication,
                 Convert.ToHexStringLower(policy.GetHashAndReset()), true, true, true, true, true, true);

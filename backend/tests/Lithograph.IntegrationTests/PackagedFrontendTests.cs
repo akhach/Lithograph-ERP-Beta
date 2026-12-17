@@ -23,7 +23,7 @@ public sealed class PackagedFrontendTests : IDisposable
     private const string Index = """<html><link href="/assets/site.css"><script type="module" src="/assets/main.js"></script></html>""";
     private const string Secret = "synthetic-private-sentinel";
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("frontend-");
-    private string App => Path.Combine(root.FullName, "app");
+    internal string App => Path.Combine(root.FullName, "app");
     private string Web => Path.Combine(App, "wwwroot");
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

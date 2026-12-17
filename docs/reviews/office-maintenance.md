@@ -2,6 +2,8 @@
 
 **Not an instruction to install now.** A-DEP-05…10, 19…23, 31…41, 43…63 and A-ACC-10 govern. This is the narrow provider supported for review, not a statement about a particular machine. No switch enables Office. The release is still for isolated verification only.
 
+For the distinct D6b single-PC profile, apply [local-operation.md](local-operation.md) **before** preparing inputs. It replaces the private-interface requirements for that profile only. The same installation ceremony and protected operational resource names apply, not a second installation or a runtime switch.
+
 ## Required independent preparation (not performed)
 
 * Review the host, supported .NET 10 ASP.NET Core runtime, dedicated storage, disk capacity and thresholds, backup/recovery and staffing separately. Establish a trusted local console and tools, no transcript, capture, tracing, profiling, inherited PG options or runtime injection. Use a clean elevated 64-bit Windows PowerShell session without profiles. Only trusted administrators may control tools, release staging, plan, service and parents. An administrator who can replace the binaries is inside the trust boundary.

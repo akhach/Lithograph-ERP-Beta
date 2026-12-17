@@ -121,7 +121,7 @@ internal static class FrontendTestHost
     private static readonly CurrentUserResponse Director = new(DirectorId, "synthetic-director", [DirectorRole.Name],
         PermissionCatalog.All.Select(permission => permission.Code).ToArray());
 
-    private sealed class SyntheticCaller(IHttpContextAccessor accessor) : ICallerAccess
+    internal sealed class SyntheticCaller(IHttpContextAccessor accessor) : ICallerAccess
     {
         public Task<Caller?> GetAsync(CancellationToken cancellationToken)
         {

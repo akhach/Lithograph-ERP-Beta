@@ -7,6 +7,12 @@ using Lithograph.Api.Modules.Reporting;
 using Lithograph.Infrastructure;
 using Lithograph.Infrastructure.Installation;
 
+if (args.Any(arg => arg.StartsWith("--local-service", StringComparison.OrdinalIgnoreCase)))
+{
+    Environment.ExitCode = OperatingSystem.IsWindows() ? await LocalServiceHost.ExecuteAsync(args) : 1;
+    return;
+}
+
 // A separate, exact console command. Never construct a web/service host on
 // this path, including malformed requests and interrupted maintenance.
 if (args.Any(arg => arg.StartsWith("--office-maintenance", StringComparison.OrdinalIgnoreCase)))
@@ -22,23 +28,32 @@ OfficeEnvironment.CheckArguments(args);
 var app = BuildApplication(WebApplication.CreateBuilder(args));
 
 RehearsalHost.UseFrontendFiles(app);
-app.UseLithographErrorHandling();
-app.UseRouting();
-app.UseAuthentication();
-app.UseMiddleware<CsrfMiddleware>();
-app.UseRateLimiter();
-app.UsePilotPolicy();
-app.UseAuthorization();
+Program.MapApplication(app);
 app.MapLithographHealthEndpoints();
-app.MapControllers();
-app.MapAllocatedPurchaseCosts();
-app.MapAllocatedCostTemplates();
 RehearsalHost.MapFrontend(app);
 
 app.Run();
 
 public partial class Program
 {
+    internal static void MapApplication(WebApplication app, string? packageBase = null, string? expectedManifest = null)
+    {
+        app.UseLithographErrorHandling();
+        app.UseRouting();
+        app.UseAuthentication();
+        app.UseMiddleware<CsrfMiddleware>();
+        app.UseRateLimiter();
+        app.UsePilotPolicy();
+        if (packageBase is not null)
+        {
+            PackagedFrontend.UsePackagedFrontend(app, packageBase, expectedManifest);
+        }
+        app.UseAuthorization();
+        app.MapControllers();
+        app.MapAllocatedPurchaseCosts();
+        app.MapAllocatedCostTemplates();
+    }
+
     public static WebApplication BuildApplication(WebApplicationBuilder builder)
     {
         OfficeHost.CheckHost(builder.Environment, builder.Configuration);

@@ -9,8 +9,8 @@ using Microsoft.Win32;
 
 namespace Lithograph.Api.Hosting;
 
-// Deliberately not called by Program. This composition owns no HTTP server, startup
-// validators or modifying hosted services.
+// Office remains checks-only. LocalOperation shares the controlled lifetime,
+// shutdown and monitoring but has its own web host and protected selection.
 internal static class OfficeServiceHost
 {
     // Deliberately unreachable from startup. The same host deadlines, admission,
@@ -60,6 +60,15 @@ internal static class OfficeServiceHost
             EnvironmentName = OfficeEnvironment.Name,
             ContentRootPath = app,
         });
+        ConfigureLifetime(builder, run, resources, release, app, OfficeEnvironment.Name, dispatcher, monitor);
+        return builder.Build();
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static void ConfigureLifetime(IHostApplicationBuilder builder, OfficeServiceRun run,
+        IAsyncDisposable resources, string release, string app, string environment,
+        ServiceDispatcher? dispatcher, bool monitor, Func<CancellationToken, Task>? open = null)
+    {
         var services = builder.Services;
         services.RemoveAll<IHostLifetime>();
         services.AddSingleton<DispatcherNotifications>();
@@ -75,20 +84,28 @@ internal static class OfficeServiceHost
 
         services.AddSingleton<IHostLifetime>(sp => new OfficeServiceLifetime(
             sp.GetRequiredService<ServiceDispatcher>(), sp.GetRequiredService<DispatcherNotifications>(),
-            run, resources, release, () => builder.Environment.EnvironmentName == OfficeEnvironment.Name
+            run, resources, release, () => builder.Environment.EnvironmentName == environment
                 && builder.Environment.ContentRootPath == app
-                && builder.Configuration[HostDefaults.EnvironmentKey] == OfficeEnvironment.Name
+                && builder.Configuration[HostDefaults.EnvironmentKey] == environment
                 && builder.Configuration[HostDefaults.ContentRootKey] == app));
         services.AddHostedService<ServiceDrain>();
         if (monitor)
         {
-            services.AddHostedService(_ => new Monitor(run));
+            services.AddHostedService(_ => new Monitor(run, open));
         }
-        return builder.Build();
     }
 
-    private sealed class Monitor(OfficeServiceRun run) : BackgroundService
+    private sealed class Monitor(OfficeServiceRun run, Func<CancellationToken, Task>? open) : BackgroundService
     {
+        public override async Task StartAsync(CancellationToken cancellationToken)
+        {
+            if (open is not null)
+            {
+                await open(cancellationToken);
+            }
+            await base.StartAsync(cancellationToken);
+        }
+
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             using var ticks = new PeriodicTimer(TimeSpan.FromSeconds(5), run.Clock);
@@ -108,6 +125,7 @@ internal static class OfficeServiceHost
         var native = new WindowsServiceLifetime(services.GetRequiredService<IHostEnvironment>(),
             services.GetRequiredService<DispatcherNotifications>(), NullLoggerFactory.Instance, Options.Create(options))
         {
+            ServiceName = "LithographOffice",
             AutoLog = false,
         };
         const int errorExceptionInService = 1064; // Service status only; not a process exit or recovery policy.

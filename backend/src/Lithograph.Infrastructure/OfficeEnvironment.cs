@@ -7,10 +7,19 @@ namespace Lithograph.Infrastructure;
 public static class OfficeEnvironment
 {
     public const string Name = "Office";
+    public const string Local = "LocalOperation";
+    public const string LocalHost = "lithograph.localhost";
+    public const string LocalOrigin = "https://" + LocalHost;
+    public const int LocalPort = 443;
     public const string Unavailable = "Office startup is disabled. Installation pairing and deployment prerequisites are incomplete.";
 
     public static bool IsSelected(string? effective, IReadOnlyCollection<string> selections) =>
         effective == Name && selections.Count != 0 && selections.All(value => value == Name);
+
+    internal static bool MatchesProfile(string? effective, IReadOnlyCollection<string>? selections, bool local) =>
+        selections is not null && (local
+            ? effective == Local && selections.Count == 2 && selections.All(value => value == Local)
+            : IsSelected(effective, selections));
 
     // Check the inputs individually: host precedence must not hide an Office selection.
     public static void RequireNonOperationalProcess() => CheckProcess(

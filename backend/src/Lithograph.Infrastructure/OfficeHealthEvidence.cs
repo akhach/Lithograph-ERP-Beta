@@ -93,7 +93,7 @@ internal sealed class OfficeHealthPolicy(OfficeStartupTarget target, string rele
             (HealthDomain.Integrity, HealthFacts.IntegrityDatabaseOutage) => new(Temporary: true),
             (HealthDomain.Integrity, HealthFacts.Integrity integrity) => CheckIntegrity(integrity),
             (HealthDomain.Https, HealthFacts.Https transport) =>
-                OfficeHttps.Evaluate(transport.Evidence, clock.GetUtcNow(), out var selected) == LifecycleIssue.None
+                OfficeHttps.Evaluate(transport.Evidence, clock.GetUtcNow(), out var selected, target.Local) == LifecycleIssue.None
                 && selected == https ? new() : new(ReadinessIssue.Https),
             (HealthDomain.Expiration, HealthFacts.Expiration expiration) =>
                 expiration.CertificateId == https.Certificate.Sha256 && Enum.IsDefined(expiration.Renewal)
@@ -106,7 +106,7 @@ internal sealed class OfficeHealthPolicy(OfficeStartupTarget target, string rele
     {
         // One decision, with independent sanitized findings from the same observation.
         var issues = new List<IncidentCode>();
-        if (integrity.Selections is null || !OfficeEnvironment.IsSelected(integrity.Environment, integrity.Selections)
+        if (!OfficeEnvironment.MatchesProfile(integrity.Environment, integrity.Selections, target.Local)
             || integrity.DeploymentGates != true)
         {
             issues.Add(IncidentCode.Deployment);

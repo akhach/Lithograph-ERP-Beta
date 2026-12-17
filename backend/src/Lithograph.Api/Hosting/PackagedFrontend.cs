@@ -4,7 +4,7 @@ namespace Lithograph.Api.Hosting;
 
 /// <summary>
 /// For a verified package only. Install after routing, authentication, CSRF and rate limiting,
-/// before authorization. Not selected by any current application profile.
+/// before authorization.
 /// </summary>
 public static class PackagedFrontend
 {
@@ -20,10 +20,10 @@ public static class PackagedFrontend
 
     public static void UsePackagedFrontend(this WebApplication app) => UsePackagedFrontend(app, AppContext.BaseDirectory);
 
-    public static void UsePackagedFrontend(WebApplication app, string applicationBase)
+    public static void UsePackagedFrontend(WebApplication app, string applicationBase, string? expectedManifest = null)
     {
-        var files = PackagedFrontendFiles.Load(applicationBase);
-        var documents = app.Environment.EnvironmentName == OfficeEnvironment.Name
+        var files = PackagedFrontendFiles.Load(applicationBase, expectedManifest);
+        var documents = app.Environment.EnvironmentName is OfficeEnvironment.Name or OfficeEnvironment.Local
             ? Documents.Append("/settings/system-status") : Documents;
         foreach (var route in documents)
         {

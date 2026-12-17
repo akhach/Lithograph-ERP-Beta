@@ -29,6 +29,21 @@ internal sealed class OfficeLifecycleScenario : IOfficeStartupChecks, IOfficeHea
     internal ManualClock Clock { get; } = new();
     internal OfficeLifecycle Lifecycle { get; }
     internal string[] Selections { get; set; } = ["Office"];
+    internal string EnvironmentName { get; set; } = OfficeEnvironment.Name;
+    internal static OfficeLifecycleScenario SinglePc()
+    {
+        var local = new OfficeLifecycleScenario
+        {
+            EnvironmentName = OfficeEnvironment.Local,
+            Selections = [OfficeEnvironment.Local, OfficeEnvironment.Local],
+            ActiveCertificate = Certificate with { DnsSan = OfficeEnvironment.LocalHost },
+        };
+        local.Target = local.Target with { Local = true };
+        local.Https = _ => new(new OfficeHttpsFacts(
+            [Endpoint with { Address = "127.0.0.1", Origin = OfficeEnvironment.LocalOrigin }],
+            Binding with { Address = "127.0.0.1" }, [local.ActiveCertificate]));
+        return local;
+    }
     internal OfficeStartupTarget Target { get; set; } = new(Connection, @"E:\Persistent\Images", IdentityRead.FromValues(A), Digest);
     internal bool MissingConfiguration { get; set; }
     internal Func<CancellationToken, ValueTask<OfficeHttpsFacts?>> Https { get; set; } =
@@ -107,7 +122,7 @@ internal sealed class OfficeLifecycleScenario : IOfficeStartupChecks, IOfficeHea
             HealthDomain.Artwork => new HealthFacts.Artwork(StorageStatus, StoragePermission, Boundaries, Storage,
                 StorageStatus == ArtworkStatus.TemporaryOutage ? null : FreeBytes,
                 StorageStatus == ArtworkStatus.TemporaryOutage ? null : TotalBytes),
-            HealthDomain.Integrity => new HealthFacts.Integrity("Office", Selections, Database, Artwork,
+            HealthDomain.Integrity => new HealthFacts.Integrity(EnvironmentName, Selections, Database, Artwork,
                 ReleaseValid, SchemaCompatible, await Initialization(token), await Gates(token)),
             HealthDomain.Https => new HealthFacts.Https(await Https(token)),
             HealthDomain.Expiration => new HealthFacts.Expiration(ActiveCertificate.Sha256, Renewal),
@@ -119,7 +134,7 @@ internal sealed class OfficeLifecycleScenario : IOfficeStartupChecks, IOfficeHea
     public (string?, IReadOnlyCollection<string>?) ReadEnvironment(CancellationToken token)
     {
         Record("environment");
-        return ("Office", Selections);
+        return (EnvironmentName, Selections);
     }
 
     public OfficeStartupTarget? ReadConfiguration(CancellationToken token)

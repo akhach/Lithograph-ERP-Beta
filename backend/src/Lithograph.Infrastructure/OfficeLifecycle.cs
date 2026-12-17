@@ -202,7 +202,7 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
         }
     }
 
-    // Separate synthetic authorization, never selected by Program or configuration.
+    // Separate admission decision after initial continuing evidence, never a configuration switch.
     internal bool AuthorizeOrdinaryWork()
     {
         lock (gate)

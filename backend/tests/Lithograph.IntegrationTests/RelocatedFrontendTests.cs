@@ -16,10 +16,10 @@ public sealed partial class RelocatedFrontendTests
         Assert.False(string.IsNullOrWhiteSpace(scratch));
         var package = Path.Combine(scratch, "d2b-relocated", "app");
         var token = TestContext.Current.CancellationToken;
-        await using var app = await FrontendTestHost.StartAsync(package);
-        using var client = app.Browser();
+        await using var app = await new LocalOperationTests().StartAsync(package);
+        using var client = LocalOperationTests.Browser(app);
         var index = await File.ReadAllBytesAsync(Path.Combine(package, "wwwroot", "index.html"), token);
-        foreach (var path in new[] { "/", "/orders/new?from=refresh", "/projects" })
+        foreach (var path in new[] { "/", "/orders/new?from=refresh", "/projects", "/cash", "/salaries", "/settings/system-status" })
         {
             using var response = await client.GetAsync(path, token);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -43,6 +43,7 @@ public sealed partial class RelocatedFrontendTests
         using var miss = await client.GetAsync("/api/missing", token);
         Assert.Equal(HttpStatusCode.NotFound, miss.StatusCode);
         Assert.Equal("application/json", miss.Content.Headers.ContentType?.MediaType);
+        await app.StopAsync(token);
     }
 
     [GeneratedRegex("""(?:src|href)=["']/assets/([a-zA-Z0-9_.-]+\.(?:js|css))["']""")]

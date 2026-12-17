@@ -45,7 +45,7 @@ public sealed class AuthController(
                 return status;
             }
         }
-        else if (environment.EnvironmentName == OfficeEnvironment.Name && initialization is not null)
+        else if (environment.EnvironmentName is OfficeEnvironment.Name or OfficeEnvironment.Local && initialization is not null)
         {
             try
             {

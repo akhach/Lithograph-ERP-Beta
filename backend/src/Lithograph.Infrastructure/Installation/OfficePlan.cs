@@ -13,8 +13,10 @@ internal enum InstallationStep { Provision, Migrate, Director, Update, Reconcile
 // An immutable, administrator-protected input, never bound to host configuration.
 internal sealed record OfficePlan(string Root, string OperatorSid, string DirectorSid, int DatabasePort,
     string ClusterId, string RuntimeDpapi, string Backup, string[] Exclusions, CapacityLimits Capacity,
-    OfficeEndpoint Endpoint, ApprovedBinding Binding, Guid InterfaceId, string TrustAnchorSha256)
+    OfficeEndpoint Endpoint, ApprovedBinding Binding, Guid InterfaceId, string TrustAnchorSha256,
+    string Profile = OfficeEnvironment.Name)
 {
+    internal bool Local => Profile == OfficeEnvironment.Local;
     public override string ToString() => nameof(OfficePlan);
     internal string Artwork => Path.Combine(Root, "Artwork");
     internal string Control => Path.Combine(Root, "Control");
@@ -63,8 +65,10 @@ internal sealed record OfficePlan(string Root, string OperatorSid, string Direct
             && !string.IsNullOrWhiteSpace(RuntimeDpapi) && !string.IsNullOrWhiteSpace(OperatorSid)
             && !string.IsNullOrWhiteSpace(DirectorSid) && Exclusions.All(Separate)
             && Separate(Backup) && Capacity.CriticalBytes > 0
-            && Capacity.WarningBytes > Capacity.CriticalBytes && OfficeHttps.ValidEndpoint(Endpoint, Binding)
-            && Digest(Endpoint.CertificateSha256) && Digest(TrustAnchorSha256) && InterfaceId != Guid.Empty);
+            && Capacity.WarningBytes > Capacity.CriticalBytes && Profile is OfficeEnvironment.Name or OfficeEnvironment.Local
+            && OfficeHttps.ValidEndpoint(Endpoint, Binding, Local) && (InterfaceId == Guid.Empty) == Local
+            && (!Local || DatabasePort != OfficeEnvironment.LocalPort)
+            && Digest(Endpoint.CertificateSha256) && Digest(TrustAnchorSha256));
     }
 
     internal string Connection(string password, bool owner = false, bool create = false)
@@ -137,6 +141,11 @@ internal sealed record InstallationReceipt(string Installation, string PlanHash,
     }
 
     internal static string Slot(int number) => $"{number:D6}.json";
+
+    internal bool ApprovesLocal(byte[] approval) =>
+        Allows(Step, InstallationStep.Verify, false)
+        && approval.AsSpan().SequenceEqual(System.Text.Encoding.ASCII.GetBytes(
+            $"{OfficeEnvironment.Local} {Installation} {PlanHash} {Release}"));
 
     internal bool MatchesHistory(string[] known, string[] applied, bool updating) =>
         known.Length > 0 && applied.Length <= known.Length && (updating || applied.Length == known.Length)

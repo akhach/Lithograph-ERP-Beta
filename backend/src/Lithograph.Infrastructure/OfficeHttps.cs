@@ -42,11 +42,12 @@ internal sealed record OfficeHttps(string Host, int Port, string Address, Office
 {
     public override string ToString() => nameof(OfficeHttps);
 
-    internal static LifecycleIssue Evaluate(OfficeHttpsFacts? facts, DateTimeOffset now, out OfficeHttps? selection)
+    internal static LifecycleIssue Evaluate(OfficeHttpsFacts? facts, DateTimeOffset now, out OfficeHttps? selection,
+        bool local = false)
     {
         selection = null;
-        if (facts?.Endpoints is not [OfficeEndpoint endpoint] || !ValidEndpoint(endpoint, facts.Binding)
-            || !TryOrigin(endpoint.Origin, out var host, out var port))
+        if (facts?.Endpoints is not [OfficeEndpoint endpoint] || !ValidEndpoint(endpoint, facts.Binding, local)
+            || !TryOrigin(endpoint.Origin, out var host, out var port, local))
         {
             return LifecycleIssue.HttpsEndpoint;
         }
@@ -59,7 +60,7 @@ internal sealed record OfficeHttps(string Host, int Port, string Address, Office
                 Usage: ServerUsage.ExplicitServerAuthentication, ChainValid: true, TrustPolicySatisfied: true,
                 RevocationPolicySatisfied: true, MatchingPrivateKey: true, RuntimeCanUseKey: true, KeyProtected: true,
             }
-            || !IsDnsName(san) || !host.Equals(san, StringComparison.OrdinalIgnoreCase))
+            || !IsDnsName(san, local) || !host.Equals(san, StringComparison.OrdinalIgnoreCase))
         {
             return LifecycleIssue.HttpsCertificate;
         }
@@ -76,17 +77,19 @@ internal sealed record OfficeHttps(string Host, int Port, string Address, Office
 
     internal bool ValidAt(DateTimeOffset now) => Certificate.NotBefore <= now && now < Certificate.NotAfter;
 
-    internal static bool ValidEndpoint(OfficeEndpoint endpoint, ApprovedBinding? binding) =>
-        TryOrigin(endpoint.Origin, out _, out var port) && endpoint.Port == port
-        && IsPrivate(endpoint.Address) && binding is { Authorized: true }
+    internal static bool ValidEndpoint(OfficeEndpoint endpoint, ApprovedBinding? binding, bool local = false) =>
+        TryOrigin(endpoint.Origin, out _, out var port, local) && endpoint.Port == port
+        && (local ? endpoint.Origin == OfficeEnvironment.LocalOrigin && endpoint.Address == "127.0.0.1"
+            && port == OfficeEnvironment.LocalPort : IsPrivate(endpoint.Address))
+        && binding is { Authorized: true }
         && binding.Address == endpoint.Address && binding.Port == port;
 
     private static bool IsDigest(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
 
     internal bool Matches(string? authority, string? origin, IPAddress? localAddress, int localPort) =>
         localPort == Port && localAddress?.ToString() == Address
-        && TryAuthority(authority, out var host, out var port) && host == Host && port == Port
-        && (origin is null || (TryOrigin(origin, out host, out port) && host == Host && port == Port));
+        && TryAuthority(authority, out var host, out var port, Host == OfficeEnvironment.LocalHost) && host == Host && port == Port
+        && (origin is null || (TryOrigin(origin, out host, out port, Host == OfficeEnvironment.LocalHost) && host == Host && port == Port));
 
     private static bool IsPrivate(string? text)
     {
@@ -100,14 +103,14 @@ internal sealed record OfficeHttps(string Host, int Port, string Address, Office
         return address.GetAddressBytes() is [10, ..] or [172, >= 16 and <= 31, ..] or [192, 168, ..];
     }
 
-    private static bool TryOrigin(string? text, out string host, out int port) =>
+    private static bool TryOrigin(string? text, out string host, out int port, bool local) =>
         TryAuthority(text is { Length: <= 267 } && text.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             && text.All(char.IsAscii) ? text[8..] : null,
-            out host, out port);
+            out host, out port, local);
 
     // Parse the exact wire grammar rather than normalizing userinfo, escapes, paths,
     // trailing dots or IDNs via Uri. Only omission of the default port is equivalent.
-    private static bool TryAuthority(string? authority, out string host, out int port)
+    private static bool TryAuthority(string? authority, out string host, out int port, bool local)
     {
         host = string.Empty;
         port = 443;
@@ -128,7 +131,7 @@ internal sealed record OfficeHttps(string Host, int Port, string Address, Office
         }
 
         var name = colon < 0 ? authority : authority[..colon];
-        if (!IsDnsName(name))
+        if (!IsDnsName(name, local))
         {
             return false;
         }
@@ -137,8 +140,13 @@ internal sealed record OfficeHttps(string Host, int Port, string Address, Office
         return true;
     }
 
-    private static bool IsDnsName(string name)
+    private static bool IsDnsName(string name, bool local)
     {
+        if (local)
+        {
+            return name.All(char.IsAscii) && name.Equals(OfficeEnvironment.LocalHost, StringComparison.OrdinalIgnoreCase);
+        }
+
         if (name.Length is < 4 or > 253 || name.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase))
         {
             return false;

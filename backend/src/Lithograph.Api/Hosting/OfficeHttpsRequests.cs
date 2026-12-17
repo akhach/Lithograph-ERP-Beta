@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Http.Features;
 namespace Lithograph.Api.Hosting;
 
 // Direct transport only. Install before routing, forwarded-header processing, sessions
-// and CSRF. Not registered by Program or by the non-listening service composition.
+// and CSRF.
 internal static class OfficeHttpsRequests
 {
     internal sealed class AdmittedOfficeRequest;
@@ -18,7 +18,8 @@ internal static class OfficeHttpsRequests
             throw new InvalidOperationException("Office request protection is already registered.");
         }
 
-        var office = app.Environment.EnvironmentName == OfficeEnvironment.Name;
+        var local = app.Environment.EnvironmentName == OfficeEnvironment.Local;
+        var office = local || app.Environment.EnvironmentName == OfficeEnvironment.Name;
         if (office)
         {
             OfficeStatusEndpoints.Map(app, run);
@@ -30,6 +31,10 @@ internal static class OfficeHttpsRequests
             var headers = request.Headers;
             var target = context.Features.Get<IHttpRequestFeature>()?.RawTarget;
             if (!request.IsHttps || headers.Host.Count != 1
+                || (local && (!System.Net.IPAddress.Loopback.Equals(context.Connection.RemoteIpAddress)
+                    || !System.Net.IPAddress.Loopback.Equals(context.Connection.LocalIpAddress)
+                    || (request.Method is not ("GET" or "HEAD") && headers.Origin.Count != 1)
+                    || (headers.ContainsKey("Sec-Fetch-Site") && headers["Sec-Fetch-Site"].ToString() is not ("same-origin" or "none"))))
                 || (headers.ContainsKey("Origin") && headers.Origin.Count != 1)
                 || headers.Keys.Any(key => key.Equals("Forwarded", StringComparison.OrdinalIgnoreCase)
                     || key.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase))

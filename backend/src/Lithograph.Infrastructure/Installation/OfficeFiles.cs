@@ -149,6 +149,11 @@ internal sealed class OfficeFiles
     internal void Pair(string installation) => Create(Marker, Encoding.ASCII.GetBytes(installation));
     internal IdentityRead ReadArtwork() => IdentityRead.FromValues(Encoding.ASCII.GetString(Read(Marker)));
 
+    // Independent of installation completion and the service start type. Only
+    // administrators can stage this separate, release-specific owner approval.
+    internal bool HasLocalApproval(InstallationReceipt receipt) =>
+        Plan.Local && receipt.ApprovesLocal(Read(Path.Combine(Plan.Root, "local-approval.txt")));
+
     internal (InstallationReceipt? Last, int Count, bool Pending) History(bool newRelease = false)
     {
         var names = Directory.GetFileSystemEntries(Plan.Control).Select(path => Path.GetFileName(path)).ToHashSet(StringComparer.Ordinal);

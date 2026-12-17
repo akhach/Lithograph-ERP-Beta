@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using System.Runtime.Versioning;
+using System.Security.Cryptography.X509Certificates;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Infrastructure.Modules.Files;
 using Npgsql;
@@ -8,9 +9,10 @@ using static Lithograph.Infrastructure.Installation.OfficePlan;
 namespace Lithograph.Infrastructure.Installation;
 
 // One per run. First disk access and all subsequent observations are inside
-// lifecycle-supervised checks. No connection, certificate or file handle is cached.
+// lifecycle-supervised checks. Only the local listener retains a validated leaf.
 [SupportedOSPlatform("windows")]
-internal sealed class OfficeResources(string root, string digest) : IOfficeStartupChecks, IOfficeHealthReader,
+internal sealed class OfficeResources(string root, string digest, Action<X509Certificate2>? localListener = null)
+    : IOfficeStartupChecks, IOfficeHealthReader,
     IOfficeInitializationReader
 {
     private OfficeFiles? selected;
@@ -18,11 +20,13 @@ internal sealed class OfficeResources(string root, string digest) : IOfficeStart
     private OfficeFiles Files => selected ?? throw new InvalidOperationException();
     private InstallationReceipt Receipt => pinned ?? throw new InvalidOperationException();
     private IdentityRead Expected => IdentityRead.FromValues(Receipt.Installation);
+    private bool Local => localListener is not null;
+    internal OfficeStartupTarget? PinnedTarget { get; private set; }
 
     public (string?, IReadOnlyCollection<string>?) ReadEnvironment(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        return (OfficeEnvironment.Name, [Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? "",
+        return (Local ? OfficeEnvironment.Local : OfficeEnvironment.Name, [Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? "",
             Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? ""]);
     }
 
@@ -30,18 +34,23 @@ internal sealed class OfficeResources(string root, string digest) : IOfficeStart
     {
         token.ThrowIfCancellationRequested();
         selected ??= new OfficeFiles(root, digest);
+        Require(Files.Plan.Local == Local);
         Files.Validate(runtime: true);
         var (last, _, pending) = Files.History();
         Require(last is not null && last.Release == digest && InstallationReceipt.Allows(last.Step, InstallationStep.Verify, pending));
         pinned ??= last;
         Require(Receipt == last);
-        return new(Files.RuntimeConnection(), Files.Plan.Artwork, Expected, digest) { Capacity = Files.Plan.Capacity };
+        var target = new OfficeStartupTarget(Files.RuntimeConnection(), Files.Plan.Artwork, Expected, digest)
+            { Capacity = Files.Plan.Capacity, Local = Local };
+        PinnedTarget ??= target;
+        Require(PinnedTarget == target);
+        return target;
     }
 
     public ValueTask<OfficeHttpsFacts?> ReadHttpsAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        return ValueTask.FromResult<OfficeHttpsFacts?>(OfficeTransport.Read(Files.Plan));
+        return ValueTask.FromResult<OfficeHttpsFacts?>(OfficeTransport.Read(Files.Plan, localListener));
     }
 
     public OfficeStorageBoundaries ReadBoundaries(CancellationToken token) => Files.Plan.Boundaries(Files.Release);
@@ -111,8 +120,8 @@ internal sealed class OfficeResources(string root, string digest) : IOfficeStart
         var (effective, selections) = ReadEnvironment(token);
         var (last, _, pending) = Files.History();
         Files.Validate(runtime: true);
-        return ValueTask.FromResult(!pending && last == Receipt && selections is not null
-            && OfficeEnvironment.IsSelected(effective, selections));
+        return ValueTask.FromResult(!pending && last == Receipt && (!Local || Files.HasLocalApproval(Receipt))
+            && OfficeEnvironment.MatchesProfile(effective, selections, Local));
     }
 
     public async ValueTask<(InstallationPrerequisites, OfficeInitializationFacts?)> ReadAsync(CancellationToken token)
@@ -146,7 +155,7 @@ internal sealed class OfficeResources(string root, string digest) : IOfficeStart
         {
             // An interrupted read is not a successful integrity sample. A known
             // failure from an earlier read must still block, even during an outage.
-            Require(gates && verified && selections is not null && OfficeEnvironment.IsSelected(effective, selections)
+            Require(gates && verified && OfficeEnvironment.MatchesProfile(effective, selections, target.Local)
                 && InstallationPairing.CheckExpected(expected) is null
                 && InstallationPairing.CheckResource(expected, artwork, PairingStage.ArtworkIdentity) is null
                 && (database is null || InstallationPairing.CheckResource(expected, database.Value, PairingStage.DatabaseIdentity) is null)

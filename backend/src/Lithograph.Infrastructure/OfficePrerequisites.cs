@@ -19,6 +19,7 @@ internal sealed record OfficeStartupTarget(
     string ConnectionString, string ArtworkPath, IdentityRead ExpectedInstallation, string ManifestSha256)
 {
     internal CapacityLimits? Capacity { get; init; }
+    internal bool Local { get; init; }
     public override string ToString() => nameof(OfficeStartupTarget);
 }
 
@@ -50,12 +51,12 @@ internal sealed class OfficePrerequisites(IOfficeStartupChecks source, Action be
     internal OfficeHealthPolicy ContinuingPolicy(CapacityLimits? limits) =>
         new(original!, originalReleasePath!, Https!, original!.Capacity ?? limits);
 
-    private async ValueTask<LifecycleIssue> CheckHttpsAsync(CancellationToken token)
+    private async ValueTask<LifecycleIssue> CheckHttpsAsync(bool local, CancellationToken token)
     {
         beginCheck();
         var facts = await source.ReadHttpsAsync(token);
         checkBudget();
-        var issue = OfficeHttps.Evaluate(facts, clock.GetUtcNow(), out var selection);
+        var issue = OfficeHttps.Evaluate(facts, clock.GetUtcNow(), out var selection, local);
         if (issue != LifecycleIssue.None)
         {
             return issue;
@@ -69,14 +70,16 @@ internal sealed class OfficePrerequisites(IOfficeStartupChecks source, Action be
     {
         beginCheck();
         var (effective, selections) = source.ReadEnvironment(token);
-        if (selections is null || !OfficeEnvironment.IsSelected(effective, selections))
+        var local = effective == OfficeEnvironment.Local;
+        if (!OfficeEnvironment.MatchesProfile(effective, selections, local))
         {
             return LifecycleIssue.Environment;
         }
 
         beginCheck();
         var target = source.ReadConfiguration(token);
-        if (target is null || DatabaseOptionsValidator.GetFailures(OfficeEnvironment.Name, target.ConnectionString).Count != 0)
+        if (target is null || target.Local != local
+            || DatabaseOptionsValidator.GetFailures(OfficeEnvironment.Name, target.ConnectionString).Count != 0)
         {
             return LifecycleIssue.Configuration;
         }
@@ -92,7 +95,7 @@ internal sealed class OfficePrerequisites(IOfficeStartupChecks source, Action be
             return LifecycleIssue.SelectionChanged;
         }
 
-        var https = await CheckHttpsAsync(token);
+        var https = await CheckHttpsAsync(local, token);
         if (https != LifecycleIssue.None)
         {
             return https;
@@ -163,7 +166,7 @@ internal sealed class OfficePrerequisites(IOfficeStartupChecks source, Action be
         }
 
         // Other checks can take time. Never publish stale evidence from the first read.
-        return await CheckHttpsAsync(token);
+        return await CheckHttpsAsync(local, token);
 
         DirectoryFacts? Inspect(string path)
         {

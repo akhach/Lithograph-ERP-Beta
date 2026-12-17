@@ -334,6 +334,15 @@ D1a environment and resource safeguards have landed. Aram separately authorized 
 | A-DEP-65 | Allow authentication, essential authorized account administration, customer selection and creation including quick creation, standalone order creation and details, full authorized standalone history search including finished work, artwork attachment and retrieval, work status updates and finish, necessary support operations and existing Director System Status. Work finished is not paid. Exclude pricing and calculator functionality, financial operations and data, purchasing, projects, salary, loans and reporting, including through direct calls, fields, related records, files, search results and retries. | Z1-D7 owner approval |
 | A-DEP-66 | Backend software and synthetic checks only, including a server capability indication for D8. Keep Office startup unconditionally disabled. No physical operation, operational use, D8 implementation or waiver of Q-24 or wider Z1 gates. | Z1-D7 owner approval |
 
+### A-DEP — Single-PC priority (Z1-D6b)
+
+| ID | Decision | Source |
+|---|---|---|
+| A-DEP-67 | Prioritize persistent single-PC operation on Aram's existing Windows 10 Home 22H2 computer before the four-PC rollout. Existing .NET 10 and PostgreSQL 18 binaries, E: storage and port 5433 are candidates only. No Windows 11 upgrade, router or external storage prerequisite for software development. | Z1-D6b owner direction |
+| A-DEP-68 | Distinct protected local installation profile: Chrome on that PC only, direct trusted loopback HTTPS instead of A-DEP-39's private-network listener. Keep certificate, host, origin, session and CSRF protections. No LAN/public exposure or user-selectable mode. Published application and matching frontend, automatic Windows startup capability and desktop launch, with D1–D6a isolation, authority, pairing, initialization, monitoring and shutdown safeguards. | Z1-D6b owner direction |
+| A-DEP-69 | Allow existing supported business functions including finance locally under normal backend permissions. No Testing-only or unfinished capability override. A-DEP-64…66 continue to govern the separate Office pilot; ordinary Office startup stays disabled. | Z1-D6b owner direction |
+| A-DEP-70 | Preserve the one installation and its data for a separately controlled four-PC transition. Software and isolated synthetic verification only. No new migration platform, backup system, physical action, D8, real-use approval or change to Q-24 or wider Z1 gates. | Z1-D6b owner direction |
+
 ### A-UI — Shared interface
 
 | ID | Decision | Source |

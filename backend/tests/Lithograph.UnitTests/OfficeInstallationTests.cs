@@ -199,6 +199,96 @@ public sealed class OfficeInstallationTests
     }
 
     [Fact]
+    public void LocalApprovalIsIndependentAndBoundToInstallationPlanAndRelease()
+    {
+        var approval = Encoding.ASCII.GetBytes($"LocalOperation {Id} {ChainPolicyId} {Digest}");
+        Assert.True(Created.ApprovesLocal(approval));
+        Assert.False(Migrated.ApprovesLocal(approval));
+        Assert.False(Updated.ApprovesLocal(approval));
+        Assert.False((Created with { PlanHash = Digest }).ApprovesLocal(approval));
+        Assert.False((Created with { Installation = Id.Replace('a', 'b') }).ApprovesLocal(approval));
+        Assert.False(Created.ApprovesLocal([.. approval, 0]));
+        Assert.False(Created.ApprovesLocal([]));
+    }
+
+    [Fact]
+    public void LocalProfileIsReceiptedAndCannotReuseANetworkPlanOrBinding()
+    {
+        var local = Plan with
+        {
+            Profile = OfficeEnvironment.Local,
+            Endpoint = Endpoint with { Address = "127.0.0.1", Origin = OfficeEnvironment.LocalOrigin },
+            Binding = Binding with { Address = "127.0.0.1" },
+            InterfaceId = Guid.Empty,
+        };
+        local.Validate(Root);
+        OfficePlan[] invalid =
+        [
+            Plan with { Profile = OfficeEnvironment.Local }, local with { Profile = "Office" },
+            local with { Profile = "localoperation" }, local with { InterfaceId = Plan.InterfaceId },
+            local with { Binding = Binding }, local with { Binding = local.Binding with { Authorized = false } },
+            local with { DatabasePort = 443 }, local with { Endpoint = local.Endpoint with { Origin = "https://localhost" } },
+            local with { Endpoint = local.Endpoint with { Origin = "http://lithograph.localhost" } },
+            local with { Endpoint = local.Endpoint with { Address = "0.0.0.0" }, Binding = new("0.0.0.0", 443, true) },
+        ];
+        foreach (var bad in invalid)
+        {
+            Assert.Throws<InvalidOperationException>(() => bad.Validate(Root));
+        }
+        static string Hash(OfficePlan plan) => OfficePlan.Hash(JsonSerializer.SerializeToUtf8Bytes(plan, OfficePlan.Json));
+        Add(First with { PlanHash = Hash(Plan) });
+        Assert.Throws<InvalidOperationException>(() => InstallationReceipt.ReadHistory(
+            Hash(local), files.Keys.ToHashSet(), key => files[key], null));
+        Assert.Throws<InvalidOperationException>(() => OfficeEnvironment.RequireNonOperational(OfficeEnvironment.Local));
+        Assert.Throws<InvalidOperationException>(() => OfficeEnvironment.CheckArguments(["--environment=LocalOperation"]));
+    }
+
+    [Theory]
+    [InlineData("office")]
+    [InlineData("mixed")]
+    [InlineData("missing")]
+    [InlineData("network")]
+    [InlineData("certificate")]
+    [InlineData("incomplete")]
+    public async Task LocalChecksNeverAdmitWithConflictingEvidence(string problem)
+    {
+        var scenario = SinglePc();
+        switch (problem)
+        {
+            case "office": scenario.Target = scenario.Target with { Local = false }; break;
+            case "mixed": scenario.Selections = ["Office", "LocalOperation"]; break;
+            case "missing": scenario.Selections = ["LocalOperation"]; break;
+            case "network": scenario.Https = _ => new(ValidHttps); break;
+            case "certificate": scenario.ActiveCertificate = Certificate; break;
+            case "incomplete": scenario.Initialization = _ => new((OfficeInitializationFacts?)null); break;
+        }
+        var lifecycle = scenario.Lifecycle;
+        Assert.NotEqual(LifecycleState.PrerequisitesSatisfied, (await lifecycle.StartAsync(TestContext.Current.CancellationToken)).State);
+        Assert.False(lifecycle.AuthorizeOrdinaryWork());
+        await lifecycle.StopAsync();
+    }
+
+    [Fact]
+    public async Task ChangingToNetworkEvidenceDuringLocalServiceBlocksWork()
+    {
+        var scenario = SinglePc();
+        var lifecycle = scenario.Lifecycle;
+        await lifecycle.StartAsync(TestContext.Current.CancellationToken);
+        Assert.False(lifecycle.AuthorizeOrdinaryWork());
+        await lifecycle.PollAsync();
+        Assert.True(lifecycle.AuthorizeOrdinaryWork());
+        scenario.Https = _ => new(ValidHttps);
+        for (var i = 0; i < 10; i++)
+        {
+            scenario.Clock.Advance(30);
+            await lifecycle.PollAsync();
+        }
+        Assert.False(lifecycle.Readiness.Ready);
+        Assert.Null(lifecycle.TryAdmit());
+        await lifecycle.StopAsync();
+    }
+
+    [Fact]
     public void InvalidInventoryCannotAuthorizeModification()
     {
         OfficePlan[] bad =
