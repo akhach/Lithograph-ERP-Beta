@@ -1,5 +1,58 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D6b — Single-PC operation (software review only)
+
+Isolated `feat/z1-d6b-local-operation` from fetched `origin/main` `c879cd8dc41dcd4f4acc03f3812cec14caa6ab41`. Clean implementation and release source `361c13ab94de45786ba7866b7b3bfda181b28c36`; only this evidence follows. [A-DEP-67…70](docs/spec/03_DECISION_REGISTER.md#a-dep--single-pc-priority-z1-d6b) and [installation prerequisites, approval boundary and controlled transition](docs/reviews/local-operation.md). **No physical approval, deployment or real use. Ordinary Office startup remains disabled.**
+
+`LocalServiceHost` and `LocalInstallation` compose the Microsoft Windows lifetime, explicit loopback Kestrel endpoint, pinned certificate, D2 packaged shell and shared API pipeline. The D6a plan hash binds the profile; protected approval evidence is separate from completed installation, service start and continuing readiness. The local composition uses the verified runtime connection and artwork directory, not development validators or startup writers. It reuses D3–D5 admission, shutdown, monitoring and Director diagnostics. Existing authorized functionality including finance is available in this profile; the network pilot and Testing-only endpoint guards remain intact. `scripts/launch-local.cmd` is a separate optional Chrome shortcut target. No schema, migrations, package, lock or frontend source changes.
+
+**Verification:** locked offline restore, standard build (0 warnings/errors), **785 .NET passed** (561 unit, 223 isolated integration, 1 relocated TestServer), **40 Node passed**. No final failures or skips. Local synthetic coverage includes profile and approval mismatches, protected resource registration, shared lifetime, admission, peer, host, origin, session, CSRF, setup denial, authorized financial dispatch versus employee denial, diagnostics and report exclusions. Development checks caught xUnit public helper methods and an unnecessary generic health publisher; made lifetime methods explicit and kept generic health registration on the non-operational path only.
+
+Offline `0.1.0-beta.13`: 294 cached npm packages, existing Vite >500 kB chunk warning, framework-dependent Release publish, 34 files / 69,876,515 bytes. All five lock hashes matched. Independent verification passed before and after relocation tests. Local TestServer returned the packaged index for work, projects, cash, salaries and System Status plus the referenced assets; API misses stayed JSON. No browser, service registration/dispatch, listener, certificate, credential, physical reader, database, provisioning, migration, persistence/restore exercise or full suite run. Real machine suitability, trust and renewal, effective ACLs/grants, automatic boot, physical workflows and recovery remain unverified. Next: Project Manager repository review only. Q-24 and wider Z1 gates remain open; no D8.
+
+Final commands (Git Bash; empty scratch source; telemetry, advertising and certificate generation disabled):
+
+```sh
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true DOTNET_GENERATE_ASPNET_CERTIFICATE=false NUGET_CERT_REVOCATION_MODE=offline
+mkdir -p "$DELTA_SCRATCH_DIR/empty"
+dotnet restore backend/Lithograph.slnx --locked-mode --source "$(cygpath -w "$DELTA_SCRATCH_DIR/empty")" -p:NuGetAudit=false -v:q --tl:off
+export MSBUILDTERMINALLOGGER=off
+dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q
+s=$(cygpath -w "$DELTA_SCRATCH_DIR")
+dotnet test backend/tests/Lithograph.UnitTests --no-build --no-restore --tl:off --filter 'FullyQualifiedName~Lithograph.UnitTests.Office|FullyQualifiedName~Lithograph.UnitTests.Architecture.|FullyQualifiedName~OfficeInitializationTests.|FullyQualifiedName~InstallationPairingTests.|FullyQualifiedName~DatabaseOptionsValidatorTests.|FullyQualifiedName~CookieSecurityTests.|FullyQualifiedName~Lithograph.UnitTests.Work.|FullyQualifiedName~AccessAdministrationRulesTests.|FullyQualifiedName~Lithograph.UnitTests.Finance.' --results-directory "$s" --logger 'trx;LogFileName=d6b-unit.trx' --logger 'console;verbosity=quiet'
+dotnet test backend/tests/Lithograph.IntegrationTests --no-build --no-restore --tl:off --filter 'FullyQualifiedName~LocalOperationTests.|FullyQualifiedName~WorkTrackingPilotTests.|FullyQualifiedName~OfficeIncidentHttpTests.|FullyQualifiedName~OfficeHealthHttpTests.|FullyQualifiedName~OfficeHttpsHttpTests.|FullyQualifiedName~OfficeServiceHostTests.|FullyQualifiedName~OfficeAdmissionHttpTests.|FullyQualifiedName~OfficeSetupHttpTests.|FullyQualifiedName~TestDatabaseGuardTests.|FullyQualifiedName~TestStorageCleanupTests.|FullyQualifiedName~PackagedFrontendTests.' --results-directory "$s" --logger 'trx;LogFileName=d6b-http.trx' --logger 'console;verbosity=quiet'
+git diff --check
+git diff --cached --check
+git diff --check origin/main...HEAD
+```
+
+PowerShell, clean source, independent tools and working directory in scratch:
+
+```powershell
+node scripts/release.mjs build 0.1.0-beta.13
+$s=$env:DELTA_SCRATCH_DIR
+New-Item -ItemType Directory "$s\review-cwd","$s\review-tools" | Out-Null
+Copy-Item scripts/release.mjs,scripts/release-inventory.mjs,scripts/release.test.mjs "$s\review-tools"
+Copy-Item "$s\LithographERP-Beta-0.1.0-beta.13" "$s\d2b-relocated" -Recurse
+$m=Get-Content -Raw "$s\LithographERP-Beta-0.1.0-beta.13\release-manifest.json" | ConvertFrom-Json
+foreach ($p in $m.locks.PSObject.Properties) {if ((Get-FileHash $p.Name).Hash -ne $p.Value) {throw 'Lock mismatch'}; $p.Name}
+$env:LITHOGRAPH_TEST_RELEASE="$s\d2b-relocated"
+$env:LITHOGRAPH_TEST_VERSION='0.1.0-beta.13'
+$env:LITHOGRAPH_TEST_SOURCE='361c13ab94de45786ba7866b7b3bfda181b28c36'
+$env:LITHOGRAPH_TEST_MANIFEST='6ed75c7467393c03c655bcfb293d8942db7427e4d7f71ead2c9874e0f9cdbfd1'
+Set-Location "$s\review-cwd"
+node "$s\review-tools\release.mjs" verify "$s\d2b-relocated" 0.1.0-beta.13 361c13ab94de45786ba7866b7b3bfda181b28c36 6ed75c7467393c03c655bcfb293d8942db7427e4d7f71ead2c9874e0f9cdbfd1
+node --test --test-reporter=dot "$s\review-tools\release.test.mjs"
+```
+
+Separate Git Bash process from repository root with the .NET settings above, then repeat independent PowerShell verify:
+
+```sh
+export LITHOGRAPH_TEST_RELOCATED_FRONTEND=1
+s=$(cygpath -w "$DELTA_SCRATCH_DIR")
+dotnet test backend/tests/Lithograph.IntegrationTests --no-build --no-restore --tl:off --filter 'FullyQualifiedName=Lithograph.IntegrationTests.RelocatedFrontendTests.VerifiedReleaseServesItsOwnIndexAndReferencedAssets' --results-directory "$s" --logger 'trx;LogFileName=d6b-relocated.trx'
+```
+
 ## Z1-D7 — Temporary pilot enforcement (software review only)
 
 Isolated `feat/z1-d7-pilot-enforcement` from fetched `origin/main` `9ea0103845dc9493968cb11bd19256d36a365d33`. [Owner decision A-DEP-64…66](docs/spec/03_DECISION_REGISTER.md#a-dep--temporary-option-a-enforcement-z1-d7). **Office startup remains unconditionally refused.**
