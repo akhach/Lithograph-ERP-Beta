@@ -6,6 +6,45 @@ using static Lithograph.Infrastructure.Installation.OfficePlan;
 namespace Lithograph.Infrastructure.Installation;
 
 internal sealed record RecoveryImage(string Name, long Bytes, string Sha256);
+
+// Same-day shifts in the approved scheduler time zone. Outside working hours
+// the closing snapshot stays due, not a rolling 30-minute overnight interval.
+internal sealed record RecoverySchedule(string TimeZoneId, int[] WorkingDays, TimeOnly Open, TimeOnly Close,
+    TimeOnly ExternalDue)
+{
+    internal void Validate(TimeZoneInfo zone) =>
+        Require(zone.Id == TimeZoneId && WorkingDays.Length is >= 1 and <= 7
+            && WorkingDays.All(day => day is >= 1 and <= 7) && WorkingDays.Distinct().Count() == WorkingDays.Length
+            && Open < Close && Close <= ExternalDue);
+
+    internal DateTimeOffset RequiredSince(bool external, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        Validate(zone);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+        for (var back = 0; back <= 7; back++)
+        {
+            var date = today.AddDays(-back);
+            var isoDay = ((int)date.DayOfWeek + 6) % 7 + 1;
+            if (!WorkingDays.Contains(isoDay)) continue;
+
+            DateTimeOffset At(TimeOnly time)
+            {
+                var local = date.ToDateTime(time);
+                Require(!zone.IsAmbiguousTime(local) && !zone.IsInvalidTime(local));
+                return new(local, zone.GetUtcOffset(local));
+            }
+
+            var due = At(external ? ExternalDue : Open);
+            if (now < due) continue;
+            var closing = At(Close);
+            if (external || now >= closing) return closing;
+            var cutoff = now.AddMinutes(-30);
+            return cutoff > due ? cutoff : due;
+        }
+        throw new InvalidOperationException("No working day established.");
+    }
+}
+
 internal sealed record RecoveryPoint(int Format, DateTimeOffset Snapshot, InstallationReceipt Receipt,
     string Cluster, byte[] ReleaseManifest, string Dump, string Records, RecoveryImage[] Images)
 {
@@ -260,26 +299,70 @@ internal sealed class RecoveryStore(string directory, string installation, Actio
         }
     }
 
-    internal sealed record Status(DateTimeOffset Attempt, bool Completed, DateTimeOffset? LastSnapshot, string? LastPoint);
+    internal sealed record Status(DateTimeOffset Attempt, bool Completed, DateTimeOffset? LastSnapshot, string? LastPoint,
+        DateTimeOffset? LastSuccess = null, string? LastPolicy = null);
 
     internal Status? Last(string step)
     {
         var name = step + ".status";
         if (!File.Exists(PathOf(name))) return null;
         var result = JsonSerializer.Deserialize<Status>(Read(name), Json)!;
-        Require(result.Attempt <= DateTimeOffset.UtcNow
+        Require(result.Attempt > DateTimeOffset.UnixEpoch && result.Attempt <= DateTimeOffset.UtcNow
+            && (result.LastPolicy is null || Digest(result.LastPolicy))
+            && (result.LastSuccess is null || result.LastSuccess <= DateTimeOffset.UtcNow
+                && result.LastSuccess >= result.LastSnapshot
+                && (result.Completed ? result.LastSuccess >= result.Attempt : result.LastSuccess <= result.Attempt))
             && (result.LastSnapshot is { } time ? Digest(result.LastPoint) && time <= DateTimeOffset.UtcNow
                 : !result.Completed && result.LastPoint is null));
         return result;
     }
 
-    internal async Task Track(string step, Func<Task<(string Key, DateTimeOffset Snapshot)>> run)
+    internal int Report(RecoveryPlan policy, string policyHash, DateTimeOffset now, TimeZoneInfo zone, Action<string> write)
     {
+        var schedule = policy.Schedule ?? throw new InvalidOperationException();
+        schedule.Validate(zone);
+        Require(Digest(policyHash) && policy.Installation == installation);
+        var healthy = true;
+        foreach (var step in new[] { "Backup", "External", "Retain", "RetainExternal" })
+        {
+            var status = Last(step);
+            var required = step is "Backup" or "External";
+            var outcome = status switch
+            {
+                null => required ? "missing" : "not recorded",
+                { Completed: false } => "failed or interrupted",
+                _ when required && (status.LastSuccess is null || status.LastPolicy != policyHash) => "unconfirmed policy",
+                _ when required && status.LastSnapshot < schedule.RequiredSince(step == "External", now, zone) => "stale",
+                _ => "completed",
+            };
+            if (step == "External" && policy.External is null) outcome = "not configured";
+            if (step == "Backup" && outcome == "completed")
+            {
+                // A status receipt alone is not proof the internal point still exists.
+                try
+                {
+                    var point = Verified(status!.LastPoint!);
+                    Require(point.Snapshot == status.LastSnapshot && point.Receipt.PlanHash == policy.PlanHash);
+                }
+                catch (Exception)
+                {
+                    outcome = "point unavailable or invalid";
+                }
+            }
+            if (outcome != "completed" && outcome != "not recorded") healthy = false;
+            write($"{step} ({outcome}): {JsonSerializer.Serialize(status, Json)}");
+        }
+        return healthy ? 0 : 2;
+    }
+
+    internal async Task Track(string step, string policyHash, Func<Task<(string Key, DateTimeOffset Snapshot)>> run)
+    {
+        Require(Digest(policyHash));
         var previous = Last(step);
         var attempt = DateTimeOffset.UtcNow;
-        Save(new(attempt, false, previous?.LastSnapshot, previous?.LastPoint));
+        Save(new(attempt, false, previous?.LastSnapshot, previous?.LastPoint, previous?.LastSuccess, previous?.LastPolicy));
         var result = await run();
-        Save(new(attempt, true, result.Snapshot, result.Key));
+        Save(new(attempt, true, result.Snapshot, result.Key, DateTimeOffset.UtcNow, policyHash));
 
         void Save(Status status)
         {

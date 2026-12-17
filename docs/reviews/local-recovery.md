@@ -52,8 +52,10 @@ An archive read-back is not a restore test.
   isolation: only the explicit utility child gets its password via process environment,
   never arguments, task definition, logs or password file. Protect process inspection,
   dumps and diagnostics. Stop if this contract cannot be approved.
-* Pre-existing direct fixed NTFS `X:\LithographRecovery` equals `plan.Backup`; keep it
-  separate from installation and all exclusions. Same folder name on a different, explicitly
+* Pre-existing direct fixed NTFS `X:\LithographRecovery` equals `plan.Backup`; require
+  a physically independent internal disk, not a folder, partition or drive letter on
+  either live disk. Keep the directory separate from installation and all exclusions.
+  Same folder name on a different, explicitly
   pinned USB SSD volume for external backup. Service may have ReadAttributes **only on
   the directory itself** for D1 resolution. Require trusted parents and private inherited
   ACLs (SYSTEM and Builtin Administrators only, including ownership and default owner of
@@ -73,10 +75,40 @@ An archive read-back is not a restore test.
   and `External` (each `{Root, Marker, Serial}`: exact absolute path, vault UUID and
   nonzero unsigned NTFS volume serial; `External` may be null for internal-only checks),
   `BackupDpapi` (separately protected machine-DPAPI ciphertext using D6a encoding),
-  `ApprovedPoint` (null for ordinary operations). All fields required. No secret in Git.
+  `ApprovedPoint` (null for ordinary operations). All these fields are required.
+  Ordinary operations also require `DiskReview` and `Schedule` below; an isolated
+  restore can read the old vault without the lost computer's hardware or schedule.
+  No secret in Git.
   Bind the independently reviewed SHA-256 of this policy to the invocation; no discovery.
 
+### Mandatory independent disk preflight
+
+Before accepting a policy, someone other than the task operator must verify the actual
+cluster, PostgreSQL data directory, WAL, tablespaces, artwork path and backup path against
+physical storage. Confirm bare, directly attached disks, no shared backing, redirection,
+virtualization, pools or spanning. The supported case requires **all** PostgreSQL storage
+on one reviewed disk; artwork may share that disk. Record the inventory and approval
+independently. Do not approve if mapping is uncertain. Re-review before any change.
+
+Record `DiskReview` in the protected policy with the independent `ReviewerSid`, matching
+`ClusterId`, exact direct `DatabaseDirectory` (uppercase drive, also in `plan.Exclusions`),
+`AllDatabaseStorageOnReviewedDisk` true only after that check, and `DatabaseDisk`,
+`ArtworkDisk`, `BackupDisk` as trimmed `MSFT_Disk.UniqueId` strings. This is a protected
+administrator attestation, not a signature or database discovery. The software cannot
+infer cluster placement from a connection string or detect an unreported DBA relocation.
+It additionally requires an unambiguous live Windows partition-to-disk mapping, approved
+IDs and supported bus (ATA, SAS, SATA or NVMe). The backup disk must differ in **both**
+number and ID from each source. Unknown, changed or inconsistent evidence blocks vault
+use, including publication and pruning. No drive-letter-only or manual bypass.
+
 ## Future task and operator contract
+
+`Schedule` must specify the host's exact Windows `TimeZoneId`, `WorkingDays` as distinct
+ISO weekday numbers (Monday 1 through Sunday 7), and `Open`, `Close`, `ExternalDue`
+as local `HH:mm:ss` times. Require one same-day shift, opening before closing, and a
+copy deadline at or after close with enough time for verification. No assumed hours,
+holiday exceptions or automatic time-zone fallback. Approve the schedule and match
+Scheduler triggers to it before use.
 
 Use the independent D6 tools and invocation, adding `-RecoveryPolicy <policy-sha256>`.
 The task action is absolute trusted 64-bit Windows PowerShell, `-NoProfile -NonInteractive
@@ -87,11 +119,29 @@ no concurrent instances, first trigger at opening and repeat per A-DEP-71 throug
 Handle missed starts and verify history, last run result and next trigger. No task is registered
 by this code. Keep installation maintenance and scheduling mutually exclusive.
 
-* `Status` shows attempts and last successes, including point digest and snapshot time.
-  Exit 1, unknown/missing, incomplete, stale or missed work needs immediate investigation.
-  Check Scheduler **as well**: an early refusal, lock conflict, inaccessible storage or
-  task that never launched cannot update the private status files. A previous success
-  doesn't cover a subsequent failure. Preserve partial files; no automatic repair.
+* `Status` returns **0** only for current evidence, **2** for unhealthy backup status
+  and **1** for a failed command or unsafe/unreadable prerequisites. Treat any nonzero
+  result or missing run as needing investigation. Both internal and external successes
+  under the current policy are required, including after policy replacement. Unconfigured
+  external media is not healthy. A failed/interrupted attempt overrides earlier success;
+  retention failures also surface, but absent retention history is not a missed capture.
+  `Attempt` and `Completed` describe the latest attempt. `LastSuccess`, `LastSnapshot`,
+  `LastPoint` and `LastPolicy` retain the last successful completion time, snapshot,
+  point digest and policy digest independently of that outcome.
+* At opening require a new internal point. During work its snapshot must be at most
+  30 minutes old. At close require the final snapshot at or after close; it stays
+  current overnight and on nonworking days. By `ExternalDue`, require an external
+  copy covering that close; until then the previous working day's closing copy suffices.
+  Evaluate after scheduled operations complete. Internal status checks the current
+  point and referenced objects under the vault lock. External status uses the recorded
+  verified copy, **not** a requirement to reconnect the SSD.
+* Attempt recording begins in the independently validated, locked private vault before
+  receipt, local approval, runtime credential, pairing, schema or database checks. No
+  live-office write is involved. **Also check Task Scheduler history, last result and
+  next trigger**: missed/disabled tasks, launcher or release rejection, authority or
+  policy failures, failed disk preflight, inaccessible or full vault, lock conflict or
+  failure to persist the attempt may leave only the previous record. A green record
+  cannot clear those failures. Preserve partial files; no automatic repair.
 * Daily, after final writes, take a fresh `Backup`, then `External` while that point
   is fresh. Confirm the same digest in both results, record independently, safely eject
   and disconnect. The external operation copies only that complete point and its objects,

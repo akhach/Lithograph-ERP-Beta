@@ -58,6 +58,7 @@ try {
     if ($recovery) {
         $env:DOTNET_ENVIRONMENT = $env:ASPNETCORE_ENVIRONMENT = 'LocalOperation'
         & $dotnet "$release\app\Lithograph.Api.dll" --local-recovery $Step $Root $Manifest $RecoveryPolicy
+        if ($Step -ceq 'Status' -and $LASTEXITCODE -eq 2) { exit 2 }
     } else {
         $env:DOTNET_ENVIRONMENT = $env:ASPNETCORE_ENVIRONMENT = 'Office'
         & $dotnet "$release\app\Lithograph.Api.dll" --office-maintenance $Step $Root $Manifest

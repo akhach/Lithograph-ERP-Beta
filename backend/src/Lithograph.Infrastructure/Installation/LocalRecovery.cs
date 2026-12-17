@@ -10,7 +10,8 @@ using static Lithograph.Infrastructure.Installation.OfficePlan;
 namespace Lithograph.Infrastructure.Installation;
 
 internal sealed record RecoveryPlan(string Installation, string PlanHash, RecoveryVolume Internal,
-    RecoveryVolume? External, string? BackupDpapi, string? ApprovedPoint)
+    RecoveryVolume? External, string? BackupDpapi, string? ApprovedPoint,
+    DiskReview? DiskReview = null, RecoverySchedule? Schedule = null)
 {
     public override string ToString() => nameof(RecoveryPlan);
 }
@@ -72,7 +73,7 @@ public static class LocalRecovery
             {
                 stage = "isolated recovery";
                 var external = step == "RestoreExternal";
-                var input = (external ? policy.External! : policy.Internal).Open(files, id, external);
+                var input = (external ? policy.External! : policy.Internal).Open(files, policy, external);
                 using var read = input.Acquire();
                 await Restore(files, policy, input, requireDisabled, token);
                 Console.WriteLine("Isolated pair loaded and compared. Keep disabled pending independent verification.");
@@ -80,42 +81,38 @@ public static class LocalRecovery
             }
 
             Require(policy.ApprovedPoint is null);
-            var store = policy.Internal.Open(files, id, false);
+            stage = "internal storage and independent disk review";
+            var store = policy.Internal.Open(files, policy, false);
             using var lease = store.Acquire();
             if (step == "Status")
             {
-                foreach (var action in new[] { "Backup", "External", "Retain", "RetainExternal" })
+                stage = "backup status";
+                return store.Report(policy, args[4], DateTimeOffset.UtcNow, TimeZoneInfo.Local, Console.WriteLine);
+            }
+
+            // Only private maintenance diagnostics in the verified, locked vault
+            // may change before the live pair passes its read-only checks.
+            stage = "attempt recording";
+            await store.Track(step, args[4], async () =>
+            {
+                stage = "working schedule";
+                policy.Schedule!.Validate(TimeZoneInfo.Local);
+                stage = "paired installation";
+                var (last, _, pending) = files.History();
+                Require(last is not null && !pending && last.Installation == id && last.Release == files.DigestValue
+                    && files.HasLocalApproval(last));
+                void Revalidate()
                 {
-                    var status = store.Last(action);
-                    var outcome = status is null ? "unknown" : status.Completed ? "completed" : "failed or interrupted";
-                    Console.WriteLine($"{action} ({outcome}): {JsonSerializer.Serialize(status, Json)}");
-                    if (action == "Backup" && status?.LastSnapshot is { } time
-                        && DateTimeOffset.Now - time > TimeSpan.FromMinutes(30))
-                    {
-                        Console.WriteLine("Last internal point older than 30 minutes. Check working hours and scheduler.");
-                    }
+                    files.Validate(runtime: false);
+                    var current = files.History();
+                    Require(!current.Pending && current.Last == last && files.HasLocalApproval(last!)
+                        && files.ReadArtwork().Identity == InstallationIdentity.Parse(id)
+                        && Hash(PackagedFrontendFiles.ReadFile(path)) == args[4]);
+                    token.ThrowIfCancellationRequested();
                 }
-                return 0;
-            }
 
-            stage = "paired installation";
-            var (last, _, pending) = files.History();
-            Require(last is not null && !pending && last.Installation == id && last.Release == files.DigestValue
-                && files.HasLocalApproval(last));
-            void Revalidate()
-            {
-                files.Validate(runtime: false);
-                var current = files.History();
-                Require(!current.Pending && current.Last == last && files.HasLocalApproval(last!)
-                    && files.ReadArtwork().Identity == InstallationIdentity.Parse(id)
-                    && Hash(PackagedFrontendFiles.ReadFile(path)) == args[4]);
-                token.ThrowIfCancellationRequested();
-            }
-
-            await OfficeMaintenance.CheckRuntimeAsync(files, files.RuntimeConnection(), last!, InstallationStep.Verify, token);
-            Revalidate();
-            await store.Track(step, async () =>
-            {
+                await OfficeMaintenance.CheckRuntimeAsync(files, files.RuntimeConnection(), last!, InstallationStep.Verify, token);
+                Revalidate();
                 if (step == "Backup")
                 {
                     stage = "snapshot";
@@ -130,12 +127,13 @@ public static class LocalRecovery
                 }
 
                 stage = "media verification";
-                var target = step == "Retain" ? store : policy.External!.Open(files, id, true);
+                var target = step == "Retain" ? store : policy.External!.Open(files, policy, true);
                 using var externalLease = target == store ? null : target.Acquire();
                 if (step == "External")
                 {
                     var status = store.Last("Backup");
-                    Require(status is { Completed: true, LastPoint: not null, LastSnapshot: not null });
+                    Require(status is { Completed: true, LastPoint: not null, LastSnapshot: not null }
+                        && status.LastPolicy == args[4]);
                     var key = status!.LastPoint!;
                     var copied = store.CopyTo(key, target, RecoveryDatabase.CheckArchive, source =>
                     {

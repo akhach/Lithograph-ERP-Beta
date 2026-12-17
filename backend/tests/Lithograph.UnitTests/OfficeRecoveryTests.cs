@@ -18,6 +18,10 @@ public sealed class OfficeRecoveryTests : IDisposable
     private static readonly RecoveryPoint Point = new(1, new DateTimeOffset(2026, 1, 6, 10, 0, 0, TimeSpan.FromHours(4)),
         new(Id, Hash([1]), Hash([2]), "schema", InstallationStep.Director), "123", [2], Hash(Dump), Hash([3]),
         [new(Image, Pixels.Length, Hash(Pixels))]);
+    private static readonly string PolicyHash = Hash([4]);
+    private static readonly RecoverySchedule Schedule = new("UTC", [1, 2, 3, 4, 5], new(9, 0), new(17, 0), new(18, 0));
+    private static readonly RecoveryPlan Policy = new(Id, Point.Receipt.PlanHash, new(@"F:\LithographRecovery", Id, 1),
+        new(@"G:\LithographRecovery", Id, 2), null, null, Schedule: Schedule);
 
     public void Dispose() => Directory.Delete(root, true);
 
@@ -119,16 +123,164 @@ public sealed class OfficeRecoveryTests : IDisposable
         var store = Store();
         var key = Publish(store);
         var target = Store("ssd");
-        await store.Track("External", () => Task.FromResult((store.CopyTo(key, target, _ => { }), Point.Snapshot)));
+        await store.Track("External", PolicyHash, () => Task.FromResult((store.CopyTo(key, target, _ => { }), Point.Snapshot)));
         Assert.True(store.Last("External")!.Completed);
         var second = Publish(store, Point with { Snapshot = Point.Snapshot.AddMinutes(30) });
-        await Assert.ThrowsAsync<InvalidOperationException>(() => store.Track("External", () =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.Track("External", PolicyHash, () =>
             Task.FromResult((store.CopyTo(second, target, _ => Require(false)), Point.Snapshot))));
         var status = store.Last("External")!;
         Assert.False(status.Completed);
         Assert.Equal(key, status.LastPoint);
         Assert.Equal(Point.Snapshot, status.LastSnapshot);
         Assert.Equal(key, Assert.Single(target.Inventory()).Key);
+    }
+
+    [Theory]
+    [InlineData("database")]
+    [InlineData("artwork")]
+    [InlineData("same-id")]
+    [InlineData("same-number")]
+    [InlineData("inconsistent-sources")]
+    [InlineData("replacement")]
+    [InlineData("unknown")]
+    [InlineData("virtual")]
+    [InlineData("ambiguous")]
+    [InlineData("redirected")]
+    [InlineData("cluster")]
+    [InlineData("incomplete")]
+    [InlineData("unlisted")]
+    [InlineData("self")]
+    public void DiskReviewRequiresDistinctVerifiedHardwareNotDriveLetters(string fault)
+    {
+        const string data = @"P:\Database";
+        var plan = new OfficePlan(@"E:\LithographOffice", "operator", "director", 1, "123", "unused",
+            Policy.Internal.Root, [data], new(1000, 500), OfficeLifecycleScenario.Endpoint,
+            OfficeLifecycleScenario.Binding, Guid.Empty, OfficeLifecycleScenario.ChainPolicyId);
+        var disks = new Dictionary<char, RecoveryDisk>
+        {
+            ['P'] = new(1, "data", 17), ['E'] = new(2, "art", 11), ['F'] = new(3, "vault", 11),
+        };
+        var review = new DiskReview("reviewer", "123", data, true, "data", "art", "vault");
+        review.Verify(plan, _ => true, letter => disks[letter]);
+        (review with { ArtworkDisk = "data" }).Verify(plan, _ => true, letter => disks[letter == 'E' ? 'P' : letter]);
+        switch (fault)
+        {
+            case "database":
+                disks['F'] = disks['P'];
+                review = review with { BackupDisk = "data" };
+                break;
+            case "artwork":
+                disks['F'] = disks['E'];
+                review = review with { BackupDisk = "art" };
+                break;
+            case "same-id":
+                disks['F'] = new(3, "DATA ", 17);
+                review = review with { BackupDisk = "data" };
+                break;
+            case "same-number": disks['F'] = new(2, "vault", 17); break;
+            case "inconsistent-sources": disks['E'] = new(1, "art", 17); break;
+            case "replacement": disks['P'] = new(1, "substitute", 17); break;
+            case "unknown": disks['E'] = new(2, "", 11); break;
+            case "virtual": disks['F'] = new(3, "vault", 16); break;
+            case "cluster": review = review with { ClusterId = "321" }; break;
+            case "incomplete": review = review with { AllDatabaseStorageOnReviewedDisk = false }; break;
+            case "unlisted": review = review with { DatabaseDirectory = @"P:\elsewhere" }; break;
+            case "self": review = review with { ReviewerSid = plan.OperatorSid }; break;
+        }
+        Assert.Throws<InvalidOperationException>(() => review.Verify(plan, _ => fault != "redirected",
+            letter => fault == "ambiguous" ? throw new InvalidOperationException() : disks[letter]));
+    }
+
+    private static DateTimeOffset At(int day, int hour, int minute = 0) =>
+        new(2025, 1, day, hour, minute, 0, TimeSpan.Zero); // Friday 3rd, Monday 6th.
+
+    [Theory]
+    [InlineData(false, 5, 12, 0, 3, 17, 0)]
+    [InlineData(false, 6, 8, 59, 3, 17, 0)]
+    [InlineData(false, 6, 9, 0, 6, 9, 0)]
+    [InlineData(false, 6, 9, 29, 6, 9, 0)]
+    [InlineData(false, 6, 10, 10, 6, 9, 40)]
+    [InlineData(false, 6, 17, 0, 6, 17, 0)]
+    [InlineData(true, 6, 17, 59, 3, 17, 0)]
+    [InlineData(true, 6, 18, 0, 6, 17, 0)]
+    [InlineData(true, 7, 9, 15, 6, 17, 0)]
+    public void CutoffsUseWorkingDaysOpeningAndClosingCopyDeadline(bool external, int day, int hour, int minute,
+        int dueDay, int dueHour, int dueMinute) =>
+        Assert.Equal(At(dueDay, dueHour, dueMinute), Schedule.RequiredSince(external, At(day, hour, minute), TimeZoneInfo.Utc));
+
+    [Fact]
+    public void ApprovedLocalTimeDeterminesWorkingDayNotUtcDate()
+    {
+        var zone = TimeZoneInfo.CreateCustomTimeZone("office", TimeSpan.FromHours(4), "office", "office");
+        var local = Schedule with { TimeZoneId = zone.Id };
+        Assert.Equal(At(6, 5), local.RequiredSince(false, At(6, 5, 15), zone));
+        Assert.Equal(At(6, 13), local.RequiredSince(true, At(6, 21), zone)); // Tuesday 01:00 local.
+    }
+
+    [Fact]
+    public void InvalidSchedulesCannotSuppressDeadlines()
+    {
+        foreach (var invalid in new[] { Schedule with { WorkingDays = [] }, Schedule with { WorkingDays = [0] },
+            Schedule with { TimeZoneId = "unknown" }, Schedule with { ExternalDue = Schedule.Open },
+            Schedule with { Close = Schedule.Open }, Schedule with { WorkingDays = [1, 1] } })
+        {
+            Assert.Throws<InvalidOperationException>(() => invalid.Validate(TimeZoneInfo.Utc));
+        }
+    }
+
+    [Theory]
+    [InlineData("Backup")]
+    [InlineData("External")]
+    public async Task FailureBeforeCaptureOverridesFreshSuccessWithoutLosingIt(string action)
+    {
+        var store = Store();
+        var snapshot = At(3, 17);
+        var key = Publish(store, Point with { Snapshot = snapshot });
+        foreach (var step in new[] { "Backup", "External" })
+        {
+            await store.Track(step, PolicyHash, () => Task.FromResult((key, snapshot)));
+        }
+        var before = store.Last(action)!;
+        Assert.Equal(0, store.Report(Policy, PolicyHash, At(5, 12), TimeZoneInfo.Utc, _ => { }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.Track(action, PolicyHash, () =>
+        {
+            Assert.False(store.Last(action)!.Completed);
+            throw new InvalidOperationException("synthetic preliminary failure");
+        }));
+        var after = store.Last(action)!;
+        Assert.Equal(before.LastSuccess, after.LastSuccess);
+        Assert.Equal(before.LastPoint, after.LastPoint);
+        Assert.Equal(snapshot, after.LastSnapshot);
+        var report = new List<string>();
+        Assert.Equal(2, store.Report(Policy, PolicyHash, At(5, 12), TimeZoneInfo.Utc, report.Add));
+        Assert.Contains(report, line => line.StartsWith(action + " (failed or interrupted)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task MissingStaleOrChangedEvidenceNeverReportsHealthy()
+    {
+        var store = Store();
+        int Report(DateTimeOffset now) => store.Report(Policy, PolicyHash, now, TimeZoneInfo.Utc, _ => { });
+        var friday = At(3, 17);
+        var monday = At(6, 17);
+        var morning = At(6, 9);
+        Assert.Equal(2, Report(friday));
+        var key = Publish(store, Point with { Snapshot = morning });
+        await store.Track("Backup", PolicyHash, () => Task.FromResult((key, morning)));
+        Assert.Equal(2, Report(morning)); // No external evidence.
+        await store.Track("External", PolicyHash, () => Task.FromResult((Hash([8]), friday)));
+        Assert.Equal(0, Report(morning.AddMinutes(30)));
+        Assert.Equal(2, Report(morning.AddMinutes(30).AddSeconds(1)));
+        key = Publish(store, Point with { Snapshot = monday });
+        await store.Track("Backup", PolicyHash, () => Task.FromResult((key, monday)));
+        Assert.Equal(0, Report(monday));
+        Assert.Equal(2, Report(At(6, 18))); // Friday no longer covers Monday.
+        await store.Track("External", PolicyHash, () => Task.FromResult((key, monday)));
+        Assert.Equal(0, Report(At(6, 18)));
+        Assert.Equal(2, store.Report(Policy with { External = null }, PolicyHash, monday, TimeZoneInfo.Utc, _ => { }));
+        Assert.Equal(2, store.Report(Policy, Hash([7]), monday, TimeZoneInfo.Utc, _ => { }));
+        File.Delete(Path.Combine(root, "local", key + ".point"));
+        Assert.Equal(2, Report(At(6, 18)));
     }
 
     [Fact]

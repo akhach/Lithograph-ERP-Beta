@@ -2,6 +2,32 @@
 
 ## Z1 — Local backup and recovery (software only)
 
+**PM review follow-up to `118ed23` on the same branch.** Confirmed that volume pins
+did not prove physical separation, that runtime and pairing failures preceded attempt
+recording, and that `Status` always returned zero on readable evidence. `RecoveryVolume`
+now requires an independent cluster/storage review and matching Windows disk evidence
+for the internal destination. `LocalRecovery` records attempts in the trusted locked
+vault before live-pair preflight. `RecoveryStore` retains last success independently,
+checks internal point integrity and evaluates working-hour and external deadlines.
+The launcher passes unhealthy status through as exit 2; unsafe checks stop with 1.
+[Policy fields and Scheduler-only failure cases](docs/reviews/local-recovery.md#mandatory-independent-disk-preflight).
+
+Review checks: **193 passed** (188 unit including 28 new synthetic cases, 5 isolated
+integration; 0 failed/skipped). Repeated the locked restore, solution build (0 warnings
+or errors), PowerShell parser and diff checks below. Focused filters for this revision:
+
+```sh
+dotnet test backend/tests/Lithograph.UnitTests --no-build --no-restore --tl:off --filter 'FullyQualifiedName~OfficeRecoveryTests.|FullyQualifiedName~OfficeInstallationTests.|FullyQualifiedName~OfficeStorageTests.|FullyQualifiedName~OfficeIsolationTests.|FullyQualifiedName~Lithograph.UnitTests.Architecture.' --logger 'console;verbosity=quiet'
+dotnet test backend/tests/Lithograph.IntegrationTests --no-build --no-restore --tl:off --filter 'FullyQualifiedName~LocalOperationTests.|FullyQualifiedName~TestStorageCleanupTests.' --logger 'console;verbosity=quiet'
+```
+
+No physical inspection, database connection, task, credential, configuration or installation
+work. No new dependencies or migrations. Independent disk inventory and sign-off, policy
+and working calendar approval, live provider checks and the prerequisites below remain
+open. Next: repository review only.
+
+### Initial software and verification
+
 Isolated `feat/z1-local-backup-recovery` from fetched `origin/main` `28dbbf08967785dc58a7ee73b854eca1d04b7b49`.
 [A-DEP-71…74](docs/spec/03_DECISION_REGISTER.md#a-dep--local-backup-and-recovery) and
 [review contract, physical gates and recovery checks](docs/reviews/local-recovery.md).
