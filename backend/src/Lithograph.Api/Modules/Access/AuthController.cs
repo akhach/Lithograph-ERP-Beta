@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using Lithograph.Api.Authentication;
 using Lithograph.Api.Errors;
+using Lithograph.Api.Hosting;
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.People;
@@ -107,6 +108,7 @@ public sealed class AuthController(
     private async Task<CurrentUserResponse> WithEmployeeAsync(CurrentUserResponse user, CancellationToken cancellationToken)
     {
         var badge = await employees.FindForUserAsync(user.Id, cancellationToken);
+        await OfficeStatusEndpoints.SetNavigationAsync(HttpContext);
         return badge is null
             ? user
             : user with { Employee = new SessionEmployeeBadge(badge.Initials, badge.AvatarColor, badge.FullName) };

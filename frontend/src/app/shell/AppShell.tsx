@@ -8,6 +8,7 @@ import type { CurrentUser } from '../api/client';
 import { defaultBranding, type Branding } from '../company/companyClient';
 import { ordersReturnEvent, ordersReturnPath } from '../work/ordersReturn';
 import { AccountMenu } from './AccountMenu';
+import { AvailabilityNotice } from './AvailabilityNotice';
 import { salaryViewPermission } from '../finance/salaryClient';
 
 const ShellLink = styled(NavLink)(({ theme }) => ({
@@ -115,7 +116,7 @@ export function AppShell({ user, branding = defaultBranding, onLogout, onChangeP
         <AccountMenu user={user} onLogout={onLogout} onChangePassword={onChangePassword} />
       </Box>
       <Box component="main" id="main" tabIndex={-1} sx={{ outline: 'none' }}>
-        <Outlet />
+        {user.officeView ? <AvailabilityNotice key={user.id}><Outlet /></AvailabilityNotice> : <Outlet />}
       </Box>
     </Box>
   );

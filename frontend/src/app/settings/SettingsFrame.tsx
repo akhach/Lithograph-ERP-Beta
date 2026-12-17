@@ -21,7 +21,7 @@ const TabLink = styled(NavLink)(({ theme }) => ({
   },
 }));
 
-export function SettingsFrame() {
+export function SettingsFrame({ showStatus }: { showStatus: boolean }) {
   return (
     <Box sx={{ p: 3 }}>
       <Typography component="h1" sx={{ fontSize: 20, fontWeight: 700, color: (theme) => theme.palette.brandInk.main }}>
@@ -36,6 +36,7 @@ export function SettingsFrame() {
         <TabLink to="/settings/order-types">Order types</TabLink>
         <TabLink to="/settings/parameters">Parameters</TabLink>
         <TabLink to="/settings/calculator">Calculator</TabLink>
+        {showStatus && <TabLink to="/settings/system-status">System Status</TabLink>}
       </Box>
       <Outlet />
     </Box>

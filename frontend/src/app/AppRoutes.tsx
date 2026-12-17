@@ -13,6 +13,7 @@ import { ParametersPage } from './catalog/ParametersPage';
 import { CalculatorDesignerPage } from './calculation/CalculatorDesignerPage';
 import { PurchasingPage } from './catalog/MaterialsPage';
 import { SettingsFrame } from './settings/SettingsFrame';
+import { SystemStatusPage } from './settings/SystemStatusPage';
 import { ComponentGalleryPage } from './gallery/ComponentGalleryPage';
 import { CashBankPage } from './finance/CashBankPage';
 import { SalaryWorkspace } from './finance/SalaryWorkspace';
@@ -71,7 +72,8 @@ export function AppRoutes({
           ? <PilotReportsPage /> : <PlaceholderPage title="Reports" />} />
         {import.meta.env.VITE_R2_SYNTHETIC_TESTING === 'true'
           ? <Route path="reports/pilot-designer" element={<PilotDesignerPage />} /> : null}
-        <Route path="settings" element={<SettingsFrame />}>
+        <Route path="settings" element={<SettingsFrame showStatus={user.officeView === 'director'} />}>
+          {user.officeView === 'director' && <Route path="system-status" element={<SystemStatusPage key={user.id} />} />}
           <Route index element={<UsersPermissionsPage user={user} onAccessChanged={onAccessChanged} />} />
           <Route path="employees" element={<EmployeesPage user={user} onAccessChanged={onAccessChanged} />} />
           <Route path="company" element={<CompanyPage user={user} onSaved={onBrandingChange} />} />

@@ -23,7 +23,9 @@ public static class PackagedFrontend
     public static void UsePackagedFrontend(WebApplication app, string applicationBase)
     {
         var files = PackagedFrontendFiles.Load(applicationBase);
-        foreach (var route in Documents)
+        var documents = app.Environment.EnvironmentName == OfficeEnvironment.Name
+            ? Documents.Append("/settings/system-status") : Documents;
+        foreach (var route in documents)
         {
             app.MapMethods(route, [HttpMethods.Get, HttpMethods.Head], context =>
             {

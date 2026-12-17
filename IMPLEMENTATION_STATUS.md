@@ -1,5 +1,42 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D5b.2 — Employee availability and Director System Status (synthetic, for review)
+
+**Office remains unconditionally refused.** Isolated `feat/z1-d5b2-system-status-ui` from fetched `origin/main` at `fcc9a260c82c6b38e3eea0a72aa10397257656e6`. Scope: A-DEP-43…59, A-ACC-10, D5b.1 contract below. No migration, database access, new permission, dependency or operational configuration.
+
+**Composition and access.** `OfficeHttpsRequests` marks admitted Office requests only after the minimal health short circuit. Successful login and `/api/auth/me` use `OfficeStatusEndpoints` to return a no-store `X-Office-View` navigation hint. This adds a membership lookup at session projection, not to health traffic. Missing/failed membership gives employee navigation; roles, names and permissions are not consulted. The hint can age until session refresh; it never authorizes anything. Status reads and writes retain their own live backend checks. The packaged document allowlist adds `/settings/system-status` only in Office; non-Office still returns 404. No changes to Program, startup, transport checks, health bodies, setup or admission.
+
+**Shell.** The session client carries the hint in memory. `AppShell` mounts `AvailabilityNotice` only for Office sessions. One same-origin `GET /health/ready` at a time, credentials omitted, no cache or redirects, five-second timeout, next check 15 seconds after success or five after interruption. Only exact 200 `ready` clears an interruption. Initial readiness is silent; the dismissible recovery notice explicitly separates readiness from save outcome. Polling can miss short interruptions and browser timer throttling can delay notices. No liveness inference, session restore, navigation, page reload, command or recovery-key manipulation. `SessionGate` initial restore/offline and existing operation-specific handling remain unchanged.
+
+**Settings.** `AppRoutes` and `SettingsFrame` expose the page only for the Director hint. `SystemStatusPage` shows the last protected snapshot, not live telemetry. Active and recent lists preserve server ordering, severity, evidence, UTC times, shared seen state and run-local history limits. `systemStatus.ts` accepts bounded labels and uses the existing API/CSRF client. Explicit acknowledgement submits only occurrence and revision; 204 and 409 both reread rather than editing locally or resubmitting. Failure removes details and controls, without rendering server messages. An interruption unmounts only the diagnostics report, invalidating late results; recovery requires a fresh authorized GET. No background authenticated interval or persisted report.
+
+**Browser evidence.** Installed headless Chrome 159, new temporary profile, built `dist` served via DevTools Fetch interception at `https://synthetic.invalid` (no listening API or Office startup). `cd frontend && node "$DELTA_SCRATCH_DIR/browser.mjs"` used a disposable Node/CDP harness with synthetic session, branding, readiness, project and incident responses. Actual HTTPS enforcement and membership are separate TestServer checks, not proven by the browser simulation. PNG dimensions verified and no document horizontal overflow at either viewport.
+
+| Scenario | 1366×768 | 1920×1080 |
+|---|---|---|
+| Employee direct status URL not found; Director sees concurrent capacity and certificate warnings, shared seen time and recovered database incident | [Status](frontend/evidence/z1-d5b2/status-1366.png) | [Status](frontend/evidence/z1-d5b2/status-1920.png) |
+| Held project POST across readiness loss, then 503; revised title with original retry guidance | [Interrupted](frontend/evidence/z1-d5b2/interruption-1366.png) | [Interrupted](frontend/evidence/z1-d5b2/interruption-1920.png) |
+| Readiness restored; same mounted input, later edits and uncertain-save instructions | [Recovery](frontend/evidence/z1-d5b2/recovery-1366.png) | [Recovery](frontend/evidence/z1-d5b2/recovery-1920.png) |
+
+Browser assertions: one project POST through recovery; only a manual retry sent a second, byte-identical body with the same nonempty idempotency key. Director acknowledgement included CSRF and exact target; 409 refreshed escalated severity without a second POST, explicit second click received 204 and displayed the reread seen time. Subsequent 403 removed details. Initial harness check used case-sensitive HTTP header lookup; repeated with normalized header names. Browser coverage is representative, not every business form.
+
+**Verification** (Git Bash, cached dependencies only; `$DELTA_SCRATCH_DIR/empty` was an empty local package source):
+
+```sh
+cd frontend
+npm ci --offline --ignore-scripts --no-audit --no-fund
+npm test -- SystemStatusPage AppRoutes SessionGate NewOrderPage orderCreateRecovery ProjectsPage
+npm run typecheck
+npm run lint
+npm run build
+cd ..
+dotnet restore backend/Lithograph.slnx --locked-mode --source "$(cygpath -w "$DELTA_SCRATCH_DIR/empty")" -p:NuGetAudit=false
+dotnet test backend/tests/Lithograph.IntegrationTests --no-restore --filter 'FullyQualifiedName~OfficeIncidentHttpTests|FullyQualifiedName~OfficeHealthHttpTests|FullyQualifiedName~PackagedFrontendTests|FullyQualifiedName~OfficeHttpsHttpTests|FullyQualifiedName~OfficeSetupHttpTests|FullyQualifiedName~OfficeAdmissionHttpTests' --tl:off
+dotnet test backend/tests/Lithograph.UnitTests --no-restore --filter 'FullyQualifiedName~OfficeRefusedBeforeApplicationRegistrationBuildOrStart|FullyQualifiedName~OfficeIncidentTests' --tl:off
+```
+
+**Results:** 294 packages from cache. 38/38 frontend tests (six files), including malformed readiness, late diagnostics, 401/403/503, conflict, CSRF, and project recovery. Typecheck, lint and production build passed after moving unsupported MUI layout props into `sx`; existing Vite >500 kB chunk warning remains. Locked offline restore succeeded. 140/140 synthetic integration tests and 18/18 unit cases passed, none skipped, including Office refusal and the non-Office document miss. No full suite, live installation, real notifications or release export. Next: D5b.2 review only. D6, operational work and wider Z1 acceptance remain separately deferred.
+
 ## Z1-D5b.1 — Operational incidents and protected diagnostics (synthetic, for review)
 
 **Office remains unconditionally disabled.** A-DEP-52…59 and A-ACC-10. Base `1e31dbc19d6df6c217afd8e347205404ff48f289`; clean implementation and release source `dbcdd846c024a297bbb734e61c868ac85134d8b5`. Only this evidence follows the verified source.

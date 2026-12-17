@@ -141,7 +141,9 @@ public sealed class OfficeIncidentHttpTests
         await using var app = await StartAsync();
         using var client = app.Browser();
         await OfficeSetupHttpTests.BootstrapAsync(client, session);
-        var user = await client.GetFromJsonAsync<CurrentUserResponse>("/api/auth/me", Token);
+        using var me = await client.GetAsync("/api/auth/me", Token);
+        Assert.Equal("employee", Assert.Single(me.Headers.GetValues("X-Office-View")));
+        var user = await me.Content.ReadFromJsonAsync<CurrentUserResponse>(Token);
         Assert.NotNull(user);
         var admin = session == "director-session";
         Assert.Equal(admin, user.Permissions.Contains(PermissionCatalog.AdministerUsers.Code));
@@ -150,7 +152,19 @@ public sealed class OfficeIncidentHttpTests
         await DeniedAsync(client, HttpStatusCode.Forbidden);
         using var unknown = await AcknowledgeAsync(client, Active with { OccurrenceId = Guid.NewGuid() });
         Assert.Equal(HttpStatusCode.Forbidden, unknown.StatusCode);
-        Assert.Equal(3, directors.Reads);
+        Assert.Equal(4, directors.Reads);
+    }
+
+    [Fact]
+    public async Task NavigationHintCannotAuthorizeLaterReads()
+    {
+        await using var app = await StartAsync();
+        using var client = app.Browser();
+        await OfficeSetupHttpTests.BootstrapAsync(client, "director-session");
+        using var me = await client.GetAsync("/api/auth/me", Token);
+        Assert.Equal("director", Assert.Single(me.Headers.GetValues("X-Office-View")));
+        directors.Verify = _ => Task.FromResult(false);
+        await DeniedAsync(client, HttpStatusCode.Forbidden);
     }
 
     [Theory]

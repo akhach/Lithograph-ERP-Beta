@@ -1,4 +1,5 @@
 export type CurrentUser = {
+  officeView?: 'employee' | 'director';
   id: string;
   username: string;
   roles: string[];
@@ -119,6 +120,15 @@ export async function apiFormRequest<T>(path: string, form: FormData): Promise<T
   return parse<T>(response);
 }
 
+async function sessionUser(response: Response): Promise<CurrentUser> {
+  const user = await parse<CurrentUser>(response);
+  const view = response.headers.get('X-Office-View');
+  if (view === 'employee' || view === 'director') {
+    return { ...user, officeView: view };
+  }
+  return user;
+}
+
 export const sessionClient = {
   async restore(): Promise<{ requiresSetup: boolean; user: CurrentUser | null }> {
     await parse<void>(await send('/api/auth/csrf', 'GET'));
@@ -127,7 +137,7 @@ export const sessionClient = {
       return { requiresSetup: true, user: null };
     }
     try {
-      const user = await parse<CurrentUser>(await send('/api/auth/me', 'GET'));
+      const user = await sessionUser(await send('/api/auth/me', 'GET'));
       return { requiresSetup: false, user };
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 401) {
@@ -142,7 +152,7 @@ export const sessionClient = {
   },
 
   async login(username: string, password: string) {
-    return parse<CurrentUser>(await send('/api/auth/login', 'POST', { username, password }));
+    return sessionUser(await send('/api/auth/login', 'POST', { username, password }));
   },
 
   async logout() {

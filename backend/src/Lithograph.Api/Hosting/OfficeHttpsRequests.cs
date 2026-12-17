@@ -8,6 +8,9 @@ namespace Lithograph.Api.Hosting;
 // and CSRF. Not registered by Program or by the non-listening service composition.
 internal static class OfficeHttpsRequests
 {
+    internal sealed class AdmittedOfficeRequest;
+    private static readonly AdmittedOfficeRequest Admitted = new();
+
     internal static void UseOfficeHttps(this WebApplication app, OfficeServiceRun run)
     {
         if (!((IApplicationBuilder)app).Properties.TryAdd(typeof(OfficeHttpsRequests).FullName!, true))
@@ -15,7 +18,8 @@ internal static class OfficeHttpsRequests
             throw new InvalidOperationException("Office request protection is already registered.");
         }
 
-        if (app.Environment.EnvironmentName == OfficeEnvironment.Name)
+        var office = app.Environment.EnvironmentName == OfficeEnvironment.Name;
+        if (office)
         {
             OfficeStatusEndpoints.Map(app, run);
         }
@@ -77,6 +81,10 @@ internal static class OfficeHttpsRequests
             context.RequestAborted = linked.Token;
             try
             {
+                if (office)
+                {
+                    context.Features.Set(Admitted);
+                }
                 await next(context);
             }
             finally

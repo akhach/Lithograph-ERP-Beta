@@ -73,6 +73,15 @@ internal static class OfficeStatusEndpoints
         });
     }
 
+    // Navigation hint only. Never use it in place of per-operation verification.
+    internal static async Task SetNavigationAsync(HttpContext context)
+    {
+        if (context.Features.Get<OfficeHttpsRequests.AdmittedOfficeRequest>() is not null)
+        {
+            context.Response.Headers["X-Office-View"] = await DenialAsync(context) is null ? "director" : "employee";
+        }
+    }
+
     private static async Task<IResult?> DenialAsync(HttpContext context)
     {
         context.Response.Headers.CacheControl = "no-store";
