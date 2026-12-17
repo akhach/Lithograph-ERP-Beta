@@ -68,7 +68,20 @@ internal sealed class OfficeLifecycleScenario : IOfficeStartupChecks, IOfficeHea
     }
 
     internal OfficeLifecycleScenario() : this(new(200, 100)) { }
-    internal OfficeLifecycleScenario(CapacityLimits? limits) => Lifecycle = new(this, Clock, this, limits);
+    internal OfficeLifecycleScenario(CapacityLimits? limits, IOfficeNotificationSink? sink = null) =>
+        Lifecycle = new(this, Clock, this, limits, sink);
+
+    internal sealed class Sink : IOfficeNotificationSink
+    {
+        internal ConcurrentQueue<IncidentNotice> Events { get; } = new();
+        internal Func<CancellationToken, ValueTask<bool>> Send { get; set; } = _ => new(true);
+
+        public ValueTask<bool> DeliverAsync(IncidentNotice notice, CancellationToken cancellationToken)
+        {
+            Events.Enqueue(notice);
+            return Send(cancellationToken);
+        }
+    }
 
     internal ConcurrentDictionary<HealthDomain, int> Observations { get; } = new();
     internal Func<HealthRequest, CancellationToken, ValueTask<HealthObservation?>>? Observe { get; set; }

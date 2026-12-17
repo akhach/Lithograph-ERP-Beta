@@ -15,6 +15,11 @@ internal static class OfficeHttpsRequests
             throw new InvalidOperationException("Office request protection is already registered.");
         }
 
+        if (app.Environment.EnvironmentName == OfficeEnvironment.Name)
+        {
+            OfficeStatusEndpoints.Map(app, run);
+        }
+
         app.Use(async (context, next) =>
         {
             var request = context.Request;

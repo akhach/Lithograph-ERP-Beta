@@ -19,7 +19,7 @@ public sealed class OfficeServiceHostTests : IDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static Task Guard(Task task) => task.WaitAsync(TimeSpan.FromSeconds(5), Token);
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory(Sentinel);
-    private readonly OfficeLifecycleScenario scenario = new();
+    private OfficeLifecycleScenario scenario = new();
     private readonly Resource resource = new();
     private readonly Dispatcher native = new();
     private int failures;
@@ -563,6 +563,61 @@ public sealed class OfficeServiceHostTests : IDisposable
 
         Assert.True(adapter.Failed);
         Assert.Equal((1, 1, 1), (native.Stops, native.Disposals, failures));
+    }
+
+    [Fact]
+    public async Task DeliveryAndThrowingCancellationCallbackRetainOwnershipButNotHostStop()
+    {
+        var sink = new Sink();
+        scenario = new(new(200, 100), sink) { FreeBytes = 150 };
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var callback = new ManualResetEventSlim();
+        sink.Send = async token =>
+        {
+            token.Register(() =>
+            {
+                cancelled.SetResult();
+                callback.Wait(TimeSpan.FromSeconds(15), Token);
+                resource.Use();
+                throw new IOException(Sentinel);
+            });
+            entered.SetResult();
+            await release.Task;
+            resource.Use();
+            throw new IOException(Sentinel);
+        };
+        using var host = Build();
+        var adapter = Adapter(host);
+        await Guard(host.StartAsync(Token));
+        await Guard(scenario.Lifecycle.PollAsync());
+        try
+        {
+            await Guard(entered.Task);
+            Assert.True(scenario.Lifecycle.AuthorizeOrdinaryWork());
+            await Guard(host.StopAsync(Token));
+            await Guard(cancelled.Task);
+            host.Dispose();
+            Assert.False(adapter.Released.IsCompleted);
+            Assert.Equal(0, resource.Disposals);
+            release.SetResult();
+            await Guard(scenario.Lifecycle.Notifications.Idle);
+            Assert.False(scenario.Lifecycle.Drained.IsCompleted);
+            Assert.Equal(0, resource.Disposals);
+        }
+        finally
+        {
+            release.TrySetResult();
+            callback.Set();
+            host.Dispose();
+            await Guard(adapter.Released);
+            await Guard(adapter.DispatcherReleased);
+        }
+
+        Assert.Equal((3, 1, 0), (resource.Uses, resource.Disposals, failures));
+        Assert.Equal(LifecycleState.Stopped, scenario.Lifecycle.Current.State);
+        Assert.Equal(1, scenario.Lifecycle.Notifications.Counts.Failed);
     }
 
     [Fact]

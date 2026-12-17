@@ -702,6 +702,10 @@ public sealed class OfficeReadinessTests
             await TickAsync();
             await TickAsync();
             Expect(BusinessAvailability.Available);
+            var resolved = Assert.Single(Run.IncidentSnapshot().Recent);
+            Assert.Equal("DatabaseAvailability", resolved.Category);
+            Assert.Equal(IncidentEvidence.Recovered, resolved.Evidence);
+            Assert.False(operation.IsCompleted);
             Assert.Equal(1, submitted);
             var stop = Run.StopAsync();
             Assert.True(existing.Stopping.IsCancellationRequested);

@@ -3,7 +3,7 @@ namespace Lithograph.Infrastructure;
 // One instance after successful startup. All state transitions use the lifecycle's
 // admission lock. Only the embedding coordinator calls PollAsync, never an HTTP request.
 internal sealed class OfficeReadiness(Lock gate, TimeProvider clock, IOfficeHealthReader reader,
-    OfficeHealthPolicy policy, OfficeHttps https, Action released)
+    OfficeHealthPolicy policy, OfficeHttps https, Action released, OfficeIncidents incidents)
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan RecoverySpacing = TimeSpan.FromSeconds(30);
@@ -35,6 +35,7 @@ internal sealed class OfficeReadiness(Lock gate, TimeProvider clock, IOfficeHeal
         internal TimeSpan Period { get; } = TimeSpan.FromSeconds(seconds);
         internal TimeSpan MaxAge { get; } = TimeSpan.FromSeconds(2 * seconds);
         internal long? Last;
+        internal bool Stale;
         internal Flight? Active;
     }
 
@@ -62,7 +63,7 @@ internal sealed class OfficeReadiness(Lock gate, TimeProvider clock, IOfficeHeal
 
     internal OfficeReadinessSnapshot Snapshot(bool authorized)
     {
-        ObserveTime();
+        ObserveTime(publish: false);
         if (stopped || block != ReadinessIssue.None || !authorized || slots.Any(slot => slot.Last is null))
         {
             return new(BusinessAvailability.Blocked, stopped ? ReadinessIssue.Lifecycle
@@ -78,7 +79,11 @@ internal sealed class OfficeReadiness(Lock gate, TimeProvider clock, IOfficeHeal
 
     internal bool TransportSafe => !stopped && !unsafeTransport;
 
-    internal void Revoke() => Block(ReadinessIssue.Revoked);
+    internal void Revoke()
+    {
+        Block(ReadinessIssue.Revoked);
+        incidents.Revoked(clock.GetUtcNow());
+    }
 
     // Synthetic tick. Coalesce concurrent callers. No missed-interval backlog.
     internal Task PollAsync()
@@ -174,6 +179,7 @@ internal sealed class OfficeReadiness(Lock gate, TimeProvider clock, IOfficeHeal
             // Charge scheduling and provider execution against age; a late publication
             // cannot mint a new observation time.
             slot.Last = flight.Request.Started;
+            slot.Stale = false;
             if (result.Block != ReadinessIssue.None)
             {
                 Block(result.Block, slot.Domain is HealthDomain.Https or HealthDomain.Expiration
@@ -193,6 +199,15 @@ internal sealed class OfficeReadiness(Lock gate, TimeProvider clock, IOfficeHeal
                 expiration = OfficeHealthPolicy.Warning(https.Certificate.NotAfter!.Value - lastUtc);
                 renewal = result.Renewal;
             }
+
+            if (result.Block == ReadinessIssue.Timeout)
+            {
+                incidents.TimeFailure(slot.Domain, IncidentCode.CheckTimeout, lastUtc);
+            }
+            else
+            {
+                incidents.Observe(slot.Domain, result, expiration, lastUtc);
+            }
         }
 
         if (--batch.Pending == 0)
@@ -201,6 +216,7 @@ internal sealed class OfficeReadiness(Lock gate, TimeProvider clock, IOfficeHeal
             {
                 paused = false;
                 successes = 0;
+                incidents.QualifiedRecovery(lastUtc);
             }
 
             // Only a new temporary fault or a full recovery round resets spacing.
@@ -217,7 +233,7 @@ internal sealed class OfficeReadiness(Lock gate, TimeProvider clock, IOfficeHeal
 
     private TimeSpan Age(long stamp) => clock.GetElapsedTime(stamp, lastTick);
 
-    private void ObserveTime()
+    private void ObserveTime(bool publish = true)
     {
         if (stopped)
         {
@@ -232,11 +248,20 @@ internal sealed class OfficeReadiness(Lock gate, TimeProvider clock, IOfficeHeal
         if (backwards)
         {
             Block(ReadinessIssue.Clock, true);
+            incidents.TimeFailure(null, IncidentCode.Clock, utc);
         }
 
         if (!https.ValidAt(utc))
         {
             Block(ReadinessIssue.Https, true);
+            if (utc >= https.Certificate.NotAfter)
+            {
+                incidents.TimeFailure(HealthDomain.Expiration, IncidentCode.CertificateExpiry, utc);
+            }
+            else
+            {
+                incidents.TimeFailure(HealthDomain.Https, IncidentCode.HttpsEligibility, utc);
+            }
         }
 
         foreach (var slot in slots)
@@ -244,12 +269,22 @@ internal sealed class OfficeReadiness(Lock gate, TimeProvider clock, IOfficeHeal
             if (Age(slot.Last ?? startup) >= slot.MaxAge)
             {
                 Block(ReadinessIssue.Stale, slot.Domain == HealthDomain.Https);
+                if (!slot.Stale)
+                {
+                    slot.Stale = true;
+                    incidents.TimeFailure(slot.Domain, IncidentCode.StaleEvidence, utc);
+                }
             }
 
             if (slot.Active is { Decided: false } flight && (backwards || Age(flight.Request.Started) >= Deadline))
             {
                 Cancel(slot, flight);
             }
+        }
+
+        if (publish)
+        {
+            incidents.PublishTimeFailures();
         }
     }
 

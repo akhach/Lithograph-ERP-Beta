@@ -27,7 +27,7 @@ internal static class FrontendTestHost
 {
     internal static WebApplication BuildApi(string environment, bool ready = true, SyntheticAccess? access = null,
         IOfficeInitializationReader? initialization = null, OfficeLifecycle? lifecycle = null,
-        Action<HttpContext>? transport = null)
+        Action<HttpContext>? transport = null, IDirectorMembership? directors = null)
     {
         var builder = WebApplication.CreateEmptyBuilder(new() { EnvironmentName = environment });
         builder.WebHost.UseTestServer();
@@ -38,6 +38,11 @@ internal static class FrontendTestHost
         builder.Services.AddSingleton<ISessionValidator>(access);
         builder.Services.AddSingleton<IAccessService>(access);
         builder.Services.AddSingleton<IEmployeeIdentity>(access);
+        if (directors is not null)
+        {
+            builder.Services.AddSingleton(directors);
+        }
+
         if (initialization is not null)
         {
             builder.Services.AddSingleton(initialization);
@@ -109,7 +114,7 @@ internal static class FrontendTestHost
     }
 
     private static readonly Guid UserId = Guid.Parse("11111111-1111-4111-8111-111111111111");
-    private static readonly Guid DirectorId = Guid.Parse("22222222-2222-4222-8222-222222222222");
+    internal static readonly Guid DirectorId = Guid.Parse("22222222-2222-4222-8222-222222222222");
     private static readonly CurrentUserResponse Director = new(DirectorId, "synthetic-director", [DirectorRole.Name],
         PermissionCatalog.All.Select(permission => permission.Code).ToArray());
 
@@ -139,16 +144,17 @@ internal static class FrontendTestHost
         internal int LogoutCalls { get; private set; }
         internal int SessionChecks { get; private set; }
         internal int FileReads { get; set; }
+        internal Func<string, SessionValidation?>? SessionOverride { get; set; }
 
         public Task<SessionValidation> ValidateAsync(string sessionToken, CancellationToken cancellationToken)
         {
             SessionChecks++;
-            return Task.FromResult(sessionToken switch
+            return Task.FromResult(SessionOverride?.Invoke(sessionToken) ?? (sessionToken switch
             {
                 "valid" => new SessionValidation(SessionStatus.Valid, UserId, User.Username),
                 "director-session" => new SessionValidation(SessionStatus.Valid, DirectorId, Director.Username),
                 _ => new SessionValidation(SessionStatus.Expired, null, null),
-            });
+            }));
         }
 
         public Task<SetupStatusResponse> GetSetupStatusAsync(CancellationToken cancellationToken)

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using Lithograph.Api.Hosting;
 using Lithograph.Application.Modules.Access;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
@@ -26,7 +27,17 @@ public sealed class SessionAuthenticationHandler(
             return AuthenticateResult.NoResult();
         }
 
-        var result = await sessions.ValidateAsync(token, Context.RequestAborted);
+        SessionValidation result;
+        try
+        {
+            result = await sessions.ValidateAsync(token, Context.RequestAborted);
+        }
+        catch (Exception) when (Context.GetEndpoint()?.Metadata.GetMetadata<OfficeStatusEndpoints.ProtectedStatus>() is not null)
+        {
+            // This protected Office contract must not log raw validation failures.
+            return AuthenticateResult.Fail("Session validation unavailable.");
+        }
+
         if (result.Status != SessionStatus.Valid || result.UserId is null || result.Username is null)
         {
             Context.Items[AuthFailure.ItemKey] = result.Status;

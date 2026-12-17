@@ -60,7 +60,8 @@ internal abstract record HealthFacts
 }
 
 internal readonly record struct HealthVerdict(ReadinessIssue Block = ReadinessIssue.None,
-    bool Temporary = false, bool LowSpace = false, RenewalStatus Renewal = RenewalStatus.Unknown);
+    bool Temporary = false, bool LowSpace = false, RenewalStatus Renewal = RenewalStatus.Unknown,
+    IncidentCode[]? Conditions = null);
 
 // Evaluated on the supervised worker, including all supplied path-inspection callbacks.
 internal sealed class OfficeHealthPolicy(OfficeStartupTarget target, string release, OfficeHttps https, CapacityLimits? limits)
@@ -84,16 +85,11 @@ internal sealed class OfficeHealthPolicy(OfficeStartupTarget target, string rele
             {
                 DependencyAvailability.Available => new(),
                 DependencyAvailability.DatabaseStarting or DependencyAvailability.TemporaryConnectivityLoss => new(Temporary: true),
-                _ => new(ReadinessIssue.Database),
+                DependencyAvailability.InvalidCredentials or DependencyAvailability.PermissionDenied => new(ReadinessIssue.Database),
+                _ => new(ReadinessIssue.Database, Conditions: [IncidentCode.MissingEvidence]),
             },
             (HealthDomain.Artwork, HealthFacts.Artwork artwork) => CheckStorage(artwork),
-            (HealthDomain.Integrity, HealthFacts.Integrity integrity) =>
-                integrity.Selections is not null && OfficeEnvironment.IsSelected(integrity.Environment, integrity.Selections)
-                && integrity.ReleaseVerified == true && integrity.DeploymentGates == true && integrity.CompatibleSchema == true
-                && InstallationPairing.Compare(target.ExpectedInstallation, integrity.DatabaseIdentity, integrity.ArtworkIdentity).Matches
-                && OfficeInitialization.SatisfiesServicePrerequisite(
-                    InstallationPrerequisites.VerifiedThroughSchema, integrity.Initialization)
-                    ? new() : new(ReadinessIssue.Integrity),
+            (HealthDomain.Integrity, HealthFacts.Integrity integrity) => CheckIntegrity(integrity),
             (HealthDomain.Https, HealthFacts.Https transport) =>
                 OfficeHttps.Evaluate(transport.Evidence, clock.GetUtcNow(), out var selected) == LifecycleIssue.None
                 && selected == https ? new() : new(ReadinessIssue.Https),
@@ -104,9 +100,49 @@ internal sealed class OfficeHealthPolicy(OfficeStartupTarget target, string rele
         };
     }
 
+    private HealthVerdict CheckIntegrity(HealthFacts.Integrity integrity)
+    {
+        // One decision, with independent sanitized findings from the same observation.
+        var issues = new List<IncidentCode>();
+        if (integrity.Selections is null || !OfficeEnvironment.IsSelected(integrity.Environment, integrity.Selections)
+            || integrity.DeploymentGates != true)
+        {
+            issues.Add(IncidentCode.Deployment);
+        }
+
+        if (integrity.ReleaseVerified != true)
+        {
+            issues.Add(IncidentCode.Release);
+        }
+
+        if (!InstallationPairing.Compare(target.ExpectedInstallation, integrity.DatabaseIdentity, integrity.ArtworkIdentity).Matches)
+        {
+            issues.Add(IncidentCode.Pairing);
+        }
+
+        if (integrity.CompatibleSchema != true)
+        {
+            issues.Add(IncidentCode.Schema);
+        }
+
+        if (!OfficeInitialization.SatisfiesServicePrerequisite(
+            InstallationPrerequisites.VerifiedThroughSchema, integrity.Initialization))
+        {
+            issues.Add(IncidentCode.Initialization);
+        }
+
+        return issues.Count == 0 ? new() : new(ReadinessIssue.Integrity, Conditions: [.. issues]);
+    }
+
     private HealthVerdict CheckStorage(HealthFacts.Artwork storage)
     {
-        if (storage.Permissions != true || storage.Boundaries?.Release != release
+        if (storage.Permissions != true)
+        {
+            return new(ReadinessIssue.Artwork, Conditions: [storage.Permissions == false
+                ? IncidentCode.ArtworkPermissions : IncidentCode.MissingEvidence]);
+        }
+
+        if (storage.Boundaries?.Release != release
             || storage.Inspect is not { HasSingleTarget: true } inspect
             || !StoragePathGuard.AcceptsOffice(target.ArtworkPath, storage.Boundaries, inspect))
         {
@@ -125,17 +161,20 @@ internal sealed class OfficeHealthPolicy(OfficeStartupTarget target, string rele
 
         if (storage.Status != ArtworkStatus.Accessible)
         {
-            return new(ReadinessIssue.Artwork);
+            return new(ReadinessIssue.Artwork, Conditions: [storage.Status == ArtworkStatus.AccessDenied
+                ? IncidentCode.ArtworkPermissions : IncidentCode.MissingEvidence]);
         }
 
         // Absolute byte counts; no multiplication, percentage rounding or unsigned conversion.
         if (storage.FreeBytes is not long free || storage.TotalBytes is not long total
-            || total < limits.WarningBytes || free > total || free <= limits.CriticalBytes)
+            || total < limits.WarningBytes || free > total || free < 0)
         {
             return new(ReadinessIssue.Capacity);
         }
 
-        return new(LowSpace: free <= limits.WarningBytes);
+        return free <= limits.CriticalBytes
+            ? new(ReadinessIssue.Capacity, Conditions: [IncidentCode.Capacity])
+            : new(LowSpace: free <= limits.WarningBytes);
     }
 
     internal static CertificateWarning Warning(TimeSpan remaining) =>

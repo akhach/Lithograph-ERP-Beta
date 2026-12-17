@@ -37,6 +37,12 @@ public sealed class OfficeServiceRun
     public bool? MonitoringStatus(string? authority, string? origin, IPAddress? localAddress, int localPort) =>
         lifecycle.MonitoringStatus(authority, origin, localAddress, localPort);
 
+    // The API verifies current Director membership before either operation. Recheck
+    // admission at the point of access in case it closed during authorization.
+    public OfficeStatus? ReadDiagnostics() => lifecycle.ReadDiagnostics();
+
+    public bool? AcknowledgeIncident(Guid occurrenceId, int revision) => lifecycle.Acknowledge(occurrenceId, revision);
+
     // The request cannot supply or replace the approved selection. Use the snapshot
     // attached to a lease from the same independently authorized lifecycle.
     public IDisposable? TryAdmitHttps(string? authority, string? origin, IPAddress? localAddress, int localPort,

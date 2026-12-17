@@ -42,13 +42,14 @@ internal readonly record struct LifecycleOutcome(LifecycleState State, Lifecycle
 
 // Single use, deliberately not an IHostedService. Success describes checks only, never business readiness.
 internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider clock,
-    IOfficeHealthReader reader, CapacityLimits? limits)
+    IOfficeHealthReader reader, CapacityLimits? limits, IOfficeNotificationSink? sink = null)
 {
     private static readonly int[] RetrySeconds = [5, 10, 20, 30];
     private static readonly TimeSpan CheckLimit = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan StartupLimit = TimeSpan.FromSeconds(180);
     internal static readonly TimeSpan ShutdownLimit = TimeSpan.FromSeconds(30);
     private readonly Lock gate = new();
+    private readonly OfficeIncidents incidents = new(sink);
     private readonly TaskCompletionSource<LifecycleOutcome> startup = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<LifecycleOutcome> shutdown = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -71,6 +72,32 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
 
     // Ownership barrier, NOT the coordination result. May never complete for a wedged dependency.
     internal Task Drained => drained.Task;
+    internal OfficeNotifications Notifications => incidents.Notifications;
+
+    internal OfficeStatus IncidentSnapshot()
+    {
+        lock (gate)
+        {
+            return incidents.Snapshot(Snapshot().Availability);
+        }
+    }
+
+    internal OfficeStatus? ReadDiagnostics()
+    {
+        lock (gate)
+        {
+            var status = Snapshot();
+            return status.Ready ? incidents.Snapshot(status.Availability) : null;
+        }
+    }
+
+    internal bool? Acknowledge(Guid occurrence, int revision)
+    {
+        lock (gate)
+        {
+            return Snapshot().Ready ? incidents.Acknowledge(occurrence, revision, clock.GetUtcNow()) : null;
+        }
+    }
 
     internal LifecycleOutcome Current
     {
@@ -138,6 +165,12 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
     {
         lock (gate)
         {
+            if (revoked || current.State is LifecycleState.Stopping or LifecycleState.Stopped
+                or LifecycleState.Blocked or LifecycleState.Failed)
+            {
+                return;
+            }
+
             revoked = true;
             authorized = false;
             readiness?.Revoke();
@@ -250,6 +283,7 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
         current = new(LifecycleState.Stopping, reason, current.Attempts);
         Arm(ShutdownLimit);
         readiness?.Stop();
+        _ = Notifications.Stop();
         CancelOutstanding();
         TryDrain();
     }
@@ -364,7 +398,7 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
                     }
                     else
                     {
-                        readiness = new(gate, clock, reader, checks.ContinuingPolicy(limits), https, TryDrain);
+                        readiness = new(gate, clock, reader, checks.ContinuingPolicy(limits), https, TryDrain, incidents);
                         if (revoked)
                         {
                             readiness.Revoke();
@@ -468,8 +502,16 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
         lifetime = null;
         if (current.State != LifecycleState.PrerequisitesSatisfied)
         {
-            drained.TrySetResult();
+            _ = CompleteOwnershipAsync();
         }
+    }
+
+    private async Task CompleteOwnershipAsync()
+    {
+        // Stop coordination never joins delivery. The existing ownership barrier
+        // still retains the independent run resources through callbacks and late faults.
+        await Notifications.Stop().ConfigureAwait(false);
+        drained.TrySetResult();
     }
 
     private void Finish(LifecycleIssue issue)
@@ -488,6 +530,11 @@ internal sealed class OfficeLifecycle(IOfficeStartupChecks source, TimeProvider 
             _ => LifecycleState.Blocked,
         };
         current = new(state, issue, current.Attempts);
+        if (state is LifecycleState.Failed or LifecycleState.Blocked)
+        {
+            incidents.LifecycleFailure(clock.GetUtcNow());
+        }
+
         startup.TrySetResult(current);
         if (state != LifecycleState.PrerequisitesSatisfied)
         {
