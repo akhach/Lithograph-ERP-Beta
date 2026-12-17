@@ -1,10 +1,12 @@
 # Reviewed maintenance only. Run from an independent trusted tool directory,
-# never from inside the candidate release. No registration, start or recovery.
+# never from inside the candidate release. No registration or start.
 #Requires -Version 5.1
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Provision','Migrate','Director','Reconcile','Verify','Update')][string]$Step,
+    [Parameter(Mandatory)][ValidateSet('Provision','Migrate','Director','Reconcile','Verify','Update',
+        'Backup','External','Status','Retain','RetainExternal','RestoreInternal','RestoreExternal','Compare')][string]$Step,
+    [ValidatePattern('^[0-9a-f]{64}\z')][string]$RecoveryPolicy,
     [Parameter(Mandatory)][ValidatePattern('^[A-Z]:\\LithographOffice\z')][string]$Root,
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{64}\z')][string]$Manifest,
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}\z')][string]$Source,
@@ -16,12 +18,16 @@ $failed = $true
 $oldDotnet = $env:DOTNET_ENVIRONMENT
 $oldAsp = $env:ASPNETCORE_ENVIRONMENT
 try {
+    $recovery = $Step -cin 'Backup','External','Status','Retain','RetainExternal','RestoreInternal','RestoreExternal','Compare'
+    $online = $Step -cin 'Backup','External','Status','Retain','RetainExternal','Compare'
+    if ($recovery -ne $PSBoundParameters.ContainsKey('RecoveryPolicy') -or
+        ($recovery -and $RecoveryPolicy -cnotmatch '^[0-9a-f]{64}\z')) { throw 'Policy' }
     if ($Root -cnotmatch '^[A-Z]:\\LithographOffice\z' -or $Manifest -cnotmatch '^[0-9a-f]{64}\z' -or
         $env:OS -ne 'Windows_NT' -or $oldAsp -or $oldDotnet -or
-        [Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or
+        (-not $online -and ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected)) -or
         (Get-ChildItem Env: | Where-Object Name -Match '^(PG|NODE_|DOTNET_|ASPNETCORE_|CORECLR_|COR_)')) { throw 'Context' }
     $service = Get-Service -Name LithographOffice
-    if ($service.Status -ne 'Stopped' -or $service.StartType -ne 'Disabled') { throw 'Service' }
+    if (-not $online -and ($service.Status -ne 'Stopped' -or $service.StartType -ne 'Disabled')) { throw 'Service' }
     $sid = ([Security.Principal.NTAccount]'NT SERVICE\LithographOffice').Translate([Security.Principal.SecurityIdentifier]).Value
     $release = "$Root\Releases\$Manifest"
     $node = "$env:ProgramFiles\nodejs\node.exe"
@@ -49,15 +55,20 @@ try {
     & $node "$PSScriptRoot\release.mjs" verify $release $Version $Source $Manifest *> $null
     if ($LASTEXITCODE -ne 0) { throw 'Inventory' }
     Get-ChildItem -LiteralPath $release -Recurse -Force | ForEach-Object { Check-Entry $_.FullName }
-    $env:DOTNET_ENVIRONMENT = $env:ASPNETCORE_ENVIRONMENT = 'Office'
-    & $dotnet "$release\app\Lithograph.Api.dll" --office-maintenance $Step $Root $Manifest
+    if ($recovery) {
+        $env:DOTNET_ENVIRONMENT = $env:ASPNETCORE_ENVIRONMENT = 'LocalOperation'
+        & $dotnet "$release\app\Lithograph.Api.dll" --local-recovery $Step $Root $Manifest $RecoveryPolicy
+    } else {
+        $env:DOTNET_ENVIRONMENT = $env:ASPNETCORE_ENVIRONMENT = 'Office'
+        & $dotnet "$release\app\Lithograph.Api.dll" --office-maintenance $Step $Root $Manifest
+    }
     if ($LASTEXITCODE -ne 0) { throw 'Maintenance' }
     $failed = $false
 } catch {
-    [Console]::Error.WriteLine('Office maintenance stopped. Keep service disabled. Reconcile before further action.')
+    [Console]::Error.WriteLine('Maintenance stopped. Do not activate or retry uncertain changes. Reconcile before further action.')
 } finally {
     $env:DOTNET_ENVIRONMENT = $oldDotnet
     $env:ASPNETCORE_ENVIRONMENT = $oldAsp
 }
 if ($failed) { exit 1 }
-Write-Host 'Reviewed step completed. Office remains disabled.'
+Write-Host 'Reviewed step completed. No service activation performed.'

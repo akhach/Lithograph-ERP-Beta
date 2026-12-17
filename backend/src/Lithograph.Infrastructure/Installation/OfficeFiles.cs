@@ -115,7 +115,7 @@ internal sealed class OfficeFiles
         Require((rights & ~FileSystemRights.Synchronize) == expected && (!artwork || children));
     }
 
-    private byte[] Read(string path)
+    internal byte[] Read(string path)
     {
         Require((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0);
         CheckAcl(path);
@@ -217,9 +217,11 @@ internal sealed class OfficeFiles
         }
     }
 
-    internal string RuntimeConnection()
+    internal string RuntimeConnection() => Plan.Connection(Unprotect(Plan.RuntimeDpapi));
+
+    internal static string Unprotect(string ciphertext)
     {
-        var input = Convert.FromBase64String(Plan.RuntimeDpapi);
+        var input = Convert.FromBase64String(ciphertext);
         var pinned = GCHandle.Alloc(input, GCHandleType.Pinned);
         try
         {
@@ -229,7 +231,7 @@ internal sealed class OfficeFiles
             try
             {
                 Marshal.Copy(output.Data, clear, 0, clear.Length);
-                return Plan.Connection(new UTF8Encoding(false, true).GetString(clear));
+                return new UTF8Encoding(false, true).GetString(clear);
             }
             finally
             {

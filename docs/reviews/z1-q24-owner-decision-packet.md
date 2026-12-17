@@ -1,5 +1,7 @@
 # Z1 / Q-24 — owner decision packet
 
+**Subsequent single-PC direction:** [A-DEP-71…74](../spec/03_DECISION_REGISTER.md#a-dep--local-backup-and-recovery) supersede the historical “not yet identified” operator/approver and open policy targets below. See [software and unverified prerequisites](local-recovery.md). Independent verification and absence cover are still missing. The AMD comparison has synthetic software checks, not a physical exercise.
+
 **Planning scope and ownership model selected.** The original packet was based on GitHub `main` at `c25bfbe6d13dc974f59ae0f2d0799bc19b5dc0ff`. [Q-24](../spec/03_DECISION_REGISTER.md) remains open. These selections do not assign people, grant access or authorize execution.
 
 ## Evidence boundary

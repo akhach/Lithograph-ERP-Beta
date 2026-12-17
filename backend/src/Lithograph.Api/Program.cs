@@ -15,6 +15,14 @@ if (args.Any(arg => arg.StartsWith("--local-service", StringComparison.OrdinalIg
 
 // A separate, exact console command. Never construct a web/service host on
 // this path, including malformed requests and interrupted maintenance.
+if (args.Any(arg => arg.StartsWith("--local-recovery", StringComparison.OrdinalIgnoreCase)))
+{
+    Environment.ExitCode = OperatingSystem.IsWindows()
+        ? await LocalRecovery.ExecuteAsync(args, OfficeServiceHost.RequireDisabled)
+        : 1;
+    return;
+}
+
 if (args.Any(arg => arg.StartsWith("--office-maintenance", StringComparison.OrdinalIgnoreCase)))
 {
     Environment.ExitCode = OperatingSystem.IsWindows()

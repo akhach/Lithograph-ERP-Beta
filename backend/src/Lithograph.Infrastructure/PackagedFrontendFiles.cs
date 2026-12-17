@@ -110,15 +110,8 @@ public static partial class PackagedFrontendFiles
 
     internal static byte[] ReadFile(string path)
     {
-        if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-        {
-            throw new InvalidOperationException(InvalidPackage);
-        }
-
-        using var stream = File.OpenRead(path);
-        if (!string.Equals(WindowsFinalPath.FinalOfHandle(stream.SafeFileHandle), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)
-            || !GetFileInformationByHandleEx(stream.SafeFileHandle, FileStandardInfo, out var info, Marshal.SizeOf<StandardInfo>())
-            || info.NumberOfLinks != 1 || stream.Length is <= 0 or > 32 * 1024 * 1024)
+        using var stream = OpenSingleFile(path);
+        if (stream.Length > 32 * 1024 * 1024)
         {
             throw new InvalidOperationException(InvalidPackage);
         }
@@ -126,6 +119,25 @@ public static partial class PackagedFrontendFiles
         var bytes = new byte[stream.Length];
         stream.ReadExactly(bytes);
         return bytes;
+    }
+
+    internal static FileStream OpenSingleFile(string path)
+    {
+        if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+        {
+            throw new InvalidOperationException(InvalidPackage);
+        }
+
+        var stream = File.OpenRead(path);
+        if (!string.Equals(WindowsFinalPath.FinalOfHandle(stream.SafeFileHandle), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)
+            || !GetFileInformationByHandleEx(stream.SafeFileHandle, FileStandardInfo, out var info, Marshal.SizeOf<StandardInfo>())
+            || info.NumberOfLinks != 1 || stream.Length <= 0)
+        {
+            stream.Dispose();
+            throw new InvalidOperationException(InvalidPackage);
+        }
+
+        return stream;
     }
 
     // D2a's flat JS/CSS asset grammar, excluding Win32 device names.

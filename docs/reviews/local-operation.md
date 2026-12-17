@@ -19,6 +19,8 @@
 
 ## Later four-PC transition — not implemented
 
+See [single-PC recovery](local-recovery.md) for the separately reviewed software path to an isolated copy. It does not authorize transition or bypass the profile lock.
+
 Keep this installation authoritative. Obtain separate owner decisions on access scope (including D7 and existing financial records), supported host, staff and recovery, private DNS, interface/firewall, certificates and trust. Freeze writes, drain and disable the old service, reconcile uncertain work, inventory the exact release, schema history, plan/receipts, UUID, accounts, grants, business balances and artwork hashes. Capture and independently restore-test a coordinated protected recovery set. Preserve the database, installation identity, artwork and marker together. Never run fresh Provision, setup or seed against them.
 
 Require a reviewed, authorized transition of protected configuration, identity proofs, keys and grants (including machine-bound DPAPI if moving hosts), network safeguards and any forward changes. The current plan hash intentionally prevents a mode flip. Verify matching identity, schema, permissions, balances, counts, artwork checksums, client trust, restrictions and recovery before a single-writer cutover. Keep the old host fenced; reverting files cannot undo committed data. No parallel live copies, network activation or automatic rollback.

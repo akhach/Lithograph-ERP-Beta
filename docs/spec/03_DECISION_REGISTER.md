@@ -1,6 +1,8 @@
 # 03 — Decision register
 
-Status: Draft for user review, revision 3.54
+Status: Draft for user review, revision 3.55
+
+Revision 3.55: A-DEP-71…74 record single-PC recovery planning and the software-only boundary. Q-24 remains open.
 
 Revision 3.54: A-DEP-64…66 record the owner-approved temporary Option A enforcement boundary. Q-24 remains open.
 
@@ -342,6 +344,15 @@ D1a environment and resource safeguards have landed. Aram separately authorized 
 | A-DEP-68 | Distinct protected local installation profile: Chrome on that PC only, direct trusted loopback HTTPS instead of A-DEP-39's private-network listener. Keep certificate, host, origin, session and CSRF protections. No LAN/public exposure or user-selectable mode. Published application and matching frontend, automatic Windows startup capability and desktop launch, with D1–D6a isolation, authority, pairing, initialization, monitoring and shutdown safeguards. | Z1-D6b owner direction |
 | A-DEP-69 | Allow existing supported business functions including finance locally under normal backend permissions. No Testing-only or unfinished capability override. A-DEP-64…66 continue to govern the separate Office pilot; ordinary Office startup stays disabled. | Z1-D6b owner direction |
 | A-DEP-70 | Preserve the one installation and its data for a separately controlled four-PC transition. Software and isolated synthetic verification only. No new migration platform, backup system, physical action, D8, real-use approval or change to Q-24 or wider Z1 gates. | Z1-D6b owner direction |
+
+### A-DEP — Local backup and recovery
+
+| ID | Decision | Source |
+|---|---|---|
+| A-DEP-71 | Planning targets subject to practical verification: automatic internal points every 30 minutes during working hours; daily encrypted external copy on a planned 1 TB SSD, disconnected afterward. Maximum routine loss 30 minutes; whole-PC loss one working day; recovery within two working days. | Z1 local recovery task prompt |
+| A-DEP-72 | Target retention: half-hourly for two working days, daily for 14 days, weekly for eight weeks and monthly for six months. Never automatically delete the last verified point or accept an incomplete one. | Z1 local recovery task prompt |
+| A-DEP-73 | Aram is intended operator and restore approver. Independent verifier and absence cover unassigned. Require separate restore approval, isolated destination, preserved identity, replacement of machine-bound credentials and independent checks before any authorized cutover. No silent adoption or live overwrite. | Z1 local recovery task prompt |
+| A-DEP-74 | Implement A-FIL-05 recovery software and synthetic/disposable verification only, including the proposed AMD comparison. No physical operations, access grants, registration, deployment, real-use approval, four-PC activation, achieved recovery objectives or waiver of Q-24 or Z1 gates. | Z1 local recovery task prompt |
 
 ### A-UI — Shared interface
 

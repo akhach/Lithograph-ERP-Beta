@@ -8,7 +8,7 @@ using Npgsql;
 
 namespace Lithograph.Infrastructure.Installation;
 
-internal enum InstallationStep { Provision, Migrate, Director, Update, Reconcile, Verify }
+internal enum InstallationStep { Provision, Migrate, Director, Update, Reconcile, Verify, Recovery }
 
 // An immutable, administrator-protected input, never bound to host configuration.
 internal sealed record OfficePlan(string Root, string OperatorSid, string DirectorSid, int DatabasePort,
@@ -90,7 +90,7 @@ internal sealed record OfficePlan(string Root, string OperatorSid, string Direct
 // Each step reserves a new slot before submitting work. No truncate, resume,
 // rollback, or fallback to an older ready slot on malformed/incomplete evidence.
 internal sealed record InstallationReceipt(string Installation, string PlanHash, string Release, string Migration,
-    InstallationStep Step)
+    InstallationStep Step, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SourcePoint = null)
 {
     public override string ToString() => nameof(InstallationReceipt);
 
@@ -101,7 +101,8 @@ internal sealed record InstallationReceipt(string Installation, string PlanHash,
             (null, InstallationStep.Provision) => true,
             (InstallationStep.Provision, InstallationStep.Migrate) => true,
             (InstallationStep.Migrate, InstallationStep.Director) => true,
-            (InstallationStep.Director or InstallationStep.Update, InstallationStep.Update or InstallationStep.Verify) => true,
+            (InstallationStep.Director or InstallationStep.Update or InstallationStep.Recovery,
+                InstallationStep.Update or InstallationStep.Verify) => true,
             _ => false,
         };
 
@@ -118,10 +119,14 @@ internal sealed record InstallationReceipt(string Installation, string PlanHash,
             var bytes = read(slot);
             var receipt = JsonSerializer.Deserialize<InstallationReceipt>(bytes, OfficePlan.Json)!;
             OfficePlan.Require(receipt.Step is not (InstallationStep.Reconcile or InstallationStep.Verify)
-                && Allows(last?.Step, receipt.Step, false) && receipt.PlanHash == planHash
+                // A recovery genesis is never an ordinary maintenance transition.
+                && (receipt.Step == InstallationStep.Recovery
+                    ? last is null && OfficePlan.Digest(receipt.SourcePoint)
+                    : receipt.SourcePoint is null && Allows(last?.Step, receipt.Step, false))
+                && receipt.PlanHash == planHash
                 && InstallationIdentity.Parse(receipt.Installation) is not null && OfficePlan.Digest(receipt.Release)
                 && (last is null || receipt.Installation == last.Installation)
-                && (receipt.Step is InstallationStep.Provision or InstallationStep.Update
+                && (receipt.Step is InstallationStep.Provision or InstallationStep.Update or InstallationStep.Recovery
                     ? releases.Add(receipt.Release) : receipt.Release == last!.Release)
                 && (receipt.Step == InstallationStep.Provision ? receipt.Migration == "0" :
                     !string.IsNullOrWhiteSpace(receipt.Migration) && receipt.Migration != "0")
@@ -153,7 +158,7 @@ internal sealed record InstallationReceipt(string Installation, string PlanHash,
 
     internal OfficeInitializationFacts Classify(AccessInitialization state, int users, int directors, bool pending)
     {
-        var completed = Step is InstallationStep.Director or InstallationStep.Update && !pending;
+        var completed = Allows(Step, InstallationStep.Verify, pending);
         var evidence = completed ? ProvisioningEvidence.Existing :
             Step == InstallationStep.Migrate && !pending ? ProvisioningEvidence.ConfirmedNew : ProvisioningEvidence.Unknown;
         return new(evidence,

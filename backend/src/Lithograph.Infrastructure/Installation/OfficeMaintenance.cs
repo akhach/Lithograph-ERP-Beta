@@ -107,7 +107,7 @@ public static class OfficeMaintenance
             var runner = new CommandRunner(context, gate, locks, TimeProvider.System, auth, NullLogger<CommandRunner>.Instance);
             var next = step == Reconcile ? previous : previous with
             {
-                Release = files.DigestValue, Step = step, Migration = context.Database.GetMigrations().Last(),
+                Release = files.DigestValue, Step = step, Migration = context.Database.GetMigrations().Last(), SourcePoint = null,
             };
 
             async Task ValidateAsync(CancellationToken ct)
@@ -174,7 +174,7 @@ public static class OfficeMaintenance
         }
     }
 
-    private static async Task CheckRuntimeAsync(OfficeFiles files, string connection, InstallationReceipt receipt,
+    internal static async Task CheckRuntimeAsync(OfficeFiles files, string connection, InstallationReceipt receipt,
         InstallationStep step, CancellationToken token)
     {
         await using var db = await OfficeDatabase.OpenAsync(connection, token);
@@ -206,7 +206,7 @@ public static class OfficeMaintenance
             && InstallationPairing.Compare(expected, actual, files.ReadArtwork()).Matches);
     }
 
-    private static string Secret(string purpose)
+    internal static string Secret(string purpose)
     {
         Console.WriteLine($"{purpose} password (private console only):");
         var buffer = new char[PasswordRules.MaximumLength];
@@ -238,5 +238,5 @@ public static class OfficeMaintenance
     }
 
     [DllImport("kernel32.dll")]
-    private static extern uint WTSGetActiveConsoleSessionId();
+    internal static extern uint WTSGetActiveConsoleSessionId();
 }

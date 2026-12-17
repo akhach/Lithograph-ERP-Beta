@@ -1,5 +1,50 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1 — Local backup and recovery (software only)
+
+Isolated `feat/z1-local-backup-recovery` from fetched `origin/main` `28dbbf08967785dc58a7ee73b854eca1d04b7b49`.
+[A-DEP-71…74](docs/spec/03_DECISION_REGISTER.md#a-dep--local-backup-and-recovery) and
+[review contract, physical gates and recovery checks](docs/reviews/local-recovery.md).
+The maintenance launcher and separate API command dispatch Infrastructure's `LocalRecovery`,
+`RecoveryDatabase`, `RecoveryVolume`, `RecoveryStore` and `AmdEvidence`. Exported PostgreSQL
+snapshot and content-addressed artwork, read-back before publication, protected external
+copy, status and retention, isolated replacement with a pending/complete receipt and
+machine-specific reprovisioning. Reserved login/path guards extended. No schema, migration,
+package, UI, rehearsal change or automatic activation.
+
+**528 focused passes** (448 unit including 23 recovery cases, 80 isolated integration;
+0 failed/skipped). Locked offline restore and standard build passed, 0 warnings/errors.
+PowerShell parsed only. Development builds caught a span across `await` and xUnit2029;
+both corrected. The new tests use disposable byte streams and supplied observations,
+not actual PostgreSQL archives, production storage, a restored financial workflow or
+an independent verifier. No full suite, browser or release repetition. No machine
+survey, credential/certificate work, database connection, physical backup/restore,
+registration, installation, configuration or legacy access.
+
+Final checks from the isolated root (Git Bash):
+
+```sh
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true DOTNET_GENERATE_ASPNET_CERTIFICATE=false NUGET_CERT_REVOCATION_MODE=offline
+mkdir -p "$DELTA_SCRATCH_DIR/empty"
+dotnet restore backend/Lithograph.slnx --locked-mode --source "$(cygpath -w "$DELTA_SCRATCH_DIR/empty")" -p:NuGetAudit=false -v:q --tl:off
+export MSBUILDTERMINALLOGGER=off
+dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q
+dotnet test backend/tests/Lithograph.UnitTests --no-build --no-restore --tl:off --filter 'FullyQualifiedName~OfficeRecoveryTests.' --logger 'console;verbosity=quiet'
+dotnet test backend/tests/Lithograph.UnitTests --no-build --no-restore --tl:off --filter 'FullyQualifiedName~Lithograph.UnitTests.Office|FullyQualifiedName~Lithograph.UnitTests.Architecture.|FullyQualifiedName~OfficeInitializationTests.|FullyQualifiedName~InstallationPairingTests.|FullyQualifiedName~DatabaseOptionsValidatorTests.|FullyQualifiedName~FileStorageRulesTests.' --logger 'console;verbosity=quiet'
+dotnet test backend/tests/Lithograph.IntegrationTests --no-build --no-restore --tl:off --filter 'FullyQualifiedName~LocalOperationTests.|FullyQualifiedName~TestDatabaseGuardTests.|FullyQualifiedName~TestStorageCleanupTests.|FullyQualifiedName~PackagedFrontendTests.' --logger 'console;verbosity=quiet'
+git diff --check
+git diff --cached --check
+```
+
+```powershell
+$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/office-maintenance.ps1),[ref]$null,[ref]$e); if ($e) { $e; exit 1 }
+```
+
+Next: repository review only. The read-only backup authority and task identity, encrypted
+SSD/provider support and independent key custody, capacity, working schedule, replacement
+host, staffing and separately authorized timed physical exercises are outstanding.
+No achieved RPO/RTO, Q-24 closure, Z1 completion, four-PC activation or real-use approval.
+
 ## Z1-D6b — Single-PC operation (software review only)
 
 Isolated `feat/z1-d6b-local-operation` from fetched `origin/main` `c879cd8dc41dcd4f4acc03f3812cec14caa6ab41`. Clean implementation and release source `361c13ab94de45786ba7866b7b3bfda181b28c36`; only this evidence follows. [A-DEP-67…70](docs/spec/03_DECISION_REGISTER.md#a-dep--single-pc-priority-z1-d6b) and [installation prerequisites, approval boundary and controlled transition](docs/reviews/local-operation.md). **No physical approval, deployment or real use. Ordinary Office startup remains disabled.**
