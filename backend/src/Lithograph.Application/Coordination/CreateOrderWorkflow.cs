@@ -20,7 +20,8 @@ public sealed class CreateOrderWorkflow(
     IWorkImageFiles imageFiles,
     IStoredFileFault faults,
     ICompanyProfile company,
-    OrderView views)
+    OrderView views,
+    WorkTrackingPilot pilot)
 {
     public async Task<OrderResponse> CreateAsync(Caller caller, OrderWrite request, Guid idempotencyKey, CancellationToken cancellationToken = default)
     {
@@ -29,6 +30,7 @@ public sealed class CreateOrderWorkflow(
             throw Forbidden();
         }
 
+        pilot.RejectIf(request.Kind != WorkKinds.Standalone || request.ProjectId is not null);
         await company.EnsureAsync(cancellationToken);
         var scope = new IdempotencyScope(caller.UserId, WorkCommands.CreateOrder, idempotencyKey, work.FingerprintOrderCreate(request));
         return await runner.RunIdempotentAsync(

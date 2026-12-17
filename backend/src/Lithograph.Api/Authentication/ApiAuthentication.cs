@@ -18,6 +18,7 @@ public static class ApiAuthentication
 {
     public static IServiceCollection AddLithographApiAuthentication(this IServiceCollection services)
     {
+        services.AddPilotPolicy();
         services.AddAuthentication(SessionAuthenticationHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>(SessionAuthenticationHandler.SchemeName, _ => { });
         services.AddHttpContextAccessor();

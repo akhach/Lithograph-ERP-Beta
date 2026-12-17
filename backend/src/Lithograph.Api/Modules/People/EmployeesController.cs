@@ -11,16 +11,19 @@ namespace Lithograph.Api.Modules.People;
 [Route("api/people/employees")]
 public sealed class EmployeesController(IEmployeeAdministration employees, ICallerAccess callers) : ControllerBase
 {
+    [PilotOperation("search", "status")]
     [HttpGet]
     [Authorize(Policy = PeoplePolicies.View)]
     public async Task<IReadOnlyList<EmployeeResponse>> List([FromQuery] string? search, [FromQuery] string? status, CancellationToken cancellationToken) =>
         await employees.ListAsync(search, status, cancellationToken);
 
+    [PilotOperation]
     [HttpGet("{employeeId:guid}")]
     [Authorize(Policy = PeoplePolicies.View)]
     public async Task<EmployeeResponse> Get(Guid employeeId, CancellationToken cancellationToken) =>
         await employees.GetAsync(employeeId, cancellationToken);
 
+    [PilotOperation]
     [HttpPost]
     [Authorize(Policy = PeoplePolicies.Create)]
     public async Task<ActionResult<EmployeeResponse>> Create([FromBody] EmployeeBody request, CancellationToken cancellationToken)
@@ -29,11 +32,13 @@ public sealed class EmployeesController(IEmployeeAdministration employees, ICall
         return Created($"/api/people/employees/{created.Id}", created);
     }
 
+    [PilotOperation]
     [HttpPut("{employeeId:guid}")]
     [Authorize(Policy = PeoplePolicies.Maintain)]
     public async Task<EmployeeResponse> Update(Guid employeeId, [FromBody] EmployeeBody request, CancellationToken cancellationToken) =>
         await employees.UpdateAsync(await RequireCallerAsync(cancellationToken), employeeId, request.ToWrite(), cancellationToken);
 
+    [PilotOperation]
     [HttpGet("login-accounts")]
     [Authorize(Policy = PeoplePolicies.Link)]
     public async Task<IReadOnlyList<LoginAccountChoice>> LoginAccounts(CancellationToken cancellationToken) =>

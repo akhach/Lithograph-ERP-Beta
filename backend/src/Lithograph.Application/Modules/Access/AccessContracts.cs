@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Lithograph.Application.Modules.Access;
 
 public static class AccessCookies
@@ -45,7 +47,11 @@ public sealed record CurrentUserResponse(
     string Username,
     IReadOnlyList<string> Roles,
     IReadOnlyList<string> Permissions,
-    SessionEmployeeBadge? Employee = null);
+    SessionEmployeeBadge? Employee = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WorkTrackingOnly { get; init; }
+}
 
 public sealed record LoginResult(CurrentUserResponse User, string SessionToken, DateTimeOffset ExpiresAt);
 

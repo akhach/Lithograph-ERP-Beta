@@ -30,7 +30,7 @@ This exercise excludes S1 agreed pricing, M4 receipts and allocations, project p
 
 **Boundary:** Implemented or synthetically exercised does not mean approved for office use. This selection does not answer Q-24, waive Z1's full A–J gate, or authorize a rehearsal, real users or operational use. If the selected scope cannot support a required scenario, resolve that conflict explicitly rather than silently omitting it. The [implementation status](../../IMPLEMENTATION_STATUS.md) and [plan](../spec/04_IMPLEMENTATION_PLAN.md) retain the inventory and dependencies.
 
-The exact technical enforcement of this work-tracking-only pilot remains a separate owner decision; A-ACC-06, Director authority and employee permissions are unchanged. Option A does not expand into pricing, purchasing, financial recording, salary, loans, projects or reporting.
+**Subsequent decision:** For the approved temporary enforcement boundary see [A-DEP-64…66](../spec/03_DECISION_REGISTER.md#a-dep--temporary-option-a-enforcement-z1-d7). This does not authorize operational use.
 
 ## 2. Deployment and recovery ownership
 

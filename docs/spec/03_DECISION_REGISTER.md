@@ -1,6 +1,8 @@
 # 03 — Decision register
 
-Status: Draft for user review, revision 3.53
+Status: Draft for user review, revision 3.54
+
+Revision 3.54: A-DEP-64…66 record the owner-approved temporary Option A enforcement boundary. Q-24 remains open.
 
 Revision 3.53: A-DEP-60…63 record Z1-D6a planning facts and the software-only installation boundary. Q-24 remains open.
 
@@ -211,7 +213,7 @@ When a module specification is written for a slice, the detailed rule moves ther
 | A-DEP-03 | Plan Chrome access over a stable trusted private-network HTTPS address; ordinary office use does not require public internet exposure. No actual hostname, certificate arrangement, firewall configuration or network topology is approved. Other browser support remains part of Q-24. | Z1-D0 task prompt |
 | A-DEP-04 | Plan a separately protected operational environment distinct from Development, Testing and Rehearsal, without repurposing or weakening their protections; leave the legacy installation untouched. Automatic operational database creation, migration, reset or replacement and automatic application updates are not authorized. Future operational deployment or migration requires separate reviewed authorization. Preserve A-TEN-01…04, A-FIL-01…05 and applicable security, data-preservation and P-18 protections. | Z1-D0 task prompt |
 
-These are planning architecture decisions, not approved environment or database names, paths, Windows service implementation, package choices, certificate-loading mechanisms, backup tooling or deployment scripts. Work-tracking-only pilot enforcement is a separate owner decision; A-ACC-06, Director authority and employee permissions are unchanged. Q-24 remains open. Z1's complete A–J and other readiness gates remain unchanged.
+These are planning architecture decisions, not approved environment or database names, paths, Windows service implementation, package choices, certificate-loading mechanisms, backup tooling or deployment scripts. For the subsequent pilot decision see A-DEP-64…66. Q-24 remains open. Z1's complete A–J and other readiness gates remain unchanged.
 
 ### A-DEP — Office isolation and pairing (Z1-D1)
 
@@ -323,6 +325,14 @@ D1a environment and resource safeguards have landed. Aram separately authorized 
 | A-DEP-61 | Start with an empty Office business database, not a legacy, development, test or rehearsal copy. Authorize software for one explicitly confirmed fresh provisioning ceremony only: validate independent protected inputs, isolation, authority and positive vacancy before minting and recording one new identity. Never attach to an existing database or populated store, overwrite, reseed, repair or silently adopt resources. Require A-DEP-09…10 pairing before migrations, setup, updates and ordinary work. | Z1-D6a task prompt |
 | A-DEP-62 | Separately reviewed local maintenance steps only. Keep database creation, forward migrations, protected Access setup and updates out of application and service startup. Separate runtime authority from maintenance; require protected configuration and retained identity outside replaceable releases. Preserve A-DEP-19…23, including private entry, authoritative revalidation and no automatic replay of uncertain work. Installation authority confers no A-ACC-10 entitlement. | Z1-D6a task prompt |
 | A-DEP-63 | Authorize implementation and synthetic/disposable verification only, including resource readers and integration with D1–D5. Actual Office activation remains unconditionally disabled. No real provisioning, operational verification, deployment, D6b, D7 or change to Option A. Physical choices, credentials, service, HTTPS, recovery, operational ownership and employee use require separate review and authorization. | Z1-D6a task prompt |
+
+### A-DEP — Temporary Option A enforcement (Z1-D7)
+
+| ID | Decision | Source |
+|---|---|---|
+| A-DEP-64 | Apply a temporary work-tracking-only ceiling across the Office installation, including every Director. No request, user, role or employee setting can lift it. Intersect with existing authorization; never rewrite underlying grants, including A-ACC-06, to impose the pilot. Preserve A-ACC-10 and ordinary non-pilot behavior. | Z1-D7 owner approval |
+| A-DEP-65 | Allow authentication, essential authorized account administration, customer selection and creation including quick creation, standalone order creation and details, full authorized standalone history search including finished work, artwork attachment and retrieval, work status updates and finish, necessary support operations and existing Director System Status. Work finished is not paid. Exclude pricing and calculator functionality, financial operations and data, purchasing, projects, salary, loans and reporting, including through direct calls, fields, related records, files, search results and retries. | Z1-D7 owner approval |
+| A-DEP-66 | Backend software and synthetic checks only, including a server capability indication for D8. Keep Office startup unconditionally disabled. No physical operation, operational use, D8 implementation or waiver of Q-24 or wider Z1 gates. | Z1-D7 owner approval |
 
 ### A-UI — Shared interface
 
@@ -837,7 +847,7 @@ Stage F also needs P-04 and P-18…P-20 (F1) and P-24…P-26 (F3) accepted or am
 | Q-20 | Bank overdraft policy, in-transit transfers, reconciliation granularity. P-45 confirms that M1 has no overdraft and stores no overdraft setting. A-FIN-92 decides only balance-comparison granularity for the first M9 check-only checkpoint. Transaction matching and other reconciliation questions remain open; in-transit transfers remain M2. | M2, M9 |
 | Q-21 | Funding/loan/lease principal and interest recording vs schedules. A-FIN-96 through A-FIN-99 decide only the loan-only synthetic checkpoint; owner funding/capital, lease-specific recording, equipment classification, overlap/linking, schedules, corrections and other deferred subjects remain open. | M10 and deferred subjects |
 | Q-23 | Windows Explorer integration: an explicitly installed protocol handler/helper, or path-copy only. | W10 |
-| Q-24 | Backup/deployment ownership, supported browsers and window sizes, performance targets. A-DEP-01…04 decide the Z1-D0 planning direction and A-DEP-05…10 the Z1-D1 safeguards; staffing, pilot enforcement and the remaining choices stay open. | Z1 (browsers/sizes: F2 uses P-17 meanwhile) |
+| Q-24 | Backup/deployment ownership, supported browsers and window sizes, performance targets. A-DEP-01…04 decide the Z1-D0 planning direction, A-DEP-05…10 the Z1-D1 safeguards and A-DEP-64…66 temporary pilot enforcement; staffing and the remaining choices stay open. | Z1 (browsers/sizes: F2 uses P-17 meanwhile) |
 | Q-25 | Exact finance, purchasing, salary and administration permissions for each current employee (default: unassigned). P-47 gives the Director role `finance.view_accounts` and `finance.manage_accounts` through catalog synchronization and does not assign those codes to any other employee. The posting code is not in the catalog. The bounded salary draft/approval, payment and advance policies are A-FIN-79 through A-FIN-91; they assign no individual, and salary identity verification must be specified for implementation. Q-25 remains open for individual assignments and remaining grants. | M1 and later |
 | Q-26 | Calculator permission independence and hidden rate use. | **Resolved by the C7a task** (A-CAL-20, P-34). See C0. |
 | Q-32 | Currency display and rounding for currencies other than AMD. The AMD agreed-price part is resolved (A-PRC-15). | **C3 portion resolved by the C3 task** (A-PUR-15, A-PUR-16): supplier and internal rate amounts use up to six decimal places, and the currency is one of AMD, USD, EUR, RUB, GBP, and CNY, with no conversion. Display rounding for currencies other than AMD stays open. P-44 confirms AMD-only M1 accounts and does not resolve the rest of this question. |

@@ -1,3 +1,4 @@
+using Lithograph.Api.Authentication;
 using Lithograph.Application.Coordination;
 using Lithograph.Application.Errors;
 using Lithograph.Application.Modules.Access;
@@ -15,6 +16,7 @@ public sealed class CompanyController(
     SaveCompanySettingsWorkflow saving,
     ICallerAccess callers) : ControllerBase
 {
+    [PilotOperation]
     [HttpGet("branding")]
     public async Task<CompanyBrandingResponse> Branding(CancellationToken cancellationToken)
     {

@@ -12,8 +12,9 @@ namespace Lithograph.Api.Modules.Files;
 
 [ApiController]
 [Route("api/files")]
-public sealed class FilesController(IStoredFileAdministration files, ICallerAccess callers) : ControllerBase
+public sealed class FilesController(IStoredFileAdministration files, ICallerAccess callers, WorkTrackingPilot pilot) : ControllerBase
 {
+    [PilotOperation]
     [HttpPost]
     [Authorize(Policy = PermissionCatalog.UploadFilesCode)]
     [RequestSizeLimit(FileLimits.MaxRequestBytes)]
@@ -26,16 +27,19 @@ public sealed class FilesController(IStoredFileAdministration files, ICallerAcce
         }
 
         var form = await Request.ReadFormAsync(cancellationToken);
+        pilot.RejectIf(form.Count != 0 || form.Files.Count != 1);
         var upload = form.Files.GetFile("file") ?? throw RequestException.Validation("file", "Choose an image file.");
         await using var stream = upload.OpenReadStream();
         var created = await files.UploadAsync(await RequireCallerAsync(cancellationToken), stream, upload.FileName, cancellationToken);
         return Created($"/api/files/{created.Id}", created);
     }
 
+    [PilotOperation]
     [HttpGet("{fileId:guid}")]
     public async Task<StoredFileResponse> Get(Guid fileId, CancellationToken cancellationToken) =>
         await files.GetAsync(await RequireCallerAsync(cancellationToken), fileId, cancellationToken);
 
+    [PilotOperation]
     [HttpGet("{fileId:guid}/content")]
     public async Task<IActionResult> Content(Guid fileId, CancellationToken cancellationToken)
     {
@@ -46,6 +50,7 @@ public sealed class FilesController(IStoredFileAdministration files, ICallerAcce
         return new FileStreamResult(opened.Body, opened.MediaType);
     }
 
+    [PilotOperation]
     [HttpDelete("{fileId:guid}")]
     public async Task<IActionResult> Delete(Guid fileId, CancellationToken cancellationToken)
     {

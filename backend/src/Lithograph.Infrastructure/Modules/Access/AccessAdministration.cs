@@ -15,6 +15,7 @@ public sealed partial class AccessAdministration(
     LithographDbContext db,
     ICommandRunner runner,
     PasswordHashing passwords,
+    WorkTrackingPilot pilot,
     ILogger<AccessAdministration> logger) : IAccessAdministration
 {
     public async Task<IReadOnlyList<UserSummaryResponse>> ListUsersAsync(CancellationToken cancellationToken = default)
@@ -312,6 +313,8 @@ public sealed partial class AccessAdministration(
                         .Where(assignment => assignment.RoleId == role.Id)
                         .Select(assignment => assignment.Permission.Code)
                         .ToListAsync(token);
+                    // Never save a pilot subset over a role with dormant permissions.
+                    pilot.RejectIf(currentCodes.Any(code => !pilot.Allows(code)));
                     var added = permissions.Select(permission => permission.Code).Except(currentCodes, StringComparer.Ordinal);
                     RequireCanGrant(actor, added);
                 }
@@ -403,7 +406,7 @@ public sealed partial class AccessAdministration(
 
     public async Task<IReadOnlyList<PermissionResponse>> ListPermissionsAsync(CancellationToken cancellationToken = default)
     {
-        return await db.Permissions.AsNoTracking()
+        var permissions = await db.Permissions.AsNoTracking()
             .OrderBy(permission => permission.Module)
             .ThenBy(permission => permission.Code)
             .Select(permission => new PermissionResponse(
@@ -415,6 +418,7 @@ public sealed partial class AccessAdministration(
                 permission.Enforced,
                 permission.Description))
             .ToListAsync(cancellationToken);
+        return permissions.Where(permission => pilot.Allows(permission.Code)).ToArray();
     }
 
     public async Task<IReadOnlyList<AccessChangeResponse>> ListChangesAsync(Guid? subjectId, CancellationToken cancellationToken = default)
@@ -517,6 +521,7 @@ public sealed partial class AccessAdministration(
             throw RequestException.Validation("permissionIds", "One of the permissions does not exist.");
         }
 
+        pilot.RejectIf(permissions.Any(permission => !pilot.Allows(permission.Code)));
         return permissions.OrderBy(permission => permission.Code, StringComparer.Ordinal).ToArray();
     }
 
@@ -560,7 +565,7 @@ public sealed partial class AccessAdministration(
             user.Username,
             user.IsActive,
             user.Roles.OrderBy(role => role.Name, StringComparer.OrdinalIgnoreCase).ToArray(),
-            user.Permissions.Distinct(StringComparer.Ordinal).OrderBy(code => code, StringComparer.Ordinal).ToArray());
+            user.Permissions.Where(pilot.Allows).Distinct(StringComparer.Ordinal).OrderBy(code => code, StringComparer.Ordinal).ToArray());
     }
 
     private async Task<RoleDetailResponse?> ProjectRoleAsync(Guid roleId, CancellationToken cancellationToken)
@@ -574,12 +579,14 @@ public sealed partial class AccessAdministration(
                 candidate.Description,
                 candidate.IsSystem,
                 UserCount = candidate.UserAssignments.Count,
-                PermissionIds = candidate.PermissionAssignments.Select(assignment => assignment.PermissionId).ToList(),
+                Permissions = candidate.PermissionAssignments.Select(assignment =>
+                    new PermissionRow(assignment.PermissionId, assignment.Permission.Code)).ToList(),
             })
             .SingleOrDefaultAsync(cancellationToken);
         return role is null
             ? null
-            : new RoleDetailResponse(role.Id, role.Name, role.Description, role.IsSystem, role.UserCount, role.PermissionIds);
+            : new RoleDetailResponse(role.Id, role.Name, role.Description, role.IsSystem, role.UserCount,
+                role.Permissions.Where(permission => pilot.Allows(permission.Code)).Select(permission => permission.Id).ToArray());
     }
 
     private static void RejectDirectorOnlyPermission(IReadOnlyList<PermissionRow> permissions)

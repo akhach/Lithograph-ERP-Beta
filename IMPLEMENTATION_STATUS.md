@@ -1,5 +1,32 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D7 — Temporary pilot enforcement (software review only)
+
+Isolated `feat/z1-d7-pilot-enforcement` from fetched `origin/main` `9ea0103845dc9493968cb11bd19256d36a365d33`. [Owner decision A-DEP-64…66](docs/spec/03_DECISION_REGISTER.md#a-dep--temporary-option-a-enforcement-z1-d7). **Office startup remains unconditionally refused.**
+
+`WorkTrackingPilot` is selected once from the exact Office host environment, not request or reloadable settings. `PilotApi` checks routed operations and query names before dispatch, with strict MVC input and explicit projections for mixed records. Access filters displayed permissions and guards role edits without changing the catalog, membership checks or protected role. Partners scopes creation and duplicate matching. Work scopes order queries, locked writes and artwork ownership; the existing command runner, image coordination and idempotent replay through `OrderView` remain in place. No schema, migration, dependency or frontend changes.
+
+**D8 contract:** `POST /api/auth/login` and `GET /api/auth/me` return `workTrackingOnly: true` in the pilot (property absent otherwise), alongside filtered `permissions`. Use both; shared work permissions do not imply project access. System Status retains its separate navigation hint and per-operation checks. Use `/api/partners/client-selection` and `/api/work/orders?inProgress=false` for customer selection and paged history. Active groups exclude finished work; `derivedStatus` reports `finished` independently of payment. A-ORD-21's `pricing` is a work-state label only. Do not expect settlement, agreed prices, approval, receivables, payment subsections, calculator links or project fields.
+
+**Verification:** locked offline restore, standard build (0 warnings/errors), 113 unit and 104 isolated integration cases passed, none failed/skipped. Nine `WorkTrackingPilotTests` cases include TestServer with synthetic module/runner responses, Director and employee restrictions, customer and artwork workflows, replay, status/finish, field isolation and Development/Testing contrasts. EF `ToQueryString` checked active and full-history search without opening a connection; neither pilot query includes Finance or agreed-price reads. Existing Office refusal, admission, CSRF, HTTPS and protected diagnostics regressions included.
+
+Final commands (Git Bash, empty scratch package source):
+
+```sh
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true DOTNET_GENERATE_ASPNET_CERTIFICATE=false
+mkdir -p "$DELTA_SCRATCH_DIR/empty"
+dotnet restore backend/Lithograph.slnx --locked-mode --source "$(cygpath -w "$DELTA_SCRATCH_DIR/empty")" -p:NuGetAudit=false -v:q --tl:off
+export MSBUILDTERMINALLOGGER=off
+dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q
+s=$(cygpath -w "$DELTA_SCRATCH_DIR")
+dotnet test backend/tests/Lithograph.UnitTests --no-build --no-restore --tl:off --filter 'FullyQualifiedName~Lithograph.UnitTests.Work.|FullyQualifiedName~AccessAdministrationRulesTests.|FullyQualifiedName~OfficeInitializationTests.|FullyQualifiedName~OfficeIsolationTests.OfficeRefusedBeforeApplicationRegistrationBuildOrStart' --results-directory "$s" --logger 'trx;LogFileName=d7-unit.trx' --logger 'console;verbosity=quiet'
+dotnet test backend/tests/Lithograph.IntegrationTests --no-build --no-restore --tl:off --filter 'FullyQualifiedName~WorkTrackingPilotTests.|FullyQualifiedName~OfficeSetupHttpTests.|FullyQualifiedName~OfficeIncidentHttpTests.|FullyQualifiedName~OfficeHealthHttpTests.|FullyQualifiedName~OfficeAdmissionHttpTests.|FullyQualifiedName~OfficeHttpsHttpTests.' --results-directory "$s" --logger 'trx;LogFileName=d7-http.trx' --logger 'console;verbosity=quiet'
+git diff --check
+git diff --cached --check
+```
+
+No database, migration, physical installation, browser, full suite or Windows compatibility matrix run. Persistence, real concurrent locking and rollback were not exercised. Next: D7 review only; D8 requires separate authorization. Q-24, recovery staffing and wider Z1 gates remain open.
+
 ## Z1-D6a — Project Manager review corrections
 
 Confirmed both findings on `d324cca0d96c9c38947a94d2fe2de7ee4c66f487`. The D1 guard compared each boundary only with Artwork. `OfficePlan` now also applies its bidirectional normalized overlap check to Control and the entire Releases tree against backup, explicit exclusions, temporary and public locations. Existing direct-path, alias, ACL and isolation checks remain.

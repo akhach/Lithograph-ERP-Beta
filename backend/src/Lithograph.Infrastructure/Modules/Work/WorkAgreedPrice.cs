@@ -316,6 +316,7 @@ public sealed partial class WorkAdministration
 
         await context.AcquireAsync(WorkAdvisoryLocks.Order(order.Id), cancellationToken);
         await db.Entry(order).ReloadAsync(cancellationToken);
+        pilot.RejectIf(order.Kind != WorkKinds.Standalone || order.ProjectId is not null);
         await priceFaults.AfterOrderLockedAsync(cancellationToken);
     }
 }

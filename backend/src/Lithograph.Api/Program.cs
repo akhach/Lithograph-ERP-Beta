@@ -27,6 +27,7 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseMiddleware<CsrfMiddleware>();
 app.UseRateLimiter();
+app.UsePilotPolicy();
 app.UseAuthorization();
 app.MapLithographHealthEndpoints();
 app.MapControllers();

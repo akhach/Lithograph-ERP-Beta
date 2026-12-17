@@ -10,16 +10,19 @@ namespace Lithograph.Api.Modules.Access;
 [Route("api/access")]
 public sealed class AccessAdminController(IAccessAdministration administration, ICallerAccess callers) : ControllerBase
 {
+    [PilotOperation]
     [HttpGet("users")]
     [Authorize(Policy = AccessPolicies.AdministerUsers)]
     public async Task<IReadOnlyList<UserSummaryResponse>> ListUsers(CancellationToken cancellationToken) =>
         await administration.ListUsersAsync(cancellationToken);
 
+    [PilotOperation]
     [HttpGet("users/{userId:guid}")]
     [Authorize(Policy = AccessPolicies.AdministerUsers)]
     public async Task<UserDetailResponse> GetUser(Guid userId, CancellationToken cancellationToken) =>
         await administration.GetUserAsync(userId, cancellationToken);
 
+    [PilotOperation]
     [HttpPost("users")]
     [Authorize(Policy = AccessPolicies.AdministerUsers)]
     public async Task<ActionResult<UserDetailResponse>> CreateUser([FromBody] UserBody request, CancellationToken cancellationToken)
@@ -29,11 +32,13 @@ public sealed class AccessAdminController(IAccessAdministration administration, 
         return Created($"/api/access/users/{created.Id}", created);
     }
 
+    [PilotOperation]
     [HttpPut("users/{userId:guid}")]
     [Authorize(Policy = AccessPolicies.AdministerUsers)]
     public async Task<UserDetailResponse> UpdateUser(Guid userId, [FromBody] UserBody request, CancellationToken cancellationToken) =>
         await administration.UpdateUserAsync(await RequireCallerAsync(cancellationToken), userId, request.ToWrite(), cancellationToken);
 
+    [PilotOperation]
     [HttpPost("users/{userId:guid}/password")]
     [Authorize(Policy = AccessPolicies.AdministerUsers)]
     public async Task<IActionResult> ResetPassword(Guid userId, [FromBody] PasswordResetBody request, CancellationToken cancellationToken)
@@ -42,16 +47,19 @@ public sealed class AccessAdminController(IAccessAdministration administration, 
         return NoContent();
     }
 
+    [PilotOperation]
     [HttpGet("roles")]
     [Authorize(Policy = AccessPolicies.Administration)]
     public async Task<IReadOnlyList<RoleSummaryResponse>> ListRoles(CancellationToken cancellationToken) =>
         await administration.ListRolesAsync(cancellationToken);
 
+    [PilotOperation]
     [HttpGet("roles/{roleId:guid}")]
     [Authorize(Policy = AccessPolicies.Administration)]
     public async Task<RoleDetailResponse> GetRole(Guid roleId, CancellationToken cancellationToken) =>
         await administration.GetRoleAsync(roleId, cancellationToken);
 
+    [PilotOperation]
     [HttpPost("roles")]
     [Authorize(Policy = AccessPolicies.AdministerRoles)]
     public async Task<ActionResult<RoleDetailResponse>> CreateRole([FromBody] RoleBody request, CancellationToken cancellationToken)
@@ -60,6 +68,7 @@ public sealed class AccessAdminController(IAccessAdministration administration, 
         return Created($"/api/access/roles/{created.Id}", created);
     }
 
+    [PilotOperation]
     [HttpPut("roles/{roleId:guid}")]
     [Authorize(Policy = AccessPolicies.AdministerRoles)]
     public async Task<RoleDetailResponse> UpdateRole(Guid roleId, [FromBody] RoleBody request, CancellationToken cancellationToken) =>
@@ -73,6 +82,7 @@ public sealed class AccessAdminController(IAccessAdministration administration, 
         return NoContent();
     }
 
+    [PilotOperation]
     [HttpGet("permissions")]
     [Authorize(Policy = AccessPolicies.Administration)]
     public async Task<IReadOnlyList<PermissionResponse>> ListPermissions(CancellationToken cancellationToken) =>

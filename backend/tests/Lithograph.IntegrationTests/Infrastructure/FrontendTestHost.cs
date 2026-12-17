@@ -27,7 +27,8 @@ internal static class FrontendTestHost
 {
     internal static WebApplication BuildApi(string environment, bool ready = true, SyntheticAccess? access = null,
         IOfficeInitializationReader? initialization = null, OfficeLifecycle? lifecycle = null,
-        Action<HttpContext>? transport = null, IDirectorMembership? directors = null)
+        Action<HttpContext>? transport = null, IDirectorMembership? directors = null,
+        Action<IServiceCollection>? configure = null)
     {
         var builder = WebApplication.CreateEmptyBuilder(new() { EnvironmentName = environment });
         builder.WebHost.UseTestServer();
@@ -57,6 +58,7 @@ internal static class FrontendTestHost
             .AddApplicationPart(typeof(ErrorProbeController).Assembly)
             .ConfigureLithographValidationErrors();
 
+        configure?.Invoke(builder.Services);
         var app = builder.Build();
         if (lifecycle is not null)
         {
@@ -77,6 +79,7 @@ internal static class FrontendTestHost
         app.UseAuthentication();
         app.UseMiddleware<CsrfMiddleware>();
         app.UseRateLimiter();
+        app.UsePilotPolicy();
         return app;
     }
 

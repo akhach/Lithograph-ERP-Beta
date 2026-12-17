@@ -9,7 +9,8 @@ using Lithograph.Domain.Modules.Work;
 namespace Lithograph.Application.Coordination;
 
 /// <summary>Builds an order response with Work's price and, separately, Finance's receivable.</summary>
-public sealed class OrderView(IWorkAdministration work, IFinanceAdministration finance, IDirectorMembership directors, ICommandRunner runner)
+public sealed class OrderView(IWorkAdministration work, IFinanceAdministration finance, IDirectorMembership directors,
+    ICommandRunner runner, WorkTrackingPilot pilot)
 {
     public Task<OrderResponse> ReadAsync(Caller caller, Guid orderId, CancellationToken cancellationToken = default) =>
         runner.ReadSnapshotAsync(token => ReadInsideAsync(caller, orderId, token), cancellationToken);
@@ -17,6 +18,13 @@ public sealed class OrderView(IWorkAdministration work, IFinanceAdministration f
     private async Task<OrderResponse> ReadInsideAsync(Caller caller, Guid orderId, CancellationToken cancellationToken)
     {
         var order = await work.GetOrderAsync(caller, orderId, cancellationToken);
+        if (pilot.Enabled)
+        {
+            // Work already projected work-only status. Never consult Finance or
+            // turn Director membership into price authority on this path.
+            return order;
+        }
+
         var canApprove = order.Kind == WorkKinds.Standalone
             && order.CancelledAt is null
             && await directors.IsActiveDirectorAsync(caller.UserId, cancellationToken);

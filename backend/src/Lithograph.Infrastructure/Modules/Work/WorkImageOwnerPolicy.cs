@@ -12,7 +12,7 @@ namespace Lithograph.Infrastructure.Modules.Work;
 /// The generic file attach and detach endpoints stay denied. Ordering and lifecycle change together
 /// when the order or project is saved.
 /// </summary>
-public sealed class OrderImageOwnerPolicy(LithographDbContext db) : IFileOwnerPolicy
+public sealed class OrderImageOwnerPolicy(LithographDbContext db, WorkTrackingPilot pilot) : IFileOwnerPolicy
 {
     public string OwnerType => WorkImageOwners.Order;
 
@@ -22,10 +22,10 @@ public sealed class OrderImageOwnerPolicy(LithographDbContext db) : IFileOwnerPo
         Guid fileId,
         FileOwnerAction action,
         CancellationToken cancellationToken) =>
-        WorkImageAccess.EvaluateAsync(db, caller, ownerId, fileId, action, project: false, cancellationToken);
+        WorkImageAccess.EvaluateAsync(db, pilot, caller, ownerId, fileId, action, project: false, cancellationToken);
 }
 
-public sealed class ProjectImageOwnerPolicy(LithographDbContext db) : IFileOwnerPolicy
+public sealed class ProjectImageOwnerPolicy(LithographDbContext db, WorkTrackingPilot pilot) : IFileOwnerPolicy
 {
     public string OwnerType => WorkImageOwners.Project;
 
@@ -35,13 +35,14 @@ public sealed class ProjectImageOwnerPolicy(LithographDbContext db) : IFileOwner
         Guid fileId,
         FileOwnerAction action,
         CancellationToken cancellationToken) =>
-        WorkImageAccess.EvaluateAsync(db, caller, ownerId, fileId, action, project: true, cancellationToken);
+        WorkImageAccess.EvaluateAsync(db, pilot, caller, ownerId, fileId, action, project: true, cancellationToken);
 }
 
 internal static class WorkImageAccess
 {
     public static async Task<FileOwnerAnswer> EvaluateAsync(
         LithographDbContext db,
+        WorkTrackingPilot pilot,
         Caller caller,
         Guid ownerId,
         Guid fileId,
@@ -49,6 +50,11 @@ internal static class WorkImageAccess
         bool project,
         CancellationToken cancellationToken)
     {
+        if (pilot.Enabled && (project || !await pilot.Orders(db.WorkOrders).AnyAsync(order => order.Id == ownerId, cancellationToken)))
+        {
+            return FileOwnerAnswer.Missing;
+        }
+
         if (action != FileOwnerAction.Read || !caller.Permissions.Contains(PermissionCatalog.ViewWorkCode))
         {
             var exists = project

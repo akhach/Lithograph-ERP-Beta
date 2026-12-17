@@ -24,11 +24,13 @@ public sealed class WorkController(
     ProjectView projectViews,
     ICallerAccess callers) : ControllerBase
 {
+    [PilotOperation]
     [HttpGet("order-types")]
     [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
     public async Task<OrderTypeResponse[]> ListOrderTypes(CancellationToken cancellationToken) =>
         await work.ListOrderTypesAsync(cancellationToken);
 
+    [PilotOperation]
     [HttpPost("order-types")]
     [Authorize(Policy = PermissionCatalog.ManageOrderTypesCode)]
     public async Task<ActionResult<OrderTypeResponse>> CreateOrderType([FromBody] OrderTypeBody request, CancellationToken cancellationToken)
@@ -37,6 +39,7 @@ public sealed class WorkController(
         return Created($"/api/work/order-types/{created.Id}", created);
     }
 
+    [PilotOperation]
     [HttpPut("order-types/{orderTypeId:guid}")]
     [Authorize(Policy = PermissionCatalog.ManageOrderTypesCode)]
     public async Task<OrderTypeResponse> UpdateOrderType(Guid orderTypeId, [FromBody] OrderTypeBody request, CancellationToken cancellationToken) =>
@@ -47,11 +50,13 @@ public sealed class WorkController(
     public async Task<OrderTypeResponse> AssignCalculatorTemplate(Guid orderTypeId, [FromBody] CalculatorTemplateLinkBody request, CancellationToken cancellationToken) =>
         await templates.AssignAsync(await RequireCallerAsync(cancellationToken), orderTypeId, request.Version, request.TemplateId, cancellationToken);
 
+    [PilotOperation]
     [HttpGet("creation-clock")]
     [Authorize(Policy = PermissionCatalog.CreateWorkCode)]
     public async Task<CreationClockResponse> ReadCreationClock(CancellationToken cancellationToken) =>
         await work.ReadCreationClockAsync(await RequireCallerAsync(cancellationToken), cancellationToken);
 
+    [PilotOperation("companyId", "search", "page", "pageSize")]
     [HttpGet("company-contacts")]
     [Authorize(Policy = WorkPolicies.AssignTeam)]
     public async Task<CompanyContactPageResponse> SearchCompanyContacts(
@@ -201,11 +206,13 @@ public sealed class WorkController(
             request.CreditConfirmation,
             cancellationToken);
 
+    [PilotOperation]
     [HttpGet("assignment-candidates")]
     [Authorize(Policy = WorkPolicies.AssignTeam)]
     public async Task<AssignmentCandidateResponse[]> ListAssignmentCandidates(CancellationToken cancellationToken) =>
         await work.ListAssignmentCandidatesAsync(await RequireCallerAsync(cancellationToken), cancellationToken);
 
+    [PilotOperation("search", "inProgress", "assignedToMe", "page", "pageSize", "groupBy")]
     [HttpGet("orders")]
     [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
     public async Task<OrderListPageResponse> ListOrders(
@@ -232,11 +239,13 @@ public sealed class WorkController(
             cancellationToken);
     }
 
+    [PilotOperation]
     [HttpGet("order-creations/{idempotencyKey:guid}")]
     [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
     public async Task<OrderCreationMatch> ResolveOrderCreation(Guid idempotencyKey, CancellationToken cancellationToken) =>
         await creates.ResolveCreatedOrderAsync(await RequireCallerAsync(cancellationToken), idempotencyKey, cancellationToken);
 
+    [PilotOperation]
     [HttpPost("orders")]
     [Authorize(Policy = PermissionCatalog.CreateWorkCode)]
     public async Task<ActionResult<OrderResponse>> CreateOrder([FromBody] OrderBody request, CancellationToken cancellationToken)
@@ -245,16 +254,19 @@ public sealed class WorkController(
         return Created($"/api/work/orders/{created.Id}", created);
     }
 
+    [PilotOperation]
     [HttpGet("orders/{orderId:guid}")]
     [Authorize(Policy = PermissionCatalog.ViewWorkCode)]
     public async Task<OrderResponse> GetOrder(Guid orderId, CancellationToken cancellationToken) =>
         await views.ReadAsync(await RequireCallerAsync(cancellationToken), orderId, cancellationToken);
 
+    [PilotOperation]
     [HttpPut("orders/{orderId:guid}")]
     [Authorize(Policy = PermissionCatalog.EditWorkCode)]
     public async Task<OrderResponse> UpdateOrder(Guid orderId, [FromBody] OrderBody request, CancellationToken cancellationToken) =>
         await details.SaveOrderAsync(await RequireCallerAsync(cancellationToken), orderId, request.ToWrite(), cancellationToken);
 
+    [PilotOperation]
     [HttpPost("orders/{orderId:guid}/move")]
     [Authorize(Policy = PermissionCatalog.EditWorkCode)]
     public async Task<OrderMoveResponse> MoveOrder(Guid orderId, [FromBody] OrderMoveBody request, CancellationToken cancellationToken) =>
@@ -267,6 +279,7 @@ public sealed class WorkController(
             request.Deadline,
             cancellationToken);
 
+    [PilotOperation]
     [HttpPost("orders/{orderId:guid}/finish")]
     [Authorize(Policy = PermissionCatalog.FinishWorkCode)]
     public async Task<OrderResponse> FinishOrder(Guid orderId, [FromBody] ReasonBody request, CancellationToken cancellationToken)

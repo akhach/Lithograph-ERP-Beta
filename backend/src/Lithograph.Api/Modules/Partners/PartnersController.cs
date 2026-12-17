@@ -29,6 +29,7 @@ public sealed class PartnersController(IPartnerAdministration partners, ICallerA
     public async Task<PartnerCompanyResponse> GetCompany(Guid companyId, CancellationToken cancellationToken) =>
         await partners.GetCompanyAsync(companyId, cancellationToken);
 
+    [PilotOperation]
     [HttpPost("companies")]
     [Authorize(Policy = PartnerPolicies.Create)]
     public async Task<ActionResult<PartnerCompanyResponse>> CreateCompany([FromBody] CompanyBody request, CancellationToken cancellationToken)
@@ -61,6 +62,7 @@ public sealed class PartnersController(IPartnerAdministration partners, ICallerA
     public async Task<PartnerContactResponse> GetContact(Guid contactId, CancellationToken cancellationToken) =>
         await partners.GetContactAsync(contactId, cancellationToken);
 
+    [PilotOperation]
     [HttpPost("contacts")]
     [Authorize(Policy = PartnerPolicies.Create)]
     public async Task<ActionResult<PartnerContactResponse>> CreateContact([FromBody] ContactBody request, CancellationToken cancellationToken)
@@ -74,6 +76,7 @@ public sealed class PartnersController(IPartnerAdministration partners, ICallerA
     public async Task<PartnerContactResponse> UpdateContact(Guid contactId, [FromBody] ContactBody request, CancellationToken cancellationToken) =>
         await partners.UpdateContactAsync(await RequireCallerAsync(cancellationToken), contactId, request.ToWrite(), cancellationToken);
 
+    [PilotOperation("search", "eligible", "page", "pageSize")]
     [HttpGet("client-selection")]
     [Authorize(Policy = PartnerPolicies.View)]
     public async Task<PartnerPage<ClientSelectionItem>> ClientSelection(
@@ -84,6 +87,7 @@ public sealed class PartnersController(IPartnerAdministration partners, ICallerA
         CancellationToken cancellationToken = default) =>
         await partners.ListClientSelectionAsync(new ClientSelectionQuery(search, page, pageSize, eligible), cancellationToken);
 
+    [PilotOperation]
     [HttpPost("quick-clients")]
     [Authorize(Policy = PartnerPolicies.QuickCreate)]
     public async Task<ActionResult> QuickCreate([FromBody] QuickClientBody request, CancellationToken cancellationToken)

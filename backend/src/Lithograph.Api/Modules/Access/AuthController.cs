@@ -20,16 +20,19 @@ public sealed class AuthController(
     IAccessService access,
     IEmployeeIdentity employees,
     IHostEnvironment environment,
+    WorkTrackingPilot pilot,
     IOfficeInitializationReader? initialization = null) : ControllerBase
 {
     private bool AllowsHttpSetup => environment.IsDevelopment()
         || environment.EnvironmentName == DatabaseOptionsValidator.TestingEnvironment
         || RehearsalPairs.IsNamedEnvironment(environment.EnvironmentName);
 
+    [PilotOperation]
     [HttpGet("csrf")]
     [AllowAnonymous]
     public IActionResult Csrf() => NoContent();
 
+    [PilotOperation]
     [HttpGet("setup-status")]
     [AllowAnonymous]
     public async Task<ActionResult<SetupStatusResponse>> SetupStatus(CancellationToken cancellationToken)
@@ -79,6 +82,7 @@ public sealed class AuthController(
         return NoContent();
     }
 
+    [PilotOperation]
     [HttpPost("login")]
     [AllowAnonymous]
     [EnableRateLimiting("login")]
@@ -90,6 +94,7 @@ public sealed class AuthController(
         return await WithEmployeeAsync(result.User, cancellationToken);
     }
 
+    [PilotOperation]
     [HttpPost("logout")]
     [AllowAnonymous]
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)
@@ -100,6 +105,7 @@ public sealed class AuthController(
         return NoContent();
     }
 
+    [PilotOperation]
     [HttpGet("me")]
     [Authorize]
     public async Task<CurrentUserResponse> Me(CancellationToken cancellationToken) =>
@@ -109,11 +115,17 @@ public sealed class AuthController(
     {
         var badge = await employees.FindForUserAsync(user.Id, cancellationToken);
         await OfficeStatusEndpoints.SetNavigationAsync(HttpContext);
+        if (pilot.Enabled)
+        {
+            user = user with { WorkTrackingOnly = true, Permissions = user.Permissions.Where(pilot.Allows).ToArray() };
+        }
+
         return badge is null
             ? user
             : user with { Employee = new SessionEmployeeBadge(badge.Initials, badge.AvatarColor, badge.FullName) };
     }
 
+    [PilotOperation]
     [HttpPost("change-password")]
     [Authorize]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordBody request, CancellationToken cancellationToken)

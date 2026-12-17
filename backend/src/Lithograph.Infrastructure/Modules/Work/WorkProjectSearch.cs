@@ -108,7 +108,8 @@ public sealed partial class WorkAdministration
             throw RequestException.Validation("pageSize", "Page size must be from 1 to 50.");
         }
 
-        var companyExists = await db.PartnerCompanies.AsNoTracking().AnyAsync(company => company.Id == companyId, cancellationToken);
+        var companyExists = await db.PartnerCompanies.AsNoTracking()
+            .AnyAsync(company => company.Id == companyId && (!pilot.Enabled || company.IsClient), cancellationToken);
         if (!companyExists)
         {
             throw RequestException.Validation("companyId", "Choose a company.");

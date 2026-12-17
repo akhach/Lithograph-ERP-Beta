@@ -32,7 +32,7 @@ public sealed partial class WorkAdministration
         OrderMoveResponse? response = null;
         await SaveAsync(async (context, token) =>
         {
-            var order = await db.WorkOrders.SingleOrDefaultAsync(candidate => candidate.Id == orderId, token) ?? throw NotFound("order");
+            var order = await pilot.Orders(db.WorkOrders).SingleOrDefaultAsync(candidate => candidate.Id == orderId, token) ?? throw NotFound("order");
             await LockTrackedOrderAsync(context, order, token);
             if (order.Version != version)
             {

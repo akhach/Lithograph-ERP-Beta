@@ -16,6 +16,7 @@ public sealed partial class PartnerAdministration(
     LithographDbContext db,
     ICommandRunner runner,
     IQuickClientFault fault,
+    WorkTrackingPilot pilot,
     ILogger<PartnerAdministration> logger)
     : IPartnerAdministration
 {
@@ -45,6 +46,7 @@ public sealed partial class PartnerAdministration(
     {
         var company = await db.PartnerCompanies.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == companyId, cancellationToken)
             ?? throw CompanyNotFound();
+        pilot.RejectIf(!company.IsClient);
         var mains = await MainContactsAsync([company.Id], cancellationToken);
         return ToCompany(company, mains.GetValueOrDefault(company.Id));
     }
@@ -52,6 +54,7 @@ public sealed partial class PartnerAdministration(
     public async Task<PartnerCompanyResponse> CreateCompanyAsync(Caller actor, CompanyWrite request, Guid idempotencyKey, CancellationToken cancellationToken = default)
     {
         Require(actor, [PermissionCatalog.CreatePartners.Code]);
+        pilot.RejectIf(!request.IsClient || request.IsSupplier);
         var scope = new IdempotencyScope(actor.UserId, PartnerCommands.CreateCompany, idempotencyKey, CompanyFingerprint(request));
         return await runner.RunIdempotentAsync(
             scope,
@@ -149,12 +152,15 @@ public sealed partial class PartnerAdministration(
     {
         var contact = await db.Contacts.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == contactId, cancellationToken)
             ?? throw ContactNotFound();
+        pilot.RejectIf(!contact.IsClient && !contact.IsRepresentative);
+        if (pilot.Enabled) await RequireCompanyAsync(contact.CompanyId, cancellationToken);
         return ToContact(contact, await LinkedCompanyAsync(contact.CompanyId, cancellationToken));
     }
 
     public async Task<PartnerContactResponse> CreateContactAsync(Caller actor, ContactWrite request, Guid idempotencyKey, CancellationToken cancellationToken = default)
     {
         Require(actor, [PermissionCatalog.CreatePartners.Code]);
+        pilot.RejectIf(request.IsSupplier || (!request.IsClient && !request.IsRepresentative));
         var scope = new IdempotencyScope(actor.UserId, PartnerCommands.CreateContact, idempotencyKey, ContactFingerprint(request));
         return await runner.RunIdempotentAsync(
             scope,
@@ -380,6 +386,7 @@ public sealed partial class PartnerAdministration(
         var company = await db.PartnerCompanies.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == resourceId, cancellationToken);
         if (company is not null)
         {
+            pilot.RejectIf(!company.IsClient);
             var representative = await db.Contacts.AsNoTracking()
                 .Where(contact => contact.CompanyId == company.Id
                     && contact.IsRepresentative
@@ -396,6 +403,7 @@ public sealed partial class PartnerAdministration(
 
         var contact = await db.Contacts.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == resourceId, cancellationToken)
             ?? throw ContactNotFound();
+        pilot.RejectIf(!contact.IsClient);
         return new QuickClientCreatedResult(new QuickClientParty(CustomerParty.Contact, contact.Id, contact.Name, contact.IsActive));
     }
 
@@ -418,6 +426,7 @@ public sealed partial class PartnerAdministration(
         companies = UnionCompanyByContactName(companies, representativeNamePattern);
         companies = UnionCompanyByContactPhone(companies, representativePhonePattern);
         companies = UnionCompanyByContactEmail(companies, representativeEmailPattern);
+        if (pilot.Enabled) companies = companies.Where(company => company.IsClient);
         var companyRows = await companies.OrderBy(company => company.Name).ThenBy(company => company.Id).Take(take).ToListAsync(cancellationToken);
 
         IQueryable<Contact> contacts = db.Contacts.AsNoTracking()
@@ -427,13 +436,19 @@ public sealed partial class PartnerAdministration(
         contacts = UnionContactPhone(contacts, representativePhonePattern);
         contacts = UnionContactEmail(contacts, emailPattern);
         contacts = UnionContactEmail(contacts, representativeEmailPattern);
+        if (pilot.Enabled)
+        {
+            contacts = contacts.Where(contact => contact.IsClient || (contact.IsRepresentative
+                && db.PartnerCompanies.Any(company => company.Id == contact.CompanyId && company.IsClient)));
+        }
+
         var contactRows = await contacts.OrderBy(contact => contact.Name).ThenBy(contact => contact.Id).Take(take).ToListAsync(cancellationToken);
 
         var companyIds = contactRows.Where(contact => contact.CompanyId is not null).Select(contact => contact.CompanyId!.Value).Distinct().ToArray();
         var linkedRows = companyIds.Length == 0
             ? []
             : await db.PartnerCompanies.AsNoTracking()
-                .Where(company => companyIds.Contains(company.Id))
+                .Where(company => companyIds.Contains(company.Id) && (!pilot.Enabled || company.IsClient))
                 .Select(company => new { company.Id, company.Name, company.IsClient, company.IsActive })
                 .ToListAsync(cancellationToken);
         var linked = linkedRows.ToDictionary(
@@ -673,7 +688,7 @@ public sealed partial class PartnerAdministration(
             return;
         }
 
-        var exists = await db.PartnerCompanies.AnyAsync(company => company.Id == companyId, cancellationToken);
+        var exists = await db.PartnerCompanies.AnyAsync(company => company.Id == companyId && (!pilot.Enabled || company.IsClient), cancellationToken);
         if (!exists)
         {
             throw RequestException.Validation("companyId", "Choose a company that exists.");

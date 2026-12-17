@@ -17,12 +17,20 @@ using Microsoft.Extensions.Options;
 
 namespace Lithograph.Infrastructure.Modules.Work;
 
+internal static class PilotOrders
+{
+    // Apply before counts, paging, lookup or mutation, including file-owner lookups.
+    internal static IQueryable<WorkOrder> Orders(this WorkTrackingPilot pilot, IQueryable<WorkOrder> orders) =>
+        pilot.Enabled ? orders.Where(order => order.Kind == WorkKinds.Standalone && order.ProjectId == null) : orders;
+}
+
 public sealed partial class WorkAdministration(
     LithographDbContext db,
     ICommandRunner runner,
     TimeProvider clock,
     IOptions<WorkLimitOptions> limits,
-    IAgreedPriceFault priceFaults) : IWorkAdministration
+    IAgreedPriceFault priceFaults,
+    WorkTrackingPilot pilot) : IWorkAdministration
 {
     public async Task<OrderTypeResponse> CreateOrderTypeAsync(Caller actor, OrderTypeWrite request, CancellationToken cancellationToken = default)
     {
@@ -424,7 +432,7 @@ public sealed partial class WorkAdministration(
     private async Task<OrderResponse> ReadOrderForActorAsync(Caller actor, Guid orderId, CancellationToken cancellationToken)
     {
         var order = await ReadOrderAsync(orderId, cancellationToken);
-        if (!FieldProjection.CanSee(actor.Permissions, PermissionCatalog.ViewSellingPrice.SensitivityClass!))
+        if (pilot.Enabled || !FieldProjection.CanSee(actor.Permissions, PermissionCatalog.ViewSellingPrice.SensitivityClass!))
         {
             return order;
         }
@@ -488,6 +496,7 @@ public sealed partial class WorkAdministration(
         try
         {
             Require(actor, PermissionCatalog.EditWork.Code);
+            pilot.RejectIf(request.Kind is not (null or WorkKinds.Standalone) || request.ProjectId is not null);
             var draft = WorkFields.CleanOrderWrite(request, creating: false, limits.Value.MaxImages);
             var version = request.Version ?? throw RequestException.Validation("version", "Reload this record before saving.");
             if (draft.Images is not null)
@@ -495,7 +504,7 @@ public sealed partial class WorkAdministration(
                 await LockImagesAsync(context, orderId, null, draft.Images, cancellationToken);
             }
 
-            var order = await db.WorkOrders.SingleOrDefaultAsync(candidate => candidate.Id == orderId, cancellationToken) ?? throw NotFound("order");
+            var order = await pilot.Orders(db.WorkOrders).SingleOrDefaultAsync(candidate => candidate.Id == orderId, cancellationToken) ?? throw NotFound("order");
             await LockTrackedOrderAsync(context, order, cancellationToken);
             if (order.Version != version)
             {
@@ -667,7 +676,7 @@ public sealed partial class WorkAdministration(
         var reason = requireReason ? WorkFields.CleanReason(request.Reason) : string.Empty;
         await SaveAsync(async (context, token) =>
         {
-            var order = await db.WorkOrders.SingleOrDefaultAsync(candidate => candidate.Id == orderId, token) ?? throw NotFound("order");
+            var order = await pilot.Orders(db.WorkOrders).SingleOrDefaultAsync(candidate => candidate.Id == orderId, token) ?? throw NotFound("order");
             await LockTrackedOrderAsync(context, order, token);
             if (order.Version != request.Version)
             {
@@ -980,7 +989,7 @@ public sealed partial class WorkAdministration(
 
     private async Task<OrderResponse> ReadOrderAsync(Guid orderId, CancellationToken cancellationToken)
     {
-        var order = await db.WorkOrders.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == orderId, cancellationToken)
+        var order = await pilot.Orders(db.WorkOrders.AsNoTracking()).SingleOrDefaultAsync(candidate => candidate.Id == orderId, cancellationToken)
             ?? throw NotFound("order");
         Project? project = null;
         if (order.ProjectId is Guid projectId)
@@ -998,7 +1007,8 @@ public sealed partial class WorkAdministration(
         var folders = await ReadFoldersAsync(order.Id, null, cancellationToken);
         var (timeZone, defaultDeadlineTime) = await ReadCompanyClockAsync(cancellationToken);
         var child = order.Kind == WorkKinds.Project;
-        var state = await CustomerSettlement.ForOwnerAsync(db, order.Id, child, cancellationToken);
+        var state = pilot.Enabled ? SettlementStates.NotApplicable
+            : await CustomerSettlement.ForOwnerAsync(db, order.Id, child, cancellationToken);
         return new OrderResponse(
             order.Id,
             order.ReferenceNumber,
@@ -1090,6 +1100,8 @@ public sealed partial class WorkAdministration(
     {
         var rows = await db.Activity.AsNoTracking()
             .Where(entry => entry.ProjectId == projectId && entry.OrderId == orderId)
+            .Where(entry => !pilot.Enabled || entry.Action == WorkActions.Created || entry.Action == WorkActions.Updated
+                || entry.Action == WorkActions.Finished || entry.Action == WorkActions.Reopened || entry.Action == WorkActions.Cancelled)
             .OrderBy(entry => entry.At)
             .ThenBy(entry => entry.Id)
             .ToListAsync(cancellationToken);
@@ -1643,8 +1655,8 @@ public sealed partial class WorkAdministration(
             ? null
             : string.Join('|', folders.Select(folder => $"{folder.Label}\u001f{folder.FolderPath}\u001f{folder.FileName}"));
 
-    private static OrderTypeResponse ToOrderType(OrderType type) =>
-        new(type.Id, type.Name, type.IsActive, type.Version, type.CalculatorTemplateId);
+    private OrderTypeResponse ToOrderType(OrderType type) =>
+        new(type.Id, type.Name, type.IsActive, type.Version, pilot.Enabled ? null : type.CalculatorTemplateId);
 
     private static void Require(Caller actor, string permission)
     {

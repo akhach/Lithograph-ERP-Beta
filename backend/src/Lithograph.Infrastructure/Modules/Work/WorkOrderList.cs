@@ -17,7 +17,7 @@ public sealed partial class WorkAdministration
 
     private async Task<OrderListPageResponse> ListOrdersInsideAsync(Caller actor, OrderListQuery query, CancellationToken cancellationToken)
     {
-        var includePrice = FieldProjection.CanSee(actor.Permissions, PermissionCatalog.ViewSellingPrice.SensitivityClass!);
+        var includePrice = !pilot.Enabled && FieldProjection.CanSee(actor.Permissions, PermissionCatalog.ViewSellingPrice.SensitivityClass!);
         if (query.Page < 1)
         {
             throw RequestException.Validation("page", "Page must be 1 or greater.");
@@ -90,14 +90,14 @@ public sealed partial class WorkAdministration
 
         IQueryable<DashboardRow>? projects = null;
         var projectTotal = 0;
-        if (groupBy == OrderGrouping.ByStatus)
+        if (!pilot.Enabled && groupBy == OrderGrouping.ByStatus)
         {
             projects = ClassifyProjects(FilteredProjects(query, assigneeId))
                 .Where(row => row.Settlement != SettlementStates.Settled);
             projectTotal = await projects.CountAsync(cancellationToken);
         }
 
-        var columns = groupBy == OrderGrouping.ByStatus ? OrderGrouping.StatusColumns : OrderGrouping.DeadlineColumns;
+        var columns = Columns(groupBy);
         var totals = columns.ToDictionary(
             column => column,
             column => orderCounts.Where(count => count.Column == column).Sum(count => count.Total));
@@ -262,16 +262,20 @@ public sealed partial class WorkAdministration
         return requested > last ? last : requested;
     }
 
-    private IQueryable<DashboardRow> FilteredOrders(OrderListQuery query, Guid? assigneeId)
+    internal IQueryable<DashboardRow> FilteredOrders(OrderListQuery query, Guid? assigneeId)
     {
-        var orders = db.WorkOrders.AsNoTracking();
+        var orders = pilot.Orders(db.WorkOrders.AsNoTracking());
         if (assigneeId is Guid employeeId)
         {
             orders = orders.Where(order => db.TeamAssignments.Any(slot =>
                 slot.OrderId == order.Id && slot.Role == TeamRoles.Assignee && slot.EmployeeId == employeeId));
         }
 
-        if (query.InProgress)
+        if (query.InProgress && pilot.Enabled)
+        {
+            orders = orders.Where(order => order.CancelledAt == null && order.WorkFinishedAt == null);
+        }
+        else if (query.InProgress)
         {
             var states = CustomerSettlement.ForReceivables(db);
             orders = orders.Where(order =>
@@ -322,7 +326,7 @@ public sealed partial class WorkAdministration
                 ProjectTitle = project != null ? project.Title : null,
                 ProjectReferenceNumber = project != null ? project.ReferenceNumber : null,
                 Version = order.Version,
-                Settlement = order.Kind == WorkKinds.Project
+                Settlement = pilot.Enabled || order.Kind == WorkKinds.Project
                     ? SettlementStates.NotApplicable
                     : statesForRows.Where(state => state.OwnerId == order.Id).Select(state => state.State).FirstOrDefault()
                         ?? SettlementStates.NotPriced,
@@ -332,7 +336,7 @@ public sealed partial class WorkAdministration
                     .ThenBy(image => image.Id)
                     .Select(image => (Guid?)image.FileId)
                     .FirstOrDefault(),
-                AgreedAmount = db.AgreedPriceVersions
+                AgreedAmount = pilot.Enabled ? null : db.AgreedPriceVersions
                     .Where(price => price.OrderId == order.Id && order.Kind == WorkKinds.Standalone)
                     .OrderByDescending(price => price.Sequence)
                     .Select(price => (decimal?)price.Amount)
@@ -447,9 +451,13 @@ public sealed partial class WorkAdministration
             includePrice && row.AgreedAmount is not null ? AgreedPriceRules.Amd : null);
     }
 
-    private static OrderListGroupResponse[] EmptyGroups(string groupBy)
+    private string[] Columns(string groupBy) => groupBy == OrderGrouping.ByStatus
+        ? pilot.Enabled ? WorkStates.Active : OrderGrouping.StatusColumns
+        : OrderGrouping.DeadlineColumns;
+
+    private OrderListGroupResponse[] EmptyGroups(string groupBy)
     {
-        var columns = groupBy == OrderGrouping.ByStatus ? OrderGrouping.StatusColumns : OrderGrouping.DeadlineColumns;
+        var columns = Columns(groupBy);
         return columns.Select(column => new OrderListGroupResponse(column, 0, [])).ToArray();
     }
 
@@ -466,7 +474,7 @@ public sealed partial class WorkAdministration
 
     private sealed record ColumnCount(string Column, int Total);
 
-    private sealed class DashboardRow
+    internal sealed class DashboardRow
     {
         public Guid Id { get; set; }
 
