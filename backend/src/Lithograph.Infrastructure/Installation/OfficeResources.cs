@@ -70,12 +70,14 @@ internal sealed class OfficeResources(string root, string digest) : IOfficeStart
         {
             return DependencyAvailability.InvalidCredentials;
         }
-        catch (NpgsqlException error) when (error.InnerException is SocketException
-            { SocketErrorCode: SocketError.ConnectionRefused or SocketError.ConnectionReset })
+        catch (NpgsqlException error) when (TemporaryLoss(error))
         {
             return DependencyAvailability.TemporaryConnectivityLoss;
         }
     }
+
+    private static bool TemporaryLoss(NpgsqlException error) => error.InnerException is SocketException
+        { SocketErrorCode: SocketError.ConnectionRefused or SocketError.ConnectionReset };
 
     public async ValueTask<IdentityRead> ReadDatabaseIdentityAsync(string connectionString, CancellationToken token)
     {
@@ -121,6 +123,38 @@ internal sealed class OfficeResources(string root, string digest) : IOfficeStart
         return (InstallationPrerequisites.VerifiedThroughSchema, initialization);
     }
 
+    internal static async ValueTask<HealthFacts> ObserveIntegrityAsync(IOfficeStartupChecks source,
+        OfficeStartupTarget target, string release, CancellationToken token)
+    {
+        // Establish independent evidence even when PostgreSQL is unreachable.
+        var (effective, selections) = source.ReadEnvironment(token);
+        var artwork = await source.ReadArtworkIdentityAsync(target.ArtworkPath, token);
+        var verified = await source.VerifyReleaseAsync(release, target.ManifestSha256, token);
+        var gates = await source.DeploymentGatesSatisfiedAsync(token);
+        var expected = target.ExpectedInstallation;
+        var connection = target.ConnectionString;
+        IdentityRead? database = null;
+        bool? schema = null;
+        try
+        {
+            database = await source.ReadDatabaseIdentityAsync(connection, token);
+            schema = await source.IsSchemaCompatibleAsync(connection, token);
+            var initialization = await source.ReadInitializationAsync(connection, token);
+            return new HealthFacts.Integrity(effective, selections, database.Value, artwork, verified, schema, initialization, gates);
+        }
+        catch (NpgsqlException error) when (TemporaryLoss(error) && !token.IsCancellationRequested)
+        {
+            // An interrupted read is not a successful integrity sample. A known
+            // failure from an earlier read must still block, even during an outage.
+            Require(gates && verified && selections is not null && OfficeEnvironment.IsSelected(effective, selections)
+                && InstallationPairing.CheckExpected(expected) is null
+                && InstallationPairing.CheckResource(expected, artwork, PairingStage.ArtworkIdentity) is null
+                && (database is null || InstallationPairing.CheckResource(expected, database.Value, PairingStage.DatabaseIdentity) is null)
+                && schema != false);
+            return new HealthFacts.IntegrityDatabaseOutage();
+        }
+    }
+
     public async ValueTask<HealthObservation?> ObserveAsync(HealthRequest request, CancellationToken token)
     {
         var target = ReadConfiguration(token);
@@ -137,11 +171,7 @@ internal sealed class OfficeResources(string root, string digest) : IOfficeStart
                     drive.AvailableFreeSpace, drive.TotalSize);
                 break;
             case HealthDomain.Integrity:
-                var (effective, selections) = ReadEnvironment(token);
-                facts = new HealthFacts.Integrity(effective, selections,
-                    await ReadDatabaseIdentityAsync(connection, token), Files.ReadArtwork(),
-                    await VerifyReleaseAsync(Files.Release, digest, token), await IsSchemaCompatibleAsync(connection, token),
-                    await ReadInitializationAsync(connection, token), await DeploymentGatesSatisfiedAsync(token));
+                facts = await ObserveIntegrityAsync(this, target, Files.Release, token);
                 break;
             case HealthDomain.Https:
                 facts = new HealthFacts.Https(await ReadHttpsAsync(token));

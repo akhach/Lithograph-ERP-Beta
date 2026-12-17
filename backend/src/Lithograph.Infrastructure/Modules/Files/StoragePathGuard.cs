@@ -64,7 +64,7 @@ internal static class StoragePathGuard
     internal static bool OverlapsFixedStore(string full) =>
         Overlaps(full, FileStorageLocations.StoreRoot) || Overlaps(full, RehearsalPathGuard.ProtectedInstallation);
 
-    private static bool Overlaps(string left, string right) =>
+    internal static bool Overlaps(string left, string right) =>
         FileStorageRules.PathsEqual(left, right) || FileStorageRules.IsInside(left, right) || FileStorageRules.IsInside(right, left);
 
     internal static bool TryDirectory(string? path, out string full)

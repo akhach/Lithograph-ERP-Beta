@@ -182,6 +182,23 @@ public sealed class OfficeInstallationTests
     }
 
     [Fact]
+    public void BackupAndExclusionsMustAvoidEveryInstallationTree()
+    {
+        Assert.Throws<InvalidOperationException>(() => (Plan with { Backup = Root }).Validate(Root));
+        Assert.Throws<InvalidOperationException>(() => (Plan with { Exclusions = [Root] }).Validate(Root));
+        foreach (var location in new[] { Plan.Control, Plan.Releases, Plan.Artwork, Plan.Release(Digest) })
+        {
+            foreach (var conflict in new[] { location, location.ToLowerInvariant() + "/nested/" })
+            {
+                Assert.Throws<InvalidOperationException>(() => (Plan with { Backup = conflict }).Validate(Root));
+                Assert.Throws<InvalidOperationException>(() => (Plan with { Exclusions = [@"F:\Safe", conflict] }).Validate(Root));
+            }
+        }
+
+        (Plan with { Backup = Plan.Control + "-copies", Exclusions = [Plan.Releases + "-archive"] }).Validate(Root);
+    }
+
+    [Fact]
     public void InvalidInventoryCannotAuthorizeModification()
     {
         OfficePlan[] bad =

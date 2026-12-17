@@ -1,5 +1,8 @@
+using System.Net.Sockets;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Infrastructure;
+using Lithograph.Infrastructure.Installation;
+using Npgsql;
 using static Lithograph.UnitTests.OfficeLifecycleScenario;
 
 namespace Lithograph.UnitTests;
@@ -29,6 +32,114 @@ public sealed class OfficeReadinessTests
         Assert.Equal(availability, Run.Readiness.Availability);
         using var lease = Run.TryAdmit();
         Assert.Equal(availability is BusinessAvailability.Available or BusinessAvailability.Warning, lease is not null);
+    }
+
+    private void UseInstallationIntegrityReader()
+    {
+        s.Observe = async (request, token) =>
+        {
+            if (request.Domain != HealthDomain.Integrity)
+            {
+                return await s.ObserveCurrentAsync(request, token);
+            }
+
+            if (!OperatingSystem.IsWindows())
+            {
+                throw new PlatformNotSupportedException();
+            }
+
+            var facts = await OfficeResources.ObserveIntegrityAsync(s, s.Target, s.Boundaries.Release, token);
+            return new(request, s.Clock.GetTimestamp(), s.Target, s.Boundaries.Release, facts);
+        };
+    }
+
+    [Theory]
+    [InlineData("database", SocketError.ConnectionRefused)]
+    [InlineData("schema", SocketError.ConnectionReset)]
+    [InlineData("initialization", SocketError.ConnectionRefused)]
+    public async Task IntegrityOnlyConnectionLossPausesAndRestartsFullQualification(string stage, SocketError error)
+    {
+        await StartAsync();
+        UseInstallationIntegrityReader();
+        var interrupt = true;
+        s.OnRead = name =>
+        {
+            if (interrupt && name == stage)
+            {
+                throw new NpgsqlException(Sentinel, new SocketException((int)error));
+            }
+        };
+
+        // The independent database availability sample stays healthy throughout.
+        for (var i = 0; i < 10; i++)
+        {
+            await TickAsync();
+        }
+
+        Expect(BusinessAvailability.TemporarilyUnavailable);
+        var outage = Assert.Single(Run.IncidentSnapshot().Active);
+        Assert.Equal("DatabaseAvailability", outage.Category);
+        interrupt = false;
+        await TickAsync();
+        Expect(BusinessAvailability.TemporarilyUnavailable);
+        interrupt = true;
+        await TickAsync();
+        Expect(BusinessAvailability.TemporarilyUnavailable);
+        interrupt = false;
+        await TickAsync();
+        await TickAsync(29);
+        Expect(BusinessAvailability.TemporarilyUnavailable);
+        await TickAsync(1);
+        Expect(BusinessAvailability.Available);
+        Assert.Equal(outage.OccurrenceId, Assert.Single(Run.IncidentSnapshot().Recent).OccurrenceId);
+        Assert.Equal(6, s.Observations[HealthDomain.Integrity]);
+    }
+
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("permission")]
+    [InlineData("timeout")]
+    [InlineData("security")]
+    [InlineData("pairing")]
+    [InlineData("schema")]
+    [InlineData("release")]
+    [InlineData("artwork")]
+    public async Task IntegrityLossCannotHideUnsafeEvidenceOrBroadenRecovery(string fault)
+    {
+        await StartAsync();
+        UseInstallationIntegrityReader();
+        s.DatabaseStatus = DependencyAvailability.TemporaryConnectivityLoss;
+        await TickAsync();
+        s.DatabaseStatus = DependencyAvailability.Available;
+        var identity = s.Database;
+        if (fault == "pairing") s.Database = IdentityRead.Ambiguous;
+        if (fault == "artwork") s.Artwork = IdentityRead.Failed;
+        if (fault == "schema") s.SchemaCompatible = false;
+        if (fault == "release") s.ReleaseValid = false;
+        s.OnRead = name =>
+        {
+            if (name == "initialization")
+            {
+                throw fault switch
+                {
+                    "unknown" => new NpgsqlException(Sentinel),
+                    "permission" => new PostgresException(Sentinel, "ERROR", "ERROR", PostgresErrorCodes.InsufficientPrivilege),
+                    "timeout" => new NpgsqlException(Sentinel, new SocketException((int)SocketError.TimedOut)),
+                    "security" => new NpgsqlException(Sentinel, new System.Security.Authentication.AuthenticationException()),
+                    _ => new NpgsqlException(Sentinel, new SocketException((int)SocketError.ConnectionReset)),
+                };
+            }
+        };
+
+        await TickAsync();
+        Expect(BusinessAvailability.Blocked);
+        s.OnRead = null;
+        s.Database = s.Artwork = identity;
+        s.SchemaCompatible = s.ReleaseValid = true;
+        await TickAsync();
+        await TickAsync();
+        Expect(BusinessAvailability.Blocked);
+        Assert.Empty(Run.IncidentSnapshot().Recent);
     }
 
     [Fact]

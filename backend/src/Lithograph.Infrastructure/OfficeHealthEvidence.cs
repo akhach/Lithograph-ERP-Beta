@@ -50,6 +50,7 @@ internal abstract record HealthFacts
     public sealed override string ToString() => nameof(HealthFacts);
 
     internal sealed record Database(DependencyAvailability Status) : HealthFacts;
+    internal sealed record IntegrityDatabaseOutage : HealthFacts;
     internal sealed record Artwork(ArtworkStatus Status, bool? Permissions, OfficeStorageBoundaries? Boundaries,
         Func<string, DirectoryFacts?>? Inspect, long? FreeBytes, long? TotalBytes) : HealthFacts;
     internal sealed record Integrity(string? Environment, IReadOnlyCollection<string>? Selections,
@@ -89,6 +90,7 @@ internal sealed class OfficeHealthPolicy(OfficeStartupTarget target, string rele
                 _ => new(ReadinessIssue.Database, Conditions: [IncidentCode.MissingEvidence]),
             },
             (HealthDomain.Artwork, HealthFacts.Artwork artwork) => CheckStorage(artwork),
+            (HealthDomain.Integrity, HealthFacts.IntegrityDatabaseOutage) => new(Temporary: true),
             (HealthDomain.Integrity, HealthFacts.Integrity integrity) => CheckIntegrity(integrity),
             (HealthDomain.Https, HealthFacts.Https transport) =>
                 OfficeHttps.Evaluate(transport.Evidence, clock.GetUtcNow(), out var selected) == LifecycleIssue.None

@@ -1,5 +1,22 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1-D6a — Project Manager review corrections
+
+Confirmed both findings on `d324cca0d96c9c38947a94d2fe2de7ee4c66f487`. The D1 guard compared each boundary only with Artwork. `OfficePlan` now also applies its bidirectional normalized overlap check to Control and the entire Releases tree against backup, explicit exclusions, temporary and public locations. Existing direct-path, alias, ACL and isolation checks remain.
+
+`OfficeResources.ObserveAsync` previously let integrity-read connection failures reach the permanent provider latch. Integrity now checks independent evidence first and shares the narrow PostgreSQL refusal/reset classification with availability. An interrupted check with otherwise valid evidence pauses admission and reports the database incident, never a successful integrity check. Earlier failures, unknown errors, permissions, security and timeouts still block. Unchanged A-DEP-48 recovery requires two spaced full successes; another interruption resets progress.
+
+**Verification:** standard build 0 warnings/errors; 206 unit and 54 isolated HTTP cases passed, 0 failed/skipped, including 12 new synthetic cases. Corrected one initial test expectation: a sibling under the root is not a descendant of the protected trees. `git diff --check` passed. PowerShell, separate scratch test directories, telemetry/workload advertising and certificate generation disabled:
+
+```powershell
+$s=$env:DELTA_SCRATCH_DIR
+dotnet build backend/Lithograph.slnx --no-restore --nologo -v:q
+dotnet test backend/tests/Lithograph.UnitTests --no-build --no-restore --tl:off --filter 'FullyQualifiedName~OfficeInstallationTests.|FullyQualifiedName~OfficeStorageTests.|FullyQualifiedName~OfficeIsolationTests.|FullyQualifiedName~OfficeReadinessTests.|FullyQualifiedName~OfficeIncidentTests.' --results-directory "$s" --logger 'trx;LogFileName=final-unit.trx'
+dotnet test backend/tests/Lithograph.IntegrationTests --no-build --no-restore --tl:off --filter 'FullyQualifiedName~OfficeHealthHttpTests.|FullyQualifiedName~OfficeIncidentHttpTests.' --results-directory "$s" --logger 'trx;LogFileName=http.trx'
+```
+
+No release rebuild, full suite or physical operations. The beta.12 evidence below applies to the original implementation only. Office activation remains disabled; D6a review only.
+
 ## Z1-D6a — Installation and provisioning software (for review only)
 
 **Office startup remains unconditionally refused.** Isolated `feat/z1-d6a-installation` from fetched `origin/main` `fdc89cb4a9914168c054c2e3c18e138ddeb7bf96`. Clean release source `978ef9db4e37a913fe09a89a37be413bc7b44320`; only this evidence follows. [A-DEP-60…63](docs/spec/03_DECISION_REGISTER.md#a-dep--installation-software-z1-d6a), [procedure, required external preparation and limits](docs/reviews/office-maintenance.md). No new package, lock change, business schema, migration file, frontend, seeded account or deployment.

@@ -18,10 +18,21 @@ internal sealed record OfficePlan(string Root, string OperatorSid, string Direct
     public override string ToString() => nameof(OfficePlan);
     internal string Artwork => Path.Combine(Root, "Artwork");
     internal string Control => Path.Combine(Root, "Control");
-    internal string Release(string digest) => Path.Combine(Root, "Releases", digest);
-    internal OfficeStorageBoundaries Boundaries(string release) => new(Path.GetTempPath().TrimEnd('\\'), release,
-        Path.GetDirectoryName(Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments))!, new(@"D:\Lithograph ERP Beta"),
-        new(Backup), [Control, Path.Combine(Root, "Releases"), .. Exclusions]);
+    internal string Releases => Path.Combine(Root, "Releases");
+    internal string Release(string digest) => Path.Combine(Releases, digest);
+
+    private bool Separate(string path) => StoragePathGuard.TryDirectory(path, out var full)
+        && !StoragePathGuard.Overlaps(Artwork, full) && !StoragePathGuard.Overlaps(Control, full)
+        && !StoragePathGuard.Overlaps(Releases, full);
+
+    internal OfficeStorageBoundaries Boundaries(string release)
+    {
+        var temporary = Path.GetTempPath().TrimEnd('\\');
+        var shared = Path.GetDirectoryName(Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments))!;
+        Require(Separate(temporary) && Separate(shared));
+        return new(temporary, release, shared, new(@"D:\Lithograph ERP Beta"),
+            new(Backup), [Control, Releases, .. Exclusions]);
+    }
 
     internal static readonly JsonSerializerOptions Json = new()
     {
@@ -50,8 +61,8 @@ internal sealed record OfficePlan(string Root, string OperatorSid, string Direct
         Require(ValidRoot(root) && Root == root && DatabasePort is > 0 and <= 65535
             && ulong.TryParse(ClusterId, out var id) && id != 0 && id.ToString() == ClusterId
             && !string.IsNullOrWhiteSpace(RuntimeDpapi) && !string.IsNullOrWhiteSpace(OperatorSid)
-            && !string.IsNullOrWhiteSpace(DirectorSid) && Exclusions.All(path => StoragePathGuard.TryDirectory(path, out _))
-            && StoragePathGuard.TryDirectory(Backup, out _) && Capacity.CriticalBytes > 0
+            && !string.IsNullOrWhiteSpace(DirectorSid) && Exclusions.All(Separate)
+            && Separate(Backup) && Capacity.CriticalBytes > 0
             && Capacity.WarningBytes > Capacity.CriticalBytes && OfficeHttps.ValidEndpoint(Endpoint, Binding)
             && Digest(Endpoint.CertificateSha256) && Digest(TrustAnchorSha256) && InterfaceId != Guid.Empty);
     }

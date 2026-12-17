@@ -93,6 +93,13 @@ internal sealed class OfficeIncidents(IOfficeNotificationSink? sink)
 
     internal void Observe(HealthDomain domain, HealthVerdict verdict, CertificateWarning warning, DateTimeOffset now)
     {
+        // An interrupted integrity check reports the same database occurrence,
+        // resolved only by the existing full, spaced recovery transition.
+        if (domain == HealthDomain.Integrity && verdict.Temporary)
+        {
+            domain = HealthDomain.Database;
+        }
+
         if (verdict.Block != ReadinessIssue.None)
         {
             Unverified(domain);
