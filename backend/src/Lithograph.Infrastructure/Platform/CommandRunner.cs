@@ -6,6 +6,8 @@ using Lithograph.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Lithograph.Domain.Modules.Platform;
+using Lithograph.Domain.Modules;
+using Lithograph.Domain.Modules.Purchasing;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -165,7 +167,8 @@ public sealed partial class CommandRunner(
                     return await replay(committed.ResourceId, cancellationToken);
                 }
 
-                var context = new CommandContext(db, gate, locks, clock, new LockPlan());
+                var context = new CommandContext(db, gate, locks, clock, new LockPlan(),
+                    scope.CommandType is "finance.opening.draft" or "finance.opening.confirm" or "finance.opening.correct");
                 var outcome = await command(context, cancellationToken);
                 await CompleteIdempotencyAsync(transaction, claimId, outcome, cancellationToken);
                 if (db.ChangeTracker.HasChanges())
@@ -474,9 +477,11 @@ public sealed partial class CommandRunner(
     private static RequestException Reused() =>
         new(ErrorCodes.IdempotencyKeyReused, "This idempotency key was already used for a different request.", StatusCodes.Status422UnprocessableEntity);
 
-    private sealed class CommandContext(LithographDbContext db, CommandGate gate, LockHelper locks, TimeProvider clock, LockPlan plan)
+    private sealed class CommandContext(LithographDbContext db, CommandGate gate, LockHelper locks, TimeProvider clock, LockPlan plan,
+        bool opening = false)
         : ICommandContext
     {
+        private bool admitted = opening;
         public DateTimeOffset UtcNow => clock.GetUtcNow();
 
         public Task AcquireAsync(AdvisoryLock request, CancellationToken cancellationToken) =>
@@ -489,6 +494,13 @@ public sealed partial class CommandRunner(
                 throw new TransactionOwnershipException("A module write scope is required.");
             }
 
+            if (!admitted && (module == ModuleNames.Finance ||
+                module == ModuleNames.Purchasing && db.ChangeTracker.Entries().Any(e => e.State == EntityState.Added
+                    && e.Entity is Purchase or PurchaseCorrection or CostAllocationRevision)))
+            {
+                await locks.AdmitFinanceAsync(false, cancellationToken);
+                admitted = true;
+            }
             gate.Module = module;
             try
             {

@@ -2175,7 +2175,7 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<Guid>("AccountId")
+                    b.Property<Guid?>("AccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("account_id");
 
@@ -2253,10 +2253,12 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("finance_receipts_customer_ck", "(customer_company_id IS NOT NULL AND customer_contact_id IS NULL) OR (customer_company_id IS NULL AND customer_contact_id IS NOT NULL)");
 
-                            t.HasCheckConstraint("finance_receipts_declaration_ck", "declaration = 'The money was received into this account on this date.'");
+                            t.HasCheckConstraint("finance_receipts_declaration_ck", "(account_id IS NOT NULL AND declaration = 'The money was received into this account on this date.') OR (account_id IS NULL AND declaration = 'Historical opening')");
 
                             t.HasCheckConstraint("finance_receipts_note_ck", "note IS NULL OR char_length(note) BETWEEN 1 AND 500");
                         });
+
+                    b.ToView("effective_receipts", "finance");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.CustomerRefund", b =>
@@ -2765,6 +2767,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("finance_accounts_opening_amount_ck", "opening_amount = trunc(opening_amount) AND opening_amount BETWEEN 0 AND 999999999999");
                         });
+
+                    b.ToView("effective_accounts", "finance");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.Obligation", b =>
@@ -2918,6 +2922,145 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("finance_obligation_adjustments_delta_ck", "delta <> 0 AND delta = trunc(delta) AND delta BETWEEN -999999999999 AND 999999999999");
 
                             t.HasCheckConstraint("finance_obligation_adjustments_reason_ck", "char_length(reason) BETWEEN 1 AND 500");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.OpeningFact", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateOnly>("BusinessOn")
+                        .HasColumnType("date")
+                        .HasColumnName("business_on");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid?>("ObligationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("obligation_id");
+
+                    b.Property<Guid?>("PreviousId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("previous_id");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("reference");
+
+                    b.Property<Guid>("RevisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revision_id");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_id");
+
+                    b.Property<Guid?>("SupplierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ObligationId");
+
+                    b.HasIndex("PreviousId")
+                        .IsUnique();
+
+                    b.HasIndex("Reference")
+                        .IsUnique()
+                        .HasFilter("previous_id IS NULL");
+
+                    b.HasIndex("RevisionId");
+
+                    b.HasIndex("SourceId")
+                        .IsUnique()
+                        .HasFilter("previous_id IS NULL");
+
+                    b.HasIndex("SupplierId");
+
+                    b.ToTable("opening_facts", "finance", t =>
+                        {
+                            t.HasCheckConstraint("opening_amount", "amount = trunc(amount) AND amount BETWEEN 0 AND 999999999999 AND length(trim(reference)) >= 3");
+
+                            t.HasCheckConstraint("opening_kind", "kind IN ('account','customerPayment','customerAdvance','supplierPayment','supplierAdvance','customerDebt','supplierDebt')\r\nAND (kind IN ('supplierPayment','supplierAdvance','supplierDebt')) = (supplier_id IS NOT NULL)\r\nAND (kind IN ('customerPayment','supplierPayment','customerDebt','supplierDebt')) = (obligation_id IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.OpeningRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<string>("Draft")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("draft");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<Guid?>("PreviousId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("previous_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<DateOnly>("StartingOn")
+                        .HasColumnType("date")
+                        .HasColumnName("starting_on");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Action")
+                        .IsUnique()
+                        .HasFilter("action = 'confirm'");
+
+                    b.HasIndex("ActorUserId");
+
+                    b.HasIndex("PreviousId")
+                        .IsUnique();
+
+                    b.HasIndex("Revision")
+                        .IsUnique();
+
+                    b.ToTable("opening_revisions", "finance", t =>
+                        {
+                            t.HasCheckConstraint("opening_action", "action IN ('draft','confirm','correct') AND (action = 'correct') = (reason IS NOT NULL) AND length(trim(reason)) >= 3");
+
+                            t.HasCheckConstraint("opening_revision", "revision > 0 AND (revision = 1) = (previous_id IS NULL)");
                         });
                 });
 
@@ -3514,7 +3657,7 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<Guid>("AccountId")
+                    b.Property<Guid?>("AccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("account_id");
 
@@ -3569,6 +3712,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("finance_supplier_advances_currency_ck", "currency = 'AMD'");
                         });
+
+                    b.ToView("effective_advances", "finance");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.SupplierAdvanceApplication", b =>
@@ -6732,7 +6877,6 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("AccountId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("finance_receipts_account_id_fkey");
 
                     b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
@@ -6931,6 +7075,44 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasForeignKey("PriceVersionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("finance_obligation_adjustments_price_version_id_fkey");
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.OpeningFact", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Finance.Obligation", null)
+                        .WithMany()
+                        .HasForeignKey("ObligationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.OpeningFact", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.OpeningRevision", null)
+                        .WithMany()
+                        .HasForeignKey("RevisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Lithograph.Domain.Modules.Partners.PartnerCompany", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Lithograph.Domain.Modules.Finance.OpeningRevision", b =>
+                {
+                    b.HasOne("Lithograph.Domain.Modules.Access.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Lithograph.Domain.Modules.Finance.OpeningRevision", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.PersonalContribution", b =>
@@ -7156,7 +7338,6 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("AccountId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("finance_supplier_advances_account_id_fkey");
                 });
 
@@ -7254,13 +7435,6 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("finance_supplier_payments_obligation_id_fkey");
-
-                    b.HasOne("Lithograph.Domain.Modules.Purchasing.Purchase", null)
-                        .WithMany()
-                        .HasForeignKey("PurchaseId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("finance_supplier_payments_purchase_id_fkey");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.SupplierPaymentApplication", b =>

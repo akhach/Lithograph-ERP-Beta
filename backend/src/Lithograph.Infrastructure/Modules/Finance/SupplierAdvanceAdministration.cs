@@ -258,7 +258,7 @@ public sealed partial class SupplierAdvanceAdministration(
         }
 
         await RequireActiveSupplierAsync(advance.SupplierId, cancellationToken);
-        var purchase = await db.Purchases.AsNoTracking()
+        var purchase = await PayableTargets()
             .SingleOrDefaultAsync(row => row.Id == draft.PurchaseId, cancellationToken);
         if (purchase is null)
         {
@@ -557,7 +557,7 @@ public sealed partial class SupplierAdvanceAdministration(
             AccountValidation.FormatWhole(advance.Amount),
             advance.Currency,
             advance.BusinessOn.ToString("yyyy-MM-dd"),
-            advance.AccountId,
+            advance.AccountId!.Value,
             accountName,
             AccountValidation.FormatWhole(available));
     }
@@ -682,9 +682,11 @@ public sealed partial class SupplierAdvanceAdministration(
                 throw NotFound(SupplierAdvanceRules.NotFoundMessage);
             }
 
+            if (advance.AccountId is not Guid accountId)
+                throw RequestException.Validation("targetAdvanceId", "Correct historical amounts in financial opening.");
             var corrections = await CorrectionChains.SupplierAdvancesTouchingAsync(db, [advance.Id], [], cancellationToken);
             var tip = SupplierPaymentEffect.Resolve(
-                new LedgerPayment(advance.Id, advance.AccountId, advance.Amount, advance.BusinessOn),
+                new LedgerPayment(advance.Id, accountId, advance.Amount, advance.BusinessOn),
                 corrections.Select(MapCorrection).ToArray());
             if (tip.Voided)
             {
@@ -696,7 +698,7 @@ public sealed partial class SupplierAdvanceAdministration(
                 throw RequestException.Validation("targetAdvanceId", CorrectionRules.StaleTargetMessage);
             }
 
-            return new AdvanceTarget(advance.Id, advance.AccountId, advance.Amount, advance.BusinessOn);
+            return new AdvanceTarget(advance.Id, accountId, advance.Amount, advance.BusinessOn);
         }
 
         var correction = await db.SupplierAdvanceCorrections.AsNoTracking()
@@ -717,7 +719,7 @@ public sealed partial class SupplierAdvanceAdministration(
         var rootId = SupplierPaymentEffect.RootPaymentId(byId[correction.Id], byId);
         var root = await db.SupplierAdvances.AsNoTracking().SingleAsync(row => row.Id == rootId, cancellationToken);
         var current = SupplierPaymentEffect.Resolve(
-            new LedgerPayment(root.Id, root.AccountId, root.Amount, root.BusinessOn),
+            new LedgerPayment(root.Id, root.AccountId!.Value, root.Amount, root.BusinessOn),
             mapped);
         if (current.Voided)
         {
@@ -749,8 +751,8 @@ public sealed partial class SupplierAdvanceAdministration(
     {
         var advance = await db.SupplierAdvances.AsNoTracking().SingleAsync(row => row.Id == advanceId, cancellationToken);
         var corrections = await CorrectionChains.SupplierAdvancesTouchingAsync(db, [advance.Id], [], cancellationToken);
-        var effective = SupplierPaymentEffect.Applied(
-            [new LedgerPayment(advance.Id, advance.AccountId, advance.Amount, advance.BusinessOn)],
+        var effective = advance.AccountId is null ? advance.Amount : SupplierPaymentEffect.Applied(
+            [new LedgerPayment(advance.Id, advance.AccountId.Value, advance.Amount, advance.BusinessOn)],
             corrections.Select(MapCorrection).ToArray());
         var used = await AppliedToAdvanceAsync(advanceId, cancellationToken);
         var refunded = await SupplierRefundBalance.EffectiveAsync(db, advanceId, cancellationToken);

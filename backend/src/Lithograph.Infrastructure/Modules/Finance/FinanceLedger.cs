@@ -304,7 +304,7 @@ public static class FinanceLedger
         new(payment.Id, payment.AccountId, payment.Amount, payment.BusinessOn);
 
     private static LedgerPayment MapSupplierAdvance(SupplierAdvance advance) =>
-        new(advance.Id, advance.AccountId, advance.Amount, advance.BusinessOn);
+        new(advance.Id, advance.AccountId!.Value, advance.Amount, advance.BusinessOn);
 
     private static LedgerPayment MapSupplierRefund(SupplierRefund refund) =>
         new(refund.Id, refund.AccountId, refund.Amount, refund.BusinessOn);
@@ -343,7 +343,7 @@ public static class FinanceLedger
             correction.Reason);
 
     private static LedgerReceipt MapReceipt(CustomerReceipt receipt) =>
-        new(receipt.Id, receipt.AccountId, receipt.Amount, receipt.BusinessOn);
+        new(receipt.Id, receipt.AccountId!.Value, receipt.Amount, receipt.BusinessOn);
 
     private static LedgerReceiptCorrection MapReceiptCorrection(ReceiptCorrection correction) =>
         new(correction.Id, correction.TargetReceiptId, correction.Action, correction.ReplacementReceiptId);

@@ -6,6 +6,12 @@ namespace Lithograph.Infrastructure.Modules.Finance;
 
 internal static class SupplierPayableBalance
 {
+    public static IQueryable<OpeningFact> PriorPayments(LithographDbContext db) =>
+        db.OpeningFacts.Where(f => f.Kind == "supplierPayment" && !db.OpeningFacts.Any(next => next.PreviousId == f.Id));
+
+    public static Task<decimal> PriorAsync(LithographDbContext db, Guid obligationId, CancellationToken ct) =>
+        PriorPayments(db).Where(f => f.ObligationId == obligationId).SumAsync(f => f.Amount, ct);
+
     public static async Task<decimal> AppliedAsync(
         LithographDbContext db,
         Guid obligationId,
@@ -27,6 +33,7 @@ internal static class SupplierPayableBalance
         }
 
         return paymentApplied
+            + await PriorAsync(db, obligationId, cancellationToken)
             + await UnreleasedApplicationsAsync(db, obligationId, cancellationToken)
             + await ExpenseApplicationsAsync(db, obligationId, cancellationToken)
             + await PersonalContributionsAsync(db, obligationId, cancellationToken);

@@ -48,6 +48,7 @@ public sealed class ReviewedWriteSourceTests
         ("Platform/CommandRunner.cs", "DeleteExpiredIdempotencyAsync", ".CommitAsync("),
         ("Platform/CommandRunner.cs", "DeleteExpiredIdempotencyAsync", ".ExecuteNonQueryAsync"),
         ("Platform/LockHelper.cs", "AcquireAsync", ".ExecuteSqlInterpolatedAsync"),
+        ("Platform/LockHelper.cs", "AdmitFinanceAsync", ".ExecuteSqlInterpolatedAsync"),
         ("Modules/Access/SessionActivity.cs", "TouchAsync", ".ExecuteUpdateAsync"),
     ];
 

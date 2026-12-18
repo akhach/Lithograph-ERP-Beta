@@ -1,0 +1,297 @@
+using System.Net;
+using System.Net.Http.Json;
+using Lithograph.Application.Modules.Finance;
+using Lithograph.Application.Modules.Purchasing;
+using Lithograph.Domain.Modules.Access;
+using Lithograph.Domain.Modules.Work;
+using Lithograph.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+
+namespace Lithograph.IntegrationTests;
+
+public sealed partial class WorkTests
+{
+    private const string OpeningPath = "/api/finance/opening";
+
+    private async Task<OpeningDraft> OpeningExample(HttpClient client)
+    {
+        var customer = await CreateCompanyAsync(client, "Poster client", true);
+        var supplierResponse = await AuthClient.PostAsync(client, "/api/partners/companies",
+            new { name = "Board supplier", isClient = false, isSupplier = true, stage = "established", isActive = true },
+            headers: Key(Guid.NewGuid()));
+        var supplier = (await supplierResponse.Content.ReadFromJsonAsync<CompanyBody>(TestContext.Current.CancellationToken))!;
+        var type = await CreateOrderTypeAsync(client, "Brochure", true);
+        var order = await CreateOrderAsync(client, StandaloneOrder(customer.Id, "company", type.Id, "Poster"));
+        var project = await CreateProjectAsync(client, customer.Id, "Season launch", [], null);
+        var day = new DateOnly(2026, 10, 10);
+        return new OpeningDraft(day.AddDays(5),
+            [new("Desk count", "Desk", "cash", 300000), new("Bank statement", "City", "bank", 1200000)],
+            [
+                new("Poster contract", day, order.Id, false, order.Version, "company", customer.Id, 150000,
+                    AgreedPriceRules.IncludesTax, [new("Poster deposit", day, 100000)]),
+                new("Season contract", day, project.Id, true, project.Version, "company", customer.Id, 800000,
+                    AgreedPriceRules.IncludesTax, [new("Season deposit", day, 500000)]),
+            ],
+            [new("Board invoice", new PurchaseInput(supplier.Id, day, "confirmed", "40000",
+                [new("Board", "sheet", "per sheet", "100", "2400", "240000", false, null)]),
+                [new(null, "order", order.Id, null, null, "200000")], [new("Board paid", day, 150000)])],
+            [
+                new("Prior client invoice", day, "customerDebt", "company", customer.Id, 90000),
+                new("Client deposit", day, "customerAdvance", "company", customer.Id, 40000),
+                new("Prior supplier invoice", day, "supplierDebt", "company", supplier.Id, 60000),
+                new("Supplier deposit", day, "supplierAdvance", "company", supplier.Id, 20000),
+            ]);
+    }
+
+    private static async Task<OpeningReview> OpeningResult(HttpResponseMessage response)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(ct));
+        return (await response.Content.ReadFromJsonAsync<OpeningReview>(ct))!;
+    }
+
+    private static Task<HttpResponseMessage> SaveDraft(HttpClient client, OpeningDraft draft, int expected) =>
+        AuthClient.PostAsync(client, OpeningPath + "/draft", new SaveOpening(Guid.NewGuid(), expected, draft));
+
+    private static Task<HttpResponseMessage> OpeningPayment(HttpClient client, Guid owner, Guid account, string amount) =>
+        AuthClient.PostAsync(client, "/api/finance/supplier-payments", new
+        {
+            idempotencyKey = Guid.NewGuid(), purchaseId = owner, accountId = account, amount, businessOn = AllocationDay,
+        });
+
+    [Fact]
+    public async Task FinancialOpening_ReviewConfirmAndSettleWithoutReplayingHistory()
+    {
+        await fixture.ResetAsync();
+        using var client = await DirectorClientAsync();
+        var draft = await OpeningExample(client);
+        var review = await OpeningResult(await SaveDraft(client, draft, 0));
+        Assert.Equal(new OpeningTotals(300000, 1200000, 950000, 600000, 440000, 40000,
+            240000, 200000, 200000, 150000, 150000, 20000), review.Totals);
+        Assert.Equal(0, await FinanceCountAsync("finance.accounts"));
+        var blocked = await AuthClient.PostAsync(client, "/api/finance/accounts", new
+        {
+            idempotencyKey = Guid.NewGuid(), name = "Other", kind = "cash", currency = "AMD",
+            openingAmount = "0", openingOn = "2026-10-10",
+        });
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        await OpeningResult(await SaveDraft(client, draft, 1));
+        var confirm = new ConfirmOpening(Guid.NewGuid(), 2, true);
+        Task<HttpResponseMessage> Confirm(ConfirmOpening c) => AuthClient.PostAsync(client, OpeningPath + "/confirm", c);
+        Assert.Equal(HttpStatusCode.Conflict, (await Confirm(confirm with { ExpectedRevision = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Confirm(confirm with { Confirm = false })).StatusCode);
+        var posted = await OpeningResult(await Confirm(confirm));
+        Assert.Equal("m1-m5-confirmed", posted.Stage);
+        Assert.Equal(3, (await OpeningResult(await Confirm(confirm))).Revision);
+        Assert.Equal(HttpStatusCode.Conflict, (await Confirm(confirm with { IdempotencyKey = Guid.NewGuid() })).StatusCode);
+        Assert.Equal(0, await MovementCountAsync());
+        Assert.Equal("300000", await AccountBalanceAsync(client, "Desk"));
+        Assert.Equal("1200000", await AccountBalanceAsync(client, "City"));
+        var bank = posted.Positions.Single(p => p.Reference == "Bank statement").SourceId;
+        var project = posted.Documents.Single(p => p.Reference == "Season contract");
+        Assert.Equal(300000, project.Remaining);
+        var sale = draft.Sales[1];
+        foreach (var amount in new[] { "100000", "200000" })
+        {
+            await ReadReceiptAsync(await PostAllocatedReceiptAsync(client, bank, sale.CustomerId, amount,
+                project.ObligationId, amount, Guid.NewGuid()));
+            Assert.Equal(amount == "100000" ? SettlementStates.Outstanding : SettlementStates.Settled,
+                (await GetProjectAsync(client, project.OwnerId)).SettlementState);
+        }
+        var credit = posted.Positions.Single(p => p.Kind == "customerAdvance");
+        var debt = posted.Positions.Single(p => p.Kind == "customerDebt");
+        await ReadReceiptAsync(await PostAllocateAsync(client, credit.SourceId, "allocate", debt.ObligationId!.Value, "40000", Guid.NewGuid()));
+        var purchase = posted.Documents.Single(p => p.Reference == "Board invoice");
+        Assert.Equal(90000, purchase.Remaining);
+        var advance = posted.Positions.Single(p => p.Kind == "supplierAdvance");
+        var applied = await AuthClient.PostAsync(client, "/api/finance/supplier-advance-applications",
+            new { idempotencyKey = Guid.NewGuid(), advanceId = advance.SourceId, purchaseId = purchase.OwnerId, amount = "20000" });
+        Assert.Equal(HttpStatusCode.OK, applied.StatusCode);
+        Assert.Equal(2, await MovementCountAsync());
+        Assert.Equal(HttpStatusCode.BadRequest, (await OpeningPayment(client, purchase.OwnerId, bank, "70001")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await OpeningPayment(client, purchase.OwnerId, bank, "70000")).StatusCode);
+        var supplierDebt = posted.Positions.Single(p => p.Kind == "supplierDebt");
+        Assert.Equal(HttpStatusCode.OK, (await OpeningPayment(client, supplierDebt.SourceId, bank, "30000")).StatusCode);
+        var current = await OpeningResult(await client.GetAsync(OpeningPath, TestContext.Current.CancellationToken));
+        Assert.Equal(50000m, current.Positions.Single(p => p.Kind == "customerDebt").Remaining);
+        Assert.Equal(30000m, current.Positions.Single(p => p.Kind == "supplierDebt").Remaining);
+        Assert.Equal(0, current.Documents.Single(p => p.OwnerId == purchase.OwnerId).Remaining);
+        Assert.Equal("1400000", await AccountBalanceAsync(client, "City"));
+        Assert.Equal(4, await MovementCountAsync());
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+        Assert.Equal(200000, (await db.Purchases.SingleAsync(TestContext.Current.CancellationToken)).ActualCost);
+        Assert.Equal(200000, (await db.CostAllocationVersions.SingleAsync(TestContext.Current.CancellationToken)).Amount);
+        Assert.Equal(800000, (await db.AgreedPriceVersions.SingleAsync(v => v.ProjectId == project.OwnerId, TestContext.Current.CancellationToken)).Amount);
+        foreach (var (entry, amount) in new[] { (credit, 1m), (supplierDebt, 29999m), (advance, 19000m),
+            (posted.Positions.Single(p => p.Kind == "supplierPayment"), 150001m) })
+            Assert.Equal(HttpStatusCode.BadRequest, (await AuthClient.PostAsync(client, OpeningPath + "/corrections",
+                new CorrectOpening(Guid.NewGuid(), current.Revision, entry.FactId, amount, "Review source", true))).StatusCode);
+    }
+
+    [Fact]
+    public async Task FinancialOpening_CorrectionAndCreditReleaseKeepHistory()
+    {
+        await fixture.ResetAsync();
+        using var client = await DirectorClientAsync();
+        var d = await OpeningExample(client);
+        await OpeningResult(await SaveDraft(client, d, 0));
+        var posted = await OpeningResult(await AuthClient.PostAsync(client, OpeningPath + "/confirm", new ConfirmOpening(Guid.NewGuid(), 1, true)));
+        var payment = posted.Positions.Single(p => p.Reference == "Poster deposit");
+        var request = new CorrectOpening(Guid.NewGuid(), 2, payment.FactId, 110000, "Rechecked payment reference", true);
+        Task<HttpResponseMessage> Correct(CorrectOpening c) => AuthClient.PostAsync(client, OpeningPath + "/corrections", c);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Correct(request with { Reason = "" })).StatusCode);
+        var updated = await OpeningResult(await Correct(request));
+        Assert.Equal(3, (await OpeningResult(await Correct(request))).Revision);
+        Assert.Equal(100000, updated.History[1].Entries.Single(f => f.FactId == payment.FactId).Amount);
+        Assert.Equal(payment.FactId, updated.History[2].Entries.Single().PreviousId);
+        Assert.Equal(HttpStatusCode.Conflict, (await Correct(request with { IdempotencyKey = Guid.NewGuid(), ExpectedRevision = 3 })).StatusCode);
+        var order = await GetOrderAsync(client, d.Sales[0].OwnerId);
+        var plan = await PreviewOrderAsync(client, order.Id, 1, order.Version, 90000, "Reduce poster price");
+        Assert.Equal(20000, plan.ExcessAmount);
+        Assert.Null(Assert.Single(plan.Releases).AccountName);
+        await AgreeFromAsync(await PostPriceAsync(client, order.Id, 1, order.Version, 90000, "AMD",
+            AgreedPriceRules.IncludesTax, "Reduce poster price", Guid.NewGuid(), plan.Confirmation));
+        Assert.Equal(SettlementStates.Settled, (await GetOrderAsync(client, order.Id)).SettlementState);
+        var cash = posted.Positions.Single(p => p.Reference == "Desk count");
+        var correction = request with { IdempotencyKey = Guid.NewGuid(), ExpectedRevision = 3, FactId = cash.FactId, Amount = 299000 };
+        var after = await OpeningResult(await Correct(correction));
+        Assert.Equal(20000m, after.Positions.Single(p => p.SourceId == payment.SourceId).Remaining);
+        Assert.Equal("299000", await AccountBalanceAsync(client, "Desk"));
+        Assert.Equal(0, await MovementCountAsync());
+    }
+
+    [Fact]
+    public async Task FinancialOpening_DirectorOnlyAndNoSecondStart()
+    {
+        await fixture.ResetAsync();
+        using var director = await DirectorClientAsync();
+        var draft = await OpeningExample(director);
+        var role = await CreateRoleAsync(director, "Account managers", [
+            await PermissionIdAsync(director, PermissionCatalog.ViewAccountsCode),
+            await PermissionIdAsync(director, PermissionCatalog.ManageAccountsCode)]);
+        await CreateUserAsync(director, "cashmanager", [role]);
+        using var manager = await SignedInAsync("cashmanager");
+        Assert.Equal(HttpStatusCode.Forbidden, (await SaveDraft(manager, draft, 0)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.GetAsync(OpeningPath, TestContext.Current.CancellationToken)).StatusCode);
+        var original = new SaveOpening(Guid.NewGuid(), 0, draft);
+        await OpeningResult(await AuthClient.PostAsync(director, OpeningPath + "/draft", original));
+        var changed = original with { Draft = draft with { Sales = [] } };
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await AuthClient.PostAsync(director, OpeningPath + "/draft", changed)).StatusCode);
+        var confirmed = await OpeningResult(await AuthClient.PostAsync(director, OpeningPath + "/confirm", new ConfirmOpening(Guid.NewGuid(), 1, true)));
+        var source = confirmed.Positions.Single(p => p.Kind == "customerAdvance").SourceId;
+        var ct = TestContext.Current.CancellationToken;
+        Assert.Equal(HttpStatusCode.NotFound, (await manager.GetAsync($"/api/finance/receipts/{source}", ct)).StatusCode);
+        Assert.DoesNotContain(source.ToString(), await manager.GetStringAsync("/api/finance/receipts", ct), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(HttpStatusCode.Conflict, (await SaveDraft(director, draft, 2)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await AuthClient.PostAsync(manager, OpeningPath + "/corrections",
+            new CorrectOpening(Guid.NewGuid(), 2, confirmed.Positions[0].FactId, 0, "Wrong count", true))).StatusCode);
+    }
+
+    [Fact]
+    public async Task FinancialOpening_CorrectedAdvanceIndependentPaymentAndHistoricalCashFloor()
+    {
+        await fixture.ResetAsync();
+        using var client = await DirectorClientAsync();
+        var d = await OpeningExample(client);
+        await OpeningResult(await SaveDraft(client, d, 0));
+        var posted = await OpeningResult(await AuthClient.PostAsync(client, OpeningPath + "/confirm", new ConfirmOpening(Guid.NewGuid(), 1, true)));
+        var cash = posted.Positions.Single(p => p.Reference == "Desk count");
+        var advance = posted.Positions.Single(p => p.Kind == "supplierAdvance");
+        var debt = posted.Positions.Single(p => p.Kind == "supplierDebt");
+        Task<HttpResponseMessage> Correct(int revision, OpeningPosition p, decimal amount) =>
+            AuthClient.PostAsync(client, OpeningPath + "/corrections",
+                new CorrectOpening(Guid.NewGuid(), revision, p.FactId, amount, "Verified original statement", true));
+        await OpeningResult(await Correct(2, advance, 25000));
+        Assert.Equal(HttpStatusCode.OK, (await AuthClient.PostAsync(client, "/api/finance/supplier-advance-applications",
+            new { idempotencyKey = Guid.NewGuid(), advanceId = advance.SourceId, purchaseId = debt.SourceId, amount = "25000" })).StatusCode);
+        var ct = TestContext.Current.CancellationToken;
+        var detail = await client.GetFromJsonAsync<SupplierAdvanceDetail>($"/api/finance/supplier-advances/{advance.SourceId}", ct);
+        Assert.Equal("0", detail!.Available);
+        Assert.Null(detail.AccountId);
+        var competing = await Task.WhenAll(OpeningPayment(client, debt.SourceId, cash.SourceId, "30000"),
+            OpeningPayment(client, debt.SourceId, cash.SourceId, "30000"));
+        Assert.Single(competing, r => r.IsSuccessStatusCode);
+        Assert.Single(competing, r => r.StatusCode == HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Correct(3, cash, 29999)).StatusCode);
+        var revised = await OpeningResult(await Correct(3, debt, 55000));
+        Assert.Equal(0m, revised.Positions.Single(p => p.Kind == "supplierDebt").Remaining);
+        Assert.Equal("270000", await AccountBalanceAsync(client, "Desk"));
+        Assert.Equal(1, await MovementCountAsync());
+        var prior = posted.Positions.Single(p => p.Kind == "supplierPayment");
+        var increased = await OpeningResult(await Correct(4, prior, 160000));
+        Assert.Equal(80000, increased.Documents.Single(doc => doc.Reference == "Board invoice").Remaining);
+        Assert.Equal(1, await MovementCountAsync());
+    }
+
+    [Fact]
+    public async Task FinancialOpening_DatabaseRejectsUnbackedSourcesAndCapacityViolations()
+    {
+        await fixture.ResetAsync();
+        using var client = await DirectorClientAsync();
+        var draft = await OpeningExample(client);
+        await OpeningResult(await SaveDraft(client, draft, 0));
+        var posted = await OpeningResult(await AuthClient.PostAsync(client, OpeningPath + "/confirm", new ConfirmOpening(Guid.NewGuid(), 1, true)));
+        var credit = posted.Positions.Single(p => p.Kind == "customerAdvance");
+        var correction = new CorrectOpening(Guid.NewGuid(), 2, credit.FactId, 10000, "Corrected deposit", true);
+        await OpeningResult(await AuthClient.PostAsync(client, OpeningPath + "/corrections", correction));
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+        var ct = TestContext.Current.CancellationToken;
+        async Task Reject(string message, FormattableString statement)
+        {
+            var rejected = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync(statement, ct));
+            Assert.True(message == rejected.MessageText, rejected.MessageText);
+        }
+        await Reject("Missing financial opening", $"""
+            INSERT INTO finance.receipts(id,account_id,customer_company_id,amount,currency,business_on,declaration,actor_user_id,idempotency_key,recorded_at)
+            SELECT gen_random_uuid(),NULL,customer_company_id,amount,currency,business_on,declaration,actor_user_id,gen_random_uuid(),recorded_at
+            FROM finance.receipts WHERE id={credit.SourceId}
+            """);
+        await Reject("Missing financial opening", $"""
+            INSERT INTO finance.supplier_advances(id,account_id,supplier_id,amount,currency,business_on,actor_user_id,idempotency_key,recorded_at)
+            SELECT gen_random_uuid(),NULL,supplier_id,amount,currency,business_on,actor_user_id,gen_random_uuid(),recorded_at
+            FROM finance.supplier_advances WHERE id={posted.Positions.Single(p => p.Kind == "supplierAdvance").SourceId}
+            """);
+        var debt = posted.Positions.Single(p => p.Kind == "customerDebt");
+        await Reject("Receipt allocations exceed the receipt.", $"""
+            INSERT INTO finance.receipt_allocations(id,receipt_id,obligation_id,kind,delta,actor_user_id,idempotency_key,recorded_at)
+            VALUES(gen_random_uuid(),{credit.SourceId},{debt.ObligationId},'allocate',10001,{posted.History[0].ActorUserId},gen_random_uuid(),now())
+            """);
+        var purchase = posted.Documents.Single(d => d.Reference == "Board invoice");
+        await Reject("Supplier payments exceed the payable.", $"""
+            INSERT INTO finance.obligation_adjustments(id,obligation_id,delta,reason,actor_user_id,idempotency_key,adjusted_at)
+            VALUES(gen_random_uuid(),{purchase.ObligationId},-90001,'Capacity probe',{posted.History[0].ActorUserId},gen_random_uuid(),now())
+            """);
+        Assert.Equal(0, await MovementCountAsync());
+        Assert.Equal(3, await FinanceCountAsync("finance.receipts"));
+    }
+
+    [Fact]
+    public async Task FinancialOpening_CompetingDraftsAndAtomicRollback()
+    {
+        await fixture.ResetAsync();
+        using var client = await DirectorClientAsync();
+        var d = await OpeningExample(client);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SaveDraft(client, d with { Balances = [d.Balances[0], d.Balances[0]] }, 0)).StatusCode);
+        var purchase = d.Purchases[0] with { Allocations = [new(null, "order", Guid.NewGuid(), null, null, "1")] };
+        var invalid = d with { Purchases = [purchase] };
+        var saves = await Task.WhenAll(SaveDraft(client, invalid, 0), SaveDraft(client, invalid, 0));
+        Assert.Single(saves, r => r.IsSuccessStatusCode);
+        Assert.Single(saves, r => r.StatusCode == HttpStatusCode.Conflict);
+        var rejected = await AuthClient.PostAsync(client, OpeningPath + "/confirm", new ConfirmOpening(Guid.NewGuid(), 1, true));
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Equal(0, await FinanceCountAsync("finance.accounts"));
+        Assert.Equal(0, await FinanceCountAsync("finance.obligations"));
+        Assert.Equal(0, await VersionCountAsync(d.Sales[0].OwnerId));
+        Assert.Equal(1, await FinanceCountAsync("finance.opening_revisions"));
+        await OpeningResult(await SaveDraft(client, d, 1));
+        Task<HttpResponseMessage> Confirm() => AuthClient.PostAsync(client, OpeningPath + "/confirm", new ConfirmOpening(Guid.NewGuid(), 2, true));
+        var results = await Task.WhenAll(Confirm(), Confirm());
+        Assert.Single(results, r => r.IsSuccessStatusCode);
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+        Assert.Equal(2, await FinanceCountAsync("finance.accounts"));
+    }
+}

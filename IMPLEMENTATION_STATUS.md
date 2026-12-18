@@ -1,5 +1,33 @@
 # Implementation status — Lithograph ERP beta
 
+## Financial opening — M1–M5 backend, for synthetic review only
+
+`feat/financial-opening-positions` from fetched `origin/main` `4ecf2d7d0ea7a5ba07c165d6c3ffc7ed08df1b74`. See A-OPEN-01…05 in `docs/spec/03_DECISION_REGISTER.md`, [Finance §30](docs/spec/modules/finance.md#30-manual-opening--m1m5-backend-testing-only) and the first opening section of `04_IMPLEMENTATION_PLAN.md`.
+
+`FinancialOpeningController` and `FinancialOpeningWorkflow` coordinate the existing Work, Purchasing and Finance operations with `OpeningPosting`. `20261218085738_FinancialOpening` adds sealed `finance.opening_revisions` and `finance.opening_facts`, effective projections, conditional historical sources, supplier-owner integrity and capacity checks. The runner and lock helper coordinate first-draft admission with ordinary postings. No seed or import. No operational completion.
+
+**Synthetic AMD evidence.** `FinancialOpeningTests.cs` exercises signed-in HTTP requests and direct database checks through the guarded fixture. At starting date 2026-10-15: 300,000 cash, 1,200,000 bank, zero movements. Standalone price 150,000 (100,000 prior), project 800,000 (500,000 prior), independent client debt 90,000 and separate credit 40,000. Purchase 240,000 with 40,000 confirmed recoverable: 200,000 actual cost allocated once, 150,000 paid previously. Supplier debt 60,000 and advance 20,000. Project receipts 100,000 then 200,000 changed outstanding to settled. Explicitly applying both advances moved no money. Paying 70,000 on the purchase and 30,000 on independent supplier debt left 1,400,000 bank and four movements. Independent debts remained 50,000 and 30,000. Original price and cost survived.
+
+Separate cases cover Director denial and account-only visibility, duplicate keys and references, stale review, competing saves, confirmations and payments, rollback after a bad allocation target, replacement links and credit release, cash floor and settlement caps. Direct PostgreSQL probes rejected unbacked historical sources, allocation beyond corrected credit and a payable below historical payments. Competing HTTP outcomes are not proof of deterministic lock overlap.
+
+**Final verification:** locked offline restore succeeded; build 0 warnings and 0 errors; no pending EF model changes. 780 unit and 133 selected database integration tests (including six opening cases) passed, 0 failed or skipped. Commands below use Git Bash in `backend`, SDK 10.0.401 and the cached manifest tool, no new dependencies.
+
+```sh
+dotnet restore Lithograph.slnx --locked-mode --source "$DELTA_SCRATCH_DIR" -p:NuGetAudit=false
+dotnet build --no-restore --tl:off -v:q
+dotnet test tests/Lithograph.UnitTests --no-build --tl:off -v:q
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing LITHOGRAPH_MIGRATION_TARGET=Testing
+ef=~/.nuget/packages/dotnet-ef/10.0.12/tools/net8.0/any/dotnet-ef.dll
+# Scaffolding only, already done before reviewing and extending the migration:
+# dotnet "$ef" migrations add FinancialOpening --no-build --project src/Lithograph.Infrastructure -o Persistence/Migrations
+dotnet "$ef" migrations has-pending-model-changes --no-build --project src/Lithograph.Infrastructure
+dotnet test tests/Lithograph.IntegrationTests --no-build --tl:off --filter 'Category=Database&(FullyQualifiedName~AccountTests|FullyQualifiedName~Transfer|FullyQualifiedName~ReceiptTests|FullyQualifiedName~WorkTests.Allocation|FullyQualifiedName~WorkTests.CreditRelease|FullyQualifiedName~WorkTests.Settlement|FullyQualifiedName~Supplier|FullyQualifiedName~PurchaseRecordingTests|FullyQualifiedName~PurchaseAllocationTests|FullyQualifiedName~PurchaseCorrectionTests|FullyQualifiedName~PaidNowTests|FullyQualifiedName~JobCostTests|FullyQualifiedName~WorkTests.FinancialOpening_|FullyQualifiedName~WorkTests.AgreedPrice_|FullyQualifiedName~WorkTests.CancellationDecision_)'
+```
+
+The fixture runs `TestDatabaseGuard` before migration/reset on `lithograph_beta_test` only. A temporary `ReapplyEmptyTestOpening` fixture case (`dotnet test tests/Lithograph.IntegrationTests --no-restore --tl:off -v:q --filter 'FullyQualifiedName~ReapplyEmptyTestOpening'`, removed) reset the synthetic fixture and verified empty-section down/up to `20261204195452_AddAllocatedCostTemplates` and back. Initial confirmation exposed PostgreSQL subtransaction `xmin` under EF savepoints; the final migration uses the posting transaction ID instead. A concurrent build encountered Windows testhost file locks; the separate final build succeeded.
+
+**Limits:** not the full integration suite, a clean-database deployment, frontend, browser, restore exercise or real-use approval. Confirmed corrections are amount-only; unmatched references require manual overlap review. Next: review this backend section. M7–M10 opening, operational completion, Q-24 and wider Z1 remain outside this assignment.
+
 ## Z1 — Local backup and recovery (software only)
 
 **PM review follow-up to `118ed23` on the same branch.** Confirmed that volume pins

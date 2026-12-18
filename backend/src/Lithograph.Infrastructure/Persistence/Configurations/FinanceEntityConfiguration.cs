@@ -19,6 +19,7 @@ public sealed class MoneyAccountConfiguration : IEntityTypeConfiguration<MoneyAc
                 "opening_amount = trunc(opening_amount) AND opening_amount BETWEEN 0 AND 999999999999");
             table.HasCheckConstraint("finance_accounts_name_ck", "char_length(name) BETWEEN 1 AND 200");
         });
+        entity.ToView("effective_accounts", LithographSchema.Finance);
         entity.HasKey(account => account.Id);
         entity.Property(account => account.Id).HasColumnName("id").ValueGeneratedNever();
         entity.Property(account => account.Name).HasColumnName("name").HasMaxLength(AccountRules.NameMax).IsRequired();
@@ -470,8 +471,9 @@ public sealed class CustomerReceiptConfiguration : IEntityTypeConfiguration<Cust
             table.HasCheckConstraint("finance_receipts_note_ck", "note IS NULL OR char_length(note) BETWEEN 1 AND 500");
             table.HasCheckConstraint(
                 "finance_receipts_declaration_ck",
-                "declaration = 'The money was received into this account on this date.'");
+                "(account_id IS NOT NULL AND declaration = 'The money was received into this account on this date.') OR (account_id IS NULL AND declaration = 'Historical opening')");
         });
+        entity.ToView("effective_receipts", LithographSchema.Finance);
         entity.HasKey(receipt => receipt.Id);
         entity.Property(receipt => receipt.Id).HasColumnName("id").ValueGeneratedNever();
         entity.Property(receipt => receipt.AccountId).HasColumnName("account_id");
@@ -859,6 +861,7 @@ public sealed class SupplierAdvanceConfiguration : IEntityTypeConfiguration<Supp
                 "finance_supplier_advances_amount_ck",
                 "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
         });
+        entity.ToView("effective_advances", LithographSchema.Finance);
         entity.HasKey(advance => advance.Id);
         entity.Property(advance => advance.Id).HasColumnName("id").ValueGeneratedNever();
         entity.Property(advance => advance.SupplierId).HasColumnName("supplier_id");

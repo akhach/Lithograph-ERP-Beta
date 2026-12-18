@@ -558,6 +558,12 @@ Implemented for synthetic testing. Decisions 1 through 4 in `docs/reviews/suppli
 - **Stop:** refunds of direct supplier payments and M6 customer refunds.
 - **Acceptance:** the shared purchase in the packet: payable 100,000 AMD, 60,000 AMD allocated to order A, 40,000 AMD allocated to order B, direct payments 50,000 AMD, advance still applied 20,000 AMD, remainder 30,000 AMD listed once on the project. A direct allocation and a child allocation of the same purchase are one row. An outside allocation is not named or amounted. Confirmed recoverable tax can make actual cost differ from the payable the card shows. Voiding the 50,000 AMD payment leaves a remainder of 80,000 AMD. Releasing 10,000 AMD of the application, in a separate case, leaves a remainder of 40,000 AMD. A refund of unused advance changes no card figure.
 
+### Financial opening — first backend section (M1–M5)
+
+- Prerequisites: Access, Work, S1/S2, B1/B2 and M1–M5. Decisions A-OPEN-01…05. Mechanism: `modules/finance.md` §30.
+- Evidence: signed-in `WorkTests.FinancialOpening_*` on the guarded test database. Check draft isolation, competing confirmations, rollback, corrections, credit release and subsequent settlement.
+- Stop after backend review. No frontend, remaining sections, operational activation or change to Z1 gates.
+
 ### M6 — Cancellation and refunds
 The decision checkpoint is implemented for synthetic testing, including the Director screen on the existing financial column (A-FIN-48 through A-FIN-52). Recording an authorized payout is A-FIN-53, including the staff form on that column. Correcting that payout is A-FIN-54 through A-FIN-57. The correction screen is implemented for synthetic testing. Cancel work is unchanged. A dedicated workflow for money a customer explicitly returns from a genuine refund is deferred for the beta (`docs/reviews/customer-returned-refund-money.md`). The later classification stays open. Q-10 is not fully resolved. A-CMP-08 is not reopened. Operational use is not declared (A-FIN-28).
 - **Prerequisites:** M4. The decision half of Q-10 is A-FIN-48 through A-FIN-52. The payout is A-FIN-53. The correction is A-FIN-54 through A-FIN-57.

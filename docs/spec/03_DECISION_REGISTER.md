@@ -1,6 +1,8 @@
 # 03 — Decision register
 
-Status: Draft for user review, revision 3.55
+Status: Draft for user review, revision 3.56
+
+Revision 3.56: the owner's financial opening assignment approves A-OPEN-01…05. The first implementation is limited to M1–M5 backend and guarded synthetic verification.
 
 Revision 3.55: A-DEP-71…74 record single-PC recovery planning and the software-only boundary. Q-24 remains open.
 
@@ -694,6 +696,16 @@ D1a environment and resource safeguards have landed. Aram separately authorized 
 | A-FIN-97 | **Documented loan-payment split.** One actual bank payment is one outgoing movement. Its positive documented principal and interest portions sum exactly to the full payment; a principal-only or interest-only payment has one portion. Reject an unknown, incomplete or inconsistent split; do not estimate it. | M10 packet `556dd25`, choice 2 |
 | A-FIN-98 | **Loan recording authority.** Recording requires separate delegable recording authority, account visibility and purpose/counterparty visibility. Check current authority on submission, replay and recovery. Neither Director status nor an existing grant alone supplies recording authority. Recording documents an already-made event; it does not initiate a transfer, adjust a discrepancy, correct a record or calculate an amount due. No codes, roles or grants are assigned. | M10 packet `556dd25`, choice 3 |
 | A-FIN-99 | **Loan visibility.** An account-only viewer may see date, direction, currency and total under a generic incoming/outgoing label, not loan purpose, split, lender, identifying references or notes. Separate purpose/counterparty visibility permits those details but does not itself grant account access or recording authority. Preserve this boundary in discovery, lists, details, search, filters, totals, errors, receipts, replay and recovery, avoiding inference through labels or aggregates, and in existing reports and exports. This does not authorize new reports or exports or assign access. | M10 packet `556dd25`, choice 4 |
+
+### A-OPEN — Manual financial opening
+
+| ID | Decision | Source |
+|---|---|---|
+| A-OPEN-01 | The active protected Director with applicable permissions controls initialization for one financial starting date. Editable drafts have no financial effect. Review totals and explicitly confirm once. Prevent conflicting ordinary activity while initialization is incomplete. | Opening assignment, A–E |
+| A-OPEN-02 | Require meaningful references, dates, amounts and relevant parties, not scans. Preserve audit history, permanent duplicate protection and revision checks. Corrections are reasoned, linked, preserve originals and cannot invalidate subsequent activity. | Opening assignment, A–E |
+| A-OPEN-03 | Use M1 starting account amounts. Carry historical balances and payments without replaying movements, income, expense or cost. Preserve real standalone/project agreed prices and purchase actual costs and allocations. Use existing settlement, credit, correction and capacity rules. | Opening assignment, A–E |
+| A-OPEN-04 | Support independent customer and supplier debts and available advances, distinct from work and purchase balances. Never offset automatically. | Opening assignment, A–E |
+| A-OPEN-05 | Later coverage includes separate employee balances, salary arrears by period and principal per individual AMD loan. No implementation of these sections or operational completion in the first assignment. This does not settle other Q-21 subjects. | Opening assignment, A–E |
 
 ### A-ACC — Users, employees, permissions
 

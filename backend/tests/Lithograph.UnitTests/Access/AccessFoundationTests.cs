@@ -234,6 +234,8 @@ public sealed class AccessModelTests
                 $"finance.obligation_adjustments.{nameof(ObligationAdjustment.PriceVersionId)}->work.agreed_price_versions",
                 $"finance.obligations.{nameof(Obligation.CustomerCompanyId)}->partners.companies",
                 $"finance.obligations.{nameof(Obligation.CustomerContactId)}->partners.contacts",
+                $"finance.opening_facts.{nameof(OpeningFact.SupplierId)}->partners.companies",
+                $"finance.opening_revisions.{nameof(OpeningRevision.ActorUserId)}->access.users",
                 $"finance.personal_contributions.{nameof(PersonalContribution.EmployeeId)}->people.employees",
                 $"finance.receipt_allocations.{nameof(ReceiptAllocation.ActorUserId)}->access.users",
                 $"finance.receipt_corrections.{nameof(ReceiptCorrection.ActorUserId)}->access.users",
@@ -253,7 +255,7 @@ public sealed class AccessModelTests
                 $"finance.salary_periods.{nameof(SalaryPeriod.EmployeeId)}->people.employees",
                 $"finance.supplier_payment_applications.{nameof(SupplierPaymentApplication.ActorUserId)}->access.users",
                 $"finance.supplier_payments.{nameof(SupplierPayment.ActorUserId)}->access.users",
-                $"finance.supplier_payments.{nameof(SupplierPayment.PurchaseId)}->purchasing.purchases",
+                // Conditional purchase_record_id FK is enforced by PostgreSQL for non-opening targets.
                 $"finance.transfer_corrections.{nameof(TransferCorrection.ActorUserId)}->access.users",
                 $"finance.transfers.{nameof(AccountTransfer.ActorUserId)}->access.users",
                 $"people.employees.{nameof(Employee.UserId)}->access.users",

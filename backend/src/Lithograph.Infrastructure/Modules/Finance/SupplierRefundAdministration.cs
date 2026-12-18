@@ -503,8 +503,8 @@ public sealed class SupplierRefundAdministration(
     {
         var advance = await db.SupplierAdvances.AsNoTracking().SingleAsync(row => row.Id == advanceId, cancellationToken);
         var corrections = await CorrectionChains.SupplierAdvancesTouchingAsync(db, [advance.Id], [], cancellationToken);
-        var tip = SupplierPaymentEffect.Resolve(
-            new LedgerPayment(advance.Id, advance.AccountId, advance.Amount, advance.BusinessOn),
+        SupplierPaymentTip? tip = advance.AccountId is not Guid funding ? null : SupplierPaymentEffect.Resolve(
+            new LedgerPayment(advance.Id, funding, advance.Amount, advance.BusinessOn),
             corrections.Select(correction => new LedgerSupplierPaymentCorrection(
                 correction.Id,
                 correction.TargetAdvanceId,
@@ -521,7 +521,7 @@ public sealed class SupplierRefundAdministration(
             .Where(release => release.AdvanceId == advanceId)
             .SumAsync(release => (decimal?)release.Amount, cancellationToken) ?? 0m;
         var refunded = await SupplierRefundBalance.EffectiveAsync(db, advanceId, cancellationToken);
-        var effective = tip.Voided ? 0m : tip.Amount;
+        var effective = tip is { Voided: true } ? 0m : tip?.Amount ?? advance.Amount;
         return (effective - (applied - released) - refunded, applied - released);
     }
 

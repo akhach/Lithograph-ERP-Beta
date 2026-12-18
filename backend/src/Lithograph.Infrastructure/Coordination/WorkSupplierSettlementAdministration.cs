@@ -141,6 +141,11 @@ public sealed class WorkSupplierSettlementAdministration(LithographDbContext db,
             .GroupBy(contribution => contribution.ObligationId)
             .Select(group => new AmountRow(group.Key, group.Sum(contribution => contribution.Amount)))
             .ToListAsync(cancellationToken);
+        var prior = await SupplierPayableBalance.PriorPayments(db)
+            .Where(f => obligationIds.Contains(f.ObligationId!.Value))
+            .GroupBy(f => f.ObligationId!.Value)
+            .Select(g => new AmountRow(g.Key, g.Sum(f => f.Amount)))
+            .ToDictionaryAsync(row => row.Id, row => row.Amount, cancellationToken);
         var obligationByPurchase = obligations.ToDictionary(row => row.OwnerId);
         var payableByObligation = payableRows.ToDictionary(row => row.Id, row => row.Amount);
         var appliedApplications = applications.ToDictionary(row => row.Id, row => row.Amount);
@@ -155,7 +160,7 @@ public sealed class WorkSupplierSettlementAdministration(LithographDbContext db,
                 .Where(payment => payment.ObligationId == obligationId)
                 .Select(payment => new LedgerPayment(payment.Id, payment.AccountId, payment.Amount, payment.BusinessOn))
                 .ToArray();
-            var direct = SupplierPaymentEffect.Applied(paymentRows, corrections);
+            var direct = SupplierPaymentEffect.Applied(paymentRows, corrections) + prior.GetValueOrDefault(obligationId);
             var advance = appliedApplications.GetValueOrDefault(obligationId) - releasedApplications.GetValueOrDefault(obligationId);
             var employee = employeeByObligation.GetValueOrDefault(obligationId);
             var personal = personalByObligation.GetValueOrDefault(obligationId);

@@ -61,6 +61,8 @@ public sealed class AccountAdministration(
                 {
                     throw RequestException.Validation("openingOn", AccountRules.FutureDateMessage);
                 }
+                if (await db.OpeningRevisions.AnyAsync(r => r.Action == "confirm" && r.StartingOn > draft.OpeningOn, token))
+                    throw RequestException.Validation("openingOn", "Accounts cannot predate financial initialization.");
 
                 RequireEmployeePermission(actor, draft.ResponsibleEmployeeId);
                 var accountId = Guid.CreateVersion7();
@@ -71,19 +73,7 @@ public sealed class AccountAdministration(
                     throw RequestException.Validation("responsibleEmployeeId", "Choose a responsible employee.");
                 }
 
-                db.Accounts.Add(new MoneyAccount
-                {
-                    Id = accountId,
-                    Name = draft.Name,
-                    Kind = draft.Kind,
-                    Currency = draft.Currency,
-                    OpeningAmount = draft.OpeningAmount,
-                    OpeningOn = draft.OpeningOn,
-                    ResponsibleEmployeeId = draft.ResponsibleEmployeeId,
-                    ActorUserId = actor.UserId,
-                    IdempotencyKey = idempotencyKey,
-                    RecordedAt = context.UtcNow,
-                });
+                db.Accounts.Add(NewAccount(accountId, draft, actor.UserId, idempotencyKey, context.UtcNow));
                 await context.FlushAsync(ModuleNames.Finance, token);
                 faults.AfterAccountFlush();
                 await faults.AfterAccountHeldAsync(token);
@@ -92,6 +82,21 @@ public sealed class AccountAdministration(
             (accountId, token) => ReadForActorAsync(actor, accountId, token),
             cancellationToken);
     }
+
+    internal static MoneyAccount NewAccount(Guid id, AccountDraft draft, Guid actor, Guid key, DateTimeOffset now) =>
+        new()
+        {
+            Id = id,
+            Name = draft.Name,
+            Kind = draft.Kind,
+            Currency = draft.Currency,
+            OpeningAmount = draft.OpeningAmount,
+            OpeningOn = draft.OpeningOn,
+            ResponsibleEmployeeId = draft.ResponsibleEmployeeId,
+            ActorUserId = actor,
+            IdempotencyKey = key,
+            RecordedAt = now,
+        };
 
     public async Task<AccountResponse> ResolveAsync(Caller actor, Guid idempotencyKey, CancellationToken cancellationToken = default)
     {

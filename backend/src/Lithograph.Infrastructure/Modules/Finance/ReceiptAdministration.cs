@@ -242,9 +242,11 @@ public sealed partial class ReceiptAdministration(
             throw RequestException.Validation("targetReceiptId", CorrectionRules.TargetMessage);
         }
 
+        if (target.AccountId is not Guid originalAccount)
+            throw RequestException.Validation("targetReceiptId", "Correct historical amounts in financial opening.");
         var lockedOwners = await LockCorrectionWorkAsync(context, target.Id, draft.KeptAllocations, cancellationToken);
-        var replacementAccountId = draft.AccountId ?? target.AccountId;
-        foreach (var accountLock in FinanceAdvisoryLocks.Accounts(target.AccountId, replacementAccountId))
+        var replacementAccountId = draft.AccountId ?? originalAccount;
+        foreach (var accountLock in FinanceAdvisoryLocks.Accounts(originalAccount, replacementAccountId))
         {
             await context.AcquireAsync(accountLock, cancellationToken);
         }
@@ -308,12 +310,12 @@ public sealed partial class ReceiptAdministration(
         var recordedAt = context.UtcNow;
         var correctionId = Guid.CreateVersion7();
         var replacementId = draft.Action == CorrectionRules.Replace ? Guid.CreateVersion7() : (Guid?)null;
-        var snapshot = await FinanceLedger.LoadAsync(db, [target.AccountId, replacementAccountId], cancellationToken);
-        var sourceSequence = await NextSequenceAsync(target.AccountId, cancellationToken);
+        var snapshot = await FinanceLedger.LoadAsync(db, [originalAccount, replacementAccountId], cancellationToken);
+        var sourceSequence = await NextSequenceAsync(originalAccount, cancellationToken);
         var destinationSequence = destination!.Id == target.AccountId
             ? sourceSequence + 1
             : await NextSequenceAsync(destination.Id, cancellationToken);
-        var movements = snapshot.Movements.Append(Offset(target.AccountId, correctionId, target.Amount, target.BusinessOn, sourceSequence)).ToArray();
+        var movements = snapshot.Movements.Append(Offset(originalAccount, correctionId, target.Amount, target.BusinessOn, sourceSequence)).ToArray();
         var receiptRows = snapshot.Receipts.ToList();
         var correctionRows = snapshot.ReceiptCorrections.Append(new LedgerReceiptCorrection(
             correctionId,
@@ -393,7 +395,7 @@ public sealed partial class ReceiptAdministration(
         faults.AfterCorrectionFlush();
         AccountMovementWriter.AddReceiptOffset(
             db,
-            target.AccountId,
+            originalAccount,
             correctionId,
             target.Amount,
             target.Currency,
@@ -456,6 +458,8 @@ public sealed partial class ReceiptAdministration(
         var accounts = ReceiptValidation.CanSeeAccounts(actor);
         var customer = ReceiptValidation.CanSeeCustomer(actor);
         var query = db.Receipts.AsNoTracking();
+        // An account-only grant covers movements, never an unfunded historical source.
+        if (!customer) query = query.Where(receipt => receipt.AccountId != null);
         var pattern = LikePattern(search);
         if (pattern is not null)
         {
@@ -512,7 +516,7 @@ public sealed partial class ReceiptAdministration(
     private async Task<ReceiptResponse> ReadOneAsync(Caller actor, Guid receiptId, CancellationToken cancellationToken)
     {
         var receipt = await db.Receipts.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == receiptId, cancellationToken);
-        if (receipt is null)
+        if (receipt is null || (receipt.AccountId == null && !ReceiptValidation.CanSeeCustomer(actor)))
         {
             throw NotMatched();
         }
@@ -791,7 +795,7 @@ public sealed partial class ReceiptAdministration(
         return new ReceiptResponse(
             receipt.Id,
             accounts ? receipt.AccountId : null,
-            accounts && names.Accounts.TryGetValue(receipt.AccountId, out var accountName) ? accountName : null,
+            accounts && receipt.AccountId is Guid accountId ? names.Accounts.GetValueOrDefault(accountId) : null,
             customerKind,
             customerId,
             customerName,
@@ -827,7 +831,7 @@ public sealed partial class ReceiptAdministration(
         return new ReceiptChainEntry(
             receipt.Id,
             accounts ? receipt.AccountId : null,
-            accounts && names.Accounts.TryGetValue(receipt.AccountId, out var accountName) ? accountName : null,
+            accounts && receipt.AccountId is Guid accountId ? names.Accounts.GetValueOrDefault(accountId) : null,
             AccountValidation.FormatWhole(receipt.Amount),
             receipt.BusinessOn.ToString("yyyy-MM-dd"),
             state,

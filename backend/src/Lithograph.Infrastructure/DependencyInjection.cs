@@ -97,6 +97,8 @@ public static class DependencyInjection
         services.AddScoped<IPartnerAdministration, PartnerAdministration>();
         services.AddSingleton<ISettlementStateReader, UnavailableSettlementReader>();
         services.AddScoped<IFinanceAdministration, FinanceAdministration>();
+        services.AddScoped<IFinancialOpening, FinancialOpeningWorkflow>();
+        services.AddScoped<OpeningPosting>();
         services.AddScoped<ICancellationDecisions, CancellationDecisionAdministration>();
         services.AddSingleton<ICancellationDecisionFault, NoCancellationDecisionFault>();
         services.AddScoped<ICustomerRefunds, CustomerRefundAdministration>();

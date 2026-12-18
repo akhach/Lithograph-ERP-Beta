@@ -146,7 +146,8 @@ public sealed class SupplierPaymentAdministration(
         var employeeApplied = await SupplierPayableBalance.ExpenseApplicationsAsync(db, obligation.Id, cancellationToken);
         var personalApplied = await SupplierPayableBalance.PersonalContributionsAsync(db, obligation.Id, cancellationToken);
         return new SupplierSettlementRead(
-            SupplierPaymentEffect.Applied(ledgerPayments, ledgerCorrections) + advanceApplied + employeeApplied + personalApplied,
+            SupplierPaymentEffect.Applied(ledgerPayments, ledgerCorrections) + advanceApplied + employeeApplied + personalApplied
+                + await SupplierPayableBalance.PriorAsync(db, obligation.Id, cancellationToken),
             payable,
             lines,
             advanceApplications);

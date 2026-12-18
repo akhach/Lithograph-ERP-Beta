@@ -370,7 +370,7 @@ public sealed partial class FinanceAdministration
                 .Where(account => accountIds.Contains(account.Id))
                 .Select(account => new { account.Id, account.Name })
                 .ToDictionaryAsync(account => account.Id, account => account.Name, cancellationToken);
-            names = receipts.ToDictionary(receipt => receipt.Id, receipt => accounts[receipt.AccountId]);
+            names = receipts.Where(r => r.AccountId.HasValue).ToDictionary(r => r.Id, r => accounts[r.AccountId!.Value]);
         }
 
         return releases

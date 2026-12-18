@@ -9,6 +9,20 @@ namespace Lithograph.Infrastructure.Modules.Finance;
 
 public sealed partial class SupplierAdvanceAdministration
 {
+    private sealed record PayableTarget
+    {
+        public Guid Id { get; init; }
+        public Guid SupplierId { get; init; }
+        public DateOnly PurchasedOn { get; init; }
+        public decimal? ActualCost { get; init; }
+    }
+
+    private IQueryable<PayableTarget> PayableTargets() =>
+        db.Purchases.AsNoTracking().Select(p => new { p.Id, p.SupplierId, p.PurchasedOn, ActualCost = (decimal?)p.ActualCost })
+            .Concat(db.OpeningFacts.Where(f => f.Kind == "supplierDebt" && f.PreviousId == null)
+                .Select(f => new { Id = f.SourceId, SupplierId = f.SupplierId!.Value, PurchasedOn = f.BusinessOn, ActualCost = (decimal?)null }))
+            .Select(p => new PayableTarget { Id = p.Id, SupplierId = p.SupplierId, PurchasedOn = p.PurchasedOn, ActualCost = p.ActualCost });
+
     public async Task<SupplierAdvanceSupplierPage> ListSuppliersAsync(
         Caller actor,
         string? search,
@@ -89,7 +103,7 @@ public sealed partial class SupplierAdvanceAdministration
         string? purchaseActualCost = null;
         if (purchaseId is Guid requestedPurchase)
         {
-            var purchase = await db.Purchases.AsNoTracking()
+            var purchase = await PayableTargets()
                 .SingleOrDefaultAsync(row => row.Id == requestedPurchase, cancellationToken)
                 ?? throw RequestException.Validation("purchaseId", "Choose a posted purchase.");
             if (scopedSupplier is Guid requestedSupplier && requestedSupplier != purchase.SupplierId)
@@ -114,7 +128,7 @@ public sealed partial class SupplierAdvanceAdministration
 
             purchaseApplied = AccountValidation.FormatWhole(applied);
             purchaseRemaining = AccountValidation.FormatWhole(payable - applied);
-            purchaseActualCost = AccountValidation.FormatWhole(purchase.ActualCost);
+            purchaseActualCost = purchase.ActualCost is decimal cost ? AccountValidation.FormatWhole(cost) : null;
         }
 
         if (availableOnly && scopedSupplier is null)
@@ -172,7 +186,7 @@ public sealed partial class SupplierAdvanceAdministration
         }
 
         var names = showAccount
-            ? await AccountNamesAsync(chosen.Select(row => figures[row.Id].AccountId), cancellationToken)
+            ? await AccountNamesAsync(chosen.Select(row => figures[row.Id].AccountId).OfType<Guid>(), cancellationToken)
             : new Dictionary<Guid, string>();
         var items = chosen.Select(row =>
         {
@@ -187,7 +201,7 @@ public sealed partial class SupplierAdvanceAdministration
                 AccountValidation.FormatWhole(math.Available),
                 AccountValidation.FormatWhole(math.Applied),
                 showAccount ? math.AccountId : null,
-                showAccount ? names[math.AccountId] : null);
+                showAccount && math.AccountId is Guid accountId ? names[accountId] : null);
         }).ToArray();
         return new SupplierAdvanceSelectionPage(
             items,
@@ -227,14 +241,14 @@ public sealed partial class SupplierAdvanceAdministration
         var math = figures[advance.Id];
         var showAccount = AccountValidation.CanView(reader);
         var names = showAccount
-            ? await AccountNamesAsync([math.AccountId], cancellationToken)
+            ? await AccountNamesAsync(math.AccountId is Guid id ? [id] : [], cancellationToken)
             : new Dictionary<Guid, string>();
         var applications = db.SupplierAdvanceApplications.AsNoTracking()
             .Where(application => application.AdvanceId == advance.Id);
         var applicationTotal = await applications.CountAsync(cancellationToken);
         var applicationRows = await (
                 from application in applications
-                join purchase in db.Purchases.AsNoTracking() on application.PurchaseId equals purchase.Id
+                join purchase in PayableTargets() on application.PurchaseId equals purchase.Id
                 orderby application.RecordedAt, application.Id
                 select new
                 {
@@ -274,7 +288,7 @@ public sealed partial class SupplierAdvanceAdministration
             ? chain.Where(correction => correction.ReplacementAccountId is not null).Select(correction => correction.ReplacementAccountId!.Value)
             : [];
         var historyNames = showAccount
-            ? await AccountNamesAsync(historyAccounts.Append(math.AccountId), cancellationToken)
+            ? await AccountNamesAsync(historyAccounts.Concat(names.Keys), cancellationToken)
             : names;
         var history = chain.Select(correction => new SupplierAdvanceHistoryLine(
             correction.Id,
@@ -295,10 +309,10 @@ public sealed partial class SupplierAdvanceAdministration
             AccountValidation.FormatWhole(math.Available),
             AccountValidation.FormatWhole(math.Applied),
             math.Voided,
-            math.Voided ? null : math.TipCorrectionId is null ? advance.Id : null,
+            math.Voided || math.AccountId is null ? null : math.TipCorrectionId is null ? advance.Id : null,
             math.Voided ? null : math.TipCorrectionId,
             showAccount ? math.AccountId : null,
-            showAccount ? historyNames[math.AccountId] : null,
+            showAccount && math.AccountId is Guid funding ? historyNames[funding] : null,
             applicationLines,
             page,
             pageSize,
@@ -354,10 +368,16 @@ public sealed partial class SupplierAdvanceAdministration
         var refundedByAdvance = await SupplierRefundBalance.EffectiveByAdvanceAsync(db, ids, cancellationToken);
         foreach (var advance in advances)
         {
-            var tip = SupplierPaymentEffect.Resolve(
-                new LedgerPayment(advance.Id, advance.AccountId, advance.Amount, advance.BusinessOn),
-                ledger);
             var applied = appliedByAdvance.GetValueOrDefault(advance.Id) - releasedByAdvance.GetValueOrDefault(advance.Id);
+            if (advance.AccountId is null)
+            {
+                result[advance.Id] = new AdvanceMath(advance.Amount, applied,
+                    advance.Amount - applied - refundedByAdvance.GetValueOrDefault(advance.Id), false, null, advance.BusinessOn, null);
+                continue;
+            }
+            var tip = SupplierPaymentEffect.Resolve(
+                new LedgerPayment(advance.Id, advance.AccountId.Value, advance.Amount, advance.BusinessOn),
+                ledger);
             var effective = tip.Voided ? 0m : tip.Amount;
             result[advance.Id] = new AdvanceMath(
                 effective,
@@ -439,7 +459,7 @@ public sealed partial class SupplierAdvanceAdministration
         Guid SupplierId,
         string SupplierName,
         bool SupplierActive,
-        Guid AccountId,
+        Guid? AccountId,
         decimal Amount,
         DateOnly BusinessOn);
 
@@ -448,7 +468,7 @@ public sealed partial class SupplierAdvanceAdministration
         decimal Applied,
         decimal Available,
         bool Voided,
-        Guid AccountId,
+        Guid? AccountId,
         DateOnly BusinessOn,
         Guid? TipCorrectionId);
 }

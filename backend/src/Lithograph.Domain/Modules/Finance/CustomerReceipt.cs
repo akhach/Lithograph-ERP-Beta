@@ -79,7 +79,7 @@ public sealed class CustomerReceipt : IImmutablePosting
 {
     public Guid Id { get; set; }
 
-    public Guid AccountId { get; set; }
+    public Guid? AccountId { get; set; }
 
     public Guid? CustomerCompanyId { get; set; }
 
