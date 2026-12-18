@@ -33,6 +33,8 @@ internal static class FinanceTriggerRejections
                 RequestException.Validation("amount", AllocationRules.BelowAllocatedMessage),
             "Supplier payments exceed the payable." =>
                 RequestException.Validation("amount", SupplierPaymentRules.ExceedsPayableMessage),
+            "Historical payments exceed the original document total." =>
+                RequestException.Validation("amount", postgres.MessageText),
             "Supplier advance applications exceed the advance." =>
                 RequestException.Validation("amount", SupplierAdvanceRules.ExceedsAdvanceMessage),
             "This correction would reduce the advance below the amount still applied." =>

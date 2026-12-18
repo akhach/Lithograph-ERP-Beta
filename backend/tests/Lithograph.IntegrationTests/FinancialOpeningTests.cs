@@ -227,6 +227,120 @@ public sealed partial class WorkTests
     }
 
     [Fact]
+    public async Task FinancialOpening_LaterPriceIncreaseDoesNotEnlargeHistoricalCapacity()
+    {
+        await fixture.ResetAsync();
+        using var client = await DirectorClientAsync();
+        var draft = await OpeningExample(client);
+        await OpeningResult(await SaveDraft(client, draft, 0));
+        var posted = await OpeningResult(await AuthClient.PostAsync(client, OpeningPath + "/confirm", new ConfirmOpening(Guid.NewGuid(), 1, true)));
+        var order = await GetOrderAsync(client, draft.Sales[0].OwnerId);
+        await AgreeAsync(client, order.Id, 1, order.Version, 200000, "AMD", AgreedPriceRules.IncludesTax, "Additional run");
+        var prior = posted.Positions.Single(p => p.Reference == "Poster deposit");
+        var request = new CorrectOpening(Guid.NewGuid(), 2, prior.FactId, 180000, "Rechecked deposit", true);
+        var rejected = await AuthClient.PostAsync(client, OpeningPath + "/corrections", request);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Equal(0, await IdempotencyCountAsync(request.IdempotencyKey));
+        var unchanged = await OpeningResult(await client.GetAsync(OpeningPath, TestContext.Current.CancellationToken));
+        Assert.Equal(2, unchanged.Revision);
+        Assert.Equal(posted.Totals, unchanged.Totals);
+        Assert.Equal(posted.Positions, unchanged.Positions);
+        Assert.Equal(100000, unchanged.Documents.Single(d => d.OwnerId == order.Id).Remaining);
+        Assert.Equal(0, await MovementCountAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FinancialOpening_CorrectionsRespectBothDocumentLimitsAcrossPriorPayments(bool supplier)
+    {
+        await fixture.ResetAsync();
+        using var client = await DirectorClientAsync();
+        var draft = await OpeningExample(client);
+        var sale = draft.Sales[0];
+        var purchase = draft.Purchases[0];
+        var second = new PriorPayment("Second installment", sale.BusinessOn, supplier ? 40000 : 20000);
+        if (supplier) draft.Purchases[0] = purchase with { Payments = [.. purchase.Payments, second] };
+        else draft.Sales[0] = sale with { Payments = [.. sale.Payments, second] };
+        await OpeningResult(await SaveDraft(client, draft, 0));
+        var posted = await OpeningResult(await AuthClient.PostAsync(client, OpeningPath + "/confirm", new ConfirmOpening(Guid.NewGuid(), 1, true)));
+        var owner = posted.Documents.Single(d => d.Reference == (supplier ? purchase.Reference : sale.Reference));
+        var first = posted.Positions.Single(p => p.Reference == (supplier ? "Board paid" : "Poster deposit"));
+        var other = posted.Positions.Single(p => p.Reference == second.Reference);
+        if (supplier)
+        {
+            var raised = await AuthClient.PostAsync(client, $"/api/purchasing/purchases/{owner.OwnerId}/corrections", new
+            {
+                supplierTotal = "300000", taxState = "confirmed", recoverableAmount = "40000",
+                reason = "Additional sheets", expectedSequence = 0, idempotencyKey = Guid.NewGuid(),
+            });
+            Assert.Equal(HttpStatusCode.OK, raised.StatusCode);
+        }
+        else
+        {
+            var order = await GetOrderAsync(client, owner.OwnerId);
+            await AgreeAsync(client, order.Id, 1, order.Version, 200000, "AMD", AgreedPriceRules.IncludesTax, "Additional run");
+        }
+
+        Task<HttpResponseMessage> Correct(int revision, Guid factId, decimal amount) =>
+            AuthClient.PostAsync(client, OpeningPath + "/corrections",
+                new CorrectOpening(Guid.NewGuid(), revision, factId, amount, "Rechecked statement", true));
+        var proposed = supplier ? 210000 : 140000;
+        // Individually below both limits, but the second installment puts the aggregate 10,000 over opening.
+        Assert.Equal(HttpStatusCode.BadRequest, (await Correct(2, first.FactId, proposed)).StatusCode);
+        await RejectHistoricalOverpaymentInDatabase(first.FactId, proposed);
+        var reduced = await OpeningResult(await Correct(2, other.FactId, second.Amount - 10000));
+        var exact = await OpeningResult(await Correct(3, first.FactId, proposed));
+        Assert.Equal(other.FactId, reduced.History.Last().Entries.Single().PreviousId);
+        Assert.Equal(first.FactId, exact.History.Last().Entries.Single().PreviousId);
+        Assert.Equal(supplier ? 60000 : 50000, exact.Documents.Single(d => d.OwnerId == owner.OwnerId).Remaining);
+        Assert.Equal(supplier ? 60000 : 390000, supplier ? exact.Totals.Payable : exact.Totals.Receivable);
+        Assert.Equal(posted.Totals.CustomerAdvances, exact.Totals.CustomerAdvances);
+        Assert.Equal(posted.Totals.SupplierAdvances, exact.Totals.SupplierAdvances);
+        Assert.Equal(0, await MovementCountAsync());
+
+        // Reopen 10,000 of historical capacity, then consume the full live remainder.
+        var latest = exact.History.Last().Entries.Single();
+        var lower = await OpeningResult(await Correct(4, latest.FactId, proposed - 10000));
+        var bank = posted.Positions.Single(p => p.Reference == "Bank statement").SourceId;
+        if (supplier)
+            Assert.Equal(HttpStatusCode.OK, (await OpeningPayment(client, owner.OwnerId, bank, "70000")).StatusCode);
+        else
+            await ReadReceiptAsync(await PostAllocatedReceiptAsync(client, bank, sale.CustomerId, "60000", owner.ObligationId, "60000", Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Correct(5, lower.History.Last().Entries.Single().FactId, proposed)).StatusCode);
+        var unchanged = await OpeningResult(await client.GetAsync(OpeningPath, TestContext.Current.CancellationToken));
+        Assert.Equal(5, unchanged.Revision);
+        Assert.Equal(lower.Totals, unchanged.Totals);
+        Assert.Equal(0, unchanged.Documents.Single(d => d.OwnerId == owner.OwnerId).Remaining);
+        Assert.Equal(supplier ? "1130000" : "1260000", await AccountBalanceAsync(client, "City"));
+        Assert.Equal("300000", await AccountBalanceAsync(client, "Desk"));
+        Assert.Equal(1, await MovementCountAsync());
+    }
+
+    private async Task RejectHistoricalOverpaymentInDatabase(Guid factId, decimal amount)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+        var ct = TestContext.Current.CancellationToken;
+        var rejected = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
+            WITH correction AS (
+                INSERT INTO finance.opening_revisions
+                    (id,revision,previous_id,action,starting_on,draft,reason,actor_user_id,idempotency_key,recorded_at)
+                SELECT gen_random_uuid(),revision+1,id,'correct',starting_on,draft,'Capacity probe',actor_user_id,gen_random_uuid(),now()
+                FROM finance.opening_revisions WHERE revision=2 RETURNING id
+            )
+            INSERT INTO finance.opening_facts
+                (id,revision_id,previous_id,source_id,kind,reference,business_on,amount,obligation_id,supplier_id)
+            SELECT gen_random_uuid(),c.id,f.id,f.source_id,f.kind,f.reference,f.business_on,{amount},f.obligation_id,f.supplier_id
+            FROM finance.opening_facts f CROSS JOIN correction c WHERE f.id={factId}
+            """, ct));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, rejected.SqlState);
+        Assert.Equal("Historical payments exceed the original document total.", rejected.MessageText);
+        Assert.Equal(2, await db.OpeningRevisions.CountAsync(ct));
+        Assert.False(await db.OpeningFacts.AnyAsync(f => f.PreviousId == factId, ct));
+    }
+
+    [Fact]
     public async Task FinancialOpening_DatabaseRejectsUnbackedSourcesAndCapacityViolations()
     {
         await fixture.ResetAsync();

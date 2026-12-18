@@ -1,5 +1,25 @@
 # Implementation status — Lithograph ERP beta
 
+## Financial opening — PM review: original document capacity
+
+On `e1e7001`, all three new regression cases returned HTTP 200 instead of 400: replacing 100,000 with 180,000 after a 150,000 → 200,000 AMD order increase, and two installments exceeding the original order or purchase by 10,000. See A-OPEN-03 and Finance §30. `20261218093635_GuardOpeningPaymentCapacity` adds a shared SQL calculation, insert guard and upgrade check; no model or data rewrite. `OpeningPosting` retains the live checks and owner locks. No clamping or credit creation in `Totals`.
+
+Final build clean, no pending model changes. 48 focused unit and 20 integration tests passed, none failed or skipped. Both direct SQL probes rejected overpayment without retaining the revision or replacement. Exact-limit corrections succeeded after reducing a sibling installment; later full live settlement independently blocked increases. Cash, bank, movement counts and separate advances were checked. Not a full-suite or operational verification. Next: PM review only.
+
+Guarded synthetic checks (`backend`, Git Bash; `TestDatabaseGuard`, `lithograph_beta_test` only):
+
+```sh
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing
+dotnet test tests/Lithograph.IntegrationTests --no-restore --tl:off --filter 'FullyQualifiedName~FinancialOpening_LaterPriceIncrease|FullyQualifiedName~FinancialOpening_CorrectionsRespect'
+export LITHOGRAPH_MIGRATION_TARGET=Testing
+ef=~/.nuget/packages/dotnet-ef/10.0.12/tools/net8.0/any/dotnet-ef.dll
+# Already scaffolded: dotnet "$ef" migrations add GuardOpeningPaymentCapacity --no-build --project src/Lithograph.Infrastructure -o Persistence/Migrations
+dotnet build --no-restore --tl:off -v:q
+dotnet "$ef" migrations has-pending-model-changes --no-build --project src/Lithograph.Infrastructure
+dotnet test tests/Lithograph.UnitTests --no-build --tl:off -v:q --filter 'FullyQualifiedName~Finance|FullyQualifiedName~Architecture'
+dotnet test tests/Lithograph.IntegrationTests --no-build --tl:off --filter 'Category=Database&(FullyQualifiedName~WorkTests.FinancialOpening_|FullyQualifiedName~WorkTests.CreditRelease_|FullyQualifiedName~PurchaseCorrectionTests|FullyQualifiedName~SupplierPaymentTests.PaymentsAndCorrections_)'
+```
+
 ## Financial opening — M1–M5 backend, for synthetic review only
 
 `feat/financial-opening-positions` from fetched `origin/main` `4ecf2d7d0ea7a5ba07c165d6c3ffc7ed08df1b74`. See A-OPEN-01…05 in `docs/spec/03_DECISION_REGISTER.md`, [Finance §30](docs/spec/modules/finance.md#30-manual-opening--m1m5-backend-testing-only) and the first opening section of `04_IMPLEMENTATION_PLAN.md`.

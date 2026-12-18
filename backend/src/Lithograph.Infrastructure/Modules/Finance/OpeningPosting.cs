@@ -155,6 +155,16 @@ public sealed class OpeningPosting(LithographDbContext db, IFinishedWorkLookup f
         }
         static RequestException Unsafe() =>
             RequestException.Validation("amount", "The correction conflicts with subsequent activity or a balance limit.");
+        if (prior.Kind is "customerPayment" or "supplierPayment")
+        {
+            // Under the owner lock, the old tip is still included. Check only the change
+            // against opening capacity, independently of the live settlement checks below.
+            var remaining = await db.Database.SqlQuery<decimal?>($"""
+                SELECT finance.opening_payment_remaining({obligation!.Id}) AS "Value"
+                """).SingleAsync(ct);
+            if (remaining == null || delta > remaining)
+                throw RequestException.Validation("amount", "Historical payments exceed the original document total.");
+        }
         switch (prior.Kind)
         {
             case "account":
