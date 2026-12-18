@@ -1,5 +1,9 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1 — Integrated business day: awaiting exclusive Testing window
+
+[Read-only preflight and reproduction](docs/reviews/z1-integrated-business-day.md): 1 passed, 0 skipped. P-18 approved the local test target; zero other sessions at inspection did not establish exclusive use through cleanup. No migration, reset, connected scenario, Chrome capture or financial reconciliation. Next: reserve the test database and repeat preflight before proceeding. No application changes or activation.
+
 ## Assignment 3 — PM review: uncertain opening saves
 
 `feat/business-initialization-ui` follow-up to `da52316` (A-OPEN-01…02, Finance §30). `BusinessInitialization` retains the unresolved submission while the operator inspects a separate GET snapshot. `OpeningReview` in read-only mode shows server amounts and history without confirmation or correction controls. Retry is explicit and uses the original request. A failed inspection cannot authorize exit. After a successful inspection, the operator can explicitly acknowledge the risk, discard the local retry and resume from the inspected server state. A new inspection resets the acknowledgement. Authorization loss clears the workspace.
