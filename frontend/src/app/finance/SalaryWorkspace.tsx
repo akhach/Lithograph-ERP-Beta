@@ -409,6 +409,7 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
   if (denied) return <Alert severity="warning" sx={{ m: 3 }}>{unavailable}</Alert>;
   const form = canPrepare && mode !== 'read';
   const record = detail?.kind === 'loaded' ? detail.value : null;
+  const breakdown = record?.openingArrears ? null : record?.components;
   const canResolve = held?.intent.kind === 'approve' ? canApprove : canPrepare;
 
   return (
@@ -544,13 +545,18 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
               <Typography component="h2" variant="h6">{record.employeeName} · {record.month}</Typography>
               <EmployeeReference id={record.employeeId} />
               <Typography variant="body2">{statusLabel(record.status)} · Version {record.version}</Typography>
-              <Box component="dl" sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)' } }}>
+              {record.openingArrears && <Alert severity="info">
+                Opening arrears · Unpaid salary carried from {record.month}, not a new payroll run.
+                {record.approval?.amount && ` Original approval: ${formatStoredDecimal(record.approval.amount)} AMD.`}
+                {' '}View employee settlement for the current amount due.
+              </Alert>}
+              {breakdown && <Box component="dl" sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)' } }}>
                 {salaryComponents.map(([key, label]) => <Box key={key}>
                   <Typography component="dt" variant="body2">{label}</Typography>
-                  <Typography component="dd" sx={{ m: 0 }}>{formatStoredDecimal(record.components[key])}
+                  <Typography component="dd" sx={{ m: 0 }}>{formatStoredDecimal(breakdown[key])}
                     {key !== 'overtimeHours' && key !== 'overtimeRate' ? ' AMD' : ''}</Typography>
                 </Box>)}
-              </Box>
+              </Box>}
               <Typography sx={{ fontWeight: 700 }}>Net: {formatStoredDecimal(record.net)} {record.currency}</Typography>
               {record.approval && <Typography variant="body2">
                 Approved from version {record.approval.reviewedVersion} · {new Date(record.approval.approvedAt).toLocaleString()}
@@ -560,11 +566,11 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
                 <Button variant="outlined" disabled={busy} onClick={() => void run(() => readSettlement(record))}>
                   {settlement ? 'Refresh employee settlement' : 'View employee settlement'}
                 </Button>
-                {record.status === 'draft' && canPrepare && <Button disabled={busy} onClick={() => {
-                  setComponents(record.components); setReviewed(false); setMode('edit'); setMessage(''); setError('');
+                {breakdown && record.status === 'draft' && canPrepare && <Button disabled={busy} onClick={() => {
+                  setComponents(breakdown); setReviewed(false); setMode('edit'); setMessage(''); setError('');
                 }}>Edit draft</Button>}
               </Stack>
-              {record.status === 'draft' && canApprove && (
+              {breakdown && record.status === 'draft' && canApprove && (
                 <Stack sx={{ mt: 1, alignItems: 'flex-start' }}>
                   <FormControlLabel control={<Checkbox checked={reviewed} disabled={busy} onChange={(e) => setReviewed(e.target.checked)} />}
                     label={`I reviewed version ${record.version} and its salary amounts.`} />

@@ -65,6 +65,17 @@ function approve(version: number) {
 }
 
 describe('Salary workspace', () => {
+  it('shows original arrears and effective net without payroll components', async () => {
+    const { client } = workspace([...approver, salaryPreparePermission]);
+    client.detail.mockResolvedValue({ ...approved, components: null, openingArrears: true,
+      approval: { ...approved.approval!, amount: '350000' } });
+    await openDraft();
+    expect(screen.getByText(/Opening arrears.*350,000 AMD/)).toBeVisible();
+    expect(screen.queryByText('Base pay')).toBeNull();
+    expect(screen.queryByText('Edit draft')).toBeNull();
+    expect(button('View employee settlement')).toBeEnabled();
+  });
+
   it('issues no requests without salary visibility and hides loaded data on access loss', async () => {
     const { client, setGrants } = workspace([salaryPreparePermission, salaryApprovePermission, 'finance.view_accounts', 'people.view_employees']);
     expect(screen.getByRole('alert')).toHaveTextContent('Salary access is unavailable');

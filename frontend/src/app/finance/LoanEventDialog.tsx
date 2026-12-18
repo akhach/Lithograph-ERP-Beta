@@ -8,9 +8,10 @@ import { LoadingState } from '../../shared/states/AsyncStates';
 import { ApiRequestError, failureMessage, fieldError } from '../api/client';
 import { isWholeAmd, sumWhole } from '../purchasing/decimalText';
 import { useLeaveGuard } from '../work/useLeaveGuard';
+import { syntheticOpening } from '../settings/openingAccess';
 import type { Account } from './accountClient';
 import {
-  loanEventClient, type LoanEventDetail, type LoanEventDraft, type LoanKind, type RecordLoanEvent,
+  loanEventClient, type LoanBalance, type LoanEventDetail, type LoanEventDraft, type LoanKind, type RecordLoanEvent,
 } from './loanEventClient';
 
 const kindLabels = {
@@ -19,7 +20,7 @@ const kindLabels = {
 };
 const emptyFacts = {
   accountId: '', kind: '' as LoanKind | '', lender: '', businessOn: '', amount: '',
-  principalPaid: '', interestPaid: '',
+  principalPaid: '', interestPaid: '', loanId: '',
 };
 const emptyDeclarations = { completed: false, overlap: '' };
 const emptyDraft = { ...emptyFacts, ...emptyDeclarations };
@@ -49,6 +50,8 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
   onRecorded: () => void;
 }) {
   const [draft, setDraft] = useState(emptyDraft);
+  const [loans, setLoans] = useState<LoanBalance[]>([]);
+  const linked = loans.find(l => l.loanId === draft.loanId);
   const [review, setReview] = useState<Review | null>(null);
   const [hold, setHold] = useState<Hold | null>(null);
   const [restricted, setRestricted] = useState(false);
@@ -64,6 +67,7 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
   // only read addresses; late results from the old access scope are ignored.
   if (previousAccess !== access) {
     setPreviousAccess(access);
+    setLoans([]);
     setHold(addressOnly(hold));
     setDraft(emptyDraft);
     setReview(null);
@@ -101,7 +105,9 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
     const principalPaid = kind === 'payment' ? draft.principalPaid.trim() : '';
     const interestPaid = kind === 'payment' ? draft.interestPaid.trim() : '';
     const portions = [principalPaid, interestPaid].filter(Boolean);
-    if (!selected || !kind || !lender || !businessOn || businessOn < selected.openingOn) {
+    if (draft.loanId && (!linked || kind !== 'payment' || linked.lender !== lender)) {
+      setMessage('Select the opening loan again.');
+    } else if (!selected || !kind || !lender || !businessOn || businessOn < selected.openingOn) {
       setMessage('Select an AMD account and event, enter the lender, and choose a business date on or after the account opening date.');
     } else if (!isWholeAmd(amount, false)) {
       setMessage('Enter a positive whole-AMD total from 1 through 999,999,999,999.');
@@ -115,6 +121,7 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
         accountName: selected.name,
         request: {
           accountId: selected.id, kind, lender, businessOn, amount,
+          ...(linked ? { loanId: linked.loanId } : {}),
           ...(principalPaid ? { principalPaid } : {}),
           ...(interestPaid ? { interestPaid } : {}),
           completed: true, recordedElsewhere: false,
@@ -137,6 +144,7 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
       if (statusOf(error) === 401 || statusOf(error) === 403) {
         setHold(addressOnly);
         setRestricted(true);
+        setLoans([]);
         setDraft(emptyDraft);
         setReview(null);
         setMessage('Access was denied. No new save or retry is available. Any retained receipt can only be checked by a read when authorized.');
@@ -234,6 +242,7 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
 
   function close() {
     if (inFlight.current) return;
+    setLoans([]);
     setDraft(emptyDraft);
     setReview(null);
     setMessage('');
@@ -293,6 +302,7 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
                   <Typography component="h3" variant="h6">Review · Not recorded</Typography>
                   <Typography>Account: {review.accountName}</Typography>
                   <LoanFacts facts={review.request} />
+                  {linked && <Typography>{linked.reference} · Remaining principal before payment: {amd(linked.remainingPrincipal)}</Typography>}
                   <Typography variant="body2">You confirmed that this event already happened and was not recorded elsewhere. Saving a record does not send money.</Typography>
                   <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
                     <Button onClick={() => {
@@ -306,7 +316,11 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
               ) : (
                 <Stack component="form" spacing={2} onSubmit={reviewDraft}>
                   <Typography variant="body2">Record cash that already moved. Neither action sends money.</Typography>
-                  <TextField select label="Event" value={draft.kind} onChange={(event) => updateFact('kind', event.target.value as LoanKind)}>
+                  <TextField select label="Event" value={draft.kind} disabled={busy} onChange={(event) => {
+                    setDraft({ ...draft, ...emptyDeclarations, kind: event.target.value as LoanKind,
+                      loanId: '', lender: linked ? '' : draft.lender });
+                    invalidateReview();
+                  }}>
                     <MenuItem value="receipt">{kindLabels.receipt}</MenuItem>
                     <MenuItem value="payment">{kindLabels.payment}</MenuItem>
                   </TextField>
@@ -314,7 +328,29 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
                     helperText={eligibleAccounts.length ? undefined : 'No AMD accounts in the current account results.'}>
                     {eligibleAccounts.map((account) => <MenuItem key={account.id} value={account.id}>{account.name}</MenuItem>)}
                   </TextField>
-                  <TextField label="Lender" value={draft.lender} slotProps={{ htmlInput: { maxLength: 200 } }}
+                  {import.meta.env.DEV && syntheticOpening() && draft.kind === 'payment' && <>
+                    <Button disabled={busy} onClick={() => void run(async current => {
+                      const result = await loanEventClient.loans();
+                      if (!current()) return;
+                      setLoans(result);
+                      if (!result.length) setMessage('No opening loans found.');
+                      setDraft(d => ({ ...d, ...emptyDeclarations, loanId: '', lender: d.loanId ? '' : d.lender }));
+                    })}>{loans.length ? 'Refresh and reselect opening loan' : 'Find an opening loan'}</Button>
+                    {!!loans.length && <TextField select label="Payment target" value={draft.loanId || 'standalone'}
+                      disabled={busy} onChange={event => {
+                        const loan = loans.find(l => l.loanId === event.target.value);
+                        setDraft({ ...draft, ...emptyDeclarations, loanId: loan?.loanId ?? '', lender: loan?.lender ?? '' });
+                        invalidateReview();
+                      }}>
+                      <MenuItem value="standalone">Standalone payment</MenuItem>
+                      {loans.map(l => <MenuItem key={l.loanId} value={l.loanId}>
+                        {l.reference} · {l.lender} · {amd(l.remainingPrincipal)}
+                      </MenuItem>)}
+                    </TextField>}
+                    <Typography>{linked ? `Remaining principal: ${amd(linked.remainingPrincipal)}. Only principal paid reduces it.`
+                      : 'Standalone payment — does not reduce any opening loan.'}</Typography>
+                  </>}
+                  <TextField label="Lender" disabled={!!linked} value={draft.lender} slotProps={{ htmlInput: { maxLength: 200 } }}
                     onChange={(event) => updateFact('lender', event.target.value)} />
                   <TextField type="date" label="Business date" value={draft.businessOn}
                     slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: selected?.openingOn } }}
@@ -340,7 +376,7 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
                     <MenuItem value="overlap">Yes — it was already recorded</MenuItem>
                     <MenuItem value="unknown">I cannot establish that it is new</MenuItem>
                   </TextField>
-                  <Button type="submit" variant="outlined" disabled={!eligibleAccounts.length} sx={{ alignSelf: 'start' }}>Review loan event</Button>
+                  <Button type="submit" variant="outlined" disabled={busy || !eligibleAccounts.length} sx={{ alignSelf: 'start' }}>Review loan event</Button>
                 </Stack>
               )}
               {busy && <LoadingState label="Checking loan event result" />}
@@ -374,6 +410,7 @@ function LeaveRejectedRetry({ onReturn }: { onReturn: () => void }) {
 }
 
 function LoanFacts({ facts }: { facts: {
+  loanId?: string;
   kind: LoanKind; lender: string; businessOn: string; amount: string;
   principalPaid?: string | null; interestPaid?: string | null;
 } }) {
@@ -381,6 +418,7 @@ function LoanFacts({ facts }: { facts: {
     <Stack spacing={0.75}>
       <Typography>{facts.kind === 'receipt' ? 'Loan principal received' : 'Loan payment made'}</Typography>
       <Typography>Lender: {facts.lender}</Typography>
+      {facts.kind === 'payment' && syntheticOpening() && <Typography>{facts.loanId ? 'Linked opening loan' : 'Standalone payment'}</Typography>}
       <Typography>Business date: {facts.businessOn}</Typography>
       <Typography>{facts.kind === 'receipt' ? 'Total principal received' : 'Total paid'}: {amd(facts.amount)}</Typography>
       {facts.principalPaid && <Typography>Principal paid: {amd(facts.principalPaid)}</Typography>}

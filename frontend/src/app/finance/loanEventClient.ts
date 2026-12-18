@@ -6,6 +6,7 @@ export const recordLoanEventPermission = 'finance.record_loan_event';
 export type LoanKind = 'receipt' | 'payment';
 
 type LoanFacts = {
+  loanId?: string;
   kind: LoanKind;
   lender: string;
   businessOn: string;
@@ -29,9 +30,14 @@ export type LoanEventDetail = LoanFacts & {
 };
 
 type LoanReceipt = { id: string };
+export type LoanBalance = {
+  loanId: string; lender: string; reference: string; businessOn: string; currency: 'AMD';
+  openingPrincipal: string; principalPaid: string; remainingPrincipal: string;
+};
 const path = '/api/finance/loan-events';
 
 export const loanEventClient = {
+  loans: () => apiRequest<LoanBalance[]>(`${path}/loans`, 'GET'),
   record: (request: RecordLoanEvent) => apiRequest<LoanReceipt>(path, 'POST', request),
   recover: (key: string) => apiRequest<LoanReceipt>(`${path}/recoveries/${encodeURIComponent(key)}`, 'GET'),
   detail: (id: string) => apiRequest<LoanEventDetail>(`${path}/${encodeURIComponent(id)}`, 'GET'),

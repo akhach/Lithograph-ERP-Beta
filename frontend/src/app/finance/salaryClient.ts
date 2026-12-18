@@ -17,11 +17,12 @@ export type SalaryComponents = Record<typeof salaryComponents[number][0], string
 export type SalaryEmployee = { employeeId: string; employeeName: string };
 export type SalaryPeriod = SalaryEmployee & { id: string; month: string; status: 'draft' | 'approved' };
 export type SalaryDetail = SalaryPeriod & {
-  components: SalaryComponents;
+  components: SalaryComponents | null;
+  openingArrears?: boolean;
   version: number;
   net: string;
   currency: string;
-  approval: { reviewedVersion: number; approvedAt: string } | null;
+  approval: { reviewedVersion: number; approvedAt: string; amount?: string } | null;
 };
 export type SalaryPage<T> = { items: T[]; page: number; pageSize: number; total: number };
 export type CreateSalaryRequest = { employeeId: string; month: string; components: SalaryComponents; idempotencyKey: string };

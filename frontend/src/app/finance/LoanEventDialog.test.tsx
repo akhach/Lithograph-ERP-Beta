@@ -63,7 +63,7 @@ function setup(override?: (call: Call) => Response | Promise<Response> | undefin
   };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
 const absent = (name: string) => expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
 const fill = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
@@ -97,6 +97,29 @@ async function reviewedPayment() {
 }
 
 describe('Cash & Bank loan recording (Finance §29)', () => {
+  it('links only the selected opening loan and retains the documented split', async () => {
+    vi.stubEnv('VITE_R2_SYNTHETIC_TESTING', 'true');
+    const { posts } = setup(({ path }) => {
+      if (path === `${endpoint}/loans`) return json(['First', 'Second'].map(reference => ({
+        reference, lender, loanId: `loan-${reference}`, remainingPrincipal: '700000',
+      })));
+      if (path === `${endpoint}/${fact.id}`) return json({ ...fact, loanId: 'loan-Second' });
+    });
+    await draft();
+    await click('Find an opening loan');
+    await screen.findByLabelText('Payment target');
+    await choose('Payment target', `Second · ${lender} · 700,000 AMD`);
+    expect(screen.getByText(/Remaining principal: 700,000 AMD/)).toBeVisible();
+    fill('Principal paid (AMD)', '100000');
+    fill('Interest paid (AMD)', '10000');
+    await attest();
+    await click('Review loan event');
+    await click(save);
+    await screen.findByText(recorded);
+    expect(JSON.parse(posts()[0].body!)).toMatchObject({
+      lender, loanId: 'loan-Second', principalPaid: '100000', interestPaid: '10000',
+    });
+  });
   it('requires every grant, leaves account history generic and never reads loan facts for other viewers', async () => {
     const s = setup(undefined, [viewAccountsPermission]);
     fireEvent.click(within((await screen.findByText(account.name)).closest('tr')!).getByRole('button', { name: 'Open' }));

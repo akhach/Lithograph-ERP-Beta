@@ -1,5 +1,17 @@
 # Implementation status — Lithograph ERP beta
 
+## Assignment 3 — Business initialization frontend (synthetic only)
+
+`feat/business-initialization-ui` from fetched `origin/main` `94be5fd22818161b28a1c63d0d6cf15aa3890218`. A-OPEN-01…05, [Finance §30–30.1](docs/spec/modules/finance.md#30-manual-opening--m1m5-backend-testing-only). No backend, permissions, schema, dependency or deployment changes.
+
+Settings → Business initialization (`/settings/business-initialization`) and opening-loan selection in Cash & Bank require a development build with `VITE_R2_SYNTHETIC_TESTING=true`. The API's Testing restriction and authorization remain authoritative. `frontend/src/app/settings/` contains the six steps, typed opening requests, entity lookups, review, positions and history. `SalaryWorkspace` supports component-free opening arrears. `LoanEventDialog` links a selected reference and matching lender without inferring a split or matching standalone events.
+
+**Browser evidence:** isolated headless Chrome with synthetic session, opening and salary lookup responses, API proxy pointed at an unused loopback port. Ran `VITE_R2_SYNTHETIC_TESTING=true LITHOGRAPH_API_PROXY=http://127.0.0.1:1 npm run dev -- --port 5217 --host 127.0.0.1` from `frontend`, then `node opening-browser.mjs` (temporary Chrome DevTools capture script). Loaded a saved draft and navigated through loans to review; checked viewport width and expected content. Screenshots: [accounts 1366×768](frontend/evidence/opening/accounts-1366.png), [1920×1080](frontend/evidence/opening/accounts-1920.png); [two loans, same lender 1366×768](frontend/evidence/opening/loans-1366.png), [1920×1080](frontend/evidence/opening/loans-1920.png); [review 1366×768](frontend/evidence/opening/review-1366.png), [1920×1080](frontend/evidence/opening/review-1920.png).
+
+**Final checks** (`frontend`, cached Beta dependencies): `npm test -- BusinessInitialization SalaryWorkspace LoanEventDialog SalaryAdvance SalaryPayment` — 72 passed in 5 files, none failed or skipped. Includes guided selection, payloads, save/resume, CSRF, confirmation, correction, stale revision, response loss, denial, arrears and explicit loan linking. `npm run typecheck`, `npm run lint` and `npm run build` passed; Vite reported a chunk-size warning. Checked `dist/assets/*.js` for the opening route, API path, confirmation and loan selector labels: absent.
+
+**Limits:** Mocked frontend verification, not connected HTTP or database evidence. A complete valid draft can be saved between steps; unfinished edits and unresolved requests are held only in the mounted authorized workspace. Opening has no receipt-by-key GET. Retry explicitly using the unchanged body/key; after session loss verify the current server review and history. The initial read distinguishes two 404s by the server's `No opening draft.` message. Entity labels are live lookups, not historical name snapshots. Earlier partial confirmations are not promoted. Next: PM review and separately authorized guarded connected testing, not activation.
+
 ## Financial opening — M7–M10 backend for synthetic review
 
 `feat/financial-opening-employees-loans` from fetched `origin/main` `2f10400dc61df3de443d4238bc7d551aeab088d0`. Decisions A-OPEN-01…05, A-FIN-58…99 in their applicable scopes. See [Finance §30.1](docs/spec/modules/finance.md#301-m7m10-in-the-same-confirmation) and `04_IMPLEMENTATION_PLAN.md`. The first assignment's stage and exclusions below are historical.
