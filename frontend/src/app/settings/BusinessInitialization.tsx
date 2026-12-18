@@ -1,14 +1,81 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Dialog, DialogActions, DialogTitle, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogTitle, FormControlLabel, Paper, Stack, Typography } from '@mui/material';
 import { ApiRequestError, failureMessage, fieldError } from '../api/client';
 import { useLeaveGuard } from '../work/useLeaveGuard';
 import { OpeningAccess } from './openingAccess';
 import { blank, openingClient, prepare, type Intent, type Review, type Submission } from './openingClient';
 import { OpeningSteps } from './OpeningSteps';
-import { OpeningHistory, OpeningReview } from './OpeningReview';
+import { OpeningHistory, OpeningReview, Snapshot } from './OpeningReview';
 
 const steps = ['Cash & bank', 'Customers', 'Suppliers', 'Employees', 'Loans', 'Review'];
 const last = steps.length - 1;
+
+async function readOpening() {
+  try {
+    return await openingClient.read();
+  } catch (e) {
+    // Testing unavailable and no draft are distinct 404s.
+    if (e instanceof ApiRequestError && e.status === 404 && e.message === 'No opening draft.') return null;
+    throw e;
+  }
+}
+
+function Recovery({ request, original, retry, abandon }: {
+  request: Submission; original: Review | null; retry: () => void; abandon: (latest: Review | null) => void;
+}) {
+  const { check } = useContext(OpeningAccess);
+  const [latest, inspect] = useState<Review | null>();
+  const [reading, wait] = useState(false);
+  const [error, warn] = useState('');
+  const [verified, verify] = useState(false);
+  const base = request.expectedRevision;
+
+  async function read() {
+    wait(true); inspect(undefined); verify(false); warn('');
+    try {
+      const result = await readOpening();
+      if ((result?.revision ?? 0) < base) {
+        warn('The server returned an older state than the request. Check again before continuing.');
+      } else inspect(result);
+    } catch (e) {
+      check(e); warn(failureMessage(e));
+    } finally { wait(false); }
+  }
+
+  return <Stack spacing={2}>
+    <Typography>Unresolved {request.path} · Based on revision {base}</Typography>
+    <Stack direction="row" spacing={1}>
+      <Button disabled={reading} onClick={() => void read()}>Inspect server review and history</Button>
+      <Button variant="outlined" disabled={reading} onClick={() => {
+        inspect(undefined); verify(false); retry();
+      }}>Retry identical request</Button>
+    </Stack>
+    <details>
+      <summary>Original submission</summary>
+      {request.path === 'corrections'
+        ? <Typography>{original?.positions.find(p => p.factId === request.factId)?.reference} · Replacement {request.amount} AMD · {request.reason}</Typography>
+        : request.path === 'draft' ? <Snapshot draft={request.draft} /> : original && <Snapshot draft={original.draft} />}
+    </details>
+    {error && <Alert severity="error">{error}</Alert>}
+    {latest !== undefined && <>
+      {latest ? <>
+        <Typography variant="h6">Read only · Server revision {latest.revision} · {latest.stage}</Typography>
+        <OpeningReview readOnly review={latest} />
+        <OpeningHistory review={latest} />
+      </> : <Typography>No opening draft is currently visible.</Typography>}
+      <Alert severity="warning">
+        {(latest?.revision ?? 0) > base
+          ? `History has changed. Check revision ${base + 1} and later changes.`
+          : 'No newer revision is visible. The original request could still commit.'}
+        {' '}History does not identify the request key. Neither a matching entry nor a rejected retry proves the outcome.
+        Stopping recovery discards the local submission and its retry key, not any server changes. Do not re-enter unverified amounts.
+      </Alert>
+      <FormControlLabel control={<Checkbox checked={verified} onChange={e => verify(e.target.checked)} />}
+        label="I checked the server state against the source records and choose to abandon this retry without assuming success or failure." />
+      <Button color="warning" disabled={!verified} onClick={() => abandon(latest)}>Stop recovery and use inspected state</Button>
+    </>}
+  </Stack>;
+}
 
 export function BusinessInitialization({ permissions }: { permissions: string[] }) {
   const [denied, deny] = useState(false);
@@ -45,14 +112,12 @@ function Workspace() {
 
   useEffect(() => {
     let active = true;
-    void openingClient.read().then(value => {
+    void readOpening().then(value => {
       if (active) show(value);
     }, e => {
       if (!active) return;
       check(e);
-      // Testing unavailable and no draft are distinct 404s.
-      if (e instanceof ApiRequestError && e.status === 404 && e.message === 'No opening draft.') show(null);
-      else warn(failureMessage(e));
+      warn(failureMessage(e));
     });
     return () => { active = false; };
   }, [reload, check]);
@@ -78,7 +143,9 @@ function Workspace() {
         hold(undefined);
         warn(fieldError(e, 'opening') || Object.values(e.errors ?? {}).flat().join(' ') || failureMessage(e));
       } else {
-        warn('Save outcome unknown. Do not start another submission. Retry only the identical request; the server returns the latest review.');
+        const rejection = retry && e instanceof ApiRequestError && [400, 409].includes(e.status)
+          ? `Retry rejected: ${fieldError(e, 'opening') || failureMessage(e)} ` : '';
+        warn(`${rejection}Save outcome unknown. Inspect the server records or retry only the identical request.`);
       }
     } finally {
       wait(false); lock.current = false;
@@ -102,9 +169,12 @@ function Workspace() {
       {editable && review !== undefined && !pending && <Button variant="contained" disabled={!dirty} onClick={save}>Save draft</Button>}
     </Stack>
     {error && <Alert severity="error">{error}</Alert>}
-    {pending && !busy && <Button variant="contained" onClick={() => void send(pending, true)}>Retry identical request</Button>}
     {busy && <Alert severity="info">Saving revision {revision}…</Alert>}
-    {review === undefined ? !error && <Typography>Reading opening…</Typography> :
+    {pending && !busy ? <Recovery request={pending} original={review ?? null} retry={() => void send(pending, true)}
+      abandon={latest => {
+        hold(undefined); show(latest); go(latest && latest.stage !== 'draft' ? last : 0);
+        warn('Recovery stopped. The original outcome remains unverified. Check for duplicate entries before saving.');
+      }} /> : review === undefined ? !error && <Typography>Reading opening…</Typography> :
       <Stack spacing={2} inert={!!pending || busy}>
         {editable && <>
           <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>

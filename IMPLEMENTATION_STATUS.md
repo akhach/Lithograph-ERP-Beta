@@ -1,5 +1,13 @@
 # Implementation status — Lithograph ERP beta
 
+## Assignment 3 — PM review: uncertain opening saves
+
+`feat/business-initialization-ui` follow-up to `da52316` (A-OPEN-01…02, Finance §30). `BusinessInitialization` retains the unresolved submission while the operator inspects a separate GET snapshot. `OpeningReview` in read-only mode shows server amounts and history without confirmation or correction controls. Retry is explicit and uses the original request. A failed inspection cannot authorize exit. After a successful inspection, the operator can explicitly acknowledge the risk, discard the local retry and resume from the inspected server state. A new inspection resets the acknowledgement. Authorization loss clears the workspace.
+
+**Contract limit:** `OpeningAudit` does not expose a request key, and there is no opening receipt-by-key GET. Neither matching history, a later revision nor a rejected retry establishes the original outcome. Definitive read-only attribution would require an authorized key-to-revision lookup. Manual exit does not cancel an in-flight command or mark the save successful.
+
+**Verification** (`frontend`, cached dependencies): `npm test -- BusinessInitialization` passed 12/12, including lost responses followed by 409 and 400 retries, changed and unchanged history, failed inspection, deliberate exit, successful identical retry and inspection authorization loss. `npm run typecheck`, `npm run lint` and `npm run build` passed (Vite chunk-size warning). Production JS excluded the inspection label and opening API path. Mocked frontend only; no new browser capture, backend change or database access.
+
 ## Assignment 3 — Business initialization frontend (synthetic only)
 
 `feat/business-initialization-ui` from fetched `origin/main` `94be5fd22818161b28a1c63d0d6cf15aa3890218`. A-OPEN-01…05, [Finance §30–30.1](docs/spec/modules/finance.md#30-manual-opening--m1m5-backend-testing-only). No backend, permissions, schema, dependency or deployment changes.

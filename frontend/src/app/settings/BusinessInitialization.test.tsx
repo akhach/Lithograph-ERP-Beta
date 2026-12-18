@@ -193,6 +193,91 @@ describe('Business initialization', () => {
     expect(post.mock.calls[0]).toEqual(post.mock.calls[2]);
     expect(screen.queryByDisplayValue('Private')).toBeNull();
   });
+  it('inspects changed history after a stale retry without attributing a newer revision to this save', async () => {
+    const latest = { ...confirmed, history: [{ revision: 4, action: 'confirm', actorUserId: 'other-director',
+      recordedAt: '2026-10-16', draft: saved.draft, entries: [], reason: null }] };
+    const read = vi.spyOn(openingClient, 'read').mockResolvedValueOnce(saved).mockResolvedValueOnce(latest);
+    const post = vi.spyOn(openingClient, 'post').mockRejectedValueOnce(new Error())
+      .mockRejectedValueOnce(new ApiRequestError(409, 'STALE', 'Stale revision'));
+    start();
+    await screen.findByDisplayValue('Desk');
+    fill('Account name', 'Pending drawer'); click('Save draft');
+    await screen.findByText('Retry identical request');
+    click('Retry identical request');
+    await screen.findByText(/Retry rejected: Stale revision/);
+    click('Inspect server review and history');
+    await screen.findByText(/Read only · Server revision 4/);
+    click(/#4 · confirm/);
+    expect(screen.getByText(/Actor: other-director/)).toBeVisible();
+    expect(screen.getByText(/Pending drawer/)).toBeInTheDocument();
+    expect(screen.queryByText('Correct Drawer count')).toBeNull();
+    expect(screen.queryByText('Save draft')).toBeNull();
+    expect(screen.getByText('Stop recovery and use inspected state')).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox'));
+    click('Stop recovery and use inspected state');
+    expect(screen.getByText(/outcome remains unverified/)).toBeVisible();
+    expect(screen.getByText('Correct Drawer count')).toBeEnabled();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[1]).toEqual(post.mock.calls[0]);
+  });
+  it('allows deliberate exit after validation rejection and unchanged history, never after a failed read', async () => {
+    vi.spyOn(openingClient, 'read').mockResolvedValueOnce(saved).mockRejectedValueOnce(new Error()).mockResolvedValue(saved);
+    const post = vi.spyOn(openingClient, 'post').mockRejectedValueOnce(new Error())
+      .mockRejectedValueOnce(new ApiRequestError(400, 'INVALID', 'Invalid opening'));
+    start();
+    await screen.findByDisplayValue('Desk');
+    fill('Account name', 'Unverified'); click('Save draft');
+    await screen.findByText('Retry identical request');
+    click('Retry identical request');
+    await screen.findByText(/Retry rejected: Invalid opening/);
+    click('Inspect server review and history');
+    await screen.findByText('The request could not be completed.');
+    expect(screen.queryByText('Stop recovery and use inspected state')).toBeNull();
+    click('Inspect server review and history');
+    await screen.findByText(/original request could still commit/);
+    expect(screen.queryByText('Confirm opening once')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox'));
+    click('Inspect server review and history');
+    await screen.findByText(/original request could still commit/);
+    expect(screen.getByText('Stop recovery and use inspected state')).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox'));
+    click('Stop recovery and use inspected state');
+    expect(screen.getByLabelText('Account name')).toHaveValue('Desk');
+    expect(screen.getByText('Save draft')).toBeDisabled();
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+  it('keeps the exact confirmation after inspection and accepts an explicit successful retry', async () => {
+    vi.spyOn(openingClient, 'read').mockResolvedValueOnce(saved).mockResolvedValue(confirmed);
+    const post = vi.spyOn(openingClient, 'post').mockRejectedValueOnce(new Error()).mockResolvedValueOnce(confirmed);
+    start();
+    await screen.findByDisplayValue('Desk');
+    click('6. Review'); fireEvent.click(screen.getByRole('checkbox')); click('Confirm opening once');
+    await screen.findByText('Retry identical request');
+    click('Inspect server review and history');
+    await screen.findByText(/Read only · Server revision 4/);
+    expect(post).toHaveBeenCalledTimes(1);
+    click('Retry identical request');
+    await screen.findByText('Correct Drawer count');
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[1][0]).toBe(post.mock.calls[0][0]);
+    expect(screen.queryByText('Retry identical request')).toBeNull();
+  });
+  it('clears protected recovery data when inspection loses authorization', async () => {
+    vi.spyOn(openingClient, 'read').mockResolvedValueOnce(saved).mockResolvedValueOnce(confirmed)
+      .mockRejectedValueOnce(new ApiRequestError(401, 'DENIED', 'Denied'));
+    const post = vi.spyOn(openingClient, 'post').mockRejectedValueOnce(new Error());
+    start();
+    await screen.findByDisplayValue('Desk');
+    fill('Account name', 'Private'); click('Save draft');
+    await screen.findByText('Retry identical request');
+    click('Inspect server review and history');
+    await screen.findByText(/Read only · Server revision 4/);
+    click('Inspect server review and history');
+    await screen.findByText(/Access lost/);
+    expect(screen.queryByText(/Private|Drawer count|Retry identical request/)).toBeNull();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
   it('retains edits on a stale first attempt and never confirms unsaved changes', async () => {
     vi.spyOn(openingClient, 'read').mockResolvedValue(saved);
     const post = vi.spyOn(openingClient, 'post').mockRejectedValue(new ApiRequestError(409, 'STALE', 'Stale'));

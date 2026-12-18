@@ -20,7 +20,7 @@ function positionContext(d: Draft<number>, reference: string) {
   return [...d.sales, ...d.purchases].find(doc => doc.payments.some(matches))?.reference;
 }
 
-function Snapshot({ draft: d }: { draft: Draft<number> }) {
+export function Snapshot({ draft: d }: { draft: Draft<number> }) {
   return <Stack spacing={1} sx={{ my: 1, overflowWrap: 'anywhere' }}>
     <strong>Starting {d.startingOn} · As entered</strong>
     {d.accounts.map(a => <div key={a.reference}>{a.reference} · {a.kind} · {a.name} · {amd(a.amount)}</div>)}
@@ -62,9 +62,12 @@ export function OpeningHistory({ review }: { review: Review }) {
   </Paper>;
 }
 
-export function OpeningReview({ review, submit, changed }: {
-  review: Review; submit: (intent: Intent) => void; changed: (value: boolean) => void;
-}) {
+type ReviewProps = { review: Review } & (
+  | { readOnly: true; submit?: never; changed?: never }
+  | { readOnly?: false; submit: (intent: Intent) => void; changed: (value: boolean) => void }
+);
+
+export function OpeningReview({ review, readOnly, submit, changed }: ReviewProps) {
   const [accepted, accept] = useState(false);
   const [fact, select] = useState('');
   const [reason, explain] = useState('');
@@ -73,7 +76,7 @@ export function OpeningReview({ review, submit, changed }: {
   const draft = review.stage === 'draft';
   const current = review.positions.find(p => p.factId === fact);
   function correct() {
-    if (!current) return;
+    if (!current || readOnly) return;
     try {
       submit({ path: 'corrections', factId: current.factId, amount: whole(amount, true), reason, confirm: true });
     } catch (e) { if (e instanceof Error) warn(e.message); }
@@ -87,19 +90,21 @@ export function OpeningReview({ review, submit, changed }: {
     </Box>
     {draft ? <>
       <Snapshot draft={review.draft} />
+      {!readOnly && <>
       <Alert severity="warning">Confirm once only. Verify every section and check for duplicate evidence under different references. No prior payments will be replayed.</Alert>
       <FormControlLabel control={<Checkbox checked={accepted} onChange={e => accept(e.target.checked)} />}
         label={`I checked revision ${review.revision} and all starting positions. Seal this opening.`} />
       <Button variant="contained" disabled={!accepted || !review.draft.employees || !review.draft.loans ||
         Object.values(review.totals).some(n => !Number.isSafeInteger(n))}
         onClick={() => submit({ path: 'confirm', confirm: true })}>Confirm opening once</Button>
+      </>}
     </> : <>
       {review.stage === 'm1-m5-confirmed' && <Alert severity="warning">Earlier partial confirmation. This cannot be completed here.</Alert>}
       <Typography variant="h6">Current document balances</Typography>
       {review.documents.map(d => <div key={d.reference}>{d.reference} · Total {amd(d.total)} · Outstanding {amd(d.remaining)}</div>)}
       <Typography variant="h6">Current opening positions</Typography>
       <Typography>Effective opening amounts include corrections, not later payments. Remaining shows current due or available amounts where applicable. Use Cash & Bank for live account balances.</Typography>
-      {current && <Paper variant="outlined" sx={{ p: 2 }}>
+      {!readOnly && current && <Paper variant="outlined" sx={{ p: 2 }}>
         <Stack spacing={1.5}>
           <strong>Correct {current.reference} · {label(current.kind)} · {positionContext(review.draft, current.reference)} · Was {amd(current.amount)}</strong>
           <TextField label="Replacement amount (AMD)" value={amount} helperText="Enter the full opening amount, not a difference. Zero removes the amount."
@@ -111,9 +116,9 @@ export function OpeningReview({ review, submit, changed }: {
         </Stack>
       </Paper>}
       {review.positions.map(p => <Paper variant="outlined" sx={{ p: 1 }} key={p.factId}>
-        <Button disabled={!!current} onClick={() => {
+        {readOnly ? <strong>{p.reference} · </strong> : <Button disabled={!!current} onClick={() => {
           select(p.factId); replace(''); explain(''); warn(''); changed(true);
-        }}>Correct {p.reference}</Button>
+        }}>Correct {p.reference}</Button>}
         {label(p.kind)} · {positionContext(review.draft, p.reference)} · Opening {amd(p.amount)}
         {p.remaining != null && ` · Remaining ${amd(p.remaining)}`}
       </Paper>)}
