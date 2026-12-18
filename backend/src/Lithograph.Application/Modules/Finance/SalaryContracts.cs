@@ -54,7 +54,8 @@ public sealed record ApproveSalary(int ExpectedVersion, Guid IdempotencyKey);
 
 public sealed record SalaryApproval(int ReviewedVersion, string Amount, Guid ActorUserId, Guid ApproverEmployeeId, DateTimeOffset ApprovedAt);
 public sealed record SalaryDetail(Guid Id, Guid EmployeeId, string EmployeeName, string Month, int Version, string Status,
-    SalaryComponents Components, string Net, string Currency, SalaryApproval? Approval);
+    SalaryComponents? Components, string Net, string Currency, SalaryApproval? Approval,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OpeningArrears = false);
 
 public sealed record SalaryEmployeeOption(Guid EmployeeId, string EmployeeName);
 public sealed record SalaryPeriodOption(Guid Id, Guid EmployeeId, string EmployeeName, string Month, string Status);

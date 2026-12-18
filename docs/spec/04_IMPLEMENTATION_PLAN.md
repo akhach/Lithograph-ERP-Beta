@@ -564,6 +564,12 @@ Implemented for synthetic testing. Decisions 1 through 4 in `docs/reviews/suppli
 - Evidence: signed-in `WorkTests.FinancialOpening_*` on the guarded test database. Check draft isolation, competing confirmations, rollback, corrections, credit release and subsequent settlement.
 - Stop after backend review. No frontend, remaining sections, operational activation or change to Z1 gates.
 
+### Financial opening — second backend assignment (M7–M10)
+
+- Prerequisites: landed M1–M5 opening including original-document capacity, M7 through M10. A-OPEN-01…05 and `modules/finance.md` §30.
+- Extend the same draft, review, confirmation, settlement and correction paths. Verify with `WorkTests.FinancialOpening_EmployeesAndLoans_*`, Part 1 and ordinary financial regressions.
+- Stop at synthetic backend review. No frontend, operational data, deployment, grants or waiver of Z1.
+
 ### M6 — Cancellation and refunds
 The decision checkpoint is implemented for synthetic testing, including the Director screen on the existing financial column (A-FIN-48 through A-FIN-52). Recording an authorized payout is A-FIN-53, including the staff form on that column. Correcting that payout is A-FIN-54 through A-FIN-57. The correction screen is implemented for synthetic testing. Cancel work is unchanged. A dedicated workflow for money a customer explicitly returns from a genuine refund is deferred for the beta (`docs/reviews/customer-returned-refund-money.md`). The later classification stays open. Q-10 is not fully resolved. A-CMP-08 is not reopened. Operational use is not declared (A-FIN-28).
 - **Prerequisites:** M4. The decision half of Q-10 is A-FIN-48 through A-FIN-52. The payout is A-FIN-53. The correction is A-FIN-54 through A-FIN-57.

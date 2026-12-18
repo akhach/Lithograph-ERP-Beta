@@ -18,6 +18,7 @@ public sealed class SalaryPeriod
     public Guid Id { get; init; }
     public Guid EmployeeId { get; init; }
     public DateOnly Month { get; init; }
+    public bool OpeningArrears { get; init; }
     public int Version { get; set; }
     public decimal BasePay { get; set; }
     public decimal OvertimeHours { get; set; }

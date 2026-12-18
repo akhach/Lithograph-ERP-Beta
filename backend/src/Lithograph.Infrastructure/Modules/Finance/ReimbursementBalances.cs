@@ -1,3 +1,5 @@
+using Lithograph.Application.Errors;
+using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -6,6 +8,22 @@ namespace Lithograph.Infrastructure.Modules.Finance;
 
 internal static class ReimbursementBalances
 {
+    // Carried approvals have no contribution. Keep ordinary M7 authorization unchanged.
+    internal static async Task RequireOpeningRecorder(LithographDbContext db, Guid id, Guid userId,
+        CancellationToken ct, ICommandContext? context = null)
+    {
+        var subject = await db.ApprovedReimbursements.Where(r => r.Id == id && r.ContributionId == null)
+            .Select(r => (Guid?)r.EmployeeId).SingleOrDefaultAsync(ct);
+        if (subject == null) return;
+        Task<Guid?> Identity() => db.Employees.Where(e => e.UserId == userId && e.IsActive)
+            .Select(e => (Guid?)e.Id).SingleOrDefaultAsync(ct);
+        var recorder = await Identity();
+        if (context != null && recorder.HasValue)
+            await context.AcquireAsync(PeopleAdvisoryLocks.Employee(recorder.Value), ct);
+        if (recorder == null || recorder == subject || (context != null && await Identity() != recorder))
+            throw new RequestException(ErrorCodes.Forbidden, "A verified non-recipient recorder is required.", 403);
+    }
+
     // A sealed payout movement both spent the money and settled this entitlement.
     // Current reads sum effective movements; they never modify the original approval.
     internal static IQueryable<Row> Query(LithographDbContext db) =>

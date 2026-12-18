@@ -70,7 +70,7 @@ public sealed class ExpenseAdvance : IImmutablePosting
 
     public Guid EmployeeId { get; set; }
 
-    public Guid AccountId { get; set; }
+    public Guid? AccountId { get; set; }
 
     public decimal Amount { get; set; }
 

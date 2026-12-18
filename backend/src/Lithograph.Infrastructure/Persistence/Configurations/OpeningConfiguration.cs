@@ -35,7 +35,10 @@ public sealed class OpeningConfiguration : IEntityTypeConfiguration<OpeningRevis
         {
             t.HasCheckConstraint("opening_amount", "amount = trunc(amount) AND amount BETWEEN 0 AND 999999999999 AND length(trim(reference)) >= 3");
             t.HasCheckConstraint("opening_kind", """
-                kind IN ('account','customerPayment','customerAdvance','supplierPayment','supplierAdvance','customerDebt','supplierDebt')
+                kind IN ('account','customerPayment','customerAdvance','supplierPayment','supplierAdvance','customerDebt','supplierDebt',
+                         'expenseAdvance','reimbursement','salaryAdvance','salaryArrears','loanPrincipal')
+                AND (kind='loanPrincipal') = (lender IS NOT NULL)
+                AND (lender IS NULL OR length(trim(lender)) > 0)
                 AND (kind IN ('supplierPayment','supplierAdvance','supplierDebt')) = (supplier_id IS NOT NULL)
                 AND (kind IN ('customerPayment','supplierPayment','customerDebt','supplierDebt')) = (obligation_id IS NOT NULL)
                 """);
@@ -50,6 +53,7 @@ public sealed class OpeningConfiguration : IEntityTypeConfiguration<OpeningRevis
         e.Property(x => x.Amount).HasColumnName("amount").HasColumnType("numeric(18,2)");
         e.Property(x => x.ObligationId).HasColumnName("obligation_id");
         e.Property(x => x.SupplierId).HasColumnName("supplier_id");
+        e.Property(x => x.Lender).HasColumnName("lender").HasMaxLength(200);
         e.HasIndex(x => x.SourceId).IsUnique().HasFilter("previous_id IS NULL");
         e.HasIndex(x => x.Reference).IsUnique().HasFilter("previous_id IS NULL");
         e.HasIndex(x => x.PreviousId).IsUnique();

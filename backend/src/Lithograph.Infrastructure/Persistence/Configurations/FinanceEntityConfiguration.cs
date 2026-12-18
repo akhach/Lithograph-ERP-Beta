@@ -1380,6 +1380,7 @@ public sealed class ExpenseAdvanceConfiguration : IEntityTypeConfiguration<Expen
                 "finance_expense_advances_amount_ck",
                 "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
         });
+        entity.ToView("effective_expense_advances", LithographSchema.Finance);
         entity.HasKey(advance => advance.Id);
         entity.Property(advance => advance.Id).HasColumnName("id").ValueGeneratedNever();
         entity.Property(advance => advance.EmployeeId).HasColumnName("employee_id");
@@ -1565,6 +1566,7 @@ public sealed class ApprovedReimbursementConfiguration : IEntityTypeConfiguratio
                 "finance_approved_reimbursements_amount_ck",
                 "amount = trunc(amount) AND amount BETWEEN 1 AND 999999999999");
         });
+        entity.ToView("effective_reimbursements", LithographSchema.Finance);
         entity.HasKey(reimbursement => reimbursement.Id);
         entity.Property(reimbursement => reimbursement.Id).HasColumnName("id").ValueGeneratedNever();
         entity.Property(reimbursement => reimbursement.ContributionId).HasColumnName("contribution_id");

@@ -2019,7 +2019,7 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("amount");
 
-                    b.Property<Guid>("ContributionId")
+                    b.Property<Guid?>("ContributionId")
                         .HasColumnType("uuid")
                         .HasColumnName("contribution_id");
 
@@ -2056,6 +2056,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("finance_approved_reimbursements_currency_ck", "currency = 'AMD'");
                         });
+
+                    b.ToView("effective_reimbursements", "finance");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.BalanceCheck", b =>
@@ -2449,7 +2451,7 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<Guid>("AccountId")
+                    b.Property<Guid?>("AccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("account_id");
 
@@ -2506,6 +2508,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("finance_expense_advances_currency_ck", "currency = 'AMD'");
                         });
+
+                    b.ToView("effective_expense_advances", "finance");
                 });
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.ExpenseAdvanceApplication", b =>
@@ -2673,6 +2677,10 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("lender");
 
+                    b.Property<Guid?>("LoanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("loan_id");
+
                     b.Property<Guid>("MovementId")
                         .HasColumnType("uuid")
                         .HasColumnName("movement_id");
@@ -2682,6 +2690,8 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnName("principal_paid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("LoanId");
 
                     b.HasIndex("MovementId")
                         .IsUnique();
@@ -2944,6 +2954,11 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("kind");
 
+                    b.Property<string>("Lender")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("lender");
+
                     b.Property<Guid?>("ObligationId")
                         .HasColumnType("uuid")
                         .HasColumnName("obligation_id");
@@ -2993,7 +3008,7 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("opening_amount", "amount = trunc(amount) AND amount BETWEEN 0 AND 999999999999 AND length(trim(reference)) >= 3");
 
-                            t.HasCheckConstraint("opening_kind", "kind IN ('account','customerPayment','customerAdvance','supplierPayment','supplierAdvance','customerDebt','supplierDebt')\r\nAND (kind IN ('supplierPayment','supplierAdvance','supplierDebt')) = (supplier_id IS NOT NULL)\r\nAND (kind IN ('customerPayment','supplierPayment','customerDebt','supplierDebt')) = (obligation_id IS NOT NULL)");
+                            t.HasCheckConstraint("opening_kind", "kind IN ('account','customerPayment','customerAdvance','supplierPayment','supplierAdvance','customerDebt','supplierDebt',\r\n         'expenseAdvance','reimbursement','salaryAdvance','salaryArrears','loanPrincipal')\r\nAND (kind='loanPrincipal') = (lender IS NOT NULL)\r\nAND (lender IS NULL OR length(trim(lender)) > 0)\r\nAND (kind IN ('supplierPayment','supplierAdvance','supplierDebt')) = (supplier_id IS NOT NULL)\r\nAND (kind IN ('customerPayment','supplierPayment','customerDebt','supplierDebt')) = (obligation_id IS NOT NULL)");
                         });
                 });
 
@@ -3423,7 +3438,7 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("employee_id");
 
-                    b.Property<Guid>("MovementId")
+                    b.Property<Guid?>("MovementId")
                         .HasColumnType("uuid")
                         .HasColumnName("movement_id");
 
@@ -3619,6 +3634,12 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric")
                         .HasColumnName("net");
 
+                    b.Property<bool>("OpeningArrears")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("opening_arrears");
+
                     b.Property<decimal>("OvertimeHours")
                         .HasColumnType("numeric")
                         .HasColumnName("overtime_hours");
@@ -3645,7 +3666,7 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("salary_period_month_ck", "extract(day from month) = 1");
 
-                            t.HasCheckConstraint("salary_period_net_ck", "net = base_pay + overtime_hours * overtime_rate + job_pay + bonus - deductions AND net = trunc(net) AND net > 0");
+                            t.HasCheckConstraint("salary_period_net_ck", "net = trunc(net) AND net > 0 AND CASE WHEN opening_arrears\r\n  THEN greatest(base_pay, overtime_hours, overtime_rate, job_pay, bonus, deductions) = 0\r\n  ELSE net = base_pay + overtime_hours * overtime_rate + job_pay + bonus - deductions END");
 
                             t.HasCheckConstraint("salary_period_version_ck", "version > 0");
                         });
@@ -6835,7 +6856,6 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ContributionId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("finance_approved_reimbursements_contribution_id_fkey");
 
                     b.HasOne("Lithograph.Domain.Modules.People.Employee", null)
@@ -6953,7 +6973,6 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("AccountId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("finance_expense_advances_account_id_fkey");
 
                     b.HasOne("Lithograph.Domain.Modules.People.Employee", null)
@@ -7010,6 +7029,11 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Lithograph.Domain.Modules.Finance.LoanEvent", b =>
                 {
+                    b.HasOne("Lithograph.Domain.Modules.Finance.OpeningFact", null)
+                        .WithMany()
+                        .HasForeignKey("LoanId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Lithograph.Domain.Modules.Finance.AccountMovement", null)
                         .WithOne()
                         .HasForeignKey("Lithograph.Domain.Modules.Finance.LoanEvent", "MovementId")
@@ -7229,8 +7253,7 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                     b.HasOne("Lithograph.Domain.Modules.Finance.AccountMovement", null)
                         .WithOne()
                         .HasForeignKey("Lithograph.Domain.Modules.Finance.SalaryAdvance", "MovementId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Lithograph.Domain.Modules.People.Employee", null)
                         .WithMany()

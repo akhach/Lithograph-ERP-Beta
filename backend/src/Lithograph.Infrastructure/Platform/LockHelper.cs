@@ -20,8 +20,15 @@ public sealed partial class LockHelper(LithographDbContext db, IHostEnvironment 
         }
 
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock_shared(1010, 1)", ct);
-        var stage = await db.OpeningRevisions.OrderByDescending(r => r.Revision).Select(r => r.Action).FirstOrDefaultAsync(ct);
-        if (stage != null && (stage == "draft" || environment.EnvironmentName != DatabaseOptionsValidator.TestingEnvironment))
+        // Older synthetic M1–M5 confirmations never reviewed employee and loan sections.
+        // Check only their presence, not the protected content, on ordinary writes.
+        var complete = await db.Database.SqlQueryRaw<bool?>("""
+            SELECT (action <> 'draft'
+                AND jsonb_typeof(draft->'Draft'->'Employees') IS NOT DISTINCT FROM 'array'
+                AND jsonb_typeof(draft->'Draft'->'Loans') IS NOT DISTINCT FROM 'array') AS "Value"
+            FROM finance.opening_revisions ORDER BY revision DESC LIMIT 1
+            """).SingleOrDefaultAsync(ct);
+        if (complete.HasValue && (!complete.Value || environment.EnvironmentName != DatabaseOptionsValidator.TestingEnvironment))
             throw new RequestException(ErrorCodes.ConcurrencyConflict, "Financial initialization is incomplete.", 409);
     }
 

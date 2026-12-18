@@ -70,12 +70,64 @@ public sealed class OpeningPosting(LithographDbContext db, IFinishedWorkLookup f
         else Receipt(revision, root, company, contact);
     }
 
+    internal static DateOnly SalaryMonth(OpeningEmployee entry) =>
+        DateOnly.TryParseExact(entry.Month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var month)
+            ? month : throw RequestException.Validation("month", "Enter the original salary month (YYYY-MM).");
+
+    internal void AddEmployee(OpeningRevision revision, OpeningEmployee item, Guid? identity)
+    {
+        var id = Guid.CreateVersion7();
+        var root = Fact(revision, item.Kind, item.Reference, item.BusinessOn, item.Amount, id);
+        switch (item.Kind)
+        {
+            case "expenseAdvance":
+                db.ExpenseAdvances.Add(new ExpenseAdvance
+                {
+                    Id = id, EmployeeId = item.EmployeeId, Amount = item.Amount, BusinessOn = item.BusinessOn,
+                    ActorUserId = revision.ActorUserId, IdempotencyKey = root.Id, RecordedAt = revision.RecordedAt,
+                });
+                break;
+            case "reimbursement":
+                db.ApprovedReimbursements.Add(new ApprovedReimbursement
+                {
+                    Id = id, EmployeeId = item.EmployeeId, Amount = item.Amount,
+                    ActorUserId = revision.ActorUserId, RecordedAt = revision.RecordedAt,
+                });
+                break;
+            case "salaryAdvance":
+                db.SalaryAdvances.Add(new SalaryAdvance
+                {
+                    Id = id, EmployeeId = item.EmployeeId, RecorderEmployeeId = identity!.Value,
+                });
+                break;
+            case "salaryArrears":
+                // Version 1 was reviewed in the opening draft. The sealed period is a
+                // carried remainder, not a reconstructed set of earnings and deductions.
+                db.SalaryPeriods.Add(new SalaryPeriod
+                {
+                    Id = id, EmployeeId = item.EmployeeId, Month = SalaryMonth(item),
+                    Version = 2, OpeningArrears = true, Net = item.Amount,
+                });
+                db.SalaryObligations.Add(new SalaryObligation
+                {
+                    PeriodId = id, ReviewedVersion = 1, Amount = item.Amount, ActorUserId = revision.ActorUserId,
+                    ApproverEmployeeId = identity!.Value, ApprovedAt = revision.RecordedAt, IdempotencyKey = root.Id,
+                });
+                break;
+            default: throw new InvalidOperationException("Unknown employee balance.");
+        }
+    }
+
+    internal void AddLoan(OpeningRevision revision, OpeningLoan loan) =>
+        Fact(revision, "loanPrincipal", loan.Reference, loan.BusinessOn, loan.Principal, Guid.CreateVersion7(), lender: loan.Lender.Trim());
+
     private OpeningFact Fact(OpeningRevision revision, string kind, string reference, DateOnly date,
-        decimal amount, Guid sourceId, Guid? obligationId = null, Guid? supplierId = null, Guid? previous = null)
+        decimal amount, Guid sourceId, Guid? obligationId = null, Guid? supplierId = null, Guid? previous = null, string? lender = null)
     {
         var fact = new OpeningFact
         {
-            Id = Guid.CreateVersion7(), RevisionId = revision.Id, Kind = kind, Reference = reference.Trim(),
+            Id = lender != null && previous == null ? sourceId : Guid.CreateVersion7(),
+            RevisionId = revision.Id, Kind = kind, Reference = reference.Trim(), Lender = lender,
             SourceId = sourceId, BusinessOn = date, Amount = amount, ObligationId = obligationId,
             SupplierId = supplierId, PreviousId = previous,
         };
@@ -128,6 +180,11 @@ public sealed class OpeningPosting(LithographDbContext db, IFinishedWorkLookup f
         return (total, total - applied);
     }
 
+    internal Task<decimal> RemainingAsync(OpeningFact fact, CancellationToken ct) =>
+        db.Database.SqlQuery<decimal>($"""
+            SELECT finance.opening_remaining({fact.Kind}, {fact.SourceId}) AS "Value"
+            """).SingleAsync(ct);
+
     internal async Task CorrectAsync(ICommandContext context, OpeningRevision revision, CorrectOpening request, CancellationToken ct)
     {
         var prior = await db.OpeningFacts.AsNoTracking().SingleOrDefaultAsync(f => f.Id == request.FactId
@@ -146,6 +203,9 @@ public sealed class OpeningPosting(LithographDbContext db, IFinishedWorkLookup f
             foreach (var order in plan.OrderIds) await context.AcquireAsync(WorkAdvisoryLocks.Order(order), ct);
         }
         if (prior.Kind == "account") await context.AcquireAsync(FinanceAdvisoryLocks.Account(id), ct);
+        if (prior.Kind == "expenseAdvance") await context.AcquireAsync(FinanceAdvisoryLocks.ExpenseAdvance(id), ct);
+        if (prior.Kind == "reimbursement") await context.AcquireAsync(FinanceAdvisoryLocks.Reimbursement(id), ct);
+        if (prior.Kind == "loanPrincipal") await context.AcquireAsync(FinanceAdvisoryLocks.Loan(id), ct);
         if (prior.Kind == "supplierAdvance") await context.AcquireAsync(FinanceAdvisoryLocks.Advance(id), ct);
         if (prior.Kind is "customerPayment" or "customerAdvance") await context.AcquireAsync(FinanceAdvisoryLocks.Receipt(id), ct);
         if (obligation != null)
@@ -167,6 +227,14 @@ public sealed class OpeningPosting(LithographDbContext db, IFinishedWorkLookup f
         }
         switch (prior.Kind)
         {
+            case "expenseAdvance":
+            case "reimbursement":
+            case "salaryAdvance":
+            case "salaryArrears":
+            case "loanPrincipal":
+                // Both salary consumers and opening commands hold the subject employee lock.
+                if (await RemainingAsync(prior, ct) + delta < 0) throw Unsafe();
+                break;
             case "account":
                 var history = await FinanceLedger.LoadAsync(db, [id], ct);
                 if (EffectiveHistory.FirstBreach(request.Amount, FinanceLedger.Entries(history, id)) != null) throw Unsafe();
@@ -193,7 +261,7 @@ public sealed class OpeningPosting(LithographDbContext db, IFinishedWorkLookup f
         }
         await AppendAsync(context, revision, ct);
         var next = Fact(revision, prior.Kind, prior.Reference, prior.BusinessOn, request.Amount, id,
-            prior.ObligationId, prior.SupplierId, prior.Id);
+            prior.ObligationId, prior.SupplierId, prior.Id, prior.Lender);
         if (prior.Kind is "customerDebt" or "supplierDebt") Adjust(revision, next, delta);
         if (prior.Kind == "customerPayment") Allocate(revision, next, delta);
         await FlushAsync(context, ct);

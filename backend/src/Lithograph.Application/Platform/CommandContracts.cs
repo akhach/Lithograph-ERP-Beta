@@ -245,6 +245,8 @@ public static class AdvisoryLockKeys
 
     public const int FinanceReimbursement = 2_000_006;
 
+    public const int FinanceLoan = 2_000_007;
+
     public const int PurchasingPurchase = 1_900_003;
 
     public const int PurchasingPurchaseLine = 1_900_004;
@@ -436,6 +438,12 @@ public static class FinanceAdvisoryLocks
     public static AdvisoryLock Reimbursement(Guid reimbursementId)
     {
         var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.FinanceReimbursement, reimbursementId);
+        return new AdvisoryLock(ModuleRank.Finance, FinanceEntityOrder.Obligation, keys.Key1, keys.Key2);
+    }
+
+    public static AdvisoryLock Loan(Guid loanId)
+    {
+        var keys = AdvisoryLockKeys.For(AdvisoryLockKeys.FinanceLoan, loanId);
         return new AdvisoryLock(ModuleRank.Finance, FinanceEntityOrder.Obligation, keys.Key1, keys.Key2);
     }
 }

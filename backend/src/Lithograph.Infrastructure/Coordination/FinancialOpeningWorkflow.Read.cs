@@ -30,6 +30,8 @@ public sealed partial class FinancialOpeningWorkflow
                 {
                     "customerDebt" or "supplierDebt" => (await posting.DueAsync(f.ObligationId!.Value, f.Kind == "supplierDebt", token)).Remaining,
                     "customerAdvance" or "supplierAdvance" or "customerPayment" => await posting.AvailableAsync(f, token),
+                    "expenseAdvance" or "reimbursement" or "salaryAdvance" or "salaryArrears" or "loanPrincipal" =>
+                        await posting.RemainingAsync(f, token),
                     _ => null,
                 };
                 positions.Add(Position(f, remaining));
@@ -47,7 +49,9 @@ public sealed partial class FinancialOpeningWorkflow
                 var due = await posting.DueAsync(id, supplier, token);
                 documents.Add(new OpeningDocument(reference, owner, id, due.Total, due.Remaining));
             }
-            return new OpeningReview(latest.Revision, latest.Action == "draft" ? "draft" : "m1-m5-confirmed",
+            var stage = latest.Action == "draft" ? "draft" :
+                d.Employees != null && d.Loans != null ? "completed" : "m1-m5-confirmed";
+            return new OpeningReview(latest.Revision, stage,
                 d, Totals(snapshot, positions), documents.ToArray(), positions.ToArray(), history);
         }, ct);
 
@@ -62,6 +66,7 @@ public sealed partial class FinancialOpeningWorkflow
         decimal Amount(string reference, decimal amount) => revised.GetValueOrDefault(reference.Trim(), amount);
         decimal Accounts(string kind) => d.Accounts.Where(a => a.Kind.Trim() == kind).Sum(a => Amount(a.Reference, a.Amount));
         decimal Balance(string kind) => d.Balances.Where(b => b.Kind == kind).Sum(b => Amount(b.Reference, b.Amount));
+        decimal Employee(string kind) => (d.Employees ?? []).Where(e => e.Kind == kind).Sum(e => Amount(e.Reference, e.Amount));
         var prices = d.Sales.Sum(s => s.Price);
         var customerPaid = d.Sales.SelectMany(s => s.Payments).Sum(p => Amount(p.Reference, p.Amount));
         var purchases = d.Purchases.Select(p => PurchaseValidation.Normalize(p.Purchase)).ToArray();
@@ -72,6 +77,8 @@ public sealed partial class FinancialOpeningWorkflow
         return new OpeningTotals(Accounts("cash"), Accounts("bank"), prices, customerPaid,
             prices - customerPaid + Balance("customerDebt"), Balance("customerAdvance"),
             supplierTotal, purchases.Sum(p => p.ActualCost), allocated, supplierPaid,
-            supplierTotal - supplierPaid + Balance("supplierDebt"), Balance("supplierAdvance"));
+            supplierTotal - supplierPaid + Balance("supplierDebt"), Balance("supplierAdvance"),
+            Employee("expenseAdvance"), Employee("reimbursement"), Employee("salaryAdvance"), Employee("salaryArrears"),
+            (d.Loans ?? []).Sum(l => Amount(l.Reference, l.Principal)));
     }
 }

@@ -451,7 +451,7 @@ public sealed class ExpenseAdvanceAdministration(
                 return new ExpenseAdvanceResponse(
                     advance.Id,
                     advance.EmployeeId,
-                    advance.AccountId,
+                    advance.AccountId ?? throw NotFound(ExpenseAdvanceRules.NotFoundMessage),
                     AccountValidation.FormatWhole(advance.Amount),
                     advance.Currency,
                     advance.BusinessOn.ToString("yyyy-MM-dd"),

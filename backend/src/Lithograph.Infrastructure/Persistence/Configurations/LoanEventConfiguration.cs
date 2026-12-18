@@ -18,6 +18,8 @@ public sealed class LoanEventConfiguration : IEntityTypeConfiguration<LoanEvent>
         e.HasKey(x => x.Id);
         e.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         e.Property(x => x.MovementId).HasColumnName("movement_id");
+        e.Property(x => x.LoanId).HasColumnName("loan_id");
+        e.HasOne<OpeningFact>().WithMany().HasForeignKey(x => x.LoanId).OnDelete(DeleteBehavior.Restrict);
         e.Property(x => x.Lender).HasColumnName("lender").HasMaxLength(200);
         e.Property(x => x.PrincipalPaid).HasColumnName("principal_paid");
         e.Property(x => x.InterestPaid).HasColumnName("interest_paid");

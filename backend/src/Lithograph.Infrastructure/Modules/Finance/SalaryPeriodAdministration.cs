@@ -139,11 +139,14 @@ public sealed partial class SalaryPeriodAdministration(LithographDbContext db, I
                              select new { Period = p, e.FullName, Obligation = o }).SingleOrDefaultAsync(ct) ?? throw Missing();
             var period = row.Period;
             if (approver == period.EmployeeId) throw Denied();
+            var net = period.OpeningArrears
+                ? (await Dues(period.EmployeeId).SingleAsync(d => d.Id == id, ct)).Approved
+                : period.Net;
             var approval = row.Obligation is { } posted ? new SalaryApproval(posted.ReviewedVersion, AccountValidation.FormatWhole(posted.Amount),
                 posted.ActorUserId, posted.ApproverEmployeeId, posted.ApprovedAt) : null;
             return new SalaryDetail(id, period.EmployeeId, row.FullName, period.Month.ToString("yyyy-MM", CultureInfo.InvariantCulture),
-                period.Version, approval is null ? "draft" : "approved", SalaryComponents.From(period),
-                AccountValidation.FormatWhole(period.Net), AccountRules.Amd, approval);
+                period.Version, approval is null ? "draft" : "approved", period.OpeningArrears ? null : SalaryComponents.From(period),
+                AccountValidation.FormatWhole(net), AccountRules.Amd, approval, period.OpeningArrears);
         }, token);
 
     // Return the verified identity for approval and payment. Check the database, not request-cached

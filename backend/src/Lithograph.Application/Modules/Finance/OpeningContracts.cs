@@ -10,15 +10,21 @@ public sealed record OpeningSale(string Reference, DateOnly BusinessOn, Guid Own
     string CustomerKind, Guid CustomerId, decimal Price, string TaxTreatment, PriorPayment[] Payments);
 public sealed record OpeningPurchase(string Reference, PurchaseInput Purchase, AllocationLineInput[] Allocations, PriorPayment[] Payments);
 public sealed record OpeningBalance(string Reference, DateOnly BusinessOn, string Kind, string PartyKind, Guid PartyId, decimal Amount);
+public sealed record OpeningEmployee(string Reference, DateOnly BusinessOn, string Kind, Guid EmployeeId, decimal Amount,
+    string? Month = null);
+public sealed record OpeningLoan(string Reference, DateOnly BusinessOn, string Lender, decimal Principal);
 public sealed record OpeningDraft(DateOnly StartingOn, OpeningAccount[] Accounts, OpeningSale[] Sales,
-    OpeningPurchase[] Purchases, OpeningBalance[] Balances);
+    OpeningPurchase[] Purchases, OpeningBalance[] Balances,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OpeningEmployee[]? Employees = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OpeningLoan[]? Loans = null);
 public sealed record SaveOpening(Guid IdempotencyKey, int ExpectedRevision, OpeningDraft Draft);
 public sealed record ConfirmOpening(Guid IdempotencyKey, int ExpectedRevision, bool Confirm);
 public sealed record CorrectOpening(Guid IdempotencyKey, int ExpectedRevision, Guid FactId,
     [property: JsonRequired] decimal Amount, string Reason, bool Confirm);
 public sealed record OpeningTotals(decimal Cash, decimal Bank, decimal Prices, decimal CustomerPaid, decimal Receivable,
     decimal CustomerAdvances, decimal SupplierTotal, decimal ActualCost, decimal AllocatedCost, decimal SupplierPaid,
-    decimal Payable, decimal SupplierAdvances);
+    decimal Payable, decimal SupplierAdvances, decimal ExpenseAdvances = 0, decimal Reimbursements = 0,
+    decimal SalaryAdvances = 0, decimal SalaryArrears = 0, decimal LoanPrincipal = 0);
 public sealed record OpeningPosition(Guid FactId, Guid SourceId, Guid? ObligationId, string Kind, string Reference,
     decimal Amount, decimal? Remaining, Guid? PreviousId);
 public sealed record OpeningDocument(string Reference, Guid OwnerId, Guid ObligationId, decimal Total, decimal Remaining);

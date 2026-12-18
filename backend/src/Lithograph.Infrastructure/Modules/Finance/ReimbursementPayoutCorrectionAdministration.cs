@@ -131,6 +131,7 @@ public sealed class ReimbursementPayoutCorrectionAdministration(
     {
         await RequireCorrectorAsync(actor, cancellationToken);
         var target = await ReadTargetAsync(draft, cancellationToken);
+        await ReimbursementBalances.RequireOpeningRecorder(db, target.ReimbursementId, actor.UserId, cancellationToken, context);
         var accountIds = draft.Action == CorrectionRules.Replace && draft.AccountId != target.AccountId
             ? new[] { target.AccountId, draft.AccountId!.Value }
             : new[] { target.AccountId };
@@ -391,6 +392,7 @@ public sealed class ReimbursementPayoutCorrectionAdministration(
             .SingleAsync(movement => movement.Id == rootPayoutId, cancellationToken);
         var reimbursement = await db.ApprovedReimbursements.AsNoTracking()
             .SingleAsync(candidate => candidate.Id == rootMovement.ReimbursementId, cancellationToken);
+        await ReimbursementBalances.RequireOpeningRecorder(db, reimbursement.Id, actor.UserId, cancellationToken);
         var paid = await ReimbursementBalances.PaidAsync(db, reimbursement.Id, cancellationToken);
         return new ReimbursementPayoutCorrectionResponse(
             correction.Id,

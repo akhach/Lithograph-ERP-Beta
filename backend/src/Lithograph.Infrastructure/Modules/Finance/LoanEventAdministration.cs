@@ -38,12 +38,19 @@ public sealed class LoanEventAdministration(LithographDbContext db, ICommandRunn
             principal.GetValueOrDefault() + interest.GetValueOrDefault() != amount)
             throw RequestException.Validation("principalPaid", "Only payments take portions. Document the full payment without estimating.");
 
-        var fingerprint = RequestFingerprint.Of(new Dictionary<string, string?>
+        var fields = new Dictionary<string, string?>
         {
             ["accountId"] = input.AccountId.ToString("D"), ["kind"] = input.Kind, ["lender"] = lender,
             ["businessOn"] = input.BusinessOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ["amount"] = FormatWhole(amount),
             ["principalPaid"] = Portion(principal), ["interestPaid"] = Portion(interest),
-        });
+        };
+        if (input.LoanId is Guid loan)
+        {
+            if (direction != AccountMovementDirection.Out || loan == Guid.Empty)
+                throw RequestException.Validation("loanId", "Only a payment can refer to an opening loan.");
+            fields["loanId"] = loan.ToString("D");
+        }
+        var fingerprint = RequestFingerprint.Of(fields);
         var scope = new IdempotencyScope(actor.UserId, LoanAccess.Record, input.IdempotencyKey, fingerprint, IdempotencyRecord.Financial);
         try
         {
@@ -60,7 +67,17 @@ public sealed class LoanEventAdministration(LithographDbContext db, ICommandRunn
         async Task<IdempotencyOutcome> Post(ICommandContext ctx, CancellationToken token)
         {
             await ctx.AcquireAsync(FinanceAdvisoryLocks.Account(input.AccountId), token);
+            if (input.LoanId.HasValue)
+                await ctx.AcquireAsync(FinanceAdvisoryLocks.Loan(input.LoanId.Value), token);
             await RequireAccess(actor, true, token);
+            if (input.LoanId is Guid loanId)
+            {
+                var balance = await Loans().SingleOrDefaultAsync(l => l.Id == loanId, token);
+                if (balance == null || balance.Lender != lender || input.BusinessOn < balance.StartingOn)
+                    throw RequestException.Validation("loanId", "Select the matching opening loan and a valid payment date.");
+                if (principal.GetValueOrDefault() > balance.Remaining)
+                    throw RequestException.Validation("principalPaid", "Principal payment exceeds remaining principal.");
+            }
             var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == input.AccountId, token);
             if (account is null || account.Currency != AccountRules.Amd)
                 throw RequestException.Validation("accountId", "Choose an existing AMD account.");
@@ -71,7 +88,7 @@ public sealed class LoanEventAdministration(LithographDbContext db, ICommandRunn
             var movement = AccountMovementWriter.AddLoan(db, direction, account.Id, amount, input.BusinessOn,
                 (last ?? 0) + 1, actor.UserId, ctx.UtcNow);
             var fact = new LoanEvent { Id = Guid.CreateVersion7(), MovementId = movement.Id, Lender = lender,
-                PrincipalPaid = principal, InterestPaid = interest };
+                PrincipalPaid = principal, InterestPaid = interest, LoanId = input.LoanId };
             db.LoanEvents.Add(fact);
             await ctx.FlushAsync(ModuleNames.Finance, token);
             var history = await FinanceLedger.LoadAsync(db, [account.Id], token);
@@ -102,10 +119,28 @@ public sealed class LoanEventAdministration(LithographDbContext db, ICommandRunn
             await RequireAccess(actor, false, token);
             var row = await (from f in db.LoanEvents join m in db.Movements on f.MovementId equals m.Id
                              where f.Id == id
-                             select new { f.Lender, f.PrincipalPaid, f.InterestPaid, m.Direction, m.Amount, m.Currency, m.BusinessOn })
+                             select new { f.Lender, f.PrincipalPaid, f.InterestPaid, f.LoanId, m.Direction, m.Amount, m.Currency, m.BusinessOn })
                 .SingleOrDefaultAsync(token) ?? throw Missing();
             return new LoanDetail(id, row.Direction == AccountMovementDirection.In ? "receipt" : "payment", row.Lender,
-                row.BusinessOn, row.Currency, FormatWhole(row.Amount), Portion(row.PrincipalPaid), Portion(row.InterestPaid));
+                row.BusinessOn, row.Currency, FormatWhole(row.Amount), Portion(row.PrincipalPaid), Portion(row.InterestPaid), row.LoanId);
+        }, ct);
+
+    private sealed record LoanRow(Guid Id, string Reference, string Lender, DateOnly BusinessOn, DateOnly StartingOn,
+        decimal Principal, decimal Remaining);
+
+    private IQueryable<LoanRow> Loans() => db.Database.SqlQueryRaw<LoanRow>("""
+        SELECT id AS "Id", reference AS "Reference", lender AS "Lender", business_on AS "BusinessOn",
+               starting_on AS "StartingOn", principal AS "Principal", remaining AS "Remaining"
+        FROM finance.loan_balances
+        """);
+
+    public Task<LoanBalance[]> LoansAsync(Caller actor, CancellationToken ct) =>
+        runner.ReadSnapshotAsync(async token =>
+        {
+            await RequireAccess(actor, false, token);
+            var loans = await Loans().OrderBy(l => l.Reference).ToListAsync(token);
+            return loans.Select(l => new LoanBalance(l.Id, l.Reference, l.Lender, l.BusinessOn, AccountRules.Amd,
+                FormatWhole(l.Principal), FormatWhole(l.Principal - l.Remaining), FormatWhole(l.Remaining))).ToArray();
         }, ct);
 
     private async Task RequireAccess(Caller actor, bool recording, CancellationToken ct)

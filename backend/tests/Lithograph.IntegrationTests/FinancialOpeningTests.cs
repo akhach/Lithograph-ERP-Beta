@@ -42,7 +42,7 @@ public sealed partial class WorkTests
                 new("Client deposit", day, "customerAdvance", "company", customer.Id, 40000),
                 new("Prior supplier invoice", day, "supplierDebt", "company", supplier.Id, 60000),
                 new("Supplier deposit", day, "supplierAdvance", "company", supplier.Id, 20000),
-            ]);
+            ], [], []);
     }
 
     private static async Task<OpeningReview> OpeningResult(HttpResponseMessage response)
@@ -83,7 +83,7 @@ public sealed partial class WorkTests
         Assert.Equal(HttpStatusCode.Conflict, (await Confirm(confirm with { ExpectedRevision = 1 })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Confirm(confirm with { Confirm = false })).StatusCode);
         var posted = await OpeningResult(await Confirm(confirm));
-        Assert.Equal("m1-m5-confirmed", posted.Stage);
+        Assert.Equal("completed", posted.Stage);
         Assert.Equal(3, (await OpeningResult(await Confirm(confirm))).Revision);
         Assert.Equal(HttpStatusCode.Conflict, (await Confirm(confirm with { IdempotencyKey = Guid.NewGuid() })).StatusCode);
         Assert.Equal(0, await MovementCountAsync());

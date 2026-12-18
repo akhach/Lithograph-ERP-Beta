@@ -1,5 +1,31 @@
 # Implementation status — Lithograph ERP beta
 
+## Financial opening — M7–M10 backend for synthetic review
+
+`feat/financial-opening-employees-loans` from fetched `origin/main` `2f10400dc61df3de443d4238bc7d551aeab088d0`. Decisions A-OPEN-01…05, A-FIN-58…99 in their applicable scopes. See [Finance §30.1](docs/spec/modules/finance.md#301-m7m10-in-the-same-confirmation) and `04_IMPLEMENTATION_PLAN.md`. The first assignment's stage and exclusions below are historical.
+
+Single Testing-only confirmation, no new session or operational activation. `20261218170041_OpeningEmployeesLoans` adds carried employee sources, a salary arrears marker, linked loan payments, effective views and guards. No permission grants or data reconstruction. Explicit synthetic fixture permissions are separate from Director catalog synchronization.
+
+**Final verification:** build succeeded with 0 warnings/errors; EF reported no pending model changes. 780 unit tests and 90 selected integration tests passed, 0 failed or skipped. Includes five new connected cases and the nine Part 1 opening cases.
+
+**Connected AMD example** (`FinancialOpeningEmployeeTests.cs`): the Part 1 example plus 50,000 held expenses, 30,000 reimbursement, 40,000 salary advance, August/September salary arrears 50,000/180,000, two loans of 700,000/100,000 with one lender. Confirmation: cash 300,000, bank 1,200,000, no movements or personal contributions. Applying 30,000 to the purchase left 60,000 payable. Applying 25,000 specifically to September moved no cash. Returning 5,000, paying 10,000 reimbursement and settling 120,000 oldest-first left cash 175,000, held and salary advances each 15,000, reimbursement 20,000, August zero and September 85,000. A 110,000 bank payment (100,000 principal, 10,000 interest) and 5,000 interest-only left principal 600,000 and 100,000 respectively. M9 saved bank 1,085,000 with zero difference. Five movements total.
+
+Separate checks cover draft completeness, stale revision, rollback after employee rows were flushed, permission loss, self and unlinked identity, replay/recovery, account-only responses, linked corrections, reductions below effective settlements, a two-account principal race, insufficient-funds rollback and direct PostgreSQL rejections. Competing HTTP results do not prove every interleaving. The database suite uses `AccessDatabaseFixture` with P-18 before migration/reset (`lithograph_beta_test` only).
+
+```sh
+# Git Bash, backend; existing cached manifest tool
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing LITHOGRAPH_MIGRATION_TARGET=Testing
+ef=~/.nuget/packages/dotnet-ef/10.0.12/tools/net8.0/any/dotnet-ef.dll
+# Scaffolding already performed and SQL reviewed before fixture migration:
+# dotnet "$ef" migrations add OpeningEmployeesLoans --no-build --project src/Lithograph.Infrastructure -o Persistence/Migrations
+dotnet build --no-restore --tl:off -v:q
+dotnet "$ef" migrations has-pending-model-changes --no-build --project src/Lithograph.Infrastructure
+dotnet test tests/Lithograph.UnitTests --no-build --tl:off -v:q
+dotnet test tests/Lithograph.IntegrationTests --no-build --tl:off --filter 'Category=Database&(FullyQualifiedName~FinancialOpening_|FullyQualifiedName~ExpenseAdvanceTests|FullyQualifiedName~PersonalContributionTests|FullyQualifiedName~SalaryPeriodTests|FullyQualifiedName~BalanceCheckTests|FullyQualifiedName~LoanEventTests|FullyQualifiedName~AccountTests|FullyQualifiedName~WorkTests.CreditRelease_|FullyQualifiedName~PurchaseCorrectionTests|FullyQualifiedName~SupplierAdvanceTests)'
+```
+
+**Limits:** not full integration, migration downgrade, browser or deployment evidence. Previous synthetic Part 1 confirmations remain partial, not silently completed. No automatic matching of standalone loan events, schedules or payment corrections. Testing-only grants and Q-24/wider Z1 requirements still preclude real use. Next: PM review, no frontend authorized.
+
 ## Financial opening — PM review: original document capacity
 
 On `e1e7001`, all three new regression cases returned HTTP 200 instead of 400: replacing 100,000 with 180,000 after a 150,000 → 200,000 AMD order increase, and two installments exceeding the original order or purchase by 10,000. See A-OPEN-03 and Finance §30. `20261218093635_GuardOpeningPaymentCapacity` adds a shared SQL calculation, insert guard and upgrade check; no model or data rewrite. `OpeningPosting` retains the live checks and owner locks. No clamping or credit creation in `Totals`.

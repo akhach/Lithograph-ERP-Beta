@@ -10,10 +10,12 @@ namespace Lithograph.Infrastructure.Coordination;
 
 public sealed partial class FinancialOpeningWorkflow
 {
-    private async Task Post(ICommandContext context, Caller actor, Snapshot snapshot, OpeningRevision revision, CancellationToken ct)
+    private async Task Post(ICommandContext context, Caller actor, Snapshot snapshot, OpeningRevision revision, Guid? identity, CancellationToken ct)
     {
         var d = snapshot.Draft;
         if (d.Accounts.Length == 0) throw Invalid("Include opening accounts before confirmation.");
+        if (d.Employees == null || d.Loans == null)
+            throw Invalid("Review employee balances and loans. Supply empty lists if there are none.");
         var accountIds = d.Accounts.Select(_ => Guid.CreateVersion7()).ToArray();
         var lines = d.Purchases.SelectMany(p => p.Allocations).ToArray();
         var orders = d.Sales.Where(s => !s.Project).Select(s => s.OwnerId)
@@ -33,6 +35,8 @@ public sealed partial class FinancialOpeningWorkflow
         var held = new HeldContext(context, plan.ToHashSet());
         await posting.AppendAsync(context, revision, ct);
         for (var i = 0; i < d.Accounts.Length; i++) posting.AddAccount(revision, accountIds[i], d.Accounts[i]);
+        foreach (var entry in d.Employees) posting.AddEmployee(revision, entry, identity);
+        foreach (var loan in d.Loans) posting.AddLoan(revision, loan);
         await posting.FlushAsync(context, ct);
 
         foreach (var sale in d.Sales)

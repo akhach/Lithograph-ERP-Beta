@@ -52,7 +52,7 @@ public sealed class ApprovedReimbursement : IImmutablePosting
 {
     public Guid Id { get; set; }
 
-    public Guid ContributionId { get; set; }
+    public Guid? ContributionId { get; set; }
 
     public Guid EmployeeId { get; set; }
 

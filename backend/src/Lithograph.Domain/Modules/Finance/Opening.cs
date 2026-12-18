@@ -29,4 +29,5 @@ public sealed class OpeningFact : IImmutablePosting
     public decimal Amount { get; init; }
     public Guid? ObligationId { get; init; }
     public Guid? SupplierId { get; init; }
+    public string? Lender { get; init; }
 }

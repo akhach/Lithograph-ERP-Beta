@@ -31,18 +31,52 @@ public sealed partial class FinancialOpeningWorkflow(
         PermissionCatalog.ApplySupplierAdvancesCode,
     ];
 
-    private async Task Authorize(Caller actor, CancellationToken ct)
+    private static RequestException Forbidden() =>
+        new(ErrorCodes.Forbidden, "Financial opening requires an authorized active Director.", 403);
+
+    // The response includes every draft, including lines removed from a later revision.
+    // Authorize the entire history, not just the replacement or the current tip.
+    private async Task<Guid?> Authorize(Caller actor, CancellationToken ct, OpeningDraft? proposed = null,
+        ICommandContext? context = null)
     {
-        // Until the remaining sections exist, a real installation could never leave initialization.
         if (environment.EnvironmentName != DatabaseOptionsValidator.TestingEnvironment)
             throw new RequestException(ErrorCodes.NotFound, "Financial opening is unavailable.", 404);
-        if (await directors.IsActiveDirectorAsync(actor.UserId, ct))
+        if (!await directors.IsActiveDirectorAsync(actor.UserId, ct)) throw Forbidden();
+        var drafts = (await db.OpeningRevisions.Where(r => r.Action == "draft").Select(r => r.Draft).ToListAsync(ct))
+            .Select(json => JsonSerializer.Deserialize<Snapshot>(json)!.Draft).ToList();
+        if (proposed != null) drafts.Add(proposed);
+        var employees = drafts.SelectMany(d => d.Employees ?? []).OfType<OpeningEmployee>().ToArray();
+        var required = Required.ToHashSet();
+        if (drafts.Any(d => d.Loans?.Length > 0)) required.UnionWith([LoanAccess.View, LoanAccess.Record]);
+        foreach (var kind in employees.Select(e => e.Kind).Distinct())
         {
-            var grants = await db.UserRoles.Where(a => a.UserId == actor.UserId)
-                .SelectMany(a => a.Role.PermissionAssignments).Select(p => p.Permission.Code).ToListAsync(ct);
-            if (Required.All(code => actor.Permissions.Contains(code) && grants.Contains(code))) return;
+            required.UnionWith(kind switch
+            {
+                "expenseAdvance" => [PermissionCatalog.ViewEmployeeMoneyCode, PermissionCatalog.RecordExpenseAdvancesCode],
+                "reimbursement" => [PermissionCatalog.ViewEmployeeMoneyCode, PermissionCatalog.ConfirmPersonalContributionsCode],
+                "salaryAdvance" => [SalaryAccess.View, SalaryAccess.RecordAdvance],
+                "salaryArrears" => [SalaryAccess.View, SalaryAccess.Prepare, SalaryAccess.Approve],
+                _ => Array.Empty<string>(),
+            });
         }
-        throw new RequestException(ErrorCodes.Forbidden, "Financial opening requires an authorized active Director.", 403);
+        var subjects = employees.Where(e => e.Kind is "salaryAdvance" or "salaryArrears" or "reimbursement")
+            .Select(e => e.EmployeeId).Distinct().ToArray();
+        Task<Guid?> Identity() => db.Employees.AsNoTracking().Where(e => e.IsActive && e.UserId == actor.UserId)
+            .Select(e => (Guid?)e.Id).SingleOrDefaultAsync(ct);
+        var identity = subjects.Length == 0 ? null : await Identity();
+        if (subjects.Length > 0 && (identity == null || subjects.Contains(identity.Value))) throw Forbidden();
+        if (context != null)
+        {
+            var ids = employees.Select(e => e.EmployeeId).Where(id => id != Guid.Empty);
+            if (identity.HasValue) ids = ids.Append(identity.Value);
+            foreach (var item in ids.Select(PeopleAdvisoryLocks.Employee).Distinct().OrderBy(l => l.Key2))
+                await context.AcquireAsync(item, ct);
+            if (identity.HasValue && await Identity() != identity) throw Forbidden();
+        }
+        var grants = await db.UserRoles.Where(a => a.UserId == actor.UserId && a.User.IsActive)
+            .SelectMany(a => a.Role.PermissionAssignments).Select(p => p.Permission.Code).ToListAsync(ct);
+        if (!required.IsSubsetOf(actor.Permissions) || !required.IsSubsetOf(grants)) throw Forbidden();
+        return identity;
     }
 
     public Task<OpeningReview> SaveAsync(Caller actor, SaveOpening request, CancellationToken ct) =>
@@ -59,7 +93,8 @@ public sealed partial class FinancialOpeningWorkflow(
 
     private async Task<OpeningReview> Write(Caller actor, string action, Guid key, int expected, object request, CancellationToken ct)
     {
-        await Authorize(actor, ct);
+        var proposed = (request as SaveOpening)?.Draft;
+        await Authorize(actor, ct, proposed);
         if (key == Guid.Empty) throw Invalid("Supply an idempotency key.");
         if (request is ConfirmOpening { Confirm: false } or CorrectOpening { Confirm: false })
             throw Invalid("Explicit confirmation is required.");
@@ -72,7 +107,7 @@ public sealed partial class FinancialOpeningWorkflow(
         return await runner.RunIdempotentAsync(scope, async (context, token) =>
         {
             await context.AcquireAsync(AccessAdvisoryLocks.Director, token);
-            await Authorize(actor, token);
+            var identity = await Authorize(actor, token, proposed, context);
             var previous = await db.OpeningRevisions.AsNoTracking().OrderByDescending(r => r.Revision).FirstOrDefaultAsync(token);
             if ((previous?.Revision ?? 0) != expected || (previous == null && action != "draft")
                 || (previous != null && (previous.Action != "draft") != (correction != null)))
@@ -103,7 +138,7 @@ public sealed partial class FinancialOpeningWorkflow(
             else
             {
                 await Validate(snapshot, context.UtcNow, token);
-                if (action == "confirm") await Post(context, actor, snapshot, revision, token);
+                if (action == "confirm") await Post(context, actor, snapshot, revision, identity, token);
                 else await posting.AppendAsync(context, revision, token);
             }
             return new IdempotencyOutcome("opening_revision", revision.Id);
@@ -183,6 +218,30 @@ public sealed partial class FinancialOpeningWorkflow(
                 || !Positive(b.Amount)) throw Invalid("Choose a debt or advance and a positive whole AMD amount.");
             Reference(b.Reference, b.BusinessOn);
             await Party(b.PartyKind, b.PartyId, b.Kind is "supplierDebt" or "supplierAdvance", ct);
+        }
+        var months = new HashSet<(Guid, DateOnly)>();
+        foreach (var entry in d.Employees ?? [])
+        {
+            if (entry == null || !Positive(entry.Amount) || entry.EmployeeId == Guid.Empty ||
+                entry.Kind is not ("expenseAdvance" or "reimbursement" or "salaryAdvance" or "salaryArrears"))
+                throw Invalid("Supply an employee, balance category and positive whole AMD amount.");
+            Reference(entry.Reference, entry.BusinessOn);
+            if (entry.Kind == "salaryArrears")
+            {
+                var month = OpeningPosting.SalaryMonth(entry);
+                if (month > entry.BusinessOn || !months.Add((entry.EmployeeId, month)))
+                    throw Invalid("Use one unpaid salary amount per employee and original month, no later than its evidence date.");
+            }
+            else if (entry.Month != null) throw Invalid("Only salary arrears take a salary month.");
+        }
+        var people = (d.Employees ?? []).Select(e => e.EmployeeId).Distinct().ToArray();
+        if (people.Length != 0 && await db.Employees.CountAsync(e => people.Contains(e.Id) && e.IsActive, ct) != people.Length)
+            throw Invalid("Select active employees.");
+        foreach (var loan in d.Loans ?? [])
+        {
+            if (loan == null || !Positive(loan.Principal) || !Meaningful(loan.Lender, 200))
+                throw Invalid("Supply the lender and positive whole AMD principal.");
+            Reference(loan.Reference, loan.BusinessOn);
         }
     }
 

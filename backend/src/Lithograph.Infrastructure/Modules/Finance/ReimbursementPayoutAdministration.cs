@@ -79,6 +79,7 @@ public sealed class ReimbursementPayoutAdministration(LithographDbContext db, IC
     private async Task<IdempotencyOutcome> PostAsync(Caller actor, Guid reimbursementId, Guid accountId, decimal amount,
         DateOnly date, ICommandContext context, CancellationToken token)
     {
+        await ReimbursementBalances.RequireOpeningRecorder(db, reimbursementId, actor.UserId, token, context);
         await context.AcquireAsync(FinanceAdvisoryLocks.Account(accountId), token);
         await context.AcquireAsync(FinanceAdvisoryLocks.Reimbursement(reimbursementId), token);
         await RequireAsync(actor, recorder: true, token);
@@ -138,6 +139,7 @@ public sealed class ReimbursementPayoutAdministration(LithographDbContext db, IC
             await RequireAsync(actor, recorder: true, ct);
             var movement = await db.Movements.AsNoTracking().SingleAsync(m => m.Id == id && m.ReimbursementId != null, ct);
             var row = await ReimbursementBalances.Query(db).SingleAsync(r => r.Id == movement.ReimbursementId, ct);
+            await ReimbursementBalances.RequireOpeningRecorder(db, row.Id, actor.UserId, ct);
             return new ReimbursementReceipt(id, movement.AccountId, FormatWhole(movement.Amount), movement.BusinessOn, Option(row));
         }, token);
 

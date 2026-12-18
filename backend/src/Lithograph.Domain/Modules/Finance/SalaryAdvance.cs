@@ -4,7 +4,7 @@ public sealed class SalaryAdvance : IImmutablePosting
 {
     public const string Purpose = "salary_advance";
     public Guid Id { get; init; }
-    public Guid MovementId { get; init; }
+    public Guid? MovementId { get; init; }
     public Guid EmployeeId { get; init; }
     public Guid RecorderEmployeeId { get; init; }
 }

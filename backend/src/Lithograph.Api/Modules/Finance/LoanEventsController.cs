@@ -29,6 +29,10 @@ public sealed class LoanEventsController(ILoanEvents loans, ICallerAccess caller
     public async Task<LoanDetail> Detail(Guid id, CancellationToken ct) =>
         await loans.DetailAsync(await Actor(ct), id, ct);
 
+    [HttpGet("loans")]
+    public async Task<LoanBalance[]> Loans(CancellationToken ct) =>
+        await loans.LoansAsync(await Actor(ct), ct);
+
     private async Task<Caller> Actor(CancellationToken ct) => await callers.GetAsync(ct)
         ?? throw new RequestException(ErrorCodes.Unauthenticated, "Authentication is required.", 401);
 }

@@ -17,13 +17,18 @@ public sealed class SalaryPeriodConfiguration : IEntityTypeConfiguration<SalaryP
             t.HasCheckConstraint("salary_period_components_ck",
                 "least(base_pay, overtime_hours, overtime_rate, job_pay, bonus, deductions) >= 0");
             t.HasCheckConstraint("salary_period_net_ck",
-                "net = base_pay + overtime_hours * overtime_rate + job_pay + bonus - deductions AND net = trunc(net) AND net > 0");
+                """
+                net = trunc(net) AND net > 0 AND CASE WHEN opening_arrears
+                  THEN greatest(base_pay, overtime_hours, overtime_rate, job_pay, bonus, deductions) = 0
+                  ELSE net = base_pay + overtime_hours * overtime_rate + job_pay + bonus - deductions END
+                """);
             t.HasTrigger("salary_period_seal");
         });
         e.HasKey(p => p.Id);
         e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
         e.Property(p => p.EmployeeId).HasColumnName("employee_id");
         e.Property(p => p.Month).HasColumnName("month");
+        e.Property(p => p.OpeningArrears).HasColumnName("opening_arrears").HasDefaultValue(false);
         e.Property(p => p.Version).HasColumnName("version").IsConcurrencyToken();
         e.Property(p => p.BasePay).HasColumnName("base_pay");
         e.Property(p => p.OvertimeHours).HasColumnName("overtime_hours");
