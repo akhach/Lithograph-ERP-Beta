@@ -1,5 +1,11 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1 LocalOperation — PM follow-up and guarded verification passed
+
+`feat/z1-local-activation` from `7dc0bbf`, implementation `9185279`. A-DEP-78, Finance §30. Local confirmation requires the active provisioned pair even for empty sections; preparation stays available. The package uses the session profile for finance notices. [Evidence, scope and commands](docs/reviews/z1-integrated-business-day.md#localoperation-pm-follow-up).
+
+789 unit, 89 selected non-database integration, 3 binding, 58 financial regression, 153 frontend and 41 release tests passed. Existing `20261219093714_LocalFinanceBinding` verified current via guarded fixture migration; no new migration. Connected Testing day: 13 movements, 1,600,000 AMD, zero difference. Cleanup and final idle check passed. This closes the pending synthetic checks below, not operational approval. Next: PM review; Q-24 and wider Z1 gates remain. No deployment or merge.
+
 ## Z1 LocalOperation — software integration, offline verification
 
 `feat/z1-local-activation`, base `88023828cf51b826668462b9eb12be2dc55ec18e`, implementation `431add0f92cfd2c53ec3bb6573a800ad867750f0`. A-DEP-75…77; [private provisioning and recovery checks](docs/reviews/local-operation.md#local-finance-binding), Finance §§27–30. `LocalFinanceAccess` joins the protected installation anchor to the active Director and employee, separately from catalog grants. `LockHelper` checks posting admission. Packaged settings, Cash & Bank and salary use the existing commands. No dependency changes.

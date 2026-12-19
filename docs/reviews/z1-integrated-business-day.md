@@ -1,5 +1,49 @@
 # Z1 integrated business day — synthetic Testing only
 
+## LocalOperation PM follow-up
+
+`9185279cab628d31e82cca1ed14cddd332f1d75e` on `feat/z1-local-activation` (A-DEP-75…78). The owner reserved `lithograph_beta_test` exclusively through cleanup. All database runs were serial, P-18 guarded, with both environment selections set to `Testing`. The fixture ran `MigrateAsync`; `LocalFinanceBinding` was present and no migration remained pending.
+
+**Local policy exercised on Testing data, not a LocalOperation host.** Three binding cases passed. `LocalFinanceBindingTests` supplies the local policy input only to the module instances using the fixture context and command runner. The Testing host and guarded connection are unchanged. Both the original and a later Director held all ten synthetic role grants in Testing. Those grants yielded none of the ten in the local projection before binding or for the later Director. Even passing the inherited caller directly could not confirm an empty employee/loan draft (`403`). Saving and reviewing it worked. Private module provisioning matched the exact active pair, rejected incorrect links and recorded one audit on repeat. The verified pair confirmed both the empty-section and populated examples in separate runs. Confirmation replay succeeded without duplicating the opening and failed after unlinking. Ordinary account creation returned `409` before any draft, during the unbound draft and after provisioning but before confirmation. The same request succeeded after confirmation. No historical movements.
+
+**Connected Testing host.** 58 opening, allocation, settlement, salary, check and loan regressions passed. Chrome + Vite + Testing Kestrel + PostgreSQL then reproduced the ledger and settlement checks in the table below, including independent customer selection, lost supplier response, replay, restricted reads and artwork. Desk 155,000 + City 1,445,000 = 1,600,000 AMD across 13 movements, difference zero. This day uses Testing fixture roles, **not** local provisioning. Cleanup verified setup required, no users, local anchors, synthetic salary-role permissions, movements, supplier payments, allocations, opening revisions or work orders. Artwork SHA-256 matched. Final standalone preflight saw zero other sessions. A future run requires another reservation.
+
+**Packaged frontend, synthetic HTTP only.** `0.1.0-beta.15` (34 files, 70,659,107 bytes), all five lock hashes matched, 41 release checks passed including reporting/development exclusion. Headless Chrome, disposable profile, loopback server with packaged assets and mocked responses (inline Node/CDP, 1366×768): [before provisioning](../../frontend/evidence/z1-local/unbound-1366.png) the empty-section draft had no confirmation control; [after provisioning](../../frontend/evidence/z1-local/bound-1366.png) explicit acceptance resulted in one CSRF-bearing confirmation POST for revision 1. Salary and advance explanations remained without Testing labels. The pilot designer showed Not found and made no report request. Paired UI tests covered both notice profiles, including checks, loans and both reimbursement forms. Initial UI test failures were incomplete transfer/receipt mocks and an ambiguous salary selector; corrected before the passing run. Existing Vite chunk-size warning. No operational service, Windows maintenance, protected resources or real identities exercised.
+
+Commands (Git Bash, Beta root; database steps require a new exclusive reservation, stop on failure):
+
+```sh
+cd backend
+dotnet build Lithograph.slnx --no-restore --tl:off -v:q
+dotnet test tests/Lithograph.UnitTests --no-build --no-restore --tl:off -v:q --logger 'console;verbosity=minimal'
+dotnet test tests/Lithograph.IntegrationTests --no-build --no-restore --tl:off --filter 'FullyQualifiedName~LocalOperationTests.|FullyQualifiedName~WorkTrackingPilotTests.|FullyQualifiedName~TestDatabaseGuardTests.|FullyQualifiedName~TestStorageCleanupTests.|FullyQualifiedName~PackagedFrontendTests.'
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing
+idle() { dotnet test tests/Lithograph.IntegrationTests --no-build --no-restore --tl:off --filter FullyQualifiedName~Z1DatabasePreflight -- xUnit.Explicit=only; }
+idle
+dotnet test tests/Lithograph.IntegrationTests --no-build --no-restore --tl:off --filter 'Category=Database&FullyQualifiedName~WorkTests.LocalFinanceBinding_' --logger 'console;verbosity=normal'
+idle
+dotnet test tests/Lithograph.IntegrationTests --no-build --no-restore --tl:off --filter 'Category=Database&(FullyQualifiedName~FinancialOpening_|FullyQualifiedName~WorkTests.Allocation_|FullyQualifiedName~SupplierPaymentTests|FullyQualifiedName~SupplierPaymentCorrectionTests|FullyQualifiedName~SalaryPeriodTests|FullyQualifiedName~BalanceCheckTests|FullyQualifiedName~LoanEventTests)'
+idle
+Z1_TEST_WINDOW=reserved R2_NODE_MODULES="$(cygpath -am ../frontend/node_modules)" dotnet test tests/Lithograph.IntegrationTests --no-build --no-restore --tl:off --filter FullyQualifiedName~Z1BusinessDay -- xUnit.Explicit=only
+idle
+cd ../frontend
+(cd evidence/z1-settlements && sha256sum -c artwork.sha256)
+npm run typecheck && npm run lint
+npm test -- financeProfile BusinessInitialization CashBankPage LoanEventDialog SalaryWorkspace SalaryAdvance SalaryPayment BalanceCheck ReimbursementPayout ExpenseAdvanceStaff AppRoutes --reporter=dot
+```
+
+PowerShell, clean implementation commit at Beta root:
+
+```powershell
+$env:LITHOGRAPH_TEST_VERSION='0.1.0-beta.15'
+$env:LITHOGRAPH_TEST_SOURCE='9185279cab628d31e82cca1ed14cddd332f1d75e'
+$env:LITHOGRAPH_TEST_RELEASE="$env:DELTA_SCRATCH_DIR\LithographERP-Beta-$env:LITHOGRAPH_TEST_VERSION"
+$env:LITHOGRAPH_TEST_MANIFEST='6acb8090f262cd7e7ea38e7c06929c1d312991c804127bdf1ffbad788348ec06'
+node scripts/release.mjs build $env:LITHOGRAPH_TEST_VERSION
+node scripts/release.mjs verify $env:LITHOGRAPH_TEST_RELEASE $env:LITHOGRAPH_TEST_VERSION $env:LITHOGRAPH_TEST_SOURCE $env:LITHOGRAPH_TEST_MANIFEST
+node --test --test-reporter=spec scripts/release.test.mjs
+```
+
 ## Connected settlement verification — Z1-01 and Z1-02 passed
 
 Tested `a0650f25c635870ca72fc45e89d5015a61155b08` on `fix/z1-settlement-workflows`.
