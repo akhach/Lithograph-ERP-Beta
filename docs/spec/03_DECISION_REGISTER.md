@@ -1,6 +1,8 @@
 # 03 — Decision register
 
-Status: Draft for user review, revision 3.57
+Status: Draft for user review, revision 3.58
+
+Revision 3.58: A-DEP-75…77 authorize the Z1 LocalOperation finance integration in software only.
 
 Revision 3.57: the second opening assignment extends A-OPEN-05 through M7–M10, including the bounded individual principal portion of Q-21. Backend and guarded synthetic verification only.
 
@@ -357,6 +359,14 @@ D1a environment and resource safeguards have landed. Aram separately authorized 
 | A-DEP-72 | Target retention: half-hourly for two working days, daily for 14 days, weekly for eight weeks and monthly for six months. Never automatically delete the last verified point or accept an incomplete one. | Z1 local recovery task prompt |
 | A-DEP-73 | Aram is intended operator and restore approver. Independent verifier and absence cover unassigned. Require separate restore approval, isolated destination, preserved identity, replacement of machine-bound credentials and independent checks before any authorized cutover. No silent adoption or live overwrite. | Z1 local recovery task prompt |
 | A-DEP-74 | Implement A-FIL-05 recovery software and synthetic/disposable verification only, including the proposed AMD comparison. No physical operations, access grants, registration, deployment, real-use approval, four-PC activation, achieved recovery objectives or waiver of Q-24 or Z1 gates. | Z1 local recovery task prompt |
+
+### A-DEP — Z1 LocalOperation finance integration
+
+| ID | Decision | Source |
+|---|---|---|
+| A-DEP-75 | Explicit, audited and idempotent private provisioning for the initial protected local Director account only, bound to the independently verified active employee. Require the same live pair and protected membership for use. Exactly `finance.view_salary`, `finance.prepare_salary`, `finance.approve_salary`, `finance.record_salary_payment`, `finance.record_salary_advance`, `finance.apply_salary_advance`, `finance.view_balance_checks`, `finance.save_balance_checks`, `finance.view_loan_details`, `finance.record_loan_event`. No role, startup, later Director or employee inheritance. | Owner Z1 activation task |
+| A-DEP-76 | Extend the verified A-OPEN-01…05, M7–M10 and independent customer and supplier settlement workflows to the protected single-PC profile and matching package under existing server authorization. Require full confirmed financial initialization before ordinary local financial postings, including before any draft exists. Preserve field confidentiality, non-self approval and payment, history, corrections, replay and recovery protections. No broader Testing exception. | Owner Z1 activation task |
+| A-DEP-77 | Software and isolated synthetic verification only. Preserve D7 (A-DEP-64…66), P-18, protected installation and backup safeguards. No physical installation, operational database, real credentials, machine configuration, deployment or business use. Reports, UI-V and four-PC rollout deferred. No release of Q-24 or wider Z1 gates. | Owner Z1 activation task |
 
 ### A-UI — Shared interface
 

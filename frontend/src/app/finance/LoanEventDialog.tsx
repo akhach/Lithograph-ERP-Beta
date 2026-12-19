@@ -8,7 +8,6 @@ import { LoadingState } from '../../shared/states/AsyncStates';
 import { ApiRequestError, failureMessage, fieldError } from '../api/client';
 import { isWholeAmd, sumWhole } from '../purchasing/decimalText';
 import { useLeaveGuard } from '../work/useLeaveGuard';
-import { syntheticOpening } from '../settings/openingAccess';
 import type { Account } from './accountClient';
 import {
   loanEventClient, type LoanBalance, type LoanEventDetail, type LoanEventDraft, type LoanKind, type RecordLoanEvent,
@@ -41,8 +40,9 @@ function addressOnly(hold: Hold | null): Hold | null {
 const statusOf = (error: unknown) => error instanceof ApiRequestError ? error.status : undefined;
 const amd = (value: string) => `${formatStoredDecimal(value)} AMD`;
 
-export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, onRecorded }: {
+export function LoanEventDialog({ open, accounts, canRecord, canRead, openingLoans, onClose, onRecorded }: {
   open: boolean;
+  openingLoans: boolean;
   accounts: Account[];
   canRecord: boolean;
   canRead: boolean;
@@ -328,7 +328,7 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, onClose, o
                     helperText={eligibleAccounts.length ? undefined : 'No AMD accounts in the current account results.'}>
                     {eligibleAccounts.map((account) => <MenuItem key={account.id} value={account.id}>{account.name}</MenuItem>)}
                   </TextField>
-                  {import.meta.env.DEV && syntheticOpening() && draft.kind === 'payment' && <>
+                  {openingLoans && draft.kind === 'payment' && <>
                     <Button disabled={busy} onClick={() => void run(async current => {
                       const result = await loanEventClient.loans();
                       if (!current()) return;
@@ -418,7 +418,7 @@ function LoanFacts({ facts }: { facts: {
     <Stack spacing={0.75}>
       <Typography>{facts.kind === 'receipt' ? 'Loan principal received' : 'Loan payment made'}</Typography>
       <Typography>Lender: {facts.lender}</Typography>
-      {facts.kind === 'payment' && syntheticOpening() && <Typography>{facts.loanId ? 'Linked opening loan' : 'Standalone payment'}</Typography>}
+      {facts.kind === 'payment' && <Typography>{facts.loanId ? 'Linked opening loan' : 'Standalone payment'}</Typography>}
       <Typography>Business date: {facts.businessOn}</Typography>
       <Typography>{facts.kind === 'receipt' ? 'Total principal received' : 'Total paid'}: {amd(facts.amount)}</Typography>
       {facts.principalPaid && <Typography>Principal paid: {amd(facts.principalPaid)}</Typography>}

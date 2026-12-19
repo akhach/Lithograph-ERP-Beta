@@ -1,8 +1,8 @@
 # Cash & Bank — accounts and opening amounts (M1a)
 
-**Manual financial opening:** [§30](#30-manual-opening--m1m5-backend-testing-only) supersedes earlier opening exclusions only for the Testing workflow, including the M7–M10 extension.
+**Z1 integration:** A-DEP-75…77 govern the protected `LocalOperation` and isolated `Testing` boundaries for §§27–30, including employee balances and independent settlements. Earlier checkpoint limitations below are historical. See [local provisioning](../../reviews/local-operation.md#local-finance-binding).
 
-**M8 synthetic salary API:** see [§27](#27-manual-salary-draft-and-approval). Earlier checkpoint notes follow.
+**M8 salary API:** see [§27](#27-manual-salary-draft-and-approval). Earlier checkpoint notes follow.
 
 **Current revision 1.28 — 29 November 2026.** The M7 reimbursement payout backend/API (§25) follows confirmation (§24). Synthetic only. Earlier revision notes follow.
 
@@ -537,7 +537,7 @@ A-FIN-70…74 govern this checkpoint. The correction appends an offset and optio
 
 ## 27. Manual salary draft and approval
 
-Backend/API only, `Testing` only. Policy: A-FIN-14/16, A-FIN-75, A-FIN-79…83. The API does not provision salary access. The three policy codes below are deliberately **not** entries in `PermissionCatalog.All`: setup and catalog synchronization assign that entire set to Director. Only a P-18-guarded test fixture installs the salary permission rows and explicitly grants them to a synthetic role.
+Policy: A-FIN-14/16, A-FIN-75, A-FIN-79…83 and A-DEP-75…77. The API does not provision salary access. The three policy codes below are deliberately **not** entries in `PermissionCatalog.All`: setup and catalog synchronization assign that entire set to Director. Only a P-18-guarded test fixture installs the salary permission rows and explicitly grants them to a synthetic role.
 
 All routes start with `/api/finance/salary-periods`. All require `finance.view_salary`; **prepare** and **approve** denote additional `finance.prepare_salary` and `finance.approve_salary` requirements. Use the normal session and CSRF header for writes.
 
@@ -554,7 +554,7 @@ All routes start with `/api/finance/salary-periods`. All require `finance.view_s
 
 **Lookup pages (`200`):** `{ items, page, pageSize, total }`. `total` counts only active employees or their periods matching the supplied filters, before paging. `search` is a trimmed, case-insensitive employee-name substring (maximum 200 characters after trimming; `%`, `_` and `\` are literal). Page numbers start at 1; page size is 50 (default) or 100. Both lists sort by employee name then employee ID; periods within one employee sort newest month first. No matches produce an empty page with total 0; a page beyond the last retains the filtered total.
 
-Both lookups use the same Testing-only access check as salary detail, checked against current database grants **before** counting or reading rows in the same snapshot. Period discovery needs no preparation, approval, People, M7, account or Director privilege. Neither lookup enumerates inactive employees or their records. Missing authority returns `403` regardless of whether a name/month matches; no items, count or salary facts accompany the error.
+Both lookups use the same access check as salary detail, checked against current database grants **before** counting or reading rows in the same snapshot. Period discovery needs no preparation, approval, People, M7, account or Director privilege. Neither lookup enumerates inactive employees or their records. Missing authority returns `403` regardless of whether a name/month matches; no items, count or salary facts accompany the error.
 
 **Components:** six required decimal strings: `basePay`, `overtimeHours`, `overtimeRate`, `jobPay` (additive manual amount), `bonus`, `deductions`. For example:
 
@@ -574,9 +574,9 @@ The command runner owns the transaction and financial idempotency claim. Employe
 
 ### 27.1 Recording an already-made salary payment
 
-Testing-only backend/API, separately authorized after the policy decision in the
+Backend/API, separately authorized after the policy decision in the
 [M8 payment packet](../../reviews/m8-salary-payment-decisions.md). Policy: A-FIN-14/16, 79…87.
-This is a record of money already paid, not a transfer instruction. No UI, advance or correction endpoint.
+This is a record of money already paid, not a transfer instruction. No correction endpoint.
 
 | Method and path under `/api/finance/salary-payments` | Required current access | Success (`200`) |
 |---|---|---|
@@ -612,7 +612,7 @@ The command runner claims the actor/command/key permanently, takes recorder and 
 
 ### 27.2 Recording and applying an already-paid salary advance
 
-Synthetic Testing API only. Policy: A-FIN-14/16/76, 84…91. All paths below are relative to `/api/finance/salary-advances` and require current `finance.view_salary`. **Record** additionally requires `finance.record_salary_advance` and `finance.view_accounts`; **apply** additionally requires `finance.apply_salary_advance` but no account grant. Neither action code is in `PermissionCatalog.All`. Use the normal authenticated session and CSRF header for POSTs. Neither command initiates a payment.
+Policy: A-FIN-14/16/76, 84…91. All paths below are relative to `/api/finance/salary-advances` and require current `finance.view_salary`. **Record** additionally requires `finance.record_salary_advance` and `finance.view_accounts`; **apply** additionally requires `finance.apply_salary_advance` but no account grant. Neither action code is in `PermissionCatalog.All`. Use the normal authenticated session and CSRF header for POSTs. Neither command initiates a payment.
 
 | Method and path | Additional access | Request → result (`200`) |
 |---|---|---|
@@ -637,10 +637,12 @@ On the wire, IDs/keys are UUIDs; amounts are positive whole-AMD strings on comma
 
 Both commands share the existing People lock order with payments and changes to employee identity. Only recording takes an account lock. Each command rechecks access after waiting; its financial idempotency claim, movement (record only) and Finance rows commit or roll back together. At database level, applications write a `salary_advance_epochs` row and the same `salary_allocation_epochs` row written by payments; even a stale snapshot cannot consume the same balance independently. The migration inserts no permissions, grants or business rows.
 
-## 28. M9 check-only API (Testing only)
+<a id="28-m9-check-only-api-testing-only"></a>
+
+## 28. M9 check-only API
 
 Rule home: A-FIN-18, A-FIN-92…95. All routes below are relative to `/api/finance/accounts/{accountId}/balance-checks`.
-Every route requires authentication, `finance.view_accounts` and `finance.view_balance_checks`. Save, identical POST replay and GET recovery additionally require `finance.save_balance_checks`. These policies are not synchronized catalog entries. Only guarded fixtures provision them. Nothing here grants movement, correction or adjustment access.
+Every route requires authentication, `finance.view_accounts` and `finance.view_balance_checks`. Save, identical POST replay and GET recovery additionally require `finance.save_balance_checks`. These policies are not synchronized catalog entries (A-DEP-75). Nothing here grants movement, correction or adjustment access.
 
 | Method and suffix | Request | Success (`200`) |
 |---|---|---|
@@ -656,7 +658,9 @@ Preview and detail use repeatable-read snapshots. The fresh-save path uses the c
 
 Migration `20261203171648_AddBalanceChecks` adds only `finance.balance_checks`, its constraints, indexes and update/delete seal. Foreign keys to the account and actor are restrictive; `(actor_user_id, idempotency_key)` is unique. No existing ledger table, role, permission or business row changes.
 
-## 29. M10 loan event API (Testing only)
+<a id="29-m10-loan-event-api-testing-only"></a>
+
+## 29. M10 loan event API
 
 Rule home: A-FIN-17, A-FIN-96…99. Aram separately authorized the loan-only backend, its schema changes, and synthetic verification under P-18 on `lithograph_beta_test`. This is a record of cash that **already moved**, not an instruction to a bank.
 
@@ -666,7 +670,7 @@ Rule home: A-FIN-17, A-FIN-96…99. Aram separately authorized the loan-only bac
 | `GET /api/finance/loan-events/recoveries/{idempotencyKey}` | Same three, same recorder | Same `{id}`; no write |
 | `GET /api/finance/loan-events/{id}` | `finance.view_loan_details` | `{id, kind, lender, businessOn, currency, amount, principalPaid, interestPaid}`; no account or movement identifier |
 
-Use a signed-in session and the standard CSRF header on POST. The two loan capabilities are explicit role permissions, not synchronized catalog defaults. Only guarded fixtures provision them. No Director override. Outside `Testing`, the service denies all three routes.
+Use a signed-in session and the standard CSRF header on POST. The two loan capabilities are explicit permissions, not synchronized catalog defaults (A-DEP-75). No Director override.
 
 Example payment body (use actual synthetic fixture UUIDs):
 
@@ -693,14 +697,16 @@ The runner claims the key, locks the account, rechecks current authority and val
 
 Migration `20261203224145_AddLoanEvents` adds `finance.loan_events` with a restrictive, unique movement FK. Two nullable numeric columns represent the only supported payment classifications; the originating movement owns the currency, direction, date, total and actor. A guard checks the split against that movement and seals the fact; a deferred trigger also prevents a loan movement committing without its fact. Two existing movement checks admit the new purpose without admitting any other workflow's parent link. No seeds or historical data changes. Account history reads only the cash fact under a generic label; M9 and ordinary posting use the same effective history, never the portion columns.
 
-## 30. Manual opening — M1–M5 backend (Testing only)
+<a id="30-manual-opening--m1m5-backend-testing-only"></a>
 
-A-OPEN-01…05, A-FIN-03/07/08/19/20/27, A-PRC-17/19/20, A-PUR-20…29. `FinancialOpeningWorkflow` uses a single installation-wide chain. The highest revision is current. Completion is synthetic only, not operational activation.
+## 30. Manual opening — M1–M5 backend
+
+A-OPEN-01…05, A-FIN-03/07/08/19/20/27, A-PRC-17/19/20, A-PUR-20…29, A-DEP-76. `FinancialOpeningWorkflow` uses a single installation-wide chain. The highest revision is current. Completion changes posting admission, not operational approval. The local package exposes `/settings/business-initialization` through the server's `localFinancialOpening` indication and existing access checks. The same indication enables independent supplier debt discovery and loan selection under their separate permissions. Customer allocations show authorized document references.
 
 `/api/finance/opening` uses `OpeningContracts.cs`. All operations require protected Director membership and the aggregate permissions listed in `FinancialOpeningWorkflow.Required`, including on retry. Work and partner records are prepared first through their normal paths. Each command takes a permanent `idempotencyKey` and `expectedRevision`. Retry the unchanged request and key after a lost response: the response is the **current** review, not a stale snapshot.
 
 1. `POST /draft` saves a replacement draft, initially at revision 0. Supply `startingOn`, `accounts`, `sales`, `purchases`, `balances` (empty arrays where needed). References are unique within the opening, ignoring case and surrounding spaces; qualify ambiguous numbers by party or document series. Historical business dates precede the starting day. M1 account amounts are at the start of that day. New amounts are whole AMD numbers; embedded purchase and allocation inputs keep their existing string formats. Enter one distinct reference per prior payment. Enter overages separately. Purchase-level allocations use the ordinary target types, without existing line or allocation IDs. No Paid now.
-2. `GET` returns the draft, starting totals, linked audit snapshots, and after confirmation the current opening positions and document remainders. Check the source evidence for overlaps under different references; the system cannot identify such duplicates by amount. `POST /confirm` requires `confirm: true` and the reviewed revision including `employees` and `loans` below. The runner locks the Director, employees, Work targets, purchases, accounts and obligations. New identities private to this transaction cannot have competing writers. Failure rolls back all module writes. Stage `completed` allows synthetic settlements only. Ordinary postings without a session are unaffected. The first draft uses an exclusive admission latch against shared Finance and purchase writes; drafts and prior synthetic `m1-m5-confirmed` snapshots without the new sections do not admit ordinary postings. Earlier drafts can be revised. No second confirmation or silent promotion of earlier confirmations.
+2. `GET` returns the draft, starting totals, linked audit snapshots, and after confirmation the current opening positions and document remainders. Check the source evidence for overlaps under different references; the system cannot identify such duplicates by amount. `POST /confirm` requires `confirm: true` and the reviewed revision including `employees` and `loans` below. The runner locks the Director, employees, Work targets, purchases, accounts and obligations. New identities private to this transaction cannot have competing writers. Failure rolls back all module writes. The first draft uses an exclusive admission latch against shared Finance and purchase writes. Under A-DEP-76 no local chain, a draft or an earlier `m1-m5-confirmed` snapshot blocks ordinary posting. Full confirmation and subsequent linked corrections admit it. Testing retains its prior no-chain fixture behavior. No second confirmation or silent promotion of earlier confirmations.
 3. Use the existing allocation and payment commands. Customer debt exposes `obligationId`; independent supplier debt exposes `sourceId` as the payable owner in M5's existing `purchaseId` slot, **not** a Purchasing record. Advance `sourceId` identifies the receipt or supplier advance. No independent debt contributes job cost. Historical receipts and advances have no funding account. PostgreSQL requires a matching opening source instead of a movement only for those rows; an ordinary receipt or deposit still needs its matching movement. Historical supplier payments enter effective applied totals, not the outgoing movement list.
 4. `POST /corrections` takes `factId` of the current entry, `amount` (replacement, zero to remove the amount), `reason` and `confirm: true`. Originals stay sealed. Effective account, receipt and advance views select the latest linked amount. Debt and allocated receipt corrections append deltas. History, capacity, prior releases, cancellation and finished-work guards may reject a change. Use ordinary Work and Purchasing revisions for price, cost and allocation changes. This section does not retarget confirmed parties, dates or documents, reopen the session, or create a general adjustment facility.
 

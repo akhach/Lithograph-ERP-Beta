@@ -32,7 +32,7 @@ public static class ApiAuthentication
                 options.AddPolicy(permission.Code, policy => policy.Requirements.Add(new PermissionRequirement(permission.Code)));
             }
 
-            foreach (var code in SalaryAccess.Capabilities.Concat([BalanceCheckAccess.View, BalanceCheckAccess.Save, LoanAccess.View, LoanAccess.Record]))
+            foreach (var code in LocalFinancePermissions.Codes)
             {
                 options.AddPolicy(code, policy => policy.Requirements.Add(new PermissionRequirement(code)));
             }

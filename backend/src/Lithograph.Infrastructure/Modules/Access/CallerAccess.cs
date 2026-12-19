@@ -3,11 +3,12 @@ using Lithograph.Application.Modules.Access;
 using Lithograph.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 
 namespace Lithograph.Infrastructure.Modules.Access;
 
 /// <summary>Loads permissions from the database once per request. A later request sees role changes.</summary>
-public sealed class CallerAccess(IHttpContextAccessor http, LithographDbContext db) : ICallerAccess
+public sealed class CallerAccess(IHttpContextAccessor http, LithographDbContext db, IHostEnvironment environment) : ICallerAccess
 {
     private Caller? _caller;
     private bool _loaded;
@@ -43,6 +44,7 @@ public sealed class CallerAccess(IHttpContextAccessor http, LithographDbContext 
             return null;
         }
 
+        await LocalFinanceAccess.ApplyAsync(db, environment.EnvironmentName, user.Id, user.Permissions, cancellationToken);
         _caller = new Caller(user.Id, user.Username, user.Permissions.ToHashSet(StringComparer.Ordinal));
         return _caller;
     }

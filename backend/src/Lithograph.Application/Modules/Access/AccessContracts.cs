@@ -51,6 +51,9 @@ public sealed record CurrentUserResponse(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool WorkTrackingOnly { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LocalFinancialOpening { get; init; }
 }
 
 public sealed record LoginResult(CurrentUserResponse User, string SessionToken, DateTimeOffset ExpiresAt);

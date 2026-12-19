@@ -1,5 +1,6 @@
 export type CurrentUser = {
   officeView?: 'employee' | 'director';
+  localFinancialOpening?: boolean;
   id: string;
   username: string;
   roles: string[];

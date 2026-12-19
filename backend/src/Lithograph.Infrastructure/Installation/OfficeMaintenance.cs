@@ -4,6 +4,7 @@ using System.Security.Principal;
 using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules.Access;
+using Lithograph.Domain.Modules.Finance;
 using Lithograph.Infrastructure.Modules.Access;
 using Lithograph.Infrastructure.Platform;
 using Microsoft.EntityFrameworkCore;
@@ -28,18 +29,21 @@ public static class OfficeMaintenance
         var stage = "authority";
         try
         {
+            // LocalFinance uses Verify's completed-installation gate, never a new setup receipt.
+            var localFinance = args.Length == 4 && args[1] == "LocalFinance";
             Require(args.Length == 4 && args[0] == "--office-maintenance"
-                && Enum.GetNames<InstallationStep>().Contains(args[1]) && ValidRoot(args[2]) && Digest(args[3])
+                && (localFinance || Enum.GetNames<InstallationStep>().Contains(args[1])) && ValidRoot(args[2]) && Digest(args[3])
                 && Environment.UserInteractive && !Console.IsInputRedirected && !Console.IsOutputRedirected
                 && !Console.IsErrorRedirected && Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") == "Office"
                 && Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") == "Office"
                 && Environment.GetEnvironmentVariables().Keys.Cast<string>().All(k => !k.StartsWith("PG", StringComparison.OrdinalIgnoreCase)));
-            var step = Enum.Parse<InstallationStep>(args[1]);
+            var step = localFinance ? Verify : Enum.Parse<InstallationStep>(args[1]);
             var files = new OfficeFiles(args[2], args[3]);
             OfficeServiceRun.RequireApplicationBase(AppContext.BaseDirectory, files.Release);
             var plan = files.Plan;
             using var identity = WindowsIdentity.GetCurrent();
-            Require(identity.User?.Value == (step == Director ? plan.DirectorSid : plan.OperatorSid)
+            Require((!localFinance || plan.Local)
+                && identity.User?.Value == (step == Director || localFinance ? plan.DirectorSid : plan.OperatorSid)
                 && System.Diagnostics.Process.GetCurrentProcess().SessionId == WTSGetActiveConsoleSessionId());
 
             void Preflight()
@@ -68,14 +72,14 @@ public static class OfficeMaintenance
                 await CheckRuntimeAsync(files, runtime, last!, step, CancellationToken.None);
             }
 
-            if (step == Verify)
+            if (step == Verify && !localFinance)
             {
                 return 0;
             }
 
             stage = "local confirmation";
-            Console.WriteLine($"Confirm independently reviewed {step} by typing its exact name:");
-            Require(Console.ReadLine() == step.ToString());
+            Console.WriteLine($"Confirm independently reviewed {args[1]} by typing its exact name:");
+            Require(Console.ReadLine() == args[1]);
             var owner = Secret("Office database owner");
             using var budget = new CancellationTokenSource(TimeSpan.FromMinutes(5));
             var token = budget.Token;
@@ -129,19 +133,39 @@ public static class OfficeMaintenance
 
             stage = "paired prerequisites";
             await ValidateAsync(token);
-            stage = step.ToString();
+            stage = args[1];
+            if (localFinance)
+            {
+                Console.WriteLine("Independently verified initial Director user ID, then active employee ID (one UUID per line):");
+                var userId = Guid.ParseExact(Console.ReadLine()!, "D");
+                var employeeId = Guid.ParseExact(Console.ReadLine()!, "D");
+                await runner.RunAsync(async (command, ct) =>
+                {
+                    await command.AcquireAsync(AccessAdvisoryLocks.Director, ct);
+                    await ValidateAsync(ct);
+                    await LocalFinanceAccess.ProvisionAsync(context, command, userId, employeeId, ct);
+                }, token);
+                stage = "committed-state verification";
+                await CheckRuntimeAsync(files, runtime, previous, Verify, token);
+                await using var reader = await OfficeDatabase.OpenAsync(runtime, token);
+                await RequirePairAsync(files, reader, previous, false, token);
+                await using var readContext = OfficeDatabase.Context(reader, new());
+                var grants = await LocalFinanceAccess.CurrentAsync(readContext, plan.Profile, userId, token);
+                Require(LocalFinancePermissions.Codes.All(grants.Contains));
+                return 0;
+            }
             if (step == Director)
             {
                 var password = Secret("Initial Director");
                 Require(PasswordRules.IsAcceptable(password) && password == Secret("Confirm Director"));
                 var catalog = new AccessCatalog(context, runner, NullLogger<AccessCatalog>.Instance);
                 var access = new AccessService(context, runner, catalog, new PasswordHashing(), new SessionActivity(context),
-                    new NoAccessSetupFault(), TimeProvider.System, auth, NullLogger<AccessService>.Instance);
+                    new NoAccessSetupFault(), TimeProvider.System, auth, NullLogger<AccessService>.Instance, host.Environment);
                 await access.SetupDirectorAsync(password, async ct =>
                 {
                     await ValidateAsync(ct);
                     files.Begin(count + 1, next);
-                }, token);
+                }, plan.Local, token);
             }
             else
             {

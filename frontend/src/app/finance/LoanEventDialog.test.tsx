@@ -52,7 +52,7 @@ function setup(override?: (call: Call) => Response | Promise<Response> | undefin
   }));
 
   const tree = (next: string[], id: string) => (
-    <MemoryRouter><CashBankPage user={{ id, username: id, roles: ['Director'], permissions: next }} /></MemoryRouter>
+    <MemoryRouter><CashBankPage user={{ id, username: id, roles: ['Director'], permissions: next, localFinancialOpening: true }} /></MemoryRouter>
   );
   const view = render(tree(permissions, 'recorder'));
   return {
@@ -98,7 +98,7 @@ async function reviewedPayment() {
 
 describe('Cash & Bank loan recording (Finance §29)', () => {
   it('links only the selected opening loan and retains the documented split', async () => {
-    vi.stubEnv('VITE_R2_SYNTHETIC_TESTING', 'true');
+    vi.stubEnv('VITE_R2_SYNTHETIC_TESTING', 'false');
     const { posts } = setup(({ path }) => {
       if (path === `${endpoint}/loans`) return json(['First', 'Second'].map(reference => ({
         reference, lender, loanId: `loan-${reference}`, remainingPrincipal: '700000',

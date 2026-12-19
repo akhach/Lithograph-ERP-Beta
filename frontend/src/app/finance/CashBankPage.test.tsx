@@ -89,15 +89,17 @@ describe('cash and bank accounts', () => {
     vi.restoreAllMocks();
   });
 
-  it('limits independent debts to synthetic payment or correction staff', async () => {
+  it('requires both a supported profile and payment or correction access for independent debts', async () => {
     const payer = { ...viewer, permissions: [...viewer.permissions, 'costs.view_actual', 'finance.record_supplier_payments'] };
     vi.stubEnv('VITE_R2_SYNTHETIC_TESTING', 'false');
     const page = renderPage(payer, clientOf([account]));
     expect(await screen.findByText('Desk cash')).toBeInTheDocument();
     expect(screen.queryByText('Independent supplier debts')).not.toBeInTheDocument();
     page.unmount();
-    vi.stubEnv('VITE_R2_SYNTHETIC_TESTING', 'true');
-    renderPage({ ...viewer, permissions: [...viewer.permissions, 'finance.record_supplier_payments'] }, clientOf([account]));
+    const local = renderPage({ ...payer, localFinancialOpening: true }, clientOf([account]));
+    expect(await screen.findByText('Independent supplier debts')).toBeInTheDocument();
+    local.unmount();
+    renderPage({ ...viewer, localFinancialOpening: true, permissions: [...viewer.permissions, 'finance.record_supplier_payments'] }, clientOf([account]));
     expect(await screen.findByText('Desk cash')).toBeInTheDocument();
     expect(screen.queryByText('Independent supplier debts')).not.toBeInTheDocument();
   });

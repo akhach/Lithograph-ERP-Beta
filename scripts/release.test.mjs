@@ -15,6 +15,15 @@ const report = verifyRelease(original, version, source, digest);
 const web = 'app/wwwroot';
 const reference = /src="\/(assets\/[^"]+\.js)"/.exec(readFileSync(join(original, web, 'index.html'), 'utf8'))[1];
 
+test('packaged finance includes opening and settlements without report pilots or developer routes', () => {
+  const bundle = readFileSync(join(original, web, reference), 'utf8');
+  for (const marker of ['localFinancialOpening', 'business-initialization', '/api/finance/opening',
+    'Independent supplier debts', 'Find an opening loan', '/api/finance/salary-periods', '/balance-checks']) {
+    assert.ok(bundle.includes(marker), `Missing ${marker}`);
+  }
+  assert.doesNotMatch(bundle, /\/api\/reports\/|reports\/pilot-designer|dev\/components|@vite\/client/);
+});
+
 function copyCase(run) {
   const parent = mkdtempSync(join(scratch, 'release-check-'));
   try {

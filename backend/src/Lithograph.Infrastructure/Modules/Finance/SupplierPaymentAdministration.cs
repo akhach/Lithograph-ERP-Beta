@@ -4,6 +4,7 @@ using Lithograph.Application.Modules.Finance;
 using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules;
 using Lithograph.Domain.Modules.Finance;
+using Lithograph.Infrastructure.Modules.Access;
 using Lithograph.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
@@ -20,7 +21,7 @@ public sealed class SupplierPaymentAdministration(
 {
     private async Task RequireDebtAccessAsync(Caller actor, CancellationToken ct)
     {
-        if (environment.EnvironmentName != DatabaseOptionsValidator.TestingEnvironment ||
+        if (!LocalFinanceAccess.SupportsOpening(environment.EnvironmentName) ||
             !(SupplierPaymentValidation.CanPost(actor) ||
               (SupplierPaymentCorrectionValidation.CanCorrect(actor) && await directors.IsActiveDirectorAsync(actor.UserId, ct))))
             throw Forbidden();

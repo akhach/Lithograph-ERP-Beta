@@ -7,6 +7,7 @@ using Lithograph.Domain.Modules;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Platform;
+using Lithograph.Infrastructure.Modules.Access;
 using Lithograph.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
@@ -145,11 +146,9 @@ public sealed class LoanEventAdministration(LithographDbContext db, ICommandRunn
 
     private async Task RequireAccess(Caller actor, bool recording, CancellationToken ct)
     {
-        if (environment.EnvironmentName != DatabaseOptionsValidator.TestingEnvironment ||
-            !await db.Users.AsNoTracking().AnyAsync(u => u.Id == actor.UserId && u.IsActive &&
-                u.RoleAssignments.Any(r => r.Role.PermissionAssignments.Any(g => g.Permission.Code == LoanAccess.View)) &&
-                (!recording || (u.RoleAssignments.Any(r => r.Role.PermissionAssignments.Any(g => g.Permission.Code == LoanAccess.Record)) &&
-                                u.RoleAssignments.Any(r => r.Role.PermissionAssignments.Any(g => g.Permission.Code == PermissionCatalog.ViewAccountsCode)))), ct))
+        var grants = await LocalFinanceAccess.CurrentAsync(db, environment.EnvironmentName, actor.UserId, ct);
+        if (!grants.Contains(LoanAccess.View) || (recording && (!grants.Contains(LoanAccess.Record)
+            || !grants.Contains(PermissionCatalog.ViewAccountsCode))))
             throw new RequestException(ErrorCodes.Forbidden, "You do not have permission for this action.", 403);
     }
 

@@ -6,6 +6,7 @@ using Lithograph.Domain.Modules.Access;
 using Lithograph.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 
@@ -16,7 +17,7 @@ public sealed partial class AccessAdministration(
     ICommandRunner runner,
     PasswordHashing passwords,
     WorkTrackingPilot pilot,
-    ILogger<AccessAdministration> logger) : IAccessAdministration
+    ILogger<AccessAdministration> logger, IHostEnvironment environment) : IAccessAdministration
 {
     public async Task<IReadOnlyList<UserSummaryResponse>> ListUsersAsync(CancellationToken cancellationToken = default)
     {
@@ -560,6 +561,7 @@ public sealed partial class AccessAdministration(
             return null;
         }
 
+        await LocalFinanceAccess.ApplyAsync(db, environment.EnvironmentName, user.Id, user.Permissions, cancellationToken);
         return new UserDetailResponse(
             user.Id,
             user.Username,

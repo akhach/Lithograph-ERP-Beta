@@ -30,8 +30,18 @@ async function choose(name: string, option: string) {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Business initialization', () => {
-  it('does not expose opening without the synthetic flag or missing grants', () => {
-    expect(canOpen({ id: 'a', roles: ['Director'], permissions: [], username: 'a' })).toBe(false);
+  it('requires the server profile, Director role and opening permissions in the package', () => {
+    const director = { id: 'a', roles: ['Director'], username: 'a', localFinancialOpening: true, permissions: [
+      'finance.view_accounts', 'finance.manage_accounts', 'work.view_work', 'sales.agree_price',
+      'sales.view_selling_price', 'finance.view_customer_money', 'finance.record_customer_receipts',
+      'finance.allocate_customer_receipts', 'purchasing.record_purchases', 'costs.view_actual',
+      'purchasing.allocate_purchase_costs', 'finance.record_supplier_payments',
+      'finance.record_supplier_advances', 'finance.apply_supplier_advances',
+    ] };
+    expect(canOpen(director)).toBe(true);
+    expect(canOpen({ ...director, localFinancialOpening: false })).toBe(false);
+    expect(canOpen({ ...director, roles: [] })).toBe(false);
+    expect(canOpen({ ...director, permissions: director.permissions.slice(1) })).toBe(false);
   });
   it('starts only on the no-draft response, preserves step edits and saves numeric AMD with CSRF', async () => {
     const fetch = vi.fn(async (url: string, init: RequestInit) => {

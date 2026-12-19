@@ -6,6 +6,7 @@ using Lithograph.Domain.Modules.Access;
 using Lithograph.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -21,7 +22,7 @@ public sealed partial class AccessService(
     IAccessSetupFault setupFault,
     TimeProvider clock,
     IOptions<AuthenticationOptions> authentication,
-    ILogger<AccessService> logger) : IAccessService, ISessionValidator
+    ILogger<AccessService> logger, IHostEnvironment environment) : IAccessService, ISessionValidator
 {
     public async Task<SetupStatusResponse> GetSetupStatusAsync(CancellationToken cancellationToken = default)
     {
@@ -31,12 +32,12 @@ public sealed partial class AccessService(
     }
 
     public Task SetupDirectorAsync(string password, CancellationToken cancellationToken = default) =>
-        SetupDirectorAsync(password, null, cancellationToken);
+        SetupDirectorAsync(password, null, false, cancellationToken);
 
     // Local maintenance only. Recheck on this command's connection, after taking
     // the Director lock and before even the first catalog write.
     internal async Task SetupDirectorAsync(string password, Func<CancellationToken, Task>? verifyOffice,
-        CancellationToken cancellationToken)
+        bool local, CancellationToken cancellationToken)
     {
         if (!PasswordRules.IsAcceptable(password))
         {
@@ -90,6 +91,7 @@ public sealed partial class AccessService(
                 }
 
                 state.InitializedAt = now;
+                if (local && verifyOffice is not null) state.InitialLocalDirectorId = user.Id;
                 await context.FlushAsync(ModuleNames.Access, token);
                 setupFault.AfterDirectorPersisted();
             }, cancellationToken);
@@ -301,6 +303,7 @@ public sealed partial class AccessService(
             throw new RequestException(ErrorCodes.SessionRevoked, "Your session is no longer valid.", StatusCodes.Status401Unauthorized);
         }
 
+        await LocalFinanceAccess.ApplyAsync(db, environment.EnvironmentName, user.Id, user.Permissions, cancellationToken);
         return new CurrentUserResponse(
             user.Id,
             user.Username,

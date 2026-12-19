@@ -645,6 +645,11 @@ The fourth M7 checkpoint corrects an already-made reimbursement payout (A-FIN-70
 
 ## Stage Z — Integrated beta readiness
 
+### Z1 — LocalOperation integration (software slice, not readiness sign-off)
+
+- A-DEP-75…77, [Finance §§27–30](modules/finance.md#27-manual-salary-draft-and-approval) and [private maintenance](../reviews/local-operation.md#local-finance-binding).
+- Verify the protected binding and loss of authorization, posting admission, package routes and negative pilot boundaries offline. Connected financial reconciliation requires a fresh exclusive P-18 window. Stop for review.
+
 ### Z1 — Beta readiness review
 - **Prerequisites:** all slices the user selects for the pilot; **Q-24 answered**.
 - **Scope:** migrations on a clean and on a populated beta database; backup and restore exercise including files; full scenario pack A–J executed end to end in a browser; scenario J (concurrent edit) included; pilot with real users; written known limitations.

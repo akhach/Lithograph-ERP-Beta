@@ -68,7 +68,7 @@ import {
 } from './balanceCheckClient';
 import { LoanEventDialog } from './LoanEventDialog';
 import { SupplierDebtDialog } from './SupplierDebtDialog';
-import { syntheticOpening } from '../settings/openingAccess';
+import { supportsOpening } from '../settings/openingAccess';
 import { canRecordSupplierPayment } from '../purchasing/supplierPaymentRecovery';
 import { canCorrectSupplierPayment } from '../purchasing/supplierPaymentCorrectionRecovery';
 import { recordLoanEventPermission, viewLoanDetailsPermission } from './loanEventClient';
@@ -118,7 +118,7 @@ function CashBankWorkspace({
   const canRecordLoan = canView && canReadLoan && user.permissions.includes(recordLoanEventPermission);
   const canPayDebt = canRecordSupplierPayment(user);
   const canCorrectDebt = canCorrectSupplierPayment(user);
-  const showDebts = import.meta.env.DEV && syntheticOpening() && (canPayDebt || canCorrectDebt);
+  const showDebts = supportsOpening(user) && (canPayDebt || canCorrectDebt);
   const [debtOpen, setDebtOpen] = useState(false);
   const canSeeCustomerMoney = user.permissions.includes(viewCustomerMoneyPermission);
   const canManage = canView && user.permissions.includes(manageAccountsPermission);
@@ -305,7 +305,7 @@ function CashBankWorkspace({
               {canManage ? <Button variant="contained" onClick={() => requestPanel(() => { setSelected(null); setOpenedDeposit(null); setDepositing(false); setCreating(true); })}>Add account</Button> : null}
               {canRecordAdvance ? <Button variant="contained" onClick={() => requestPanel(() => { setSelected(null); setCreating(false); setOpenedDeposit(null); setDepositing(true); })}>Record supplier deposit</Button> : null}
               {canRecordLoan ? <Button variant="outlined" onClick={() => setLoanOpen(true)}>Record a loan event</Button> : null}
-              {import.meta.env.DEV && showDebts && <Button variant="outlined" disabled={loading} onClick={() => setDebtOpen(true)}>Independent supplier debts</Button>}
+              {showDebts && <Button variant="outlined" disabled={loading} onClick={() => setDebtOpen(true)}>Independent supplier debts</Button>}
             </Box>
             <Typography sx={{ fontSize: tokens.size.body }}>AMD balance {formatStoredDecimal(total)}</Typography>
             {loading ? <LoadingState label="Loading accounts" /> : null}
@@ -461,7 +461,7 @@ function CashBankWorkspace({
           onDenied={() => setCheckHolds((current) => restrictBalanceCheckHolds(current))}
           onClose={() => setCheckAccountId(null)} />
       )}
-      {import.meta.env.DEV && showDebts && debtOpen && <SupplierDebtDialog
+      {showDebts && debtOpen && <SupplierDebtDialog
         key={`${canPayDebt}:${canCorrectDebt}`} canPay={canPayDebt} canCorrect={canCorrectDebt}
         accounts={accounts} onClose={() => setDebtOpen(false)}
         refreshAccounts={async () => {
@@ -470,6 +470,7 @@ function CashBankWorkspace({
           setHistoryVersion(version => version + 1);
         }} />}
       <LoanEventDialog open={loanOpen} accounts={canView ? accounts : []} canRead={canReadLoan} canRecord={canRecordLoan}
+        openingLoans={supportsOpening(user)}
         onClose={() => setLoanOpen(false)}
         onRecorded={() => {
           setHistoryVersion((version) => version + 1);

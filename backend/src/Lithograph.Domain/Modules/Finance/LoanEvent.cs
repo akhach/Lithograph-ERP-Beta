@@ -1,6 +1,6 @@
 namespace Lithograph.Domain.Modules.Finance;
 
-// Testing capabilities, deliberately outside the catalog synchronized to Director.
+// Deliberately outside the catalog synchronized to Director (A-DEP-75).
 public static class LoanAccess
 {
     public const string View = "finance.view_loan_details";

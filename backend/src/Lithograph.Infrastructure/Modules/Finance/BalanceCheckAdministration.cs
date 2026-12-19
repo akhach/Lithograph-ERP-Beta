@@ -7,6 +7,7 @@ using Lithograph.Domain.Modules;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Platform;
+using Lithograph.Infrastructure.Modules.Access;
 using Lithograph.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
@@ -107,11 +108,9 @@ public sealed class BalanceCheckAdministration(LithographDbContext db, ICommandR
     private async Task RequireAccess(Caller actor, bool saving, CancellationToken ct)
     {
         // Request policies alone are insufficient: grants may have changed during the lock wait.
-        if (environment.EnvironmentName != DatabaseOptionsValidator.TestingEnvironment ||
-            !await db.Users.AsNoTracking().AnyAsync(u => u.Id == actor.UserId && u.IsActive &&
-                u.RoleAssignments.Any(r => r.Role.PermissionAssignments.Any(g => g.Permission.Code == PermissionCatalog.ViewAccountsCode)) &&
-                u.RoleAssignments.Any(r => r.Role.PermissionAssignments.Any(g => g.Permission.Code == BalanceCheckAccess.View)) &&
-                (!saving || u.RoleAssignments.Any(r => r.Role.PermissionAssignments.Any(g => g.Permission.Code == BalanceCheckAccess.Save))), ct))
+        var grants = await LocalFinanceAccess.CurrentAsync(db, environment.EnvironmentName, actor.UserId, ct);
+        if (!grants.Contains(PermissionCatalog.ViewAccountsCode) || !grants.Contains(BalanceCheckAccess.View)
+            || (saving && !grants.Contains(BalanceCheckAccess.Save)))
             throw new RequestException(ErrorCodes.Forbidden, "You do not have permission for this action.", 403);
     }
 

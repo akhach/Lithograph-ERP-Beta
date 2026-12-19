@@ -14,7 +14,7 @@ async function readOpening() {
   try {
     return await openingClient.read();
   } catch (e) {
-    // Testing unavailable and no draft are distinct 404s.
+    // An unavailable profile and no draft are distinct 404s.
     if (e instanceof ApiRequestError && e.status === 404 && e.message === 'No opening draft.') return null;
     throw e;
   }

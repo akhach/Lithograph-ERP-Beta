@@ -73,9 +73,17 @@ namespace Lithograph.Infrastructure.Persistence.Migrations
                         .HasColumnType("smallint")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("InitialLocalDirectorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("initial_local_director_id");
+
                     b.Property<DateTimeOffset?>("InitializedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("initialized_at");
+
+                    b.Property<Guid?>("LocalFinanceEmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("local_finance_employee_id");
 
                     b.HasKey("Id");
 

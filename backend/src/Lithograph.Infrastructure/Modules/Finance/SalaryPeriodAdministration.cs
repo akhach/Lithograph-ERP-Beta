@@ -7,6 +7,7 @@ using Lithograph.Domain.Modules;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Platform;
+using Lithograph.Infrastructure.Modules.Access;
 using Lithograph.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
@@ -153,13 +154,10 @@ public sealed partial class SalaryPeriodAdministration(LithographDbContext db, I
     // permissions, after lock waits and again in the snapshot that rebuilds a receipt.
     private async Task<Guid?> RequireAccess(Caller actor, string action, CancellationToken ct)
     {
-        if (environment.EnvironmentName != DatabaseOptionsValidator.TestingEnvironment) throw Denied();
-        var allowed = await db.Users.AsNoTracking().AnyAsync(u => u.Id == actor.UserId && u.IsActive &&
-            u.RoleAssignments.Any(r => r.Role.PermissionAssignments.Any(g => g.Permission.Code == SalaryAccess.View)) &&
-            u.RoleAssignments.Any(r => r.Role.PermissionAssignments.Any(g => g.Permission.Code == action)) &&
-            ((action != SalaryAccess.RecordPayment && action != SalaryAccess.RecordAdvance) || u.RoleAssignments.Any(r =>
-                r.Role.PermissionAssignments.Any(g => g.Permission.Code == PermissionCatalog.ViewAccountsCode))), ct);
-        if (!allowed) throw Denied();
+        var grants = await LocalFinanceAccess.CurrentAsync(db, environment.EnvironmentName, actor.UserId, ct);
+        if (!grants.Contains(SalaryAccess.View) || !grants.Contains(action)
+            || (action is SalaryAccess.RecordPayment or SalaryAccess.RecordAdvance
+                && !grants.Contains(PermissionCatalog.ViewAccountsCode))) throw Denied();
         if (action is not (SalaryAccess.Approve or SalaryAccess.RecordPayment or SalaryAccess.RecordAdvance or SalaryAccess.ApplyAdvance)) return null;
         return await db.Employees.AsNoTracking().Where(e => e.IsActive && e.UserId == actor.UserId)
             .Select(e => (Guid?)e.Id).SingleOrDefaultAsync(ct) ?? throw Denied();

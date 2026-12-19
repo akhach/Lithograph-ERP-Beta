@@ -8,6 +8,7 @@ using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Platform;
+using Lithograph.Infrastructure.Modules.Access;
 using Lithograph.Infrastructure.Modules.Finance;
 using Lithograph.Infrastructure.Persistence;
 using Lithograph.Infrastructure.Platform;
@@ -39,7 +40,7 @@ public sealed partial class FinancialOpeningWorkflow(
     private async Task<Guid?> Authorize(Caller actor, CancellationToken ct, OpeningDraft? proposed = null,
         ICommandContext? context = null)
     {
-        if (environment.EnvironmentName != DatabaseOptionsValidator.TestingEnvironment)
+        if (!LocalFinanceAccess.SupportsOpening(environment.EnvironmentName))
             throw new RequestException(ErrorCodes.NotFound, "Financial opening is unavailable.", 404);
         if (!await directors.IsActiveDirectorAsync(actor.UserId, ct)) throw Forbidden();
         var drafts = (await db.OpeningRevisions.Where(r => r.Action == "draft").Select(r => r.Draft).ToListAsync(ct))
@@ -73,8 +74,7 @@ public sealed partial class FinancialOpeningWorkflow(
                 await context.AcquireAsync(item, ct);
             if (identity.HasValue && await Identity() != identity) throw Forbidden();
         }
-        var grants = await db.UserRoles.Where(a => a.UserId == actor.UserId && a.User.IsActive)
-            .SelectMany(a => a.Role.PermissionAssignments).Select(p => p.Permission.Code).ToListAsync(ct);
+        var grants = await LocalFinanceAccess.CurrentAsync(db, environment.EnvironmentName, actor.UserId, ct);
         if (!required.IsSubsetOf(actor.Permissions) || !required.IsSubsetOf(grants)) throw Forbidden();
         return identity;
     }

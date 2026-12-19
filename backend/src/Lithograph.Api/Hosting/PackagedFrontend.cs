@@ -25,6 +25,8 @@ public static class PackagedFrontend
         var files = PackagedFrontendFiles.Load(applicationBase, expectedManifest);
         var documents = app.Environment.EnvironmentName is OfficeEnvironment.Name or OfficeEnvironment.Local
             ? Documents.Append("/settings/system-status") : Documents;
+        if (app.Environment.EnvironmentName == OfficeEnvironment.Local)
+            documents = documents.Append("/settings/business-initialization");
         foreach (var route in documents)
         {
             app.MapMethods(route, [HttpMethods.Get, HttpMethods.Head], context =>

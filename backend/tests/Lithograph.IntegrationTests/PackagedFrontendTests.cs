@@ -106,6 +106,7 @@ public sealed class PackagedFrontendTests : IDisposable
         Assert.True(scenario.Lifecycle.AuthorizeOrdinaryWork());
         await AssertPublicAsync(client, "/orders/new", "text/html", Index);
         await AssertPublicAsync(client, "/settings/system-status", "text/html", Index);
+        await ErrorAsync(await client.GetAsync("/settings/business-initialization", Token), HttpStatusCode.NotFound, "NOT_FOUND");
         await AssertPublicAsync(client, "/assets/main.js", "text/javascript", "export default 42;");
         await ErrorAsync(await client.GetAsync("/api/missing", Token), HttpStatusCode.NotFound, "NOT_FOUND");
         await ErrorAsync(await client.GetAsync(FileUrl, Token), HttpStatusCode.Unauthorized, "UNAUTHENTICATED");
@@ -218,7 +219,7 @@ public sealed class PackagedFrontendTests : IDisposable
                      "/Lithograph.Api.dll", "/appsettings.json", "/Lithograph.Api.runtimeconfig.json", "/Lithograph.Api.deps.json",
                      "/release-manifest.json", "/SHA256SUMS", "/RELEASE-INFO.txt", "/notices/managed.txt", "/artwork/private.png",
                      "/src/main.tsx", "/@vite/client", "/dev/components", "/reports/pilot-designer", "/orders/missing.js",
-                     "/settings/system-status" })
+                     "/settings/system-status", "/settings/business-initialization" })
         {
             await ErrorAsync(await client.GetAsync(path, Token), HttpStatusCode.NotFound, "NOT_FOUND");
         }

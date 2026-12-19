@@ -466,7 +466,10 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         await db.Database.ExecuteSqlRawAsync(
             "DELETE FROM access.role_permissions WHERE permission_id IN (SELECT id FROM access.permissions WHERE code LIKE 'boundary.%')");
         await db.Database.ExecuteSqlRawAsync("DELETE FROM access.permissions WHERE code LIKE 'boundary.%'");
-        await db.Database.ExecuteSqlRawAsync("UPDATE access.installation_state SET initialized_at = NULL");
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE access.installation_state
+            SET initialized_at = NULL, initial_local_director_id = NULL, local_finance_employee_id = NULL
+            """);
         if (Factory.SetupFault is not null)
         {
             Factory.SetupFault.Remaining = 0;

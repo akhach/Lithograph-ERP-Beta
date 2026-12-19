@@ -156,5 +156,7 @@ public sealed class InstallationStateConfiguration : IEntityTypeConfiguration<In
         entity.HasKey(state => state.Id);
         entity.Property(state => state.Id).HasColumnName("id").ValueGeneratedNever();
         entity.Property(state => state.InitializedAt).HasColumnName("initialized_at");
+        entity.Property(state => state.InitialLocalDirectorId).HasColumnName("initial_local_director_id");
+        entity.Property(state => state.LocalFinanceEmployeeId).HasColumnName("local_finance_employee_id");
     }
 }

@@ -161,6 +161,12 @@ public sealed class LocalOperationTests : IHostLifetime, IOfficeInitializationRe
         Assert.False((await status.Content.ReadFromJsonAsync<SetupStatusResponse>(Token))!.RequiresSetup);
         await OfficeSetupHttpTests.BootstrapAsync(director, "director-session");
         await OfficeSetupHttpTests.BootstrapAsync(employee, "valid");
+        using var opening = await director.GetAsync("/settings/business-initialization", Token);
+        Assert.Equal(HttpStatusCode.OK, opening.StatusCode);
+        Assert.Equal("text/html", opening.Content.Headers.ContentType?.MediaType);
+        var me = await director.GetFromJsonAsync<CurrentUserResponse>("/api/auth/me", Token);
+        Assert.True(me!.LocalFinancialOpening);
+        Assert.DoesNotContain("finance.view_salary", me.Permissions);
         using var setup = await director.PostAsJsonAsync("/api/auth/setup", new { password = OfficeLifecycleScenario.Sentinel }, Token);
         Assert.Equal(HttpStatusCode.Forbidden, setup.StatusCode);
         Assert.Equal(0, access.SetupCalls);
@@ -171,7 +177,8 @@ public sealed class LocalOperationTests : IHostLifetime, IOfficeInitializationRe
             using var denied = await employee.GetAsync(path, Token);
             Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         }
-        foreach (var path in new[] { "/api/reports/allocated-purchase-costs", "/api/reports/allocated-cost-templates" })
+        foreach (var path in new[] { "/api/reports/allocated-purchase-costs", "/api/reports/allocated-cost-templates",
+                     "/reports/pilot-designer", "/dev/components" })
         {
             using var absent = await director.GetAsync(path, Token);
             Assert.Equal(HttpStatusCode.NotFound, absent.StatusCode);

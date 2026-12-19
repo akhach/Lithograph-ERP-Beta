@@ -4,7 +4,7 @@
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Provision','Migrate','Director','Reconcile','Verify','Update',
+    [Parameter(Mandatory)][ValidateSet('Provision','Migrate','Director','Reconcile','Verify','Update','LocalFinance',
         'Backup','External','Status','Retain','RetainExternal','RestoreInternal','RestoreExternal','Compare')][string]$Step,
     [ValidatePattern('^[0-9a-f]{64}\z')][string]$RecoveryPolicy,
     [Parameter(Mandatory)][ValidatePattern('^[A-Z]:\\LithographOffice\z')][string]$Root,

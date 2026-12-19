@@ -1,5 +1,6 @@
 using Lithograph.Application.Platform;
 using Lithograph.Application.Errors;
+using Lithograph.Infrastructure.Modules.Access;
 using Lithograph.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
@@ -23,14 +24,20 @@ public sealed partial class LockHelper(LithographDbContext db, IHostEnvironment 
         // Older synthetic M1–M5 confirmations never reviewed employee and loan sections.
         // Check only their presence, not the protected content, on ordinary writes.
         var complete = await db.Database.SqlQueryRaw<bool?>("""
-            SELECT (action <> 'draft'
+            SELECT (action IN ('confirm','correct')
+                AND EXISTS (SELECT 1 FROM finance.opening_revisions WHERE action = 'confirm')
                 AND jsonb_typeof(draft->'Draft'->'Employees') IS NOT DISTINCT FROM 'array'
                 AND jsonb_typeof(draft->'Draft'->'Loans') IS NOT DISTINCT FROM 'array') AS "Value"
             FROM finance.opening_revisions ORDER BY revision DESC LIMIT 1
             """).SingleOrDefaultAsync(ct);
-        if (complete.HasValue && (!complete.Value || environment.EnvironmentName != DatabaseOptionsValidator.TestingEnvironment))
+        if (!AllowsPosting(environment.EnvironmentName, complete))
             throw new RequestException(ErrorCodes.ConcurrencyConflict, "Financial initialization is incomplete.", 409);
     }
+
+    // No chain is still valid for older non-local workflows. A local installation
+    // must confirm the entire opening, even when it starts with no historical debt.
+    internal static bool AllowsPosting(string profile, bool? complete) =>
+        complete is null ? profile != OfficeEnvironment.Local : complete.Value && LocalFinanceAccess.SupportsOpening(profile);
 
     public async Task AcquireAsync(LockPlan plan, AdvisoryLock request, CancellationToken cancellationToken)
     {

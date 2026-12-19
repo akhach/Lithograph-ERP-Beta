@@ -70,12 +70,12 @@ export function AppRoutes({
         <Route path="purchasing" element={<PurchasingPage user={user} />} />
         <Route path="cash" element={<CashBankPage user={user} />} />
         <Route path="salaries" element={<SalaryWorkspace user={user} />} />
-        <Route path="reports" element={import.meta.env.VITE_R2_SYNTHETIC_TESTING === 'true'
+        <Route path="reports" element={import.meta.env.DEV && import.meta.env.VITE_R2_SYNTHETIC_TESTING === 'true'
           ? <PilotReportsPage /> : <PlaceholderPage title="Reports" />} />
-        {import.meta.env.VITE_R2_SYNTHETIC_TESTING === 'true'
+        {import.meta.env.DEV && import.meta.env.VITE_R2_SYNTHETIC_TESTING === 'true'
           ? <Route path="reports/pilot-designer" element={<PilotDesignerPage />} /> : null}
         <Route path="settings" element={<SettingsFrame showStatus={user.officeView === 'director'} showOpening={canOpen(user)} />}>
-          {import.meta.env.DEV && canOpen(user) && <Route path="business-initialization"
+          {canOpen(user) && <Route path="business-initialization"
             element={<BusinessInitialization key={JSON.stringify([user.id, user.permissions])} permissions={user.permissions} />} />}
           {user.officeView === 'director' && <Route path="system-status" element={<SystemStatusPage key={user.id} />} />}
           <Route index element={<UsersPermissionsPage user={user} onAccessChanged={onAccessChanged} />} />

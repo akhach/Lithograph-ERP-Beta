@@ -36,7 +36,7 @@ export function SettingsFrame({ showStatus, showOpening }: { showStatus: boolean
         <TabLink to="/settings/order-types">Order types</TabLink>
         <TabLink to="/settings/parameters">Parameters</TabLink>
         <TabLink to="/settings/calculator">Calculator</TabLink>
-        {import.meta.env.DEV && showOpening && <TabLink to="/settings/business-initialization">Business initialization</TabLink>}
+        {showOpening && <TabLink to="/settings/business-initialization">Business initialization</TabLink>}
         {showStatus && <TabLink to="/settings/system-status">System Status</TabLink>}
       </Box>
       <Outlet />

@@ -1,7 +1,7 @@
 namespace Lithograph.Domain.Modules.Finance;
 
 // Deliberately outside PermissionCatalog.All: catalog sync grants that entire set to Director.
-// Only guarded test fixtures provision these capabilities (A-FIN-79…82).
+// A-DEP-75 provisions the initial local Director separately from Testing fixture roles.
 public static class SalaryAccess
 {
     public const string View = "finance.view_salary";

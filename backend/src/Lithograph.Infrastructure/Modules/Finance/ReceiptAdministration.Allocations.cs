@@ -7,6 +7,7 @@ using Lithograph.Domain.Modules;
 using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Partners;
+using Lithograph.Infrastructure.Modules.Access;
 using Lithograph.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -390,7 +391,7 @@ public sealed partial class ReceiptAdministration
         }
 
         // Only the debt's own reference belongs to customer money, never the opening snapshot.
-        if (environment.EnvironmentName == DatabaseOptionsValidator.TestingEnvironment)
+        if (LocalFinanceAccess.SupportsOpening(environment.EnvironmentName))
         {
             var debts = await db.OpeningFacts
                 .Where(f => f.Kind == "customerDebt" && f.PreviousId == null && owners.Contains(f.SourceId))

@@ -119,6 +119,10 @@ public sealed class AuthController(
         {
             user = user with { WorkTrackingOnly = true, Permissions = user.Permissions.Where(pilot.Allows).ToArray() };
         }
+        else if (environment.EnvironmentName == OfficeEnvironment.Local)
+        {
+            user = user with { LocalFinancialOpening = true };
+        }
 
         return badge is null
             ? user
