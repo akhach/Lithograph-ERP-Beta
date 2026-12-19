@@ -25,7 +25,9 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
 
     public string ConnectionString { get; private set; } = string.Empty;
 
-    public async ValueTask InitializeAsync()
+    public ValueTask InitializeAsync() => InitializeAsync(browser: false);
+
+    internal async ValueTask InitializeAsync(bool browser)
     {
         ConnectionString = TestDatabaseGuard.Approve(
             TestSettings.TestingProcess,
@@ -45,6 +47,12 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
             enableSetupFault: true,
             loginPermitLimit: 100,
             loginWindowSeconds: 1);
+        if (browser)
+        {
+            Factory.UseKestrel(0);
+            Factory.StartServer();
+            RequireUnchangedTarget();
+        }
         using var client = Factory.CreateClient();
         await ResetAsync();
     }
@@ -65,6 +73,14 @@ public sealed class AccessDatabaseFixture : IAsyncLifetime
         await cleanup.ResetAsync();
         Assert.True((await client.GetFromJsonAsync<SetupStatusBody>("/api/auth/setup-status", TestContext.Current.CancellationToken))!.RequiresSetup);
         Assert.Equal(0, await db.Users.CountAsync(TestContext.Current.CancellationToken));
+    }
+
+    internal void RequireUnchangedTarget()
+    {
+        var approved = TestDatabaseGuard.Approve(TestSettings.TestingProcess,
+            TestSettings.TestConnectionString, TestSettings.ApplicationConnectionString);
+        if (approved != ConnectionString)
+            throw new UnsafeTestDatabaseException("Fixture target changed before reset.");
     }
 
     public async Task ResetAsync()

@@ -1,8 +1,10 @@
 # Implementation status — Lithograph ERP beta
 
-## Z1 — Integrated business day: awaiting exclusive Testing window
+## Z1 — Connected synthetic business day: ledger matched, staff workflows blocked
 
-[Read-only preflight and reproduction](docs/reviews/z1-integrated-business-day.md): 1 passed, 0 skipped. P-18 approved the local test target; zero other sessions at inspection did not establish exclusive use through cleanup. No migration, reset, connected scenario, Chrome capture or financial reconciliation. Next: reserve the test database and repeat preflight before proceeding. No application changes or activation.
+[Evidence, reproduction and findings](docs/reviews/z1-integrated-business-day.md). The owner reserved the test database through cleanup. P-18 preflight and opt-in connected day each passed 1/1. React dev + Chrome, Testing Kestrel and PostgreSQL: opening confirmation response loss and identical retry, zero historical movements, new work through settlement, project/child completion, purchasing, employee money, loans, fresh-session artwork and restricted reads. Selected historical settlements were API-only. Twelve movements matched: cash 155,000 + bank 1,425,000 AMD, difference zero. Cleanup verified.
+
+**Not UI acceptance:** equal customer balances produce indistinguishable allocation choices (Z1-01); independent supplier debt lacks a staff payment route (Z1-02). Next: PM review and separately authorized corrections. No application changes, new migrations, activation or merge.
 
 ## Assignment 3 — PM review: uncertain opening saves
 
