@@ -16,7 +16,7 @@ import { decimalsDiffer, multiplyDecimals, subtractWhole, sumWhole } from './dec
 import { AllocationSection } from './AllocationDraft';
 import { CorrectionSection } from './CorrectionDraft';
 import { PurchasePriceEditor } from './PurchasePriceDraft';
-import { type Account, type AccountsClient, accountsClient, viewAccountsPermission } from '../finance/accountClient';
+import { type Account, type AccountsClient, accountsClient } from '../finance/accountClient';
 import { manageSupplierPricesPermission } from './purchasingClient';
 import { supplierAdvanceClient, canApplySupplierAdvance, canReleaseSupplierAdvance, type SupplierAdvanceClient } from '../finance/supplierAdvanceClient';
 import { canApplyExpenseAdvance, expenseAdvanceClient, type ExpenseAdvanceClient } from '../finance/expenseAdvanceClient';
@@ -27,6 +27,7 @@ import { SupplierAdvanceSection } from './SupplierAdvanceDraft';
 import { SupplierPaymentSection, SupplierPaymentStayDialog } from './SupplierPaymentDraft';
 import { SupplierPaymentCorrectionDraft } from './SupplierPaymentCorrectionDraft';
 import { canCorrectSupplierPayment } from './supplierPaymentCorrectionRecovery';
+import { canRecordSupplierPayment } from './supplierPaymentRecovery';
 import { refreshPurchaseDetailsLabel, supplierPaymentCheckpoint, supplierPaymentMeaning } from './supplierPaymentRecovery';
 import { viewWorkPermission } from '../work/workClient';
 import {
@@ -34,7 +35,6 @@ import {
   purchaseClient,
   purchasePriceClient,
   recordPurchasesPermission,
-  recordSupplierPaymentsPermission,
   taxRecoveryLabel,
   viewActualCostPermission,
   type PurchaseClient,
@@ -127,9 +127,7 @@ export function PurchasesPage({
   const canRecord = user.permissions.includes(recordPurchasesPermission);
   const canConfirm = user.roles.includes('Director');
   const canAllocate = user.permissions.includes(allocatePurchaseCostsPermission) && user.permissions.includes(viewWorkPermission);
-  const canPay = user.permissions.includes(recordSupplierPaymentsPermission)
-    && user.permissions.includes(viewAccountsPermission)
-    && canRead;
+  const canPay = canRecordSupplierPayment(user);
   const canCorrectPayment = canCorrectSupplierPayment(user);
   const canApplyAdvance = canApplySupplierAdvance(user);
   const canReleaseAdvance = canReleaseSupplierAdvance(user);

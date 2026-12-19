@@ -1,5 +1,69 @@
 # Z1 integrated business day — synthetic Testing only
 
+## Settlement follow-up — offline checks only
+
+`fix/z1-settlement-workflows` from fetched `origin/main` at `85e58e1c10dc0b4ef5d1d13ef045de3b7e0b54b3`.
+**No new exclusive database window was confirmed.** No database access, idle
+preflight, integration execution, connected Chrome day or cleanup in this follow-up.
+The original results and screenshots below describe the earlier code only.
+
+- **Z1-01** (A-FIN-20…22, A-OPEN-02/04): Cash & Bank → Transactions → Record
+  receipt and Receipt → Allocate/Release use the same document labels. The
+  customer-money read projects the independent debt reference, not the opening
+  review. Work number and title require Work view too. A missing reference
+  cannot be selected; changing customers clears the previous allocation.
+- **Z1-02** (A-FIN-26…35, Finance §30): Cash & Bank → Accounts → Independent
+  supplier debts → supplier, reference and date. Testing-only list/detail
+  reads require payment or correction authority. The dialog uses the existing
+  supplier payment, current-tip correction and recovery commands. It refreshes
+  both the payable and accounts; a failed refresh after confirmation retries
+  reads only. No purchase creation, opening edit, grant, migration or new write path.
+
+**UI evidence, not ledger evidence:** `node offline-chrome.mjs` (temporary
+loopback fixture, Vite dev with `VITE_R2_SYNTHETIC_TESTING=true`, headless
+Chrome, mocked session and API responses) exercised the `settlements()` steps
+from `scripts/z1-day.mjs`. [Initial selection](../../frontend/evidence/z1-settlements-mock/allocation-choices-1920.png):
+Poster and Prior customer invoice each 50,000 AMD. A 20,000 receipt applied
+10,000 initially and 10,000 later to the invoice, then [released](../../frontend/evidence/z1-settlements-mock/allocation-release-1920.png)
+and reapplied 5,000. Invoice 30,000, Poster still 50,000. [Supplier debt](../../frontend/evidence/z1-settlements-mock/supplier-payment-1920.png):
+60,000, one 30,000 POST, response discarded by Chrome, [recovered](../../frontend/evidence/z1-settlements-mock/supplier-recovered-1920.png)
+by key, 30,000 remaining. This cannot establish PostgreSQL effects or authorization.
+
+Final offline checks (Git Bash, existing Beta caches):
+
+```sh
+node --check scripts/z1-day.mjs
+cd backend
+for project in tests/Lithograph.IntegrationTests tests/Lithograph.UnitTests; do
+  dotnet restore "$project" --locked-mode -p:NuGetAudit=false --source "$(cygpath -w "$USERPROFILE/.nuget/packages")" --tl:off
+done
+dotnet build tests/Lithograph.IntegrationTests --no-restore --tl:off
+dotnet test tests/Lithograph.UnitTests --no-restore --tl:off --filter 'FullyQualifiedName~Finance|FullyQualifiedName~Architecture'
+cd ../frontend
+CI=1 npm test -- CashBankPage SupplierPaymentDraft SupplierPaymentCorrectionDraft BusinessInitialization PurchasesPage --reporter=dot
+npm run typecheck
+npm run lint
+CI=1 npm run build
+```
+
+Passed: 48 backend unit tests, 63 frontend tests, integration build (0 warnings/errors),
+syntax, typecheck, lint and production build (chunk-size warning). Checked production
+JS for the independent-debt label, debt route and opening API path: absent.
+
+**Still required:** obtain a fresh exclusive `lithograph_beta_test` window
+through cleanup before any database command. Use P-18 and the idle check
+below before focused `FinancialOpening_`, `WorkTests.Allocation_`,
+`SupplierPaymentTests` and `SupplierPaymentCorrectionTests` regressions.
+Repeat the idle check before the explicit `Z1BusinessDay` run. Verify cleanup
+and the final idle state. Connected captures now go to `frontend/evidence/z1-settlements/`.
+The updated scenario expects **13 movements**, including exactly one outgoing
+30,000 for the independent supplier payment even after replay. The new
+20,000 receipt adds one City leg. Expected only: Desk 155,000 + City 1,445,000
+= 1,600,000 AMD; receivables 80,000, payables 60,000, allocated cost 245,000.
+**No new reconciliation difference measured.**
+
+## Historical connected run — before the corrections
+
 **Ledger matched; two staff workflows blocked.** A passing characterization
 test includes reproduction of the ambiguous allocation choices. It does not
 mean staff can complete this day entirely in the UI.

@@ -4,8 +4,10 @@ using Lithograph.Application.Modules.Finance;
 using Lithograph.Application.Modules.Work;
 using Lithograph.Application.Platform;
 using Lithograph.Domain.Modules;
+using Lithograph.Domain.Modules.Access;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Partners;
+using Lithograph.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
@@ -26,7 +28,7 @@ public sealed partial class ReceiptAdministration
         }
 
         return runner.ReadSnapshotAsync(
-            token => ReadEligibleAsync(customerKind, customerId, receiptId, token),
+            token => ReadEligibleAsync(actor, customerKind, customerId, receiptId, token),
             cancellationToken);
     }
 
@@ -308,6 +310,7 @@ public sealed partial class ReceiptAdministration
     }
 
     private async Task<EligibleObligationListResponse> ReadEligibleAsync(
+        Caller actor,
         string? customerKind,
         Guid? customerId,
         Guid? receiptId,
@@ -334,6 +337,7 @@ public sealed partial class ReceiptAdministration
             ? query.Where(obligation => obligation.CustomerCompanyId == partyId && obligation.CustomerContactId == null)
             : query.Where(obligation => obligation.CustomerContactId == partyId && obligation.CustomerCompanyId == null);
         var obligations = await query.OrderBy(obligation => obligation.CreatedAt).ThenBy(obligation => obligation.Id).ToListAsync(cancellationToken);
+        var documents = await ReadDocumentsAsync(actor, obligations, cancellationToken);
         var ids = obligations.Select(obligation => obligation.Id).ToArray();
         var totals = await ObligationTotalsAsync(ids, cancellationToken);
         var nets = await NetsAsync(null, ids, cancellationToken);
@@ -358,6 +362,7 @@ public sealed partial class ReceiptAdministration
             var open = obligation.CancellationTreatment != FinanceRules.CancellationPending;
             items.Add(new EligibleObligationItem(
                 obligation.Id,
+                documents.GetValueOrDefault(obligation.OwnerId),
                 AccountValidation.FormatWhole(total),
                 AccountValidation.FormatWhole(allocated),
                 AccountValidation.FormatWhole(remaining),
@@ -367,6 +372,33 @@ public sealed partial class ReceiptAdministration
         }
 
         return new EligibleObligationListResponse(items);
+    }
+
+    private async Task<Dictionary<Guid, ObligationDocument>> ReadDocumentsAsync(
+        Caller actor, List<Obligation> obligations, CancellationToken ct)
+    {
+        var owners = obligations.Select(o => o.OwnerId).ToArray();
+        var documents = new Dictionary<Guid, ObligationDocument>();
+        if (actor.Permissions.Contains(PermissionCatalog.ViewWorkCode))
+        {
+            var work = db.WorkOrders.Where(o => owners.Contains(o.Id) && o.ProjectId == null)
+                .Select(o => new { o.Id, Kind = "order", o.ReferenceNumber, o.Title })
+                .Concat(db.Projects.Where(p => owners.Contains(p.Id))
+                    .Select(p => new { p.Id, Kind = "project", p.ReferenceNumber, p.Title }));
+            foreach (var row in await work.ToListAsync(ct))
+                documents.Add(row.Id, new(row.Kind, row.ReferenceNumber, row.Title));
+        }
+
+        // Only the debt's own reference belongs to customer money, never the opening snapshot.
+        if (environment.EnvironmentName == DatabaseOptionsValidator.TestingEnvironment)
+        {
+            var debts = await db.OpeningFacts
+                .Where(f => f.Kind == "customerDebt" && f.PreviousId == null && owners.Contains(f.SourceId))
+                .Select(f => new { f.SourceId, f.Reference }).ToListAsync(ct);
+            foreach (var debt in debts)
+                documents.Add(debt.SourceId, new("customerDebt", debt.Reference, null));
+        }
+        return documents;
     }
 
     private async Task<Dictionary<Guid, AllocationFacts>> LoadAllocationFactsAsync(

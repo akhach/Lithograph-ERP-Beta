@@ -64,6 +64,13 @@ public sealed record SupplierSettlementRead(
     IReadOnlyList<SupplierPaymentLine> Payments,
     IReadOnlyList<SupplierAdvanceApplicationRead> AdvanceApplications);
 
+public sealed record SupplierDebtOption(Guid Id, string Reference, DateOnly BusinessOn, string SupplierName);
+
+public sealed record SupplierDebtPayment(Guid? PaymentId, Guid? CorrectionId, string Amount, DateOnly BusinessOn, string AccountName);
+
+public sealed record SupplierDebtDetail(Guid Id, string SupplierName, string PayableAmount, string AppliedAmount,
+    string RemainingAmount, IReadOnlyList<SupplierDebtPayment> Payments);
+
 /// <summary>A test seam. Production does nothing. A throw before commit leaves the payment uncommitted.</summary>
 public interface ISupplierPaymentFault
 {
@@ -105,6 +112,10 @@ public sealed class NoSupplierPaymentFault : ISupplierPaymentFault
 
 public interface ISupplierPayments
 {
+    Task<IReadOnlyList<SupplierDebtOption>> ListDebtsAsync(Caller actor, CancellationToken ct);
+
+    Task<SupplierDebtDetail> ReadDebtAsync(Caller actor, Guid sourceId, CancellationToken ct);
+
     Task<SupplierPaymentResponse> CreateAsync(
         Caller actor,
         SupplierPaymentInput input,

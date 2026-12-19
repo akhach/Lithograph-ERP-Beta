@@ -15,7 +15,7 @@ assert.equal(process.env.ASPNETCORE_ENVIRONMENT,'Testing');
 assert.equal(process.env.Z1_TEST_WINDOW,'reserved');
 assert.match(seed.api,/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+\/?$/);
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(),'z1-day-'));
-const evidence = path.resolve('frontend/evidence/z1-day');
+const evidence = path.resolve('frontend/evidence/z1-settlements');
 let chrome, closed, ws, server, origin, seq = 0, chooser, stage;
 const confirmations = [];
 const pending = new Map();
@@ -66,7 +66,7 @@ async function pick(label,value) {
     if(el && el.getAttribute('aria-disabled')!=='true'){el.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));return true}})()`);
   stage+=' option '+value;
   await wait(`(()=>{const el=${all('[role=option]')}.find(e=>e.textContent.startsWith(${q(value)}));if(el){el.click();return true}})()`);
-  await wait(`!document.querySelector('[role=listbox]')`);
+  await wait(`!document.querySelector('[role=listbox]:not([aria-label="Customers"])')`);
 }
 async function select(label,value) {
   stage = 'native '+label;
@@ -83,6 +83,7 @@ async function size(width) {
   await send('Emulation.setDeviceMetricsOverride',{width,height:width===1366?768:1080,deviceScaleFactor:1,mobile:false});
 }
 async function shot(name) {
+  if (!['supplier-payment','supplier-recovered','allocation-choices','allocation-release','restricted'].includes(name)) return;
   await delay(400);
   const width = await js('innerWidth');
   const {data} = await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
@@ -234,6 +235,86 @@ async function get(route) {
   const {status,body}=await js(`fetch(${q(route)},{cache:'no-store'}).then(async r=>({status:r.status,body:r.ok?await r.json():null}))`);
   assert.equal(status,200,route);
   return body;
+}
+async function settlements() {
+  const r=await get('/api/finance/opening');
+  const position=kind=>r.positions.find(p=>p.kind===kind);
+  const supplier=position('supplierDebt');
+  const bank=r.positions.find(p=>p.reference==='Bank statement').sourceId;
+  assert.equal(supplier.remaining,60000);
+  await go('/cash');
+  await click('Independent supplier debts');
+  await click('Board supplier · Prior supplier invoice · 2026-10-10');
+  await text('Outstanding: 60,000 AMD');
+  await select('Funding account',bank);
+  await fill('Amount',30000,'[role=dialog] ');
+  await fill('Business date',day,'[role=dialog] ');
+  await shot('supplier-payment');
+  confirmations.length=0;
+  await send('Fetch.enable',{patterns:[{urlPattern:'*/api/finance/supplier-payments',requestStage:'Response'}]});
+  await click('Record supplier payment');
+  await click('Check whether the payment was recorded.');
+  await text('Supplier payment recorded.');
+  await text('Outstanding: 30,000 AMD');
+  await send('Fetch.disable');
+  assert.deepEqual(confirmations.map(c=>c.status),[200]);
+  const posted=JSON.parse(confirmations[0].body);
+  assert.equal(posted.purchaseId,supplier.sourceId);
+  const recovered=await get('/api/finance/supplier-payments/recoveries/'+posted.idempotencyKey);
+  assert.deepEqual([recovered.accountId,recovered.amount,recovered.remainingAmount],[bank,'30000','30000']);
+  await shot('supplier-recovered');
+  await click('Close');
+  await wait(`!document.querySelector('[role=dialog]')`);
+  await text('1,130,000 AMD');
+
+  const customer=r.draft.sales[0].customerId;
+  const path='/api/finance/receipts/obligations?customerKind=company&customerId='+customer;
+  const poster=r.documents.find(d=>d.reference==='Poster contract');
+  const season=r.documents.find(d=>d.reference==='Season contract');
+  const debt=position('customerDebt');
+  async function balances(expected) {
+    const {obligations}=await get(path);
+    const item=d=>obligations.find(o=>o.obligationId===d.obligationId);
+    assert.equal(item(poster).remainingAmount,'50000');
+    assert.equal(item(debt).remainingAmount,expected);
+    assert.equal(item(season).remainingAmount,'300000');
+  }
+  await balances('50000');
+  const orderRef=(await get('/api/work/orders/'+poster.ownerId)).referenceNumber;
+  const projectRef=(await get('/api/work/projects/'+season.ownerId)).referenceNumber;
+  assert.ok(orderRef && projectRef);
+  const order=`Standalone order · ${orderRef} · Poster · Remaining 50,000 AMD`;
+  const project=`Project · ${projectRef} · Season launch · Remaining 300,000 AMD`;
+  const invoice='Independent opening debt · Prior customer invoice · Remaining ';
+  await click('Transactions');
+  await click('Record receipt');
+  await pick('Account','City');
+  await fill('Customer','Poster client');
+  await click('Poster client');
+  const visible=label=>wait(`${all('button')}.some(b=>b.getClientRects().length && b.textContent.trim()===${q(label)})`);
+  await visible(order);
+  await visible(project);
+  await click(invoice+'50,000 AMD');
+  await fill('Initial allocation',10000);
+  await fill('Amount',20000);
+  await fill('Business date',day);
+  await js(`${all('label')}.find(l=>l.textContent.includes('The money was received into this account')).click()`);
+  await shot('allocation-choices');
+  await click('Record receipt');
+  await visible(order+' · Here 0 AMD');
+  await visible(project+' · Here 0 AMD');
+  await balances('40000');
+  async function change(action,remaining,here,amount) {
+    await click(`${invoice}${remaining} AMD · Here ${here} AMD`);
+    await fill('Allocation amount',amount);
+    if(action==='Release') await shot('allocation-release');
+    await click(action);
+  }
+  await change('Allocate','40,000','10,000',10000);
+  await change('Release','30,000','20,000',5000);
+  await change('Allocate','35,000','15,000',5000);
+  await visible(invoice+'30,000 AMD · Here 20,000 AMD');
+  await balances('30000');
 }
 async function receipt(amount) {
   await pick('Account','City');
@@ -446,28 +527,18 @@ async function reopen({id,route,hash}) {
   await js(`${all('button')}.find(b=>b.textContent==='Correct Prior supplier invoice').scrollIntoView({block:'center'})`);
   await shot('positions');
   const r=await get('/api/finance/opening');
-  const customer=r.draft.sales[0].customerId;
-  const {obligations}=await get('/api/finance/receipts/obligations?customerKind=company&customerId='+customer);
-  assert.deepEqual(obligations.filter(o=>o.canAllocate && o.remainingAmount==='50000').map(o=>o.obligationId).sort(),
-    [r.documents.find(d=>d.reference==='Poster contract').obligationId,r.positions.find(p=>p.kind==='customerDebt').obligationId].sort());
+  assert.equal(r.positions.find(p=>p.kind==='customerDebt').remaining,30000);
+  assert.equal(r.documents.find(d=>d.reference==='Poster contract').remaining,50000);
   const amounts=async path=>(await get('/api/finance/'+path+'?page=1&pageSize=50')).items;
   assert.deepEqual((await amounts('expense-advances')).map(a=>Number(a.held)).sort((a,b)=>a-b),[8000,15000]);
   assert.deepEqual((await amounts('salary-advances')).map(a=>Number(a.unapplied)).sort((a,b)=>a-b),[12000,15000]);
-  await go('/cash');
-  await click('Transactions');
-  await click('Record receipt');
-  await fill('Customer','Poster client');
-  await click('Poster client');
-  await text('Selected customer Poster client');
-  // Characterization of Z1-01, not a requirement to preserve indistinguishable labels.
-  await wait(`${all('button')}.filter(b=>b.getClientRects().length && b.textContent==='Remaining 50,000 AMD').length===2`);
-  await shot('allocation-choices');
-  // Neither choice identifies its document. Do not guess or submit.
   await login(route,true);
   await wait(`!!document.querySelector('[data-header=order]')`);
   const limited=await get('/api/work/orders/'+id);
   assert.ok(!limited.agreedPrice && !limited.receivable);
-  for(const path of ['opening','loan-events/loans','salary-periods','accounts'])
+  for(const path of ['opening','loan-events/loans','salary-periods','accounts','supplier-payments/debts',
+    'supplier-payments/debts/'+r.positions.find(p=>p.kind==='supplierDebt').sourceId,
+    'receipts/obligations?customerKind=company&customerId='+r.draft.sales[0].customerId])
     assert.equal(await js(`fetch('/api/finance/${path}').then(r=>r.status)`),403);
   assert.doesNotMatch(await js('document.body.innerText'),/120,?000|Synthetic lender|September arrears/);
   await shot('restricted');
@@ -488,6 +559,7 @@ try {
   await initialize();
   console.log('confirmed');
   assert.equal((await input.next()).value,'continue');
+  await settlements();
   const order=await newOrder();
   await loan();
   await reimburse();

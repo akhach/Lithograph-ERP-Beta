@@ -79,6 +79,7 @@ export type ReceiptDraft = {
 
 export type EligibleObligation = {
   obligationId: string;
+  document?: { kind: 'order' | 'project' | 'customerDebt'; reference: string; title?: string | null } | null;
   obligationAmount: string;
   allocatedAmount: string;
   remainingAmount: string;

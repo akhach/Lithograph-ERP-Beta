@@ -12,6 +12,18 @@ namespace Lithograph.Api.Modules.Finance;
 [Route("api/finance/supplier-payments")]
 public sealed class SupplierPaymentsController(ISupplierPayments payments, ICallerAccess callers) : ControllerBase
 {
+    [HttpGet("debts")]
+    [Authorize(Policy = PermissionCatalog.ViewAccountsCode)]
+    [Authorize(Policy = PurchasingPolicies.ReadPurchases)]
+    public async Task<IReadOnlyList<SupplierDebtOption>> Debts(CancellationToken ct) =>
+        await payments.ListDebtsAsync(await RequireCallerAsync(ct), ct);
+
+    [HttpGet("debts/{sourceId:guid}")]
+    [Authorize(Policy = PermissionCatalog.ViewAccountsCode)]
+    [Authorize(Policy = PurchasingPolicies.ReadPurchases)]
+    public async Task<SupplierDebtDetail> Debt(Guid sourceId, CancellationToken ct) =>
+        await payments.ReadDebtAsync(await RequireCallerAsync(ct), sourceId, ct);
+
     [HttpGet("recoveries/{idempotencyKey:guid}")]
     [Authorize(Policy = PermissionCatalog.RecordSupplierPaymentsCode)]
     [Authorize(Policy = PermissionCatalog.ViewAccountsCode)]

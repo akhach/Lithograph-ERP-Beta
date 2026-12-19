@@ -154,8 +154,11 @@ public sealed record ReceiptResponse(
 
 public sealed record ReceiptAllocationItem(Guid ObligationId, string Amount, string? Kind);
 
+public sealed record ObligationDocument(string Kind, string Reference, string? Title);
+
 public sealed record EligibleObligationItem(
     Guid ObligationId,
+    ObligationDocument? Document,
     string ObligationAmount,
     string AllocatedAmount,
     string RemainingAmount,

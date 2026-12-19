@@ -1,4 +1,12 @@
 import { ApiRequestError } from '../api/client';
+import { viewAccountsPermission } from '../finance/accountClient';
+import { recordPurchasesPermission, recordSupplierPaymentsPermission, viewActualCostPermission } from './purchaseClient';
+
+export function canRecordSupplierPayment(user: { permissions: string[] }) {
+  return user.permissions.includes(recordSupplierPaymentsPermission)
+    && user.permissions.includes(viewAccountsPermission)
+    && (user.permissions.includes(viewActualCostPermission) || user.permissions.includes(recordPurchasesPermission));
+}
 
 export const recordSupplierPaymentLabel = 'Record supplier payment';
 

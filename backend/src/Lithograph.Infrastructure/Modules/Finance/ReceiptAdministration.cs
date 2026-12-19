@@ -8,6 +8,7 @@ using Lithograph.Domain.Modules.Finance;
 using Lithograph.Domain.Modules.Partners;
 using Lithograph.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 
 namespace Lithograph.Infrastructure.Modules.Finance;
@@ -18,6 +19,7 @@ public sealed partial class ReceiptAdministration(
     TimeProvider clock,
     IDirectorMembership directors,
     IReceiptRecordFault faults,
+    IHostEnvironment environment,
     IFinishedWorkLookup finishedWork) : IReceiptAdministration
 {
     public Task<ReceiptListResponse> ListAsync(

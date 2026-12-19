@@ -380,7 +380,13 @@ export function ReceiptDraftPanel({
               key={`${item.kind}-${item.id}`}
               variant={customer?.id === item.id ? 'contained' : 'outlined'}
               disabled={locked}
-              onClick={() => setCustomer(item)}
+              onClick={() => {
+                if (customer?.id === item.id && customer.kind === item.kind) return;
+                setObligations([]);
+                setObligationId('');
+                setAllocationAmount('');
+                setCustomer(item);
+              }}
               sx={{ justifyContent: 'flex-start' }}
             >
               {item.name}{item.isActive ? '' : ' (inactive)'}
@@ -391,11 +397,7 @@ export function ReceiptDraftPanel({
         {canAllocate && customer ? (
           <Box sx={{ display: 'grid', gap: 1 }}>
             <Typography sx={{ fontSize: tokens.size.body }}>Initial allocation is optional. Leave it blank to keep the receipt unapplied.</Typography>
-            {obligations.filter((item) => item.canAllocate).map((item) => (
-              <Button key={item.obligationId} variant={obligationId === item.obligationId ? 'contained' : 'outlined'} disabled={locked} onClick={() => setObligationId(item.obligationId)} sx={{ justifyContent: 'flex-start' }}>
-                Remaining {formatStoredDecimal(item.remainingAmount)} AMD
-              </Button>
-            ))}
+            <ObligationChoices items={obligations} selected={obligationId} choose={setObligationId} locked={locked} initial />
             <TextField label="Initial allocation" value={allocationAmount} disabled={locked} error={Boolean(fields.allocations)} helperText={fields.allocations || 'Optional whole AMD amount for the selected obligation.'} onChange={(event) => setAllocationAmount(event.target.value)} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
           </Box>
         ) : null}
@@ -525,6 +527,29 @@ export function ReceiptDetails({
   );
 }
 
+const documentKinds = { order: 'Standalone order', project: 'Project', customerDebt: 'Independent opening debt' };
+
+function ObligationChoices({ items, selected, choose, locked, initial = false }: {
+  items: EligibleObligation[];
+  selected: string;
+  choose: (id: string) => void;
+  locked: boolean;
+  initial?: boolean;
+}) {
+  return items.filter(item => !initial || item.canAllocate).map(item => {
+    const doc = item.document;
+    if (!doc?.reference || !documentKinds[doc.kind]) {
+      return <Typography key={item.obligationId} variant="body2">Document reference unavailable. Cannot select this obligation.</Typography>;
+    }
+    return <Button key={item.obligationId} variant={selected === item.obligationId ? 'contained' : 'outlined'}
+      aria-pressed={selected === item.obligationId} disabled={locked} onClick={() => choose(item.obligationId)}
+      sx={{ justifyContent: 'flex-start', textAlign: 'left', overflowWrap: 'anywhere' }}>
+      {documentKinds[doc.kind]} · {doc.reference}{doc.title && ` · ${doc.title}`} · Remaining {formatStoredDecimal(item.remainingAmount)} AMD
+      {!initial && ` · Here ${formatStoredDecimal(item.allocatedHere)} AMD${item.canAllocate ? '' : ' · not open for a new allocation'}`}
+    </Button>;
+  });
+}
+
 function ReceiptAllocationForm({
   receipt,
   client,
@@ -563,6 +588,7 @@ function ReceiptAllocationForm({
       },
       (caught: unknown) => {
         if (!cancelled) {
+          setObligations([]);
           setError(failureMessage(caught));
         }
       },
@@ -573,7 +599,11 @@ function ReceiptAllocationForm({
   }, [client, receipt.id, receipt.allocationVersion]);
 
   async function submit(action: 'allocate' | 'release') {
-    if (locked || !obligationId || !movementInRange(amount)) {
+    if (!obligations.some(item => item.obligationId === obligationId && item.document?.reference)) {
+      setError('Choose an identified obligation.');
+      return;
+    }
+    if (locked || !movementInRange(amount)) {
       setError(amountMessage);
       return;
     }
@@ -621,11 +651,7 @@ function ReceiptAllocationForm({
       <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary' }}>
         Allocation applies this receipt to an obligation. Release makes that amount unapplied again. Neither one moves account money.
       </Typography>
-      {obligations.map((item) => (
-        <Button key={item.obligationId} variant={obligationId === item.obligationId ? 'contained' : 'outlined'} disabled={locked} onClick={() => setObligationId(item.obligationId)} sx={{ justifyContent: 'flex-start' }}>
-          Remaining {formatStoredDecimal(item.remainingAmount)} AMD · Here {formatStoredDecimal(item.allocatedHere)} AMD{item.canAllocate ? '' : ' · not open for a new allocation'}
-        </Button>
-      ))}
+      <ObligationChoices items={obligations} selected={obligationId} choose={setObligationId} locked={locked} />
       <TextField label="Allocation amount" value={amount} disabled={locked} onChange={(event) => setAmount(event.target.value)} helperText={amountMessage} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
         <Button variant="contained" disabled={locked} onClick={() => void submit('allocate')}>Allocate</Button>

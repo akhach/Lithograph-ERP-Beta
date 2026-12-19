@@ -41,6 +41,8 @@ public sealed class Z1BusinessDay
             await using var scope = fixture.Factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
             Assert.False(await db.Movements.AnyAsync(TestContext.Current.CancellationToken));
+            Assert.False(await db.SupplierPayments.AnyAsync(TestContext.Current.CancellationToken));
+            Assert.False(await db.ReceiptAllocations.AnyAsync(TestContext.Current.CancellationToken));
             Assert.False(await db.OpeningRevisions.AnyAsync(TestContext.Current.CancellationToken));
             Assert.False(await db.WorkOrders.AnyAsync(TestContext.Current.CancellationToken));
         }
@@ -124,15 +126,9 @@ public sealed partial class WorkTests
         Assert.Equal(("20000", "40000"), (applied.Held, applied.PayableRemaining));
         Assert.Equal(0, await MovementCountAsync());
         (await OpeningPayment(client, invoice.OwnerId, bank, "40000")).EnsureSuccessStatusCode();
-        var payment = new
-        {
-            idempotencyKey = Guid.NewGuid(), purchaseId = Source(r, "Prior supplier invoice").SourceId,
-            accountId = bank, amount = "30000", businessOn = AllocationDay,
-        };
-        const string payments = "/api/finance/supplier-payments";
-        (await AuthClient.PostAsync(client, payments, payment)).EnsureSuccessStatusCode();
-        (await AuthClient.PostAsync(client, payments, payment)).EnsureSuccessStatusCode();
-        Assert.Equal(2, await MovementCountAsync());
+        Assert.Equal(1, await MovementCountAsync());
+        Assert.Equal(60000, Source(r, "Prior supplier invoice").Remaining);
+        Assert.Equal("1160000", await AccountBalanceAsync(client, "City"));
     }
 
     private async Task ReconcileDay(HttpClient client)
@@ -145,7 +141,7 @@ public sealed partial class WorkTests
         Assert.Equal(0, r.Documents.Single(d => d.Reference == "Board invoice").Remaining);
         foreach (var (reference, remaining) in new (string, decimal)[]
         {
-            ("Prior customer invoice", 50000), ("Prior supplier invoice", 30000),
+            ("Prior customer invoice", 30000), ("Prior supplier invoice", 30000),
             ("customer deposit", 0), ("supplier deposit", 0), ("Held cash", 15000),
             ("Travel voucher", 20000), ("Wage advance", 15000), ("September arrears", 35000),
             ("Contract A", 600000), ("Contract B", 100000),
@@ -154,7 +150,21 @@ public sealed partial class WorkTests
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
         var movements = await db.Movements.AsNoTracking().ToListAsync(OpeningCt);
-        Assert.Equal(12, movements.Count);
+        Assert.Equal(13, movements.Count);
+        var debt = Source(r, "Prior supplier invoice");
+        Assert.Equal(60000, debt.Amount);
+        var payment = await db.SupplierPayments.SingleAsync(p => p.PurchaseId == debt.SourceId, OpeningCt);
+        Assert.Equal(debt.ObligationId, payment.ObligationId);
+        var application = await db.SupplierPaymentApplications.SingleAsync(a => a.PaymentId == payment.Id, OpeningCt);
+        Assert.Equal(30000, application.Amount);
+        var movement = Assert.Single(movements, m => m.SupplierPaymentId == payment.Id);
+        Assert.Equal(("out", 30000m, Source(r, "Bank statement").SourceId), (movement.Direction, movement.Amount, movement.AccountId));
+        var replay = await OpeningResponse<SupplierPaymentResponse>(AuthClient.PostAsync(client, "/api/finance/supplier-payments", new
+        {
+            payment.IdempotencyKey, payment.PurchaseId, payment.AccountId, amount = "30000", businessOn = AllocationDay,
+        }));
+        Assert.Equal(payment.Id, replay.Id);
+        Assert.Equal(13, await MovementCountAsync());
         var accounts = await db.Accounts.AsNoTracking().ToListAsync(OpeningCt);
         Assert.Equal(2, accounts.Count);
         async Task CheckAccount(string name, decimal opening, params decimal[] legs)
@@ -167,7 +177,7 @@ public sealed partial class WorkTests
             Assert.Equal((opening + legs.Sum()).ToString("0"), await AccountBalanceAsync(client, name));
         }
         await CheckAccount("Desk", 300000, 5000, -8000, -10000, -120000, -12000);
-        await CheckAccount("City", 1200000, -40000, -30000, 40000, -15000, 80000, -110000, 300000);
+        await CheckAccount("City", 1200000, -40000, -30000, 20000, 40000, -15000, 80000, -110000, 300000);
         var loan = await db.LoanEvents.SingleAsync(OpeningCt);
         Assert.Equal(Source(r, "Contract A").SourceId, loan.LoanId);
         Assert.Equal(100000m, loan.PrincipalPaid);

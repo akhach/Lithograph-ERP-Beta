@@ -10,7 +10,7 @@ import { ApiRequestError, failureMessage } from '../api/client';
 import type { Account } from '../finance/accountClient';
 import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
 import { tokens } from '../../theme/tokens';
-import type { PurchaseClient, PurchaseDetail, SupplierPaymentResult } from './purchaseClient';
+import type { PurchaseClient, SupplierPaymentResult } from './purchaseClient';
 import {
   checkSupplierPaymentLabel,
   classifySupplierPaymentFailure,
@@ -37,22 +37,32 @@ type HeldPayment = {
   recorded: boolean;
 };
 
-export function SupplierPaymentSection({
+type Payable = {
+  id: string;
+  supplierName: string;
+  payable: { amount: string };
+  appliedAmount: string;
+  remainingAmount: string;
+};
+
+export function SupplierPaymentSection<T extends Payable>({
   client,
   detail,
+  independent = false,
   canPay,
   accounts,
   onDirtyChange,
   onHoldChange,
   onPaid,
 }: {
-  client: PurchaseClient;
-  detail: PurchaseDetail;
+  client: Pick<PurchaseClient, 'recordSupplierPayment' | 'resolveSupplierPayment'> & { get: (id: string) => Promise<T> };
+  detail: T;
+  independent?: boolean;
   canPay: boolean;
   accounts: Account[];
   onDirtyChange: (dirty: boolean) => void;
   onHoldChange?: (message: string | null) => void;
-  onPaid: (detail: PurchaseDetail) => void;
+  onPaid: (detail: T) => void;
 }) {
   const [accountId, setAccountId] = useState('');
   const [amount, setAmount] = useState('');
@@ -92,18 +102,14 @@ export function SupplierPaymentSection({
     setError(null);
   }
 
-  async function readDetails(body: HeldPayment): Promise<PurchaseDetail | null> {
+  async function readDetails(body: HeldPayment): Promise<T | null> {
     try {
       const next = await client.get(body.purchaseId);
-      if (next.id !== body.purchaseId) {
-        setHeld({ ...body, recorded: true });
-        setError(paymentRecordedRefreshMessage);
-        return null;
-      }
+      if (next.id !== body.purchaseId) throw new Error('Unexpected payable');
       return next;
     } catch {
       setHeld({ ...body, recorded: true });
-      setError(paymentRecordedRefreshMessage);
+      setError(independent ? 'Payment recorded; refresh the debt and accounts before continuing.' : paymentRecordedRefreshMessage);
       return null;
     }
   }
@@ -203,10 +209,10 @@ export function SupplierPaymentSection({
       <Typography sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>Record supplier payment</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{supplierPaymentMeaning}</Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{supplierPaymentCheckpoint}</Typography>
-      <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier: ${detail.supplierName}`}</Typography>
+      {!independent && <Typography sx={{ fontSize: tokens.size.body }}>{`Supplier: ${detail.supplierName}`}</Typography>}
       <Typography sx={{ fontSize: tokens.size.body }}>{`Payable total: ${formatStoredDecimal(detail.payable.amount)} AMD`}</Typography>
-      <Typography sx={{ fontSize: tokens.size.body }}>{`Already paid: ${formatStoredDecimal(detail.appliedAmount)} AMD`}</Typography>
-      <Typography sx={{ fontSize: tokens.size.body }}>{`Remaining: ${formatStoredDecimal(detail.remainingAmount)} AMD`}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}>{`${independent ? 'Applied' : 'Already paid'}: ${formatStoredDecimal(detail.appliedAmount)} AMD`}</Typography>
+      {!independent && <Typography sx={{ fontSize: tokens.size.body }}>{`Remaining: ${formatStoredDecimal(detail.remainingAmount)} AMD`}</Typography>}
       <label>
         <Typography sx={{ fontSize: tokens.size.body }}>Funding account</Typography>
         <Box
@@ -219,7 +225,7 @@ export function SupplierPaymentSection({
         >
           <option value="">Choose an account</option>
           {funding.map((account) => (
-            <option key={account.id} value={account.id}>{`${account.name} (${account.kind})`}</option>
+              <option key={account.id} value={account.id}>{`${account.name} (${account.kind})${independent ? ` · ${formatStoredDecimal(account.balance)} AMD` : ''}`}</option>
           ))}
         </Box>
       </label>
@@ -256,7 +262,7 @@ export function SupplierPaymentSection({
         <Button variant="outlined" disabled={submitting} onClick={() => void check()}>{checkSupplierPaymentLabel}</Button>
       ) : null}
       {held?.recorded ? (
-        <Button variant="outlined" disabled={submitting} onClick={() => void refreshDetails()}>{refreshPurchaseDetailsLabel}</Button>
+        <Button variant="outlined" disabled={submitting} onClick={() => void refreshDetails()}>{independent ? 'Refresh debt and accounts' : refreshPurchaseDetailsLabel}</Button>
       ) : null}
     </Box>
   );

@@ -6,6 +6,7 @@ using Lithograph.Domain.Modules;
 using Lithograph.Domain.Modules.Finance;
 using Lithograph.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 
 namespace Lithograph.Infrastructure.Modules.Finance;
 
@@ -13,8 +14,49 @@ public sealed class SupplierPaymentAdministration(
     LithographDbContext db,
     ICommandRunner runner,
     TimeProvider clock,
+    IHostEnvironment environment,
+    IDirectorMembership directors,
     ISupplierPaymentFault faults) : ISupplierPayments
 {
+    private async Task RequireDebtAccessAsync(Caller actor, CancellationToken ct)
+    {
+        if (environment.EnvironmentName != DatabaseOptionsValidator.TestingEnvironment ||
+            !(SupplierPaymentValidation.CanPost(actor) ||
+              (SupplierPaymentCorrectionValidation.CanCorrect(actor) && await directors.IsActiveDirectorAsync(actor.UserId, ct))))
+            throw Forbidden();
+    }
+
+    // The sealed root identifies the document. Opening corrections and payments affect only settlement figures.
+    private IQueryable<SupplierDebtOption> Debts(Guid? sourceId = null) =>
+        from fact in db.OpeningFacts
+        join company in db.PartnerCompanies on fact.SupplierId equals company.Id
+        where fact.Kind == "supplierDebt" && fact.PreviousId == null && (sourceId == null || fact.SourceId == sourceId)
+        orderby company.Name, fact.Reference
+        select new SupplierDebtOption(fact.SourceId, fact.Reference, fact.BusinessOn, company.Name);
+
+    public async Task<IReadOnlyList<SupplierDebtOption>> ListDebtsAsync(Caller actor, CancellationToken ct)
+    {
+        await RequireDebtAccessAsync(actor, ct);
+        return await Debts().ToListAsync(ct);
+    }
+
+    public Task<SupplierDebtDetail> ReadDebtAsync(Caller actor, Guid sourceId, CancellationToken ct) =>
+        runner.ReadSnapshotAsync(async token =>
+        {
+            await RequireDebtAccessAsync(actor, token);
+            var debt = await Debts(sourceId).SingleOrDefaultAsync(token) ?? throw NotMatched();
+            var settlement = await ReadSettlementAsync(sourceId, token);
+            var payments = settlement.Payments.Where(p => p.State != "voided").Select(p =>
+            {
+                var tip = p.Corrections.SingleOrDefault(c => c.Current);
+                return new SupplierDebtPayment(tip == null ? p.Id : null, tip?.Id,
+                    AccountValidation.FormatWhole(tip?.Amount ?? p.Amount),
+                    tip?.BusinessOn ?? p.BusinessOn, tip?.AccountName ?? p.AccountName);
+            }).ToArray();
+            return new SupplierDebtDetail(debt.Id, debt.SupplierName, AccountValidation.FormatWhole(settlement.Payable),
+                AccountValidation.FormatWhole(settlement.Applied), AccountValidation.FormatWhole(settlement.Payable - settlement.Applied), payments);
+        }, ct);
+
     public async Task<SupplierPaymentResponse> CreateAsync(
         Caller actor,
         SupplierPaymentInput input,

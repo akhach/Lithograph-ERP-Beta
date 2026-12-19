@@ -5,7 +5,7 @@ import Typography from '@mui/material/Typography';
 import { ApiRequestError, failureMessage } from '../api/client';
 import type { Account } from '../finance/accountClient';
 import { tokens } from '../../theme/tokens';
-import type { PurchaseClient, PurchaseDetail } from './purchaseClient';
+import type { PurchaseClient } from './purchaseClient';
 import {
   checkSupplierPaymentCorrectionLabel,
   classifySupplierPaymentCorrectionFailure,
@@ -21,8 +21,9 @@ import {
 
 type Action = 'void' | 'replace';
 
-export function SupplierPaymentCorrectionDraft({
+export function SupplierPaymentCorrectionDraft<T extends { id: string }>({
   client,
+  independent = false,
   purchaseId,
   targetPaymentId,
   targetCorrectionId,
@@ -31,14 +32,15 @@ export function SupplierPaymentCorrectionDraft({
   onHoldChange,
   onCorrected,
 }: {
-  client: PurchaseClient;
+  client: Pick<PurchaseClient, 'correctSupplierPayment' | 'resolveSupplierPaymentCorrection'> & { get: (id: string) => Promise<T> };
+  independent?: boolean;
   purchaseId: string;
   targetPaymentId: string | null;
   targetCorrectionId: string | null;
   accounts: Account[];
   onDirtyChange: (dirty: boolean) => void;
   onHoldChange: (message: string | null) => void;
-  onCorrected: (detail: PurchaseDetail) => void;
+  onCorrected: (detail: T) => void;
 }) {
   const keyRef = useRef(crypto.randomUUID());
   const [action, setAction] = useState<Action | ''>('');
@@ -85,12 +87,7 @@ export function SupplierPaymentCorrectionDraft({
   async function refresh(recordedPurchaseId: string) {
     try {
       const next = await client.get(recordedPurchaseId);
-      if (next.id !== purchaseId) {
-        setRefreshOnly(true);
-        setUncertain(false);
-        setError(supplierPaymentCorrectionRefreshMessage);
-        return;
-      }
+      if (next.id !== purchaseId) throw new Error('Unexpected payable');
       setUncertain(false);
       setRefreshOnly(false);
       setError(null);
@@ -98,7 +95,7 @@ export function SupplierPaymentCorrectionDraft({
     } catch {
       setRefreshOnly(true);
       setUncertain(false);
-      setError(supplierPaymentCorrectionRefreshMessage);
+      setError(independent ? 'Correction recorded; refresh the debt and accounts before continuing.' : supplierPaymentCorrectionRefreshMessage);
     }
   }
 
@@ -227,7 +224,7 @@ export function SupplierPaymentCorrectionDraft({
       {error ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{error}</Typography> : null}
       <Box sx={{ display: 'flex', gap: 1 }}>
         <Button variant="contained" disabled={submitting} onClick={() => void save()}>
-          {refreshOnly ? 'Refresh purchase details' : uncertain ? checkSupplierPaymentCorrectionLabel : postSupplierPaymentCorrectionLabel}
+          {refreshOnly ? (independent ? 'Refresh debt and accounts' : 'Refresh purchase details') : uncertain ? checkSupplierPaymentCorrectionLabel : postSupplierPaymentCorrectionLabel}
         </Button>
         <Button variant="outlined" aria-label="Cancel correction" disabled={locked} onClick={clearDraft}>Cancel</Button>
       </Box>

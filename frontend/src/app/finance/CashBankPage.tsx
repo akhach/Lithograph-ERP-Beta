@@ -18,6 +18,7 @@ import { EmptyState, ErrorState, LoadingState } from '../../shared/states/AsyncS
 import { DataTable } from '../../shared/table/DataTable';
 import { tokens } from '../../theme/tokens';
 import { useLeaveGuard } from '../work/useLeaveGuard';
+import { viewWorkPermission } from '../work/workClient';
 import { isWholeAmd } from '../purchasing/decimalText';
 import {
   accountsClient,
@@ -66,6 +67,10 @@ import {
   restrictBalanceCheckHolds, saveBalanceChecksPermission, viewBalanceChecksPermission, type BalanceCheckHold,
 } from './balanceCheckClient';
 import { LoanEventDialog } from './LoanEventDialog';
+import { SupplierDebtDialog } from './SupplierDebtDialog';
+import { syntheticOpening } from '../settings/openingAccess';
+import { canRecordSupplierPayment } from '../purchasing/supplierPaymentRecovery';
+import { canCorrectSupplierPayment } from '../purchasing/supplierPaymentCorrectionRecovery';
 import { recordLoanEventPermission, viewLoanDetailsPermission } from './loanEventClient';
 
 const maximumOpening = 999_999_999_999n;
@@ -111,6 +116,10 @@ function CashBankWorkspace({
   const canSaveChecks = canReadChecks && user.permissions.includes(saveBalanceChecksPermission);
   const canReadLoan = user.permissions.includes(viewLoanDetailsPermission);
   const canRecordLoan = canView && canReadLoan && user.permissions.includes(recordLoanEventPermission);
+  const canPayDebt = canRecordSupplierPayment(user);
+  const canCorrectDebt = canCorrectSupplierPayment(user);
+  const showDebts = import.meta.env.DEV && syntheticOpening() && (canPayDebt || canCorrectDebt);
+  const [debtOpen, setDebtOpen] = useState(false);
   const canSeeCustomerMoney = user.permissions.includes(viewCustomerMoneyPermission);
   const canManage = canView && user.permissions.includes(manageAccountsPermission);
   const canTransfer = canView && user.permissions.includes(transferBetweenAccountsPermission);
@@ -263,7 +272,7 @@ function CashBankWorkspace({
         <Tab value="employees" label="Employees" disabled={!canSeeEmployeeMoney} />
       </Tabs>
       <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary', flexShrink: 0 }}>
-        A supplier payment is recorded on the posted purchase. History shows it as Supplier payment, without the supplier or the purchase. A mistaken supplier payment cannot be corrected here. A customer receipt can stay unapplied or be allocated to that customer’s obligations. Allocation does not move account money or mark work paid. A Director can correct an incorrect transfer or receipt. That does not move money again.
+        A supplier payment is recorded on the posted purchase. History shows it as Supplier payment, without the supplier or the purchase. A customer receipt can stay unapplied or be allocated to that customer’s obligations. Allocation does not move account money or mark work paid. A Director can correct an incorrect transfer or receipt. That does not move money again.
       </Typography>
       {canRecordAdvance || canCorrectAdvance ? (
         <Typography sx={{ fontSize: tokens.size.body, color: 'text.secondary', flexShrink: 0 }}>
@@ -296,6 +305,7 @@ function CashBankWorkspace({
               {canManage ? <Button variant="contained" onClick={() => requestPanel(() => { setSelected(null); setOpenedDeposit(null); setDepositing(false); setCreating(true); })}>Add account</Button> : null}
               {canRecordAdvance ? <Button variant="contained" onClick={() => requestPanel(() => { setSelected(null); setCreating(false); setOpenedDeposit(null); setDepositing(true); })}>Record supplier deposit</Button> : null}
               {canRecordLoan ? <Button variant="outlined" onClick={() => setLoanOpen(true)}>Record a loan event</Button> : null}
+              {import.meta.env.DEV && showDebts && <Button variant="outlined" disabled={loading} onClick={() => setDebtOpen(true)}>Independent supplier debts</Button>}
             </Box>
             <Typography sx={{ fontSize: tokens.size.body }}>AMD balance {formatStoredDecimal(total)}</Typography>
             {loading ? <LoadingState label="Loading accounts" /> : null}
@@ -426,6 +436,7 @@ function CashBankWorkspace({
       {canView || canSeeCustomerMoney ? (
         <Box sx={{ flex: '1 1 auto', minHeight: 0, display: section === 'transactions' ? 'flex' : 'none', flexDirection: 'column' }}>
           <CashBankTransfers
+            key={`${canSeeCustomerMoney}:${user.permissions.includes(viewWorkPermission)}`}
             canTransfer={canTransfer}
             canCorrect={canCorrect}
             canRecordReceipt={canRecordReceipt}
@@ -450,6 +461,14 @@ function CashBankWorkspace({
           onDenied={() => setCheckHolds((current) => restrictBalanceCheckHolds(current))}
           onClose={() => setCheckAccountId(null)} />
       )}
+      {import.meta.env.DEV && showDebts && debtOpen && <SupplierDebtDialog
+        key={`${canPayDebt}:${canCorrectDebt}`} canPay={canPayDebt} canCorrect={canCorrectDebt}
+        accounts={accounts} onClose={() => setDebtOpen(false)}
+        refreshAccounts={async () => {
+          setSearch('');
+          await load('', { rethrow: true });
+          setHistoryVersion(version => version + 1);
+        }} />}
       <LoanEventDialog open={loanOpen} accounts={canView ? accounts : []} canRead={canReadLoan} canRecord={canRecordLoan}
         onClose={() => setLoanOpen(false)}
         onRecorded={() => {

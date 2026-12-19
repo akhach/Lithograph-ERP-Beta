@@ -191,6 +191,74 @@ public sealed partial class WorkTests
     }
 
     [Fact]
+    public async Task FinancialOpening_SettlementChoicesRespectWorkAndPaymentAccess()
+    {
+        await fixture.ResetAsync();
+        using var client = await DirectorClientAsync();
+        var draft = await OpeningExample(client);
+        await OpeningResult(await SaveDraft(client, draft, 0));
+        var posted = await OpeningResult(await AuthClient.PostAsync(client, OpeningPath + "/confirm", new ConfirmOpening(Guid.NewGuid(), 1, true)));
+        var credit = Source(posted, "Client deposit").SourceId;
+        var independent = Source(posted, "Prior client invoice").ObligationId!.Value;
+        await ReadReceiptAsync(await PostAllocateAsync(client, credit, "allocate", independent, "40000", Guid.NewGuid()));
+        const string choices = "/api/finance/receipts/obligations?";
+        var initial = choices + $"customerKind=company&customerId={draft.Sales[0].CustomerId}";
+        var subsequent = choices + $"receiptId={credit}";
+        var money = await PermissionIdAsync(client, PermissionCatalog.ViewCustomerMoneyCode);
+        var accounts = await PermissionIdAsync(client, PermissionCatalog.ViewAccountsCode);
+        var pay = await PermissionIdAsync(client, PermissionCatalog.RecordSupplierPaymentsCode);
+        var read = await PermissionIdAsync(client, PermissionCatalog.ViewActualCostCode);
+        await CreateUserAsync(client, "money", [await CreateRoleAsync(client, "Money", [money])]);
+        await CreateUserAsync(client, "desk", [await CreateRoleAsync(client, "Desk", [accounts, pay])]);
+        await CreateUserAsync(client, "payer", [await CreateRoleAsync(client, "Payer", [accounts, pay, read])]);
+        using var finance = await SignedInAsync("money");
+        using var desk = await SignedInAsync("desk");
+        using var payer = await SignedInAsync("payer");
+        foreach (var path in new[] { initial, subsequent })
+        {
+            var items = (await client.GetFromJsonAsync<EligibleObligationListResponse>(path, OpeningCt))!.Obligations;
+            Assert.Equal(3, items.Count);
+            var order = items.Single(i => i.Document?.Kind == "order");
+            Assert.Equal("Poster", order.Document!.Title);
+            Assert.Equal("50000", order.RemainingAmount);
+            var project = items.Single(i => i.Document?.Kind == "project");
+            Assert.Equal("Season launch", project.Document!.Title);
+            Assert.All(items, i => Assert.False(string.IsNullOrWhiteSpace(i.Document?.Reference)));
+            var debt = items.Single(i => i.ObligationId == independent);
+            Assert.Equal(new ObligationDocument("customerDebt", "Prior client invoice", null), debt.Document);
+            Assert.Equal("50000", debt.RemainingAmount);
+            var limited = (await finance.GetFromJsonAsync<EligibleObligationListResponse>(path, OpeningCt))!.Obligations;
+            Assert.All(limited.Where(i => i.ObligationId != independent), i => Assert.Null(i.Document));
+            Assert.Equal(debt.Document, limited.Single(i => i.ObligationId == independent).Document);
+            Assert.Equal(HttpStatusCode.Forbidden, (await desk.GetAsync(path, OpeningCt)).StatusCode);
+        }
+
+        const string debts = "/api/finance/supplier-payments/debts";
+        var supplierDebt = Source(posted, "Prior supplier invoice").SourceId;
+        var route = $"{debts}/{supplierDebt}";
+        foreach (var path in new[] { debts, route })
+            Assert.Equal(HttpStatusCode.Forbidden, (await desk.GetAsync(path, OpeningCt)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await payer.GetAsync(OpeningPath, OpeningCt)).StatusCode);
+        var option = Assert.Single((await payer.GetFromJsonAsync<SupplierDebtOption[]>(debts, OpeningCt))!);
+        Assert.Equal((supplierDebt, "Board supplier", "Prior supplier invoice"), (option.Id, option.SupplierName, option.Reference));
+        Assert.Equal(HttpStatusCode.NotFound, (await payer.GetAsync($"{debts}/{credit}", OpeningCt)).StatusCode);
+        var bank = Source(posted, "Bank statement").SourceId;
+        var payment = await OpeningResponse<SupplierPaymentResponse>(OpeningPayment(payer, supplierDebt, bank, "60000"));
+        var settled = (await payer.GetFromJsonAsync<SupplierDebtDetail>(route, OpeningCt))!;
+        Assert.Equal("0", settled.RemainingAmount);
+        Assert.Equal(payment.Id, Assert.Single(settled.Payments).PaymentId);
+        (await AuthClient.PostAsync(client, "/api/finance/supplier-payment-corrections", new
+        {
+            idempotencyKey = Guid.NewGuid(), targetPaymentId = payment.Id, action = "replace",
+            accountId = bank, amount = "30000", businessOn = AllocationDay, reason = "Verified figure", correctionDeclared = true,
+        })).EnsureSuccessStatusCode();
+        var corrected = (await client.GetFromJsonAsync<SupplierDebtDetail>(route, OpeningCt))!;
+        Assert.Equal("30000", corrected.RemainingAmount);
+        Assert.NotNull(Assert.Single(corrected.Payments).CorrectionId);
+        Assert.Equal("1170000", await AccountBalanceAsync(client, "City"));
+    }
+
+    [Fact]
     public async Task FinancialOpening_CorrectedAdvanceIndependentPaymentAndHistoricalCashFloor()
     {
         await fixture.ResetAsync();

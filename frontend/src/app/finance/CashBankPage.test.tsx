@@ -1,12 +1,14 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
 import { theme } from '../../theme/theme';
 import { ApiRequestError, type CurrentUser } from '../api/client';
 import { CashBankPage } from './CashBankPage';
+import { purchaseClient } from '../purchasing/purchaseClient';
+import * as api from '../api/client';
 import {
   manageAccountsPermission,
   viewAccountsPermission,
@@ -82,6 +84,104 @@ function renderPage(
 }
 
 describe('cash and bank accounts', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('limits independent debts to synthetic payment or correction staff', async () => {
+    const payer = { ...viewer, permissions: [...viewer.permissions, 'costs.view_actual', 'finance.record_supplier_payments'] };
+    vi.stubEnv('VITE_R2_SYNTHETIC_TESTING', 'false');
+    const page = renderPage(payer, clientOf([account]));
+    expect(await screen.findByText('Desk cash')).toBeInTheDocument();
+    expect(screen.queryByText('Independent supplier debts')).not.toBeInTheDocument();
+    page.unmount();
+    vi.stubEnv('VITE_R2_SYNTHETIC_TESTING', 'true');
+    renderPage({ ...viewer, permissions: [...viewer.permissions, 'finance.record_supplier_payments'] }, clientOf([account]));
+    expect(await screen.findByText('Desk cash')).toBeInTheDocument();
+    expect(screen.queryByText('Independent supplier debts')).not.toBeInTheDocument();
+  });
+
+  it('recovers one independent payment and retries only reads when the confirmed balance refresh fails', async () => {
+    vi.stubEnv('VITE_R2_SYNTHETIC_TESTING', 'true');
+    const user = userEvent.setup();
+    const payer = { ...viewer, permissions: [...viewer.permissions, 'costs.view_actual', 'finance.record_supplier_payments'] };
+    const option = { id: 'source', supplierName: 'Board', reference: 'Prior invoice', businessOn: '2026-10-10' };
+    const detail = { ...option, payableAmount: '60000', appliedAmount: '0', remainingAmount: '60000', payments: [] };
+    const payment = { id: 'payment', purchaseId: option.id, accountId: account.id, accountName: account.name,
+      amount: '30000', currency: 'AMD', businessOn: '2026-10-16', appliedAmount: '30000', remainingAmount: '30000' };
+    const read = vi.spyOn(api, 'apiRequest').mockResolvedValueOnce([option]).mockResolvedValueOnce(detail)
+      .mockResolvedValue({ ...detail, appliedAmount: '30000', remainingAmount: '30000', payments: [{ ...payment, paymentId: payment.id }] });
+    const post = vi.spyOn(purchaseClient, 'recordSupplierPayment').mockRejectedValue(new TypeError('lost'));
+    const recover = vi.spyOn(purchaseClient, 'resolveSupplierPayment').mockResolvedValue(payment);
+    const client = clientOf([{ ...account, balance: '50000' }]);
+    renderPage(payer, client);
+    await user.click(await screen.findByRole('button', { name: 'Independent supplier debts' }));
+    await user.click(await screen.findByText('Board · Prior invoice · 2026-10-10'));
+    expect(await screen.findByText('Outstanding: 60,000 AMD')).toBeVisible();
+    expect(read).toHaveBeenCalledWith('/api/finance/supplier-payments/debts/source', 'GET');
+    await user.selectOptions(screen.getByLabelText('Funding account'), account.id);
+    await user.type(screen.getByLabelText('Amount'), '30000');
+    await user.type(screen.getByLabelText('Business date'), payment.businessOn);
+    await user.click(screen.getByRole('button', { name: 'Record supplier payment' }));
+    expect(post).toHaveBeenCalledWith(option.id, { accountId: account.id, amount: '30000', businessOn: payment.businessOn }, expect.any(String));
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
+    expect(screen.getByLabelText('Amount')).toBeDisabled();
+    vi.spyOn(client, 'list').mockRejectedValueOnce(new Error('offline'))
+      .mockImplementation(clientOf([{ ...account, balance: '20000' }]).list);
+    await user.click(screen.getByRole('button', { name: /Check whether the payment was recorded/ }));
+    expect(recover).toHaveBeenCalledWith(post.mock.calls[0][2]);
+    await user.click(await screen.findByText('Refresh debt and accounts'));
+    expect(await screen.findByText('Outstanding: 30,000 AMD')).toBeVisible();
+    expect(screen.queryByText('Correct payment')).not.toBeInTheDocument();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(recover).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(await screen.findByText('20,000 AMD')).toBeVisible();
+  });
+
+  it('chooses by reference for equal balances, excludes hidden documents and clears stale choices', async () => {
+    const user = userEvent.setup();
+    const receipts = receiptsOf();
+    const customer = { kind: 'company' as const, id: 'first', name: 'North Print', isActive: true };
+    receipts.searchCustomers = async () => ({ customers: [customer, { ...customer, id: 'second', name: 'Other' }],
+      page: 1, pageSize: 50, totalCount: 2 });
+    const item = { obligationAmount: '50000', remainingAmount: '50000', allocatedAmount: '0',
+      allocatedHere: '0', cancellationTreatment: 'none', canAllocate: true };
+    receipts.customerObligations = async (_, id) => id !== 'first' ? [] : [
+      { ...item, obligationId: 'hidden' },
+      { ...item, obligationId: 'order', document: { kind: 'order', reference: 'O-10', title: 'Poster' } },
+      { ...item, obligationId: 'debt', document: { kind: 'customerDebt', reference: 'Prior invoice' } },
+      { ...item, obligationId: 'project', document: { kind: 'project', reference: 'P-21', title: 'Launch' } },
+    ];
+    receipts.create = vi.fn().mockRejectedValue(new Error('lost'));
+    renderPage({ ...viewer, permissions: [viewAccountsPermission, viewCustomerMoneyPermission, recordCustomerReceiptsPermission,
+      allocateCustomerReceiptsPermission, 'work.view_work'] }, clientOf([account]), transfersOf(), correctionsOf(), receipts);
+    await user.click(screen.getByText('Transactions'));
+    await user.click(screen.getByText('Record receipt'));
+    await user.click(await screen.findByText('North Print'));
+    expect(await screen.findByText(/Document reference unavailable/)).toBeVisible();
+    expect(screen.getAllByRole('button', { name: /Remaining 50,000 AMD/ })).toHaveLength(3);
+    await user.click(screen.getByText(/Standalone order · O-10 · Poster/));
+    await user.type(screen.getByLabelText('Initial allocation'), '20000');
+    await user.click(screen.getByText('Other'));
+    expect(screen.queryByText(/O-10/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Initial allocation')).toHaveValue('');
+    await user.click(screen.getByText('North Print'));
+    expect(await screen.findByText(/Project · P-21 · Launch/)).toBeVisible();
+    await user.click(screen.getByText(/Independent opening debt · Prior invoice/));
+    await user.type(screen.getByLabelText('Initial allocation'), '20000');
+    await user.type(screen.getByLabelText('Amount'), '20000');
+    await user.type(screen.getByLabelText('Business date'), '2026-10-16');
+    await user.click(screen.getByRole('checkbox', { name: /The money was received/ }));
+    await user.click(screen.getByLabelText('Account'));
+    await user.click(await screen.findByRole('option', { name: 'Desk cash' }));
+    await user.click(screen.getAllByRole('button', { name: 'Record receipt' })[1]);
+    expect(receipts.create).toHaveBeenCalledWith(expect.objectContaining({
+      allocations: [{ obligationId: 'debt', amount: '20000' }],
+    }), expect.any(String));
+  });
+
   it('shows accounts to a viewer and keeps posting unavailable', async () => {
     const client = clientOf([account]);
     renderPage(viewer, client);
@@ -639,6 +739,7 @@ describe('cash and bank accounts', () => {
     const receipts = receiptsOf([receipt]);
     receipts.obligations = async () => [{
       obligationId: 'obligation-1',
+      document: { kind: 'customerDebt', reference: 'Old invoice' },
       obligationAmount: '100',
       allocatedAmount: '0',
       remainingAmount: '100',
@@ -661,7 +762,7 @@ describe('cash and bank accounts', () => {
     await user.click(await screen.findByRole('button', { name: 'Open' }));
     expect(await screen.findByText('Allocated 0 AMD')).toBeInTheDocument();
     expect(screen.getByText('Unapplied 250 AMD')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Remaining 100 AMD/ }));
+    await user.click(screen.getByRole('button', { name: /Independent opening debt · Old invoice · Remaining 100 AMD/ }));
     await user.type(screen.getByLabelText('Allocation amount'), '40');
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('Leave this draft? Unsaved edits will be discarded.');
