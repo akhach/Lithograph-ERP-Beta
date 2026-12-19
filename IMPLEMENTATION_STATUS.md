@@ -1,5 +1,46 @@
 # Implementation status — Lithograph ERP beta
 
+## Z1 LocalOperation — software integration, offline verification
+
+`feat/z1-local-activation`, base `88023828cf51b826668462b9eb12be2dc55ec18e`, implementation `431add0f92cfd2c53ec3bb6573a800ad867750f0`. A-DEP-75…77; [private provisioning and recovery checks](docs/reviews/local-operation.md#local-finance-binding), Finance §§27–30. `LocalFinanceAccess` joins the protected installation anchor to the active Director and employee, separately from catalog grants. `LockHelper` checks posting admission. Packaged settings, Cash & Bank and salary use the existing commands. No dependency changes.
+
+**Offline results:** 789 unit, 223 selected non-database integration and 109 focused frontend tests passed. Build, typecheck, lint, PowerShell parser and EF model check passed. Reviewed `20261219093714_LocalFinanceBinding` SQL: two nullable columns, no data changes or grants. Not applied. Scratch package `0.1.0-beta.14` built and verified (34 files; all five lock hashes matched; existing Vite size warning). The release suite initially lacked its required package inputs; passed with the pinned package below.
+
+**Browser:** [packaged opening review](frontend/evidence/z1-local/review-1366.png). Headless Chrome 1366×768, scratch profile, loopback static package with synthetic HTTP responses via inline Node/CDP. Checked employee and loan steps, review, one CSRF-bearing confirm POST for revision 1, completed display, independent debt and loan controls, and route denial without the profile indication. Supplier-deposit listing was not mocked and showed a request error; not settlement evidence.
+
+**Pending:** no fresh exclusive `lithograph_beta_test` reservation. No database access, connected provisioning test, business-day reconciliation, physical maintenance, real grants or installation. Next: PM review and separately reserved P-18 verification including `WorkTests.LocalFinanceBinding_RequiresVerifiedPair_AuditsOnce_AndNeverGrantsTestingRoles`, opening and settlement regressions and [connected day](docs/reviews/z1-integrated-business-day.md). Q-24 and wider Z1 gates remain open. No merge or deployment.
+
+```sh
+# Git Bash, Beta root; cached inputs. EF design time only, no connection.
+cd backend
+dotnet restore Lithograph.slnx --locked-mode -p:NuGetAudit=false --source "$(cygpath -w "$USERPROFILE/.nuget/packages")" --tl:off
+dotnet build Lithograph.slnx --no-restore --tl:off -v:q
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing LITHOGRAPH_MIGRATION_TARGET=Testing ConnectionStrings__LithographTest='Host=127.0.0.1;Port=1;Database=lithograph_beta_test'
+ef=~/.nuget/packages/dotnet-ef/10.0.12/tools/net8.0/any/dotnet-ef.dll
+# Already scaffolded: dotnet "$ef" migrations add LocalFinanceBinding --no-build --project src/Lithograph.Infrastructure -o Persistence/Migrations
+dotnet "$ef" migrations has-pending-model-changes --no-build --project src/Lithograph.Infrastructure
+dotnet "$ef" migrations script OpeningEmployeesLoans LocalFinanceBinding --no-build --project src/Lithograph.Infrastructure
+unset ASPNETCORE_ENVIRONMENT DOTNET_ENVIRONMENT LITHOGRAPH_MIGRATION_TARGET ConnectionStrings__LithographTest
+dotnet test tests/Lithograph.UnitTests --no-build --no-restore --tl:off -v:q --logger 'console;verbosity=minimal'
+dotnet test tests/Lithograph.IntegrationTests --no-build --no-restore --tl:off --filter 'FullyQualifiedName~LocalOperationTests.|FullyQualifiedName~WorkTrackingPilotTests.|FullyQualifiedName~OfficeIncidentHttpTests.|FullyQualifiedName~OfficeHealthHttpTests.|FullyQualifiedName~OfficeHttpsHttpTests.|FullyQualifiedName~OfficeServiceHostTests.|FullyQualifiedName~OfficeAdmissionHttpTests.|FullyQualifiedName~OfficeSetupHttpTests.|FullyQualifiedName~TestDatabaseGuardTests.|FullyQualifiedName~TestStorageCleanupTests.|FullyQualifiedName~PackagedFrontendTests.' --logger 'console;verbosity=minimal'
+cd ../frontend
+npm ci --offline --ignore-scripts --no-audit --no-fund
+npm test -- BusinessInitialization CashBankPage LoanEventDialog SalaryWorkspace SalaryAdvance SalaryPayment BalanceCheck --reporter=dot
+npm run typecheck && npm run lint
+npm run build
+```
+
+```powershell
+# Clean implementation commit, Beta root
+node scripts/release.mjs build 0.1.0-beta.14
+$env:LITHOGRAPH_TEST_VERSION='0.1.0-beta.14'
+$env:LITHOGRAPH_TEST_SOURCE='431add0f92cfd2c53ec3bb6573a800ad867750f0'
+$env:LITHOGRAPH_TEST_RELEASE="$env:DELTA_SCRATCH_DIR\LithographERP-Beta-$env:LITHOGRAPH_TEST_VERSION"
+$env:LITHOGRAPH_TEST_MANIFEST='19b408782e314bd62710baed1dd3b7cb52a7baa44c6db8bae200078062ce04db'
+node scripts/release.mjs verify $env:LITHOGRAPH_TEST_RELEASE $env:LITHOGRAPH_TEST_VERSION $env:LITHOGRAPH_TEST_SOURCE $env:LITHOGRAPH_TEST_MANIFEST
+node --test --test-reporter=dot scripts/release.test.mjs
+```
+
 ## Z1-01 / Z1-02 — Connected synthetic verification passed
 
 `fix/z1-settlement-workflows` at `a0650f2`. [Connected report, Chrome screenshots and commands](docs/reviews/z1-integrated-business-day.md#connected-settlement-verification--z1-01-and-z1-02-passed).
