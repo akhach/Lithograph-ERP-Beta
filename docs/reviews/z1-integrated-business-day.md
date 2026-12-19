@@ -1,9 +1,70 @@
 # Z1 integrated business day — synthetic Testing only
 
+## Connected settlement verification — Z1-01 and Z1-02 passed
+
+Tested `a0650f25c635870ca72fc45e89d5015a61155b08` on `fix/z1-settlement-workflows`.
+The owner confirmed a new exclusive reservation through cleanup. P-18 approved
+only local `lithograph_beta_test`. **30/30 focused integrations and both connected
+day runs passed, no skips.** Chrome used React dev, Testing Kestrel and PostgreSQL,
+not mocked responses. No application fixes were needed. The second run changed
+only the screenshot scroll position to show all three document labels.
+
+- **Z1-01:** [Initial receipt](../../frontend/evidence/z1-settlements/allocation-choices-1920.png)
+  showed standalone Poster and Prior customer invoice at **50,000 AMD each**,
+  plus project Season launch at 300,000. Selected the independent invoice by
+  reference. Of 20,000 received into City, applied 10,000 immediately and
+  10,000 subsequently, then [released](../../frontend/evidence/z1-settlements/allocation-release-1920.png)
+  and reapplied 5,000. The invoice ended at 30,000; Poster stayed at 50,000.
+  Season stayed at 300,000 until its own payment. Only the receipt moved cash.
+- **Z1-02:** [Board supplier · Prior supplier invoice](../../frontend/evidence/z1-settlements/supplier-payment-1920.png)
+  started at 60,000. Chrome discarded the successful 30,000 payment response.
+  [Recovery by original key](../../frontend/evidence/z1-settlements/supplier-recovered-1920.png)
+  showed 30,000 outstanding and City 1,130,000. One payment, one application,
+  one outgoing 30,000 movement; replay returned the same payment ID without
+  another movement. The opening stayed at 60,000. The focused suite also
+  covered full settlement and replacement correction.
+- **Access:** [Work-only session](../../frontend/evidence/z1-settlements/restricted-1366.png)
+  saw status and artwork, not financial amounts. Obligation discovery, supplier
+  debt list/detail, opening, accounts, salary periods and loans returned 403.
+  Integrations checked both selectors without Work access, denied debt reads
+  without purchase visibility and allowed a delegated payer without opening access.
+
+`ReconcileDay` matched each signed database leg and both account API balances.
+The extra 20,000 receipt is the only change to the historical ledger below.
+
+| AMD | Expected | Actual | Difference |
+|---|---:|---:|---:|
+| Desk (5 movements) | 155,000 | 155,000 | 0 |
+| City (8 movements) | 1,445,000 | 1,445,000 | 0 |
+| **Combined (13 movements)** | **1,600,000** | **1,600,000** | **0** |
+| Receivable | 80,000 | 80,000 | 0 |
+| Payable | 60,000 | 60,000 | 0 |
+| Allocated cost (two purchases) | 245,000 | 245,000 | 0 |
+
+**Cleanup verified:** setup required; movements, supplier payments, receipt
+allocations, opening revisions and work orders empty. The final standalone
+preflight found zero other sessions. Any future run requires a new reservation.
+
+Commands (Git Bash, `backend`, existing build; run serially, stop on failure):
+
+```sh
+export ASPNETCORE_ENVIRONMENT=Testing DOTNET_ENVIRONMENT=Testing
+idle() { dotnet test tests/Lithograph.IntegrationTests --no-build --tl:off --filter FullyQualifiedName~Z1DatabasePreflight -- xUnit.Explicit=only; }
+idle
+dotnet test tests/Lithograph.IntegrationTests --no-build --tl:off --filter 'FullyQualifiedName~FinancialOpening_|FullyQualifiedName~WorkTests.Allocation_|FullyQualifiedName~SupplierPaymentTests|FullyQualifiedName~SupplierPaymentCorrectionTests'
+idle
+Z1_TEST_WINDOW=reserved R2_NODE_MODULES='D:/Lithograph ERP Beta/frontend/node_modules' dotnet test tests/Lithograph.IntegrationTests --no-build --tl:off --filter FullyQualifiedName~Z1BusinessDay -- xUnit.Explicit=only
+idle
+(cd ../frontend/evidence/z1-settlements && sha256sum -c artwork.sha256)
+```
+
+Repeated the last four commands for the final captures. All five standalone idle
+checks passed, as did each day's internal preflight, cleanup and artwork check.
+
 ## Settlement follow-up — offline checks only
 
 `fix/z1-settlement-workflows` from fetched `origin/main` at `85e58e1c10dc0b4ef5d1d13ef045de3b7e0b54b3`.
-**No new exclusive database window was confirmed.** No database access, idle
+**Historical offline phase, before the new reservation.** No database access, idle
 preflight, integration execution, connected Chrome day or cleanup in this follow-up.
 The original results and screenshots below describe the earlier code only.
 
@@ -50,7 +111,7 @@ Passed: 48 backend unit tests, 63 frontend tests, integration build (0 warnings/
 syntax, typecheck, lint and production build (chunk-size warning). Checked production
 JS for the independent-debt label, debt route and opening API path: absent.
 
-**Still required:** obtain a fresh exclusive `lithograph_beta_test` window
+**Plan at that point (now completed above):** obtain a fresh exclusive `lithograph_beta_test` window
 through cleanup before any database command. Use P-18 and the idle check
 below before focused `FinancialOpening_`, `WorkTests.Allocation_`,
 `SupplierPaymentTests` and `SupplierPaymentCorrectionTests` regressions.

@@ -1,10 +1,15 @@
 # Implementation status — Lithograph ERP beta
 
-## Z1-01 / Z1-02 — Settlement workflows implemented; connected verification pending
+## Z1-01 / Z1-02 — Connected synthetic verification passed
+
+`fix/z1-settlement-workflows` at `a0650f2`. [Connected report, Chrome screenshots and commands](docs/reviews/z1-integrated-business-day.md#connected-settlement-verification--z1-01-and-z1-02-passed).
+30/30 focused integrations and the connected business day passed. Equal 50,000 AMD balances: only the independent invoice received 20,000. The supplier payment recovered after response loss and replayed without duplication: 60,000 → 30,000, one outgoing movement. Restricted reads passed. Exactly 13 movements; Desk 155,000 + City 1,445,000 = 1,600,000 AMD, difference zero. P-18 exclusive Testing window, cleanup and final idle state verified. Next: PM review; no operational activation or merge. Q-24 and wider Z1 gates remain.
+
+## Z1-01 / Z1-02 — Earlier offline implementation checkpoint
 
 `fix/z1-settlement-workflows` from `85e58e1`. Both receipt selectors use authorized document references. Cash & Bank → Accounts → Independent supplier debts reuses the supplier payment and correction forms with Testing-only debt discovery and live balance refresh. No new financial writes, schema, dependencies, grants or activation. [Verification report and mocked Chrome evidence](docs/reviews/z1-integrated-business-day.md#settlement-follow-up--offline-checks-only).
 
-48 backend unit and 63 frontend tests passed; integration build, script syntax, typecheck, lint and build passed (Vite chunk warning). No new exclusive window confirmed; no database access. Next: obtain reservation through cleanup, then P-18 idle preflight, focused integrations, connected Chrome reconciliation and cleanup verification. The historical reconciliation below does not verify the corrections. No merge.
+48 backend unit and 63 frontend tests passed; integration build, script syntax, typecheck, lint and build passed (Vite chunk warning). No database access in this phase. The subsequent reservation and connected results are recorded above.
 
 ## Z1 — Connected synthetic business day: ledger matched, staff workflows blocked
 

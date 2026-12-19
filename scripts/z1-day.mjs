@@ -299,6 +299,8 @@ async function settlements() {
   await fill('Amount',20000);
   await fill('Business date',day);
   await js(`${all('label')}.find(l=>l.textContent.includes('The money was received into this account')).click()`);
+  // Checking the declaration can scroll the first document out of the receipt panel.
+  await js(`${all('button[aria-pressed="true"]')}.find(b=>b.textContent.startsWith(${q(invoice)})).parentElement.scrollIntoView({block:'center'})`);
   await shot('allocation-choices');
   await click('Record receipt');
   await visible(order+' · Here 0 AMD');
