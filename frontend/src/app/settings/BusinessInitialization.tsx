@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogTitle, FormControlLabel, Paper, Stack, Typography } from '@mui/material';
 import { ApiRequestError, failureMessage, fieldError } from '../api/client';
 import { useLeaveGuard } from '../work/useLeaveGuard';
+import { SyntheticNotice } from '../finance/financeProfile';
 import { OpeningAccess } from './openingAccess';
 import { blank, openingClient, prepare, type Intent, type Review, type Submission } from './openingClient';
 import { OpeningSteps } from './OpeningSteps';
@@ -162,7 +163,7 @@ function Workspace() {
   return <Stack spacing={2} sx={{ mt: 2, maxWidth: 1220, mx: 'auto', pb: 4 }}>
     <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
       <Typography component="h2" variant="h6">Business initialization</Typography>
-      <Typography variant="body2">Synthetic testing only · {editable ? 'Draft' : 'Confirmed'} · Revision {revision}
+      <Typography variant="body2"><SyntheticNotice placement="beforeStage" />{editable ? 'Draft' : 'Confirmed'} · Revision {revision}
         {dirty && ' · Unsaved edits'}</Typography>
       <Box sx={{ flex: 1 }} />
       {!pending && <Button onClick={read} disabled={busy || (review === undefined && !error)}>Reload server review</Button>}

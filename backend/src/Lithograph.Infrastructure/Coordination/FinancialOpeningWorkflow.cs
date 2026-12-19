@@ -38,7 +38,7 @@ public sealed partial class FinancialOpeningWorkflow(
     // The response includes every draft, including lines removed from a later revision.
     // Authorize the entire history, not just the replacement or the current tip.
     private async Task<Guid?> Authorize(Caller actor, CancellationToken ct, OpeningDraft? proposed = null,
-        ICommandContext? context = null)
+        ICommandContext? context = null, bool confirming = false)
     {
         if (!LocalFinanceAccess.SupportsOpening(environment.EnvironmentName))
             throw new RequestException(ErrorCodes.NotFound, "Financial opening is unavailable.", 404);
@@ -62,10 +62,19 @@ public sealed partial class FinancialOpeningWorkflow(
         }
         var subjects = employees.Where(e => e.Kind is "salaryAdvance" or "salaryArrears" or "reimbursement")
             .Select(e => e.EmployeeId).Distinct().ToArray();
-        Task<Guid?> Identity() => db.Employees.AsNoTracking().Where(e => e.IsActive && e.UserId == actor.UserId)
-            .Select(e => (Guid?)e.Id).SingleOrDefaultAsync(ct);
-        var identity = subjects.Length == 0 ? null : await Identity();
-        if (subjects.Length > 0 && (identity == null || subjects.Contains(identity.Value))) throw Forbidden();
+        // Sealing is irreversible even if no lines require M8–M10. Include the bound
+        // employee in the ordered lock plan and recheck the binding after waiting.
+        var requireBinding = confirming && environment.EnvironmentName == OfficeEnvironment.Local;
+        Task<Guid?> Identity() => requireBinding
+            ? LocalFinanceAccess.BoundEmployeeAsync(db, actor.UserId, ct)
+            : db.Employees.AsNoTracking().Where(e => e.IsActive && e.UserId == actor.UserId)
+                .Select(e => (Guid?)e.Id).SingleOrDefaultAsync(ct);
+        Guid? identity = null;
+        if (requireBinding || subjects.Length > 0)
+        {
+            identity = await Identity() ?? throw Forbidden();
+            if (subjects.Contains(identity.Value)) throw Forbidden();
+        }
         if (context != null)
         {
             var ids = employees.Select(e => e.EmployeeId).Where(id => id != Guid.Empty);
@@ -94,7 +103,8 @@ public sealed partial class FinancialOpeningWorkflow(
     private async Task<OpeningReview> Write(Caller actor, string action, Guid key, int expected, object request, CancellationToken ct)
     {
         var proposed = (request as SaveOpening)?.Draft;
-        await Authorize(actor, ct, proposed);
+        var confirming = action == "confirm";
+        await Authorize(actor, ct, proposed, confirming: confirming);
         if (key == Guid.Empty) throw Invalid("Supply an idempotency key.");
         if (request is ConfirmOpening { Confirm: false } or CorrectOpening { Confirm: false })
             throw Invalid("Explicit confirmation is required.");
@@ -107,7 +117,7 @@ public sealed partial class FinancialOpeningWorkflow(
         return await runner.RunIdempotentAsync(scope, async (context, token) =>
         {
             await context.AcquireAsync(AccessAdvisoryLocks.Director, token);
-            var identity = await Authorize(actor, token, proposed, context);
+            var identity = await Authorize(actor, token, proposed, context, confirming);
             var previous = await db.OpeningRevisions.AsNoTracking().OrderByDescending(r => r.Revision).FirstOrDefaultAsync(token);
             if ((previous?.Revision ?? 0) != expected || (previous == null && action != "draft")
                 || (previous != null && (previous.Action != "draft") != (correction != null)))
@@ -142,7 +152,7 @@ public sealed partial class FinancialOpeningWorkflow(
                 else await posting.AppendAsync(context, revision, token);
             }
             return new IdempotencyOutcome("opening_revision", revision.Id);
-        }, (_, token) => ReadAsync(actor, token), ct);
+        }, (_, token) => ReadReviewAsync(actor, confirming, token), ct);
     }
 
     internal static RequestException Invalid(string message) => RequestException.Validation("opening", message);

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Paper, Stack, Typography } from '@mui/material';
 import { ApiRequestError, failureMessage, fieldError } from '../api/client';
 import { useLeaveGuard } from '../work/useLeaveGuard';
+import { SyntheticNotice } from './financeProfile';
 import { AdvanceSummary, BrowseAdvances, RecordAdvanceForm } from './SalaryAdvanceForms';
 import { amd, applyPurpose, recordPurpose, type AdvanceIntent, type FreshSelection, type Selection } from './salaryAdvanceReview';
 import { salaryAdvanceClient, type ApplicationReceipt, type RecordingReceipt } from './salaryAdvanceClient';
@@ -112,7 +113,7 @@ export function SalaryAdvancePanel({ mode, writable, originalKey, rememberKey, c
   const formProps = { client, busy, run, submit: (intent: AdvanceIntent) => void run(() => post(intent)) };
   const restricted = state.kind === 'restricted' || (mode === 'record' && !writable);
   return <Stack spacing={2} sx={{ p: 3, maxWidth: 960, mx: 'auto' }}>
-    <Typography variant="body2">Salary periods · Synthetic testing only</Typography>
+    <Typography variant="body2">Salary periods<SyntheticNotice placement="afterTitle" /></Typography>
     <Typography component="h1" variant="h5">{mode === 'record' ? 'Record an advance already paid' : 'Salary advances and applications'}</Typography>
     {message && <Alert severity="warning">{message}</Alert>}
     <Paper component="section" variant="outlined" sx={{ p: 2 }}>

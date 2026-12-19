@@ -24,6 +24,7 @@ export type Position = {
   reference: string; amount: number; remaining: number | null;
 };
 export type Review = {
+  localConfirmationAllowed?: boolean;
   revision: number; stage: 'draft' | 'completed' | 'm1-m5-confirmed';
   draft: Draft<number>; totals: Record<string, number>;
   documents: { reference: string; total: number; remaining: number }[];

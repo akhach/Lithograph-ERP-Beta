@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiRequestError } from '../api/client';
+import { LocalFinanceProfile } from '../finance/financeProfile';
 import { BusinessInitialization } from './BusinessInitialization';
 import { blank, openingClient, prepare, type Review } from './openingClient';
 import { canOpen } from './openingAccess';
@@ -30,6 +31,30 @@ async function choose(name: string, option: string) {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Business initialization', () => {
+  it.each([false, undefined, true])('local draft with no employee or loan rows: confirmation indication %s', async allowed => {
+    vi.spyOn(openingClient, 'read').mockResolvedValue({ ...saved, localConfirmationAllowed: allowed });
+    const post = vi.spyOn(openingClient, 'post').mockResolvedValue(confirmed);
+    render(<MemoryRouter><LocalFinanceProfile value={true}>
+      <BusinessInitialization permissions={['finance.view_salary', 'finance.view_loan_details']} />
+    </LocalFinanceProfile></MemoryRouter>);
+    await screen.findByDisplayValue('Desk');
+    expect(screen.queryByText(/Synthetic testing only/)).toBeNull();
+    expect(screen.getByText(/Ordinary financial postings are blocked until/)).toBeVisible();
+    click('6. Review');
+    expect(screen.getByText('300,000 AMD')).toBeVisible();
+    if (!allowed) {
+      expect(screen.getByText(/Only the initial Director/)).toBeVisible();
+      expect(screen.queryByText('Confirm opening once')).toBeNull();
+      expect(post).not.toHaveBeenCalled();
+      return;
+    }
+    expect(screen.getByText('Confirm opening once')).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox'));
+    click('Confirm opening once');
+    await screen.findByText('Current document balances');
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
   it('requires the server profile, Director role and opening permissions in the package', () => {
     const director = { id: 'a', roles: ['Director'], username: 'a', localFinancialOpening: true, permissions: [
       'finance.view_accounts', 'finance.manage_accounts', 'work.view_work', 'sales.agree_price',
@@ -52,6 +77,7 @@ describe('Business initialization', () => {
     vi.stubGlobal('fetch', fetch);
     start();
     await screen.findByLabelText('Starting date');
+    expect(screen.getByText(/Synthetic testing only · Draft/)).toBeVisible();
     fill('Starting date', '2026-10-15');
     click('+ Add account');
     fill('Account name', 'Desk');

@@ -9,6 +9,7 @@ import { ApiRequestError, failureMessage, fieldError } from '../api/client';
 import { isWholeAmd, sumWhole } from '../purchasing/decimalText';
 import { useLeaveGuard } from '../work/useLeaveGuard';
 import type { Account } from './accountClient';
+import { SyntheticNotice } from './financeProfile';
 import {
   loanEventClient, type LoanBalance, type LoanEventDetail, type LoanEventDraft, type LoanKind, type RecordLoanEvent,
 } from './loanEventClient';
@@ -254,7 +255,7 @@ export function LoanEventDialog({ open, accounts, canRecord, canRead, openingLoa
     <>
       {visible && (
         <Dialog open fullWidth maxWidth="sm" onClose={close} aria-labelledby="loan-event-title">
-          <DialogTitle id="loan-event-title">Loan event · Synthetic testing only</DialogTitle>
+          <DialogTitle id="loan-event-title">Loan event<SyntheticNotice placement="afterTitle" /></DialogTitle>
           <DialogContent dividers>
             <Stack spacing={2}>
               {message && <Alert severity="warning">{message}</Alert>}

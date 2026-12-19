@@ -4,6 +4,7 @@ using Lithograph.Application.Modules.Access;
 using Lithograph.Application.Modules.Finance;
 using Lithograph.Application.Modules.Purchasing;
 using Lithograph.Domain.Modules.Finance;
+using Lithograph.Infrastructure.Modules.Access;
 using Microsoft.EntityFrameworkCore;
 
 namespace Lithograph.Infrastructure.Coordination;
@@ -11,9 +12,12 @@ namespace Lithograph.Infrastructure.Coordination;
 public sealed partial class FinancialOpeningWorkflow
 {
     public Task<OpeningReview> ReadAsync(Caller actor, CancellationToken ct) =>
+        ReadReviewAsync(actor, false, ct);
+
+    private Task<OpeningReview> ReadReviewAsync(Caller actor, bool confirming, CancellationToken ct) =>
         runner.ReadSnapshotAsync(async token =>
         {
-            await Authorize(actor, token);
+            await Authorize(actor, token, confirming: confirming);
             var revisions = await db.OpeningRevisions.AsNoTracking().OrderBy(r => r.Revision).ToListAsync(token);
             var latest = revisions.LastOrDefault() ?? throw new RequestException(ErrorCodes.NotFound, "No opening draft.", 404);
             var snapshot = JsonSerializer.Deserialize<Snapshot>(latest.Draft)!;
@@ -52,7 +56,11 @@ public sealed partial class FinancialOpeningWorkflow
             var stage = latest.Action == "draft" ? "draft" :
                 d.Employees != null && d.Loans != null ? "completed" : "m1-m5-confirmed";
             return new OpeningReview(latest.Revision, stage,
-                d, Totals(snapshot, positions), documents.ToArray(), positions.ToArray(), history);
+                d, Totals(snapshot, positions), documents.ToArray(), positions.ToArray(), history)
+            {
+                LocalConfirmationAllowed = environment.EnvironmentName == OfficeEnvironment.Local && stage == "draft"
+                    ? await LocalFinanceAccess.BoundEmployeeAsync(db, actor.UserId, token) != null : null,
+            };
         }, ct);
 
     private static OpeningPosition Position(OpeningFact f, decimal? remaining) =>

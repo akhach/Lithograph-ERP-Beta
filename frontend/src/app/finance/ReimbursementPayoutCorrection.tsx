@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { SyntheticNotice } from './financeProfile';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
@@ -306,7 +307,7 @@ export function ReimbursementPayoutCorrection({
         <>
           <Typography component="h2" sx={{ fontSize: tokens.size.body, fontWeight: 700 }}>{title}</Typography>
           <Typography variant="body2">
-            Synthetic testing only. Correct what was recorded for a payout already made. This does not pay the employee again
+            <SyntheticNotice />Correct what was recorded for a payout already made. This does not pay the employee again
             or record money the employee actually returned.
           </Typography>
           <TextField label="Find employee for correction" size="small" value={search} disabled={locked || dirty}

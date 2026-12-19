@@ -4,6 +4,7 @@ import {
 } from '@mui/material';
 import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
 import { LoadingState } from '../../shared/states/AsyncStates';
+import { SyntheticNotice } from './financeProfile';
 import { ApiRequestError, failureMessage, fieldError } from '../api/client';
 import type { Account } from './accountClient';
 import {
@@ -213,7 +214,7 @@ export function BalanceChecksDialog({ account, canSave, hold, onHold, onDenied, 
       <DialogTitle id="balance-checks-title">Balance checks · {account.name}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
-          <Typography variant="body2">Synthetic testing only. Saving a check records an observation; it does not post a movement or adjust the ledger.</Typography>
+          <Typography variant="body2"><SyntheticNotice />Saving a check records an observation; it does not post a movement or adjust the ledger.</Typography>
           {message && <Alert severity="warning">{message}</Alert>}
           {receiptId ? (
             <>

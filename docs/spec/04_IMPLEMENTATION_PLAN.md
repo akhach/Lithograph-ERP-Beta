@@ -647,7 +647,7 @@ The fourth M7 checkpoint corrects an already-made reimbursement payout (A-FIN-70
 
 ### Z1 — LocalOperation integration (software slice, not readiness sign-off)
 
-- A-DEP-75…77, [Finance §§27–30](modules/finance.md#27-manual-salary-draft-and-approval) and [private maintenance](../reviews/local-operation.md#local-finance-binding).
+- A-DEP-75…78, [Finance §§27–30](modules/finance.md#27-manual-salary-draft-and-approval) and [private maintenance](../reviews/local-operation.md#local-finance-binding).
 - Verify the protected binding and loss of authorization, posting admission, package routes and negative pilot boundaries offline. Connected financial reconciliation requires a fresh exclusive P-18 window. Stop for review.
 
 ### Z1 — Beta readiness review

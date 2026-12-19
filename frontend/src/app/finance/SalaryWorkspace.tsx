@@ -5,6 +5,7 @@ import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
 import { useLeaveGuard } from '../work/useLeaveGuard';
 import { viewAccountsPermission, type AccountHistory, type AccountList } from './accountClient';
 import { EmployeeReference } from './SalaryEmployeeReference';
+import { SyntheticNotice } from './financeProfile';
 import { SearchResults } from './SalarySearchResults';
 import { SalaryAdvancePanel, type AdvanceMode } from './SalaryAdvancePanel';
 import { applyAdvancePermission, recordAdvancePermission } from './salaryAdvanceClient';
@@ -416,7 +417,7 @@ function Workspace({ client, canPrepare, canApprove, receiptOnly, setReceiptOnly
     <Stack spacing={2} sx={{ p: 3, maxWidth: 1160, mx: 'auto' }}>
       <Box>
         <Typography variant="h5" component="h1">Salary periods</Typography>
-        <Typography variant="body2">Synthetic testing only. Saving a draft creates no obligation. Approval records an obligation, not a payment.</Typography>
+        <Typography variant="body2"><SyntheticNotice />Saving a draft creates no obligation. Approval records an obligation, not a payment.</Typography>
       </Box>
       {error && <Alert severity="warning">{error}</Alert>}
       {message && <Alert severity="success" role="status">{message}</Alert>}

@@ -17,7 +17,7 @@ const reference = /src="\/(assets\/[^"]+\.js)"/.exec(readFileSync(join(original,
 
 test('packaged finance includes opening and settlements without report pilots or developer routes', () => {
   const bundle = readFileSync(join(original, web, reference), 'utf8');
-  for (const marker of ['localFinancialOpening', 'business-initialization', '/api/finance/opening',
+  for (const marker of ['localFinancialOpening', 'localConfirmationAllowed', 'business-initialization', '/api/finance/opening',
     'Independent supplier debts', 'Find an opening loan', '/api/finance/salary-periods', '/balance-checks']) {
     assert.ok(bundle.includes(marker), `Missing ${marker}`);
   }

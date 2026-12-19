@@ -31,7 +31,11 @@ public sealed record OpeningDocument(string Reference, Guid OwnerId, Guid Obliga
 public sealed record OpeningAudit(Guid Id, int Revision, Guid? PreviousId, string Action, Guid ActorUserId,
     DateTimeOffset RecordedAt, string? Reason, OpeningDraft Draft, OpeningPosition[] Entries);
 public sealed record OpeningReview(int Revision, string Stage, OpeningDraft Draft, OpeningTotals Totals,
-    OpeningDocument[] Documents, OpeningPosition[] Positions, OpeningAudit[] History);
+    OpeningDocument[] Documents, OpeningPosition[] Positions, OpeningAudit[] History)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LocalConfirmationAllowed { get; init; }
+}
 
 public interface IFinancialOpening
 {

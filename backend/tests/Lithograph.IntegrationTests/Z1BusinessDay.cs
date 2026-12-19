@@ -40,6 +40,11 @@ public sealed class Z1BusinessDay
                 TestContext.Current.CancellationToken))!.RequiresSetup);
             await using var scope = fixture.Factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<LithographDbContext>();
+            Assert.Empty(await db.Database.GetPendingMigrationsAsync(TestContext.Current.CancellationToken));
+            Assert.False(await db.InstallationStates.AnyAsync(s => s.InitialLocalDirectorId != null
+                || s.LocalFinanceEmployeeId != null, TestContext.Current.CancellationToken));
+            Assert.False(await db.Permissions.AnyAsync(p => p.Module == "salary_test", TestContext.Current.CancellationToken));
+            Assert.False(await db.Users.AnyAsync(TestContext.Current.CancellationToken));
             Assert.False(await db.Movements.AnyAsync(TestContext.Current.CancellationToken));
             Assert.False(await db.SupplierPayments.AnyAsync(TestContext.Current.CancellationToken));
             Assert.False(await db.ReceiptAllocations.AnyAsync(TestContext.Current.CancellationToken));

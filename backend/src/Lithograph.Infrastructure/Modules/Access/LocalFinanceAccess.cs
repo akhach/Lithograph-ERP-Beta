@@ -13,6 +13,9 @@ internal static class LocalFinanceAccess
     internal static bool SupportsOpening(string profile) =>
         profile is OfficeEnvironment.Local or DatabaseOptionsValidator.TestingEnvironment;
 
+    internal static Task<Guid?> BoundEmployeeAsync(LithographDbContext db, Guid userId, CancellationToken ct) =>
+        VerifiedEmployeeAsync(db, userId, true, ct);
+
     // The service login has SELECT only on installation_state. Neither reusable roles
     // nor a later login with the same name can acquire this binding.
     private static async Task<Guid?> VerifiedEmployeeAsync(LithographDbContext db, Guid userId,
@@ -54,7 +57,7 @@ internal static class LocalFinanceAccess
         List<string> permissions, CancellationToken ct)
     {
         if (profile != OfficeEnvironment.Local) return;
-        var verified = await VerifiedEmployeeAsync(db, userId, true, ct);
+        var verified = await BoundEmployeeAsync(db, userId, ct);
         ApplyBinding(permissions, verified);
     }
 

@@ -1,6 +1,8 @@
 # 03 — Decision register
 
-Status: Draft for user review, revision 3.58
+Status: Draft for user review, revision 3.59
+
+Revision 3.59: A-DEP-78 clarifies the local confirmation prerequisite and profile notices. A-DEP-77 remains in force.
 
 Revision 3.58: A-DEP-75…77 authorize the Z1 LocalOperation finance integration in software only.
 
@@ -367,6 +369,7 @@ D1a environment and resource safeguards have landed. Aram separately authorized 
 | A-DEP-75 | Explicit, audited and idempotent private provisioning for the initial protected local Director account only, bound to the independently verified active employee. Require the same live pair and protected membership for use. Exactly `finance.view_salary`, `finance.prepare_salary`, `finance.approve_salary`, `finance.record_salary_payment`, `finance.record_salary_advance`, `finance.apply_salary_advance`, `finance.view_balance_checks`, `finance.save_balance_checks`, `finance.view_loan_details`, `finance.record_loan_event`. No role, startup, later Director or employee inheritance. | Owner Z1 activation task |
 | A-DEP-76 | Extend the verified A-OPEN-01…05, M7–M10 and independent customer and supplier settlement workflows to the protected single-PC profile and matching package under existing server authorization. Require full confirmed financial initialization before ordinary local financial postings, including before any draft exists. Preserve field confidentiality, non-self approval and payment, history, corrections, replay and recovery protections. No broader Testing exception. | Owner Z1 activation task |
 | A-DEP-77 | Software and isolated synthetic verification only. Preserve D7 (A-DEP-64…66), P-18, protected installation and backup safeguards. No physical installation, operational database, real credentials, machine configuration, deployment or business use. Reports, UI-V and four-PC rollout deferred. No release of Q-24 or wider Z1 gates. | Owner Z1 activation task |
+| A-DEP-78 | In LocalOperation only, sealing the financial opening also requires the live, explicitly provisioned A-DEP-75 pair, even with empty employee and loan sections. Keep preparation and review available under existing permissions. Do not change Testing eligibility. Keep synthetic notices in Testing, omit those labels in LocalOperation and retain the financial explanations in both. | Owner Z1 PM review follow-up |
 
 ### A-UI — Shared interface
 

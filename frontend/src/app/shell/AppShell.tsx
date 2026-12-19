@@ -10,6 +10,7 @@ import { ordersReturnEvent, ordersReturnPath } from '../work/ordersReturn';
 import { AccountMenu } from './AccountMenu';
 import { AvailabilityNotice } from './AvailabilityNotice';
 import { salaryViewPermission } from '../finance/salaryClient';
+import { LocalFinanceProfile } from '../finance/financeProfile';
 
 const ShellLink = styled(NavLink)(({ theme }) => ({
   display: 'inline-flex',
@@ -116,7 +117,9 @@ export function AppShell({ user, branding = defaultBranding, onLogout, onChangeP
         <AccountMenu user={user} onLogout={onLogout} onChangePassword={onChangePassword} />
       </Box>
       <Box component="main" id="main" tabIndex={-1} sx={{ outline: 'none' }}>
-        {user.officeView ? <AvailabilityNotice key={user.id}><Outlet /></AvailabilityNotice> : <Outlet />}
+        <LocalFinanceProfile value={user.localFinancialOpening === true}>
+          {user.officeView ? <AvailabilityNotice key={user.id}><Outlet /></AvailabilityNotice> : <Outlet />}
+        </LocalFinanceProfile>
       </Box>
     </Box>
   );

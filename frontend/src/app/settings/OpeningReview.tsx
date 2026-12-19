@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import { LocalFinanceProfile } from '../finance/financeProfile';
 import { Alert, Box, Button, Checkbox, FormControlLabel, Paper, Stack, TextField, Typography } from '@mui/material';
 import { taxLabel } from '../work/agreedPrice';
 import { whole, type Draft, type Intent, type Review } from './openingClient';
@@ -69,6 +70,7 @@ type ReviewProps = { review: Review } & (
 
 export function OpeningReview({ review, readOnly, submit, changed }: ReviewProps) {
   const [accepted, accept] = useState(false);
+  const needsBinding = useContext(LocalFinanceProfile) && review.localConfirmationAllowed !== true;
   const [fact, select] = useState('');
   const [reason, explain] = useState('');
   const [amount, replace] = useState('');
@@ -90,8 +92,12 @@ export function OpeningReview({ review, readOnly, submit, changed }: ReviewProps
     </Box>
     {draft ? <>
       <Snapshot draft={review.draft} />
-      {!readOnly && <>
-      <Alert severity="warning">Confirm once only. Verify every section and check for duplicate evidence under different references. No prior payments will be replayed.</Alert>
+      {!readOnly && <Alert severity="warning">Confirm once only. Verify every section and check for duplicate evidence under different references. No prior payments will be replayed.</Alert>}
+      {!readOnly && needsBinding && <Alert severity="warning">
+        Only the initial Director with verified employee linkage and provisioned finance access can confirm.
+        You can still prepare and review this draft.
+      </Alert>}
+      {!readOnly && !needsBinding && <>
       <FormControlLabel control={<Checkbox checked={accepted} onChange={e => accept(e.target.checked)} />}
         label={`I checked revision ${review.revision} and all starting positions. Seal this opening.`} />
       <Button variant="contained" disabled={!accepted || !review.draft.employees || !review.draft.loans ||

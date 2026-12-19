@@ -4,6 +4,7 @@ import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { ApiRequestError, failureMessage, fieldError, type CurrentUser } from '../api/client';
 import { formatStoredDecimal } from '../../shared/money/formatStoredDecimal';
+import { SyntheticNotice } from './financeProfile';
 import { tokens } from '../../theme/tokens';
 import { isWholeAmd } from '../purchasing/decimalText';
 import type { Account } from './accountClient';
@@ -327,7 +328,7 @@ export function ReimbursementPayoutForm({
         {recordReimbursementPayoutLabel}
       </Typography>
       <Typography sx={{ fontSize: tokens.size.body }}>{reimbursementPayoutMeaning}</Typography>
-      <Typography sx={{ fontSize: tokens.size.body }}>{reimbursementPayoutNotice}</Typography>
+      <Typography sx={{ fontSize: tokens.size.body }}><SyntheticNotice />{reimbursementPayoutNotice}</Typography>
       {loadError ? <Typography role="alert" sx={{ fontSize: tokens.size.body }}>{loadError}</Typography> : null}
 
       <Field

@@ -2,6 +2,7 @@ import { useContext, type ReactNode } from 'react';
 import { Alert, Button, Checkbox, FormControlLabel, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import type { AllocationLineInput, PurchaseLineInput } from '../purchasing/purchaseClient';
 import { taxTreatments } from '../work/agreedPrice';
+import { LocalFinanceProfile } from '../finance/financeProfile';
 import { OpeningAccess } from './openingAccess';
 import type { Draft } from './openingClient';
 import { OpeningLookup } from './OpeningLookup';
@@ -66,6 +67,7 @@ function payments(title: string, rows: Draft['sales'][number]['payments'], chang
 
 export function OpeningSteps({ step, draft: d, edit }: { step: number; draft: Draft; edit: (patch: Partial<Draft>) => void }) {
   const { permissions } = useContext(OpeningAccess);
+  const local = useContext(LocalFinanceProfile);
   const kinds = employeeKinds.filter(([, , ...required]) => required.every(p => permissions.includes(p)))
     .map(([kind, label]): Choice => [kind, label]);
   if (step === 0) return <>
@@ -80,7 +82,9 @@ export function OpeningSteps({ step, draft: d, edit }: { step: number; draft: Dr
         {field('Opening balance (AMD)', a.amount, amount => set({ amount }))}
       </>}
     </Rows>
-    <Alert severity="warning">Saving the first draft blocks ordinary financial postings until confirmation. Prepare partners and work first. Save only complete rows.</Alert>
+    <Alert severity="warning">{local
+      ? 'Ordinary financial postings are blocked until the opening is confirmed.'
+      : 'Saving the first draft blocks ordinary financial postings until confirmation.'} Prepare partners and work first. Save only complete rows.</Alert>
   </>;
   if (step === 3) return kinds.length ? <>
     <Typography>Carry only amounts still open. Use one row per original salary month. Do not approve your own reimbursement or salary.</Typography>
